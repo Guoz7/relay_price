@@ -28,6 +28,7 @@ import {
   type PoolChatMessage,
 } from "../lib/api";
 import { appStore, useAppStore, type VaultEntry } from "../lib/store";
+import { V3SectionHeader, V3EmptyState } from "./V3Primitives";
 
 export interface FreePoolQuickAddSeed {
   name?: string;
@@ -912,18 +913,9 @@ export function FreePoolWorkbench({ quickAddSeed, onConsumeSeed }: FreePoolWorkb
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
       {/* LEFT COLUMN (5 cols): My Free Station Pool + Quick Add + Local Proxy Export */}
       <div className="min-w-0 space-y-2.5 lg:col-span-5">
-        <section className="rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
+        <section className="border-b border-slate-100 dark:border-slate-800">
           {/* Pool Header */}
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <Zap className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
-              <h2 className="truncate text-[13px] font-semibold text-slate-900 dark:text-white">
-                我的公益聚合池
-              </h2>
-              <span className="shrink-0 rounded bg-blue-50 px-1.5 py-px font-mono text-[10.5px] font-semibold text-blue-700 tnum dark:bg-blue-950/60 dark:text-blue-300">
-                {activeChannels.length}/{MAX_ACTIVE_CHANNELS}
-              </span>
-            </div>
+          <V3SectionHeader title="我的公益聚合池" count={activeChannels.length} right={
             <button
               type="button"
               onClick={() => {
@@ -935,7 +927,7 @@ export function FreePoolWorkbench({ quickAddSeed, onConsumeSeed }: FreePoolWorkb
               <Plus className="h-3 w-3 shrink-0" />
               <span>{showQuickAdd ? "收起表单" : "接入公益站"}</span>
             </button>
-          </div>
+          } />
 
           {addSuccessTip && (
             <div className="flex items-center gap-1.5 border-b border-emerald-100 bg-emerald-50/75 px-3 py-1.5 text-[11.5px] font-medium text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
@@ -1037,14 +1029,7 @@ export function FreePoolWorkbench({ quickAddSeed, onConsumeSeed }: FreePoolWorkb
 
           {/* Pool Station Priority List */}
           {orderedCandidates.length === 0 ? (
-            <div className="px-3.5 py-5 text-center">
-              <p className="text-[12.5px] font-semibold text-slate-700 dark:text-slate-200">
-                暂未从密码本检测到带 Key 的公益站
-              </p>
-              <p className="mt-1 text-[11.5px] text-slate-500 dark:text-slate-400">
-                在上方粘贴任意公益站的 Base URL 与 API Key，或在「公益站目录」领 Key 后一键接入，最多支持 8 站自动轮换切流。
-              </p>
-            </div>
+            <V3EmptyState title="尚未接入站点" description="在上方填写站点地址与 API Key，最多可启用 8 个站点。" />
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {orderedCandidates.map((item, idx) => {
@@ -1173,15 +1158,15 @@ export function FreePoolWorkbench({ quickAddSeed, onConsumeSeed }: FreePoolWorkb
           <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-3 py-1.5 text-[10.5px] text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
             <span>
               {activeChannels.length > 1
-                ? `按 #1 → #${activeChannels.length} 顺序自动故障切流（429 / 超时 / 5xx）`
-                : "添加多站后按 #1 → #N 顺序自动故障切流（429 / 超时 / 5xx）"}
+                ? `遇到限流或服务波动时，依次尝试已启用的 ${activeChannels.length} 个站点`
+                : "接入多个站点后，可在限流或超时时自动切换。"}
             </span>
             <span className="shrink-0 font-mono tnum">最多 8 站</span>
           </div>
         </section>
 
         {/* Collapsible Local Failover Proxy Export */}
-        <section className="rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
+        <section className="border-b border-slate-100 dark:border-slate-800">
           <button
             type="button"
             onClick={() => setShowProxyExport((v) => !v)}
@@ -1255,7 +1240,7 @@ export function FreePoolWorkbench({ quickAddSeed, onConsumeSeed }: FreePoolWorkb
 
               <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                 运行 <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-700 dark:bg-slate-800 dark:text-slate-200">node free-pool-proxy.mjs</code>，外部客户端填同一个地址{" "}
-                <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-700 dark:bg-slate-800 dark:text-slate-200">http://127.0.0.1:8787/v1</code>，API Key 填终端生成的本机令牌（重启会更换，可用 PROXY_AUTH_TOKEN 固定），即可自动跨 {Math.max(1, activeChannels.length)} 家公益站故障切换。
+                <code className="font-mono">http://127.0.0.1:8787/v1</code>，API Key 填终端生成的本机令牌（重启会更换，可用 PROXY_AUTH_TOKEN 固定）。
               </p>
             </div>
           )}
@@ -1263,7 +1248,7 @@ export function FreePoolWorkbench({ quickAddSeed, onConsumeSeed }: FreePoolWorkb
       </div>
 
       {/* RIGHT COLUMN (7 cols): Direct In-Site Failover Chat Workbench */}
-      <section className="flex min-w-0 flex-col rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900 lg:col-span-7">
+      <section className="flex min-w-0 flex-col border-b border-slate-100 dark:border-slate-800 lg:col-span-7 lg:border-l">
         {/* Chat Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 dark:border-slate-800">
           <div className="flex min-w-0 items-center gap-1.5">
@@ -1317,7 +1302,7 @@ export function FreePoolWorkbench({ quickAddSeed, onConsumeSeed }: FreePoolWorkb
                     一个输入框，自动调度左侧 {activeChannels.length || "1–8"} 家公益站
                   </p>
                   <p className="text-[11.5px] leading-relaxed text-slate-500 dark:text-slate-400">
-                    按 #1 → #N 优先级顺次发起真实请求；若遇 429 限速、额度耗尽或超时，自动毫秒级切往下一站并完整展示每一步切流回执。
+                    按设定顺序调用。遇到限流、额度不足或超时，会尝试下一站；展开记录可查看每次结果。
                   </p>
                 </div>
 

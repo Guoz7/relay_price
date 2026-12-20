@@ -66,6 +66,7 @@ import channel_tags as CT  # noqa: E402
 import enrich_rate_and_topup as ERT  # noqa: E402
 import pricing as P  # noqa: E402
 import pricing_math as PM  # noqa: E402
+import psl as PSL  # noqa: E402
 
 DATA_DIR = ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
@@ -162,20 +163,17 @@ def _valid_min_topup(raw: Any) -> float | None:
 
 
 def parse_min_topup(status: dict | None, text_blobs: list[str]) -> float | None:
-    if isinstance(status, dict):
-        for key in ("min_topup", "topup_min", "min_recharge", "quota_min_topup"):
-            val = _valid_min_topup(status.get(key))
-            if val is not None:
-                return val
-    for blob in text_blobs:
-        if not blob:
-            continue
-        m = MIN_TOPUP_RE.search(blob)
-        if m:
-            raw = m.group(1) or m.group(2)
-            val = _valid_min_topup(raw)
-            if val is not None:
-                return val
+    """Delegate strictly to ERT's context-guarded extractor (eliminates '年满18周岁'/'满21天'/'最低1折起' FPs)."""
+    text_sources = [(f"blob{i}", b) for i, b in enumerate(text_blobs) if b and isinstance(b, str)]
+    facts = ERT.extract_min_topup_candidates(
+        status if isinstance(status, dict) else None,
+        text_sources,
+        observed_at="2026-01-01T00:00:00Z",
+    )
+    for f in facts:
+        val = _valid_min_topup(f.value)
+        if val is not None:
+            return val
     return None
 
 
@@ -214,7 +212,7 @@ def _match_canonical_pay(text: str, out: list[str], *, preserve_exact_wechat: bo
         _add("stripe")
     if re.search(r"\busdt\b|trc20|erc20|crypto|monero|加密货币|数字货币", low):
         _add("usdt")
-    if re.search(r"card_shop|exchange_code|\bcdk\b|\bcard\b|发卡|卡密|兑换码|独角数卡|云猫|ldxp|catfk|wzyp", low):
+    if re.search(r"card_shop|exchange_code|\bcdk\b|发卡|卡密|兑换码|独角数卡|云猫|ldxp|catfk|wzyp", low):
         _add("card_shop")
     if re.search(r"\bepay\b|易支付|码支付|suixingpay", low):
         _add("epay")
@@ -299,8 +297,14 @@ def build_pay_methods(
 
     # New API `/api/status` ships with default `stripe_unit_price: 8.0` even when
     # Stripe is disabled; legacy crawlers erroneously tagged `payment_methods: ['stripe']`.
-    # Only retain `stripe` when backed by an explicit enable flag or live custom/enrichment config.
-    stripe_authoritative = (
+    # Explicit False vetoes legacy tags; otherwise retain `stripe` only when backed by an
+    # explicit enable flag or live custom/enrichment config.
+    stripe_explicit_false = (
+        enr_d.get("enable_stripe_topup") is False
+        or st_d.get("enable_stripe_topup") is False
+        or st_d.get("stripe_enabled") is False
+    )
+    stripe_authoritative = (not stripe_explicit_false) and (
         enr_d.get("enable_stripe_topup") is True
         or st_d.get("enable_stripe_topup") is True
         or st_d.get("stripe_enabled") is True
@@ -1429,9 +1433,15 @@ def main() -> None:
         if not isinstance(sp, dict) and isinstance(enr.get("built_in_uptime"), dict):
             bu = enr["built_in_uptime"]
             bu_mons = bu.get("monitors")
-            if isinstance(bu_mons, (int, float)) and not isinstance(bu_mons, bool) and int(bu_mons) > 0 and bu.get("url"):
+            bu_url = str(bu.get("url") or "").strip()
+            if (
+                isinstance(bu_mons, (int, float))
+                and not isinstance(bu_mons, bool)
+                and int(bu_mons) > 0
+                and bu_url.startswith(("http://", "https://"))
+            ):
                 sp = {
-                    "url": bu["url"],
+                    "url": bu_url,
                     "engine": "new-api-uptime",
                     "monitorCount": int(bu_mons),
                     "upCount": bu.get("upCount"),
@@ -1745,6 +1755,7 @@ def main() -> None:
                     return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val))
 
                 updated_doms = 0
+                alias_matched = 0
                 for dom_raw, vr in vstations.items():
                     if not isinstance(vr, dict):
                         continue
@@ -1754,61 +1765,73 @@ def main() -> None:
                     ev_list = vr.get("recent_events")
                     if not isinstance(ev_list, list) or not ev_list:
                         continue
-                    by_key: dict[tuple[str, str], list[Any]] = {}
-                    # Seed with existing core tuples
-                    for old_t in merged_verifs.get(dom) or []:
-                        if isinstance(old_t, list) and len(old_t) >= 13:
-                            k = (str(old_t[9] or "").lower(), str(old_t[2] or "unknown").lower())
-                            prev = by_key.get(k)
-                            if prev is None or str(old_t[12] or "") > str(prev[12] or ""):
-                                by_key[k] = old_t
-                    # Merge fresh events from latest.json
-                    for ev in ev_list:
-                        if not isinstance(ev, dict):
-                            continue
-                        vsrc = str(ev.get("source_name") or vr.get("source_name") or "unknown").strip().lower()
-                        vmod = P.slugify(str(ev.get("model") or "unknown"))
-                        met = ev.get("metrics") or {}
-                        lat_val = met.get("ttft_ms") if _fin_num(met.get("ttft_ms")) else None
-                        up_val = (
-                            met.get("uptime_24h")
-                            if _fin_num(met.get("uptime_24h"))
-                            else (
-                                met.get("uptime_7d")
-                                if _fin_num(met.get("uptime_7d"))
-                                else (float(met["pass_rate"]) * 100.0 if _fin_num(met.get("pass_rate")) else None)
+                    # Resolve same-owner host alias (api./www./ai.) when verification host differs from catalog host
+                    target_doms = [dom]
+                    if dom not in all_doms:
+                        dom_root = PSL.registrable_root(dom)
+                        cands = [f"api.{dom}", f"www.{dom}", f"ai.{dom}"]
+                        if dom.startswith(("api.", "www.", "ai.")):
+                            cands.append(dom.split(".", 1)[1])
+                        for cand in cands:
+                            if cand in all_doms and cand not in target_doms and PSL.registrable_root(cand) == dom_root and not PSL.shared_host_of(cand):
+                                target_doms.append(cand)
+                                alias_matched += 1
+                    for tdom in target_doms:
+                        by_key: dict[tuple[str, str], list[Any]] = {}
+                        # Seed with existing core tuples
+                        for old_t in merged_verifs.get(tdom) or []:
+                            if isinstance(old_t, list) and len(old_t) >= 13:
+                                k = (str(old_t[9] or "").lower(), str(old_t[2] or "unknown").lower())
+                                prev = by_key.get(k)
+                                if prev is None or str(old_t[12] or "") > str(prev[12] or ""):
+                                    by_key[k] = old_t
+                        # Merge fresh events from latest.json
+                        for ev in ev_list:
+                            if not isinstance(ev, dict):
+                                continue
+                            vsrc = str(ev.get("source_name") or vr.get("source_name") or "unknown").strip().lower()
+                            vmod = P.slugify(str(ev.get("model") or "unknown"))
+                            met = ev.get("metrics") or {}
+                            lat_val = met.get("ttft_ms") if _fin_num(met.get("ttft_ms")) else (met.get("latency_ms") if _fin_num(met.get("latency_ms")) else None)
+                            up_val = (
+                                met.get("uptime_24h")
+                                if _fin_num(met.get("uptime_24h"))
+                                else (
+                                    met.get("uptime_7d")
+                                    if _fin_num(met.get("uptime_7d"))
+                                    else (float(met["pass_rate"]) * 100.0 if _fin_num(met.get("pass_rate")) else None)
+                                )
                             )
-                        )
-                        v_at = str(ev.get("verified_at") or vr.get("verified_at") or "").strip()
-                        if not v_at:
-                            continue
-                        tup = [
-                            str(ev.get("tier") or ("L4" if ev.get("source_type") == "self_probe" else "L2")),
-                            str(ev.get("verdict") or vr.get("verdict") or "authentic"),
-                            vmod,
-                            round(float(up_val), 2) if _fin_num(up_val) else None,
-                            int(round(float(lat_val))) if _fin_num(lat_val) else None,
-                            round(float(met["tps"]), 2) if _fin_num(met.get("tps")) else None,
-                            round(float(met["cache_hit_rate"]), 4) if _fin_num(met.get("cache_hit_rate")) else None,
-                            int(met["iq_passed"]) if isinstance(met.get("iq_passed"), int) else None,
-                            int(met["iq_total"]) if isinstance(met.get("iq_total"), int) else None,
-                            vsrc,
-                            str(ev.get("summary") or "")[:240] or None,
-                            str(ev.get("proof_url") or "")[:240] or None,
-                            v_at,
-                        ]
-                        k = (vsrc, vmod)
-                        prev = by_key.get(k)
-                        if prev is None or v_at >= str(prev[12] or ""):
-                            by_key[k] = tup
-                    if by_key:
-                        sorted_tuples = sorted(by_key.values(), key=lambda t: str(t[12] or ""), reverse=True)[:6]
-                        merged_verifs[dom] = sorted_tuples
-                        updated_doms += 1
+                            v_at = str(ev.get("verified_at") or vr.get("verified_at") or "").strip()
+                            if not v_at:
+                                continue
+                            tup = [
+                                str(ev.get("tier") or ("L4" if ev.get("source_type") == "self_probe" else "L2")),
+                                str(ev.get("verdict") or vr.get("verdict") or "authentic"),
+                                vmod,
+                                round(float(up_val), 2) if _fin_num(up_val) else None,
+                                int(round(float(lat_val))) if _fin_num(lat_val) else None,
+                                round(float(met["tps"]), 2) if _fin_num(met.get("tps")) else None,
+                                round(float(met["cache_hit_rate"]), 4) if _fin_num(met.get("cache_hit_rate")) else None,
+                                int(met["iq_passed"]) if isinstance(met.get("iq_passed"), int) else None,
+                                int(met["iq_total"]) if isinstance(met.get("iq_total"), int) else None,
+                                vsrc,
+                                str(ev.get("summary") or "")[:240] or None,
+                                str(ev.get("proof_url") or "")[:240] or None,
+                                v_at,
+                            ]
+                            k = (vsrc, vmod)
+                            prev = by_key.get(k)
+                            if prev is None or v_at >= str(prev[12] or ""):
+                                by_key[k] = tup
+                        if by_key:
+                            sorted_tuples = sorted(by_key.values(), key=lambda t: str(t[12] or ""), reverse=True)[:10]
+                            merged_verifs[tdom] = sorted_tuples
+                            updated_doms += 1
                 if updated_doms > 0:
                     core_doc["verifications"] = merged_verifs
                     core_path.write_text(json.dumps(core_doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-                    print(f"Merged fresh verifications into core.json ({updated_doms} domains updated, {len(merged_verifs)} total)")
+                    print(f"Merged fresh verifications into core.json ({updated_doms} domains updated, {alias_matched} host-alias matches, {len(merged_verifs)} total)")
         except Exception as exc:
             print(f"Warning: failed to merge verifications into core.json: {exc}")
 

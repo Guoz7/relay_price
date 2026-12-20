@@ -14,7 +14,9 @@ import {
   standardizeModelName,
   type SiteDetailResponse,
 } from "@relay/shared";
-import { SevenGateDetailCard, SevenGateStrip } from "../components/SevenGateStrip";
+import { SevenGateDetailCard } from "../components/SevenGateStrip";
+import { ScoreRingGauge, SevenGateBar, OfficialPriceScaleBar, SevenDimSparkBars, LatencyBadge, HeartbeatBarChart } from "../components/MarketDataVisuals";
+import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3SectionHeader, V3SegmentedControl, V3KpiStrip, V3EmptyState } from "../components/V3Primitives";
 import { SideDrawer as Drawer, DRAWER_SCROLL_AREA as scrollArea } from "../components/SideDrawer";
 import { StabilityMeter } from "../components/StabilityMeter";
 import { TOOL_INTENT_PRESETS, type ToolIntentId } from "../lib/scenePresets";
@@ -43,7 +45,7 @@ type Selection = { row: Quote; routes: Quote[] };
 const SERIES = ["Claude", "GPT", "Gemini", "DeepSeek", "Qwen", "GLM", "Kimi", "MiniMax", "Hunyuan"];
 const TABS = [["overview", "概览"], ["health", "性能与稳定性"], ["api", "API 接入"]] as const;
 const SORTS = [["default", "默认"], ["monthly", "月估 ↑"], ["savings", "省幅 ↓"]] as const;
-const card = "rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900";
+const card = "border-b border-slate-100 dark:border-slate-800";
 const muted = "text-slate-500 dark:text-slate-400";
 const ink = "font-semibold text-slate-900 dark:text-slate-100";
 const textLink = "font-semibold text-blue-600 hover:underline dark:text-blue-400";
@@ -170,19 +172,10 @@ function throughput(tps: number | null | undefined) {
 }
 function Savings({ row }: { row: Quote }) {
   const value = row.savings_pct;
-  const good = row.is_free === 1 || (value != null && value > 0);
-  const clampedPct = value != null && value > 0 && row.is_free !== 1 ? Math.min(value, 99.9) : value;
-  const text = row.is_free === 1 ? "免费" : clampedPct == null ? "" : clampedPct === 0 ? "与官方同价"
-    : `较官方${clampedPct > 0 ? "省" : "高"} ${percent(Math.abs(clampedPct))}`;
-  if (!text && row.is_anomaly !== 1) return null;
-  return (
-    <span className="inline-flex flex-wrap items-center justify-end gap-1.5 align-middle text-[11px] font-semibold leading-4 tnum">
-      {row.is_anomaly === 1 && <span className="whitespace-nowrap text-amber-700 dark:text-amber-400">报价待核</span>}
-      {text && <span title="相较官方报价" className={`whitespace-nowrap rounded-full px-2 py-0.5 ring-1 ring-inset ${good
-        ? "bg-emerald-50 text-emerald-700 ring-emerald-200/60 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/70"
-        : "bg-slate-50 text-slate-600 ring-slate-200/70 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"}`}>{text}</span>}
-    </span>
-  );
+  if (row.is_anomaly === 1) return <span className="text-xs text-amber-700 dark:text-amber-300">报价待核</span>;
+  if (row.is_free === 1) return <OfficialPriceScaleBar fold={null} isFree compact />;
+  if (value == null || !Number.isFinite(value)) return null;
+  return <OfficialPriceScaleBar fold={10 - 0.1 * value} compact />;
 }
 
 // 全页共享热门目录。站点百分位与单个模型的月估差幅分别展示。
@@ -405,29 +398,19 @@ function RouteLabel({ row, group }: { row: Quote; group: Group | undefined }) {
 }
 
 function Heartbeat({ strip }: { strip: string }) {
-  const beats = strip.slice(-12).split("").map(ch => {
-    if (ch === "o" || ch === "1") return { title: "巡检正常", color: "bg-emerald-500" };
-    if (ch === "l") return { title: "对话实测正常", color: "bg-emerald-400" };
-    if (ch === "s" || ch === "W") return { title: "响应偏慢", color: "bg-amber-500" };
-    if (ch === "x" || ch === "e" || ch === "0") return { title: "异常或超时", color: "bg-rose-500" };
-    return { title: "待巡检", color: "bg-slate-200 dark:bg-slate-700" };
-  });
-  if (!beats.length) return <span>暂无心跳</span>;
-  return <span className="inline-flex shrink-0 items-center gap-[3px]" role="img" aria-label={`近期心跳 ${beats.map(b => b.title).join("、")}`}>
-    {beats.map((beat, i) => <span key={i} title={beat.title} className={`h-[18px] w-[5px] rounded-[2px] opacity-85 transition-opacity hover:opacity-100 ${beat.color}`} />)}
-  </span>;
+  return <HeartbeatBarChart hbStrip={strip.replace(/1/g,"o").replace(/0/g,"x").replace(/W/g,"s")} muted />;
 }
 function positive(value: number | null | undefined) {
   return value != null && Number.isFinite(value) && value > 0 ? value : null;
 }
 function stationMetrics(data?: SiteDetailResponse) {
   const s = data?.station;
-  const metrics: [string, string][] = [];
+  const metrics: [string, ReactNode][] = [];
   const ttft = positive(s?.verifTtftMs) ?? positive(data?.latestVerification?.ttftMs);
   const tps = positive(s?.verifTps) ?? positive(data?.latestVerification?.tps);
   if (s?.uptime30d != null) metrics.push(["30 天在线率", percent(s.uptime30d)]);
-  if (positive(s?.medianMs)) metrics.push(["接口中位延迟", latency(s?.medianMs)]);
-  if (ttft) metrics.push(["首字 TTFT", latency(ttft)]);
+  if (positive(s?.medianMs)) metrics.push(["接口中位延迟", <LatencyBadge medianMs={s?.medianMs} muted />]);
+  if (ttft) metrics.push(["首字 TTFT", <LatencyBadge medianMs={null} ttftMs={ttft} />]);
   if (tps) metrics.push(["输出 TPS", throughput(tps)]);
   return metrics;
 }
@@ -446,6 +429,7 @@ function SiteStatus({ station }: { station: Station | undefined }) {
   const last = station.hbStrip?.slice(-1);
   if (last && /[xe0]/.test(last)) return <StatusDot label="站点近检异常" tone="bad" />;
   if (last && /[sW]/.test(last)) return <StatusDot label="站点响应偏慢" tone="warn" />;
+  if (!last || !/[ol1]/.test(last)) return <StatusDot label="近期巡检待确认" tone="unknown" />;
   return <StatusDot label="站点接口正常" tone="ok" />;
 }
 function Verdict({ probe }: { probe: Probe }) {
@@ -457,7 +441,7 @@ function Verdict({ probe }: { probe: Probe }) {
 }
 function ProbeSpeed({ probe }: { probe: Probe }) {
   return <>
-    {positive(probe.ttftMs) && <span>首字 {latency(probe.ttftMs)}</span>}
+    {positive(probe.ttftMs) && <span>首字 <LatencyBadge medianMs={null} ttftMs={probe.ttftMs} /></span>}
     {positive(probe.tps) && <span>输出 {throughput(probe.tps)}</span>}
   </>;
 }
@@ -487,7 +471,7 @@ function Availability({ days }: { days: HealthDay[] }) {
   const first = sorted[0];
   const last = sorted.at(-1);
   if (!first || !last || !sorted.some(d => d.checksTotal > 0)) {
-    return <p className={`${card} p-3 ${muted}`}>暂无每日巡检样本，采样后可查看成功率与延迟趋势。</p>;
+    return <V3EmptyState title="暂无每日巡检样本" description="采样后可查看成功率与延迟趋势。" />;
   }
   const start = Date.parse(first.dayUtc);
   const offset = (d: HealthDay) => Math.round((Date.parse(d.dayUtc) - start) / 86400000);
@@ -526,9 +510,9 @@ function Availability({ days }: { days: HealthDay[] }) {
       <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">{points.length} 天记录 · UTC</span>
     </div>
     <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] ${muted}`}>
-      <span><i className="inline-block size-2 rounded-sm bg-[#10b981]/85" /> ≥98%</span>
-      <span><i className="inline-block size-2 rounded-sm bg-[#f59e0b]/85" /> 90%–&lt;98%</span>
-      <span><i className="inline-block size-2 rounded-sm bg-[#f43f5e]/85" /> &lt;90%</span>
+      <span><i className="inline-block size-2 rounded-sm bg-emerald-500/85" /> ≥98%</span>
+      <span><i className="inline-block size-2 rounded-sm bg-amber-500/85" /> 90%–&lt;98%</span>
+      <span><i className="inline-block size-2 rounded-sm bg-rose-500/85" /> &lt;90%</span>
       {points.some(p => p.rate == null) && <span><i className="inline-block size-2 rounded-sm bg-slate-400" /> 无样本</span>}
       {visible.map(c => <span key={c.key} className="inline-flex items-center gap-1">
         <i className={`w-4 border-t-2 ${c.key === "p90" ? "border-dashed" : ""}`} style={{ borderColor: c.color }} />{c.label}
@@ -538,7 +522,7 @@ function Availability({ days }: { days: HealthDay[] }) {
       <rect x={active.x - bandWidth / 2} y={10} width={bandWidth} height={base} rx={5} className="fill-blue-50/80 group-focus-within:fill-blue-100 dark:fill-blue-500/15 dark:group-focus-within:fill-blue-500/25" />
       {[0, 0.5, 1].map(t => <g key={t} className="fill-slate-500 dark:fill-slate-400">
         <path d={`M${left} ${rateY(100 * t)}h${width}${peak ? ` M${left} ${y(scale * t)}h${width}` : ""}`}
-          className="stroke-[#e2e8f0] dark:stroke-slate-700" strokeWidth={0.8} strokeDasharray="3 4" />
+          className="stroke-slate-200 dark:stroke-slate-700" strokeWidth={0.8} strokeDasharray="3 4" />
         <text x={left - 9} y={rateY(100 * t) + 4} textAnchor="end">{100 * t}%</text>
         {peak > 0 && <text x={left - 9} y={y(scale * t) + 4} textAnchor="end">{scale * t >= 1000 ? `${scale * t / 1000}s` : `${scale * t}ms`}</text>}
       </g>)}
@@ -546,7 +530,7 @@ function Availability({ days }: { days: HealthDay[] }) {
       {points.map(p => {
         const height = Math.max(2, rateBase - rateY(p.rate ?? 0));
         return <rect key={p.day} x={p.x - barWidth / 2} y={rateBase - height} width={barWidth} height={height} rx={Math.min(3, barWidth / 3)}
-          fill={p.rate == null ? "#94a3b8" : p.rate >= 98 ? "#10b981" : p.rate >= 90 ? "#f59e0b" : "#f43f5e"}
+          className={p.rate == null ? "fill-slate-400" : p.rate >= 98 ? "fill-emerald-500" : p.rate >= 90 ? "fill-amber-500" : "fill-rose-500"}
           opacity={p === active ? 0.95 : 0.85} />;
       })}
       <circle cx={active.x} cy={10} r={4} strokeWidth={1.5} className="fill-blue-500 stroke-white dark:stroke-slate-900" />
@@ -654,24 +638,21 @@ function VerificationReport({ data, slug }: { data: SiteDetailResponse; slug?: s
     {passport ? <details className="group/gates">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-lg bg-blue-50/70 px-3 py-2.5 dark:bg-blue-950/40 [&::-webkit-details-marker]:hidden">
         <ShieldCheck className="size-4 text-blue-600 dark:text-blue-400" />
-        <strong className={ink}>全站 7-Gate</strong><span>{passport.passCount}/7 通过</span>
+        <strong className={ink}>站点体检</strong><SevenGateBar passport={passport} />
         {passport.failCount > 0 && <span className="text-rose-600 dark:text-rose-400">{passport.failCount} 项预警</span>}
         <span className={`ml-auto inline-flex items-center gap-1 ${textLink}`}>逐项核查<ChevronRight className="size-3.5 transition-transform group-open/gates:rotate-90" /></span>
       </summary>
       <div className="mt-2 [&_.flex-1]:basis-40"><SevenGateDetailCard passport={passport} /></div>
     </details> : <p className={muted}>暂无全站 7-Gate 报告。</p>}
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className={`text-sm ${ink}`}>拨测验真报告 <span className={`ml-1 text-xs font-normal ${muted}`}>{list.length} 条</span></h3>
+      <V3SectionHeader title="拨测验真报告" count={list.length} />
       {slug && <div className={segment} role="group" aria-label="拨测范围">
         <button type="button" className={choice(!all)} aria-pressed={!all} onClick={() => setAll(false)}>当前模型 {matches.length}</button>
         <button type="button" className={choice(all)} aria-pressed={all} onClick={() => setAll(true)}>全站 {records.length}</button>
       </div>}
     </div>
     {slug && all && !matches.length && !!list.length && <p className={muted}>该模型暂无独立记录，下方为全站其他模型的拨测结果。</p>}
-    {list.length === 0 && <p className={`rounded-lg bg-slate-50 p-3 dark:bg-slate-800 ${muted}`}>
-      {slug && !all ? "近期没有该模型的独立拨测记录。" : "暂无近期拨测记录。"}
-      {records.length > 0 && <button type="button" className={textLink} onClick={() => setAll(true)}>查看全站报告</button>}
-    </p>}
+    {list.length === 0 && <V3EmptyState title="暂无对应的拨测记录" action={records.length > 0 && <button className={textLink} onClick={()=>setAll(true)}>查看全站报告</button>} />}
     {list.map((v, i) => <ProbeReport key={`${all}-${v.verifiedAt}-${v.modelSlug}-${i}`} probe={v} expanded={i === 0} />)}
   </section>;
 }
@@ -707,6 +688,7 @@ function Health({ detail, row, groupName, rows }: { detail: Detail; row?: Quote;
           <div className="flex flex-wrap items-center gap-2"><h3 className={`text-sm ${ink}`}>全站探活与拨测</h3><SiteStatus station={station} /></div>
           <span className={`inline-flex items-center gap-2 text-[11px] ${muted}`}>近期心跳 <Heartbeat strip={station.hbStrip || ""} /></span>
         </div>
+        {station.dims.length === 7 && station.dims.every(d => d.known) && <SevenDimSparkBars dims={station.dims.map(d => d.score)} />}
         {metrics.length > 0 && <dl className="grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-2">
           {metrics.map(([label, value]) => <div key={label} className="rounded-xl border border-slate-100 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-950/30">
             <dt className={`${muted} text-[11px]`}>{label}</dt><dd className={`mt-1 text-[15px] tracking-tight ${ink}`}>{value}</dd>
@@ -899,7 +881,7 @@ function SupplyComparison({ row, benchmark, track, unit, change }: {
   const official = track?.officialBenchmarkCny;
   const groupStd = standardizeGatewayGroup(row.group_name);
   const cell = "min-w-0 space-y-1 rounded-lg bg-slate-50/90 p-2.5 dark:bg-slate-800/60";
-  return <section className={`${card} space-y-3 bg-linear-to-br from-blue-50/50 to-transparent p-3.5 dark:from-blue-950/30`}>
+  return <section className={`${card} space-y-3 p-3.5`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className={`text-sm ${ink}`}>全网比价 × 单模型独立寻源</h3>
       {row.kind !== "call" && <UnitSwitch unit={unit} change={change} />}
@@ -924,11 +906,11 @@ function SupplyComparison({ row, benchmark, track, unit, change }: {
         <ReferencePrice value={official ?? market?.official_in_cny} label={official != null && track ? track.unitLabel : "输入 / 1M Token"} />
       </div>
       {track && <div className={cell}>
-        <h4 className={muted}>内部候选上游核价参考</h4>
+        <h4 className={muted}>已核供应价（非零售价）</h4>
         <ReferencePrice value={track.lowestVerifiedUnitCny} label={track.unitLabel} />
       </div>}
     </div>
-    {track && <p className={`text-[11px] leading-relaxed ${muted}`}>内部多供应商候选实核底价参考，用于比价筛选最优通道。实际对外扣费以本站当前实时分组零售价为准，大额/专享直出可洽谈。</p>}
+    <p className={muted}>实际扣费以所选分组的实时报价为准。</p>
   </section>;
 }
 function Overview({ routes, query, row, choose, station, unit, change, close, benchmark, track }: {
@@ -1164,7 +1146,7 @@ function SupplyTracks({
 }) {
   return <section className="space-y-3">
     <div className="space-y-1">
-      <h3 className={`text-sm ${ink}`}>可直连单模型候选通道比价</h3>
+      <V3SectionHeader title="可直连模型通道比价" count={liveTracks.length} />
       <p className={muted}>逐条核对实际扣费，排查虚低报价和混池风险。下方仅展示当前 {DOMAIN} 已实时开放自助直连的模型，未上线模型归入底部折叠区。</p>
     </div>
     {quotesPending ? (
@@ -1290,7 +1272,7 @@ function SupplyMatrix({ detail, quotes, models, open }: {
                   <code className={`block break-all text-[11px] ${muted}`}>{track.modelSlug}</code>
                 </div>
                 <div className={`flex flex-wrap gap-x-2 text-[11px] ${muted}`}>
-                  <TrackCounts track={track} />{track.rejectedCount === 0 && <span>拦截 0 处风险</span>}
+                  <TrackCounts track={track} />
                 </div>
                 <dl className="mt-auto grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/60">
                   <div><dt className={`text-[11px] ${muted}`}>内部最低核价参考</dt><dd><ReferencePrice value={track.lowestVerifiedUnitCny} label={track.unitLabel} /></dd></div>
@@ -1348,7 +1330,7 @@ function SupplyNodes({ nodes }: { nodes: SupplyPool["anonymizedNodes"] }) {
             <div><dt className={muted}>核定单价</dt><dd className={ink}>{money(node.effectiveUnitCny)} {node.effectiveUnitCny != null && node.unitLabel}</dd></div>
             <div><dt className={muted}>汇率评级</dt><dd className={ink}>{node.rateGrade || "—"}</dd></div>
             <div><dt className={muted}>30 天在线率</dt><dd className={ink}>{percent(node.uptime30d)}</dd></div>
-            <div><dt className={muted}>中位响应延迟</dt><dd className={ink}>{latency(node.medianMs)}</dd></div>
+            <div><dt className={muted}>中位响应延迟</dt><dd><LatencyBadge medianMs={node.medianMs} muted /></dd></div>
             <div className="col-span-2 flex items-baseline gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
               <dt className={`shrink-0 ${muted}`}>三单核账</dt><dd>{node.billVerdict || "—"}</dd>
             </div>
@@ -1581,7 +1563,7 @@ function Comparison({
   return (
     <>
       {/* Desktop Compact Table (md+: 100% preserved) */}
-      <div className="hidden md:block overflow-x-auto">
+      <div className="hidden lg:block overflow-x-auto">
         <table className="w-full min-w-[920px] text-left text-[12px] leading-tight tnum">
         <thead className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400">
           <tr>
@@ -1802,13 +1784,8 @@ function Comparison({
                     <td colSpan={6} className="px-4 py-3">
                       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
                         <div className="space-y-2 lg:col-span-7">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
-                              同模型全部分组路线（{altRoutes.length} 条）
-                            </span>
-                            <MarketPrice row={row} model={bench} />
-                          </div>
-                          <div className="overflow-hidden rounded-lg border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+                          <V3SectionHeader title="同模型分组路线" count={altRoutes.length} right={<MarketPrice row={row} model={bench} />} />
+                          <div className="border-b border-slate-100 dark:border-slate-800">
                             <div className="divide-y divide-slate-100 dark:divide-slate-800">
                               {altRoutes.map((alt) => {
                                 const altG = station?.groups.find((g) => g.name === alt.group_name);
@@ -1887,7 +1864,7 @@ function Comparison({
                             <button
                               type="button"
                               onClick={show}
-                              className="rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+                               className={primary}
                             >
                               完整验真与接入抽屉 →
                             </button>
@@ -1905,7 +1882,7 @@ function Comparison({
     </div>
 
       {/* Native Mobile Route Card List (< md: zero horizontal table scroll) */}
-      <div className="md:hidden divide-y divide-slate-100 tnum dark:divide-slate-800/80">
+      <div className="lg:hidden divide-y divide-slate-100 tnum dark:divide-slate-800/80">
         {results.ordered.map((row, idx) => {
           const key = routeId(row);
           const isExpanded = expandedKey === key;
@@ -2028,12 +2005,11 @@ function Comparison({
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">
                     {(uptimeTxt || speedTxt) && (
                       <span className="inline-flex items-center gap-1">
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
                         <span>{[uptimeTxt, speedTxt].filter(Boolean).join(" · ")}</span>
                       </span>
                     )}
                     {probe && (
-                      <span className="font-medium text-emerald-700 dark:text-emerald-400">已实测</span>
+                      <Verdict probe={probe} />
                     )}
                     {cachePct && (
                       <span className="font-medium text-emerald-700 dark:text-emerald-400">缓存命中 {cachePct}</span>
@@ -2184,7 +2160,7 @@ function Comparison({
                       <button
                         type="button"
                         onClick={show}
-                        className="ml-auto inline-flex min-h-[34px] items-center rounded-md bg-slate-900 px-2.5 text-[11px] font-semibold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+                        className="ml-auto inline-flex min-h-[34px] items-center rounded-md bg-slate-900 px-2.5 text-[11px] font-semibold text-white hover:bg-slate-800 dark:bg-blue-700 dark:text-white"
                       >
                         完整验真与接入 →
                       </button>
@@ -2279,7 +2255,6 @@ export function SelfApiPage() {
     ? liveCatalog.models.size
     : (station?.modelCount ?? 0);
   const liveTrackCount = liveTracks.length;
-  const isStationActive = station?.status === "active";
 
   const results = useMemo(() => {
     const family = series.toLowerCase();
@@ -2358,79 +2333,15 @@ export function SelfApiPage() {
 
   return (
     <div className="min-w-0 space-y-2 pb-10 text-slate-700 dark:text-slate-200">
-      <style>{`@keyframes rp-progress-slide{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}`}</style>
-
-      {/* Ultra-Compact Top Command Bar (100% aligned with MarketPage `/` ~48px density) */}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 sm:gap-y-2">
-        <div className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="whitespace-nowrap text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
-            自营聚合 API
-          </h1>
-          <div className="flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] leading-tight text-slate-500 tnum dark:text-slate-400">
-            <span
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 font-medium ${
-                isStationActive
-                  ? "border-emerald-200/80 bg-emerald-50/80 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
-                  : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300"
-              }`}
-              title={isStationActive ? "自营网关在线可直连" : "站点状态核对中"}
-            >
-              <span
-                aria-hidden="true"
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                  isStationActive ? "bg-emerald-500" : station ? "bg-amber-500" : "bg-slate-400"
-                }`}
-              />
-              <CopyButton label="复制统一网关地址" value={BASE}>
-                <span className="font-mono font-semibold text-blue-700 dark:text-blue-300">{BASE}</span>
-              </CopyButton>
-              <span className="opacity-45">·</span>
-              <span className="font-semibold">可直连 {liveModelCount} 款</span>
-            </span>
-            <span className="shrink-0 text-slate-300 dark:text-slate-700">·</span>
-            <button
-              type="button"
-              onClick={() => setDrawer("station")}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
-              title="查看全站心跳、每日可用率和拨测流水"
-            >
-              <span>30d {percent(station?.uptime30d)}</span>
-              {positive(station?.medianMs) && <span className="font-normal text-slate-400">· {latency(station?.medianMs)}</span>}
-            </button>
-            <span className="shrink-0 text-slate-300 dark:text-slate-700">·</span>
-            <span className="shrink-0 whitespace-nowrap font-semibold text-slate-700 dark:text-slate-200">
-              1:1 人民币
-            </span>
-            <span className="shrink-0 text-slate-300 dark:text-slate-700">·</span>
-            <button
-              type="button"
-              onClick={() => setDrawer("report")}
-              className="shrink-0 whitespace-nowrap font-medium text-slate-600 hover:text-blue-600 hover:underline dark:text-slate-300 dark:hover:text-blue-400"
-            >
-              7-Gate 公开验真
-            </button>
-            <span className="shrink-0 text-slate-300 dark:text-slate-700">·</span>
-            <button
-              type="button"
-              onClick={() => setDrawer("supply")}
-              title={
-                !baseQuotes.isPending && unavailableTracks.length > 0
-                  ? `可直连 ${liveTrackCount} 款 · 另 ${unavailableTracks.length} 款暂不提供自助服务`
-                  : "查看单模型独立寻源池"
-              }
-              className="shrink-0 whitespace-nowrap font-medium text-slate-600 hover:text-blue-600 hover:underline dark:text-slate-300 dark:hover:text-blue-400"
-            >
-              寻源池 ({baseQuotes.isPending ? "…" : liveTrackCount})
-            </button>
-            {station?.fetchedAt && (
-              <span className="hidden xl:inline shrink-0 whitespace-nowrap text-slate-400 dark:text-slate-500">
-                · {formatRelativeTime(station.fetchedAt)}
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="rp-no-scrollbar flex min-w-0 max-w-full flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto sm:overflow-visible">
+      <V3WorkspaceFrame>
+        <V3PageHeader title="自营聚合 API" meta={<>
+          <CopyButton label="复制统一网关地址" value={BASE}><code>{BASE}</code></CopyButton>
+          <span>1:1 人民币</span><SiteStatus station={station} />
+          <button className={textLink} onClick={()=>setDrawer("station")}>性能与稳定性</button>
+          <button className={textLink} onClick={()=>setDrawer("report")}>验真报告 <SevenGateBar passport={detail.data?.passport} /></button>
+          <button className={textLink} onClick={()=>setDrawer("supply")}>查看寻源池</button>
+          {station?.fetchedAt && <time dateTime={station.fetchedAt}>{formatRelativeTime(station.fetchedAt)}</time>}
+        </>} actions={<>
           <button
             type="button"
             onClick={() => appStore.openMiniBrowser(DOMAIN, "Agentied API")}
@@ -2465,8 +2376,13 @@ export function SelfApiPage() {
             <span>获取 API Key</span>
             <ArrowUpRight className="h-3 w-3 shrink-0" />
           </a>
-        </div>
-      </div>
+        </>} />
+        <V3KpiStrip items={[
+          {label:"已收录模型",value:liveModelCount,hidden:!liveModelCount},
+          {label:"综合分",value:station && <ScoreRingGauge score={station.score} />,hidden:station?.score == null},
+          {label:"30 天在线率",value:percent(station?.uptime30d),hidden:station?.uptime30d == null},
+          {label:"接口中位响应",value:<LatencyBadge medianMs={station?.medianMs} muted />,hidden:!positive(station?.medianMs)},
+        ]} />
 
       {detail.isError && !station && (
         <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-[11.5px] dark:border-amber-900 dark:bg-amber-950/40">
@@ -2479,43 +2395,17 @@ export function SelfApiPage() {
         ref={directory}
         tabIndex={-1}
         aria-label="自营模型路线市场"
-        className="scroll-mt-16 overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900"
+        className="scroll-mt-16 min-w-0"
       >
         {/* Row 0: 按用法选路线 (reuses TOOL_INTENT_PRESETS from MarketPage!) */}
         {!matrix && (
-          <div className="rp-no-scrollbar flex flex-nowrap sm:flex-wrap items-center gap-x-2 sm:gap-x-2.5 gap-y-1 overflow-x-auto sm:overflow-visible border-b border-slate-100 bg-slate-50/70 px-3 sm:px-3.5 py-1.5 dark:border-slate-800 dark:bg-slate-950/40">
-            <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              按用法选路线
-            </span>
-            <div className="rp-no-scrollbar flex shrink-0 sm:shrink items-center gap-1 sm:overflow-x-auto">
-              {TOOL_INTENT_PRESETS.map((tp) => {
-                const active = toolIntent === tp.id;
-                return (
-                  <button
-                    key={tp.id}
-                    type="button"
-                    onClick={() => setToolIntent(active ? null : tp.id)}
-                    title={`${tp.label}（${tp.protocolLabel}）：${tp.shortDesc}`}
-                    className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 sm:py-0.5 text-[11px] font-medium transition-colors ${
-                      active
-                        ? "border-blue-500 bg-blue-600 text-white shadow-2xs"
-                        : "border-slate-200/90 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                    }`}
-                  >
-                    <span>{tp.label}</span>
-                    {active && (
-                      <span className="rounded bg-white/20 px-1 text-[9.5px] font-normal">
-                        {tp.protocolLabel}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-2 dark:border-slate-800">
+            <V3SegmentedControl<ToolIntentId | ""> ariaLabel="按用法选路线" className="flex-wrap" value={toolIntent ?? ""} onChange={id=>setToolIntent(id && id !== toolIntent ? id : null)}
+              options={[{value:"",label:"全部用法"},...TOOL_INTENT_PRESETS.map(tp=>({value:tp.id,label:tp.label,title:tp.shortDesc}))]} />
             <div className="ml-auto flex shrink-0 items-center gap-2 text-[11px]">
               <Link
                 href={`/playground?model=deepseek-v4.1-flash&baseUrl=${encodeURIComponent(ORIGIN)}&name=${encodeURIComponent("Agentied API")}`}
-                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50/80 px-2 py-1 sm:py-0.5 font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-200 bg-emerald-50/80 px-2 py-1 sm:py-0.5 font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
               >
                 <FlaskConical className="h-3 w-3 shrink-0" />
                 <span>实测对比</span>
@@ -2523,7 +2413,7 @@ export function SelfApiPage() {
               <button
                 type="button"
                 onClick={() => appStore.openInquiryModal("enterprise", "自营 API 页 · 团队直采与对公开票")}
-                className="hidden sm:inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2 py-0.5 font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                className="hidden sm:inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-200/90 bg-white px-2 py-0.5 font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
               >
                 <Building2 className="h-3 w-3 shrink-0" />
                 <span>团队对公开票</span>
@@ -2533,165 +2423,23 @@ export function SelfApiPage() {
         )}
 
         {/* Row A: 选模型系列 + 数量 + 列表/卡片/寻源池切换 (exact MarketPage Row A) */}
-        <div className="flex items-center gap-2 border-b border-slate-100 px-3 sm:px-3.5 py-1.5 sm:py-1 dark:border-slate-800">
-          {matrix ? (
-            <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-slate-800 dark:text-slate-100">
-              单模型独立寻源矩阵（全网比价严选底座）
-            </span>
-          ) : (
-            <>
-              <span className="shrink-0 whitespace-nowrap text-[11px] font-medium text-slate-400">选系列</span>
-              <div className="rp-no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto" role="group" aria-label="模型系列">
-                {["", ...SERIES].map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    aria-pressed={series === s}
-                    onClick={() => setSeries(s)}
-                    className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 sm:py-0.5 text-[12px] font-medium transition-colors ${
-                      series === s
-                        ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800"
-                        : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-                    }`}
-                  >
-                    {s || "全部模型"}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-          <div className="flex shrink-0 items-center gap-2 border-l border-slate-100 pl-2 dark:border-slate-800 tnum">
-            {!matrix && (
-              <span className="hidden lg:inline whitespace-nowrap text-[11.5px] font-semibold text-slate-600 dark:text-slate-300" aria-live="polite">
-                {busy ? "加载中…" : `${results.models.size} 款 · ${results.ordered.length} 条路线`}
-              </span>
-            )}
-            <div className="inline-flex rounded-md bg-slate-100 p-0.5 text-[11px] dark:bg-slate-800/90" role="group" aria-label="目录视图">
-              <button
-                type="button"
-                aria-pressed={view === "table"}
-                onClick={() => setView("table")}
-                aria-label="列表视图"
-                className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-1 sm:py-0.5 font-medium transition-all ${
-                  view === "table"
-                    ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
-                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                }`}
-              >
-                <List className="h-3 w-3" />
-                <span className="hidden sm:inline">列表</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={view === "cards"}
-                onClick={() => setView("cards")}
-                aria-label="卡片视图"
-                className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-1 sm:py-0.5 font-medium transition-all ${
-                  view === "cards"
-                    ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
-                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                }`}
-              >
-                <LayoutGrid className="h-3 w-3" />
-                <span className="hidden sm:inline">卡片</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={matrix}
-                onClick={() => setView("supply")}
-                title={
-                  !baseQuotes.isPending && unavailableTracks.length > 0
-                    ? `可直连 ${liveTrackCount} 款 · 另 ${unavailableTracks.length} 款暂不提供自助服务`
-                    : "查看可直连单模型寻源池"
-                }
-                className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-1 sm:py-0.5 font-medium transition-all ${
-                  matrix
-                    ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
-                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                }`}
-              >
-                <Layers className="h-3 w-3" />
-                <span className="hidden sm:inline">寻源池</span>
-                <span className="sm:hidden">寻源</span>
-                <span>({baseQuotes.isPending ? "…" : liveTrackCount})</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <V3Toolbar>
+          {!matrix && <label className="text-xs">模型系列 <select className="rounded bg-slate-100 p-1 text-[16px] sm:text-xs dark:bg-slate-800" value={series} onChange={e=>setSeries(e.target.value)}><option value="">全部模型</option>{SERIES.map(s=><option key={s}>{s}</option>)}</select></label>}
+          <V3SegmentedControl<View> ariaLabel="目录视图" value={view} onChange={setView} options={[{value:"table",label:"列表"},{value:"cards",label:"卡片"},{value:"supply",label:"寻源池",count:liveTrackCount}]} />
+        </V3Toolbar>
 
         {matrix ? (
           <SupplyMatrix detail={detail} quotes={baseQuotes} models={liveCatalog.models} open={setDrawer} />
         ) : (
           <>
             {/* Row B: SINGLE Group Filter + Sort + Search + Progressive Disclosure 筛选(N) (exact MarketPage Row B) */}
-            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-100 bg-slate-50/55 px-3 sm:px-3.5 py-1.5 sm:py-1 dark:border-slate-800 dark:bg-slate-950/45">
-              <div className="rp-no-scrollbar flex w-full md:w-auto min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto md:flex-1">
-                <div className="inline-flex shrink-0 items-center rounded-full border border-slate-200/90 bg-white p-0.5 text-[11px] tnum dark:border-slate-700 dark:bg-slate-900" role="group" aria-label="按通道分组筛选">
-                  <button
-                    type="button"
-                    aria-pressed={!activeGroup}
-                    onClick={() => setGroup("")}
-                    className={`whitespace-nowrap rounded-full px-2 py-1 sm:py-0.5 font-semibold transition-colors ${
-                      !activeGroup
-                        ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900"
-                        : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
-                    }`}
-                  >
-                    全部通道
-                  </button>
-                  {groups.map((g) => {
-                    const active = g.name === activeGroup;
-                    return (
-                      <button
-                        key={g.name}
-                        type="button"
-                        disabled={g.disabled}
-                        aria-pressed={active}
-                        onClick={() => setGroup(active ? "" : g.name)}
-                        title={[g.label, g.warning, g.desc].filter(Boolean).join(" · ")}
-                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 sm:py-0.5 font-medium transition-colors disabled:opacity-45 ${
-                          active
-                            ? "bg-blue-600 text-white shadow-2xs"
-                            : "text-slate-600 hover:text-blue-700 dark:text-slate-300 dark:hover:text-blue-300"
-                        }`}
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            active
-                              ? "bg-white"
-                              : g.warning
-                                ? "bg-amber-500"
-                                : g.count > 0
-                                  ? "bg-emerald-500"
-                                  : "bg-slate-300"
-                          }`}
-                        />
-                        <span>{g.label}</span>
-                        {g.count > 0 && <span className="text-[10px] opacity-75">{g.count}</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-2 dark:border-slate-800">
+              <label className="text-xs">通道 <select className="max-w-56 rounded bg-slate-100 p-1 text-[16px] sm:text-xs dark:bg-slate-800" value={activeGroup} onChange={e=>setGroup(e.target.value)}>
+                <option value="">全部通道</option>{groups.map(g=><option key={g.name} value={g.name} disabled={g.disabled} title={g.warning || g.desc}>{g.label}</option>)}
+              </select></label>
 
-              <div className="rp-no-scrollbar flex w-full md:w-auto flex-nowrap md:flex-wrap items-center gap-1.5 overflow-x-auto md:overflow-visible shrink-0">
-                <div className="inline-flex shrink-0 rounded-md bg-slate-100 p-0.5 text-[11.5px] dark:bg-slate-800/90" role="group" aria-label="排序">
-                  {SORTS.map(([key, label]) => (
-                    <button
-                      type="button"
-                      key={key}
-                      onClick={() => setSort(key)}
-                      aria-pressed={sort === key}
-                      className={`whitespace-nowrap rounded px-2 py-1 sm:py-0.5 font-medium transition-all ${
-                        sort === key
-                          ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
-                          : "text-slate-500 hover:text-slate-900 dark:text-slate-400"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <V3SegmentedControl<Sort> ariaLabel="排序" value={sort} onChange={setSort} options={SORTS.map(([value,label]) => ({value,label}))} />
 
                 <div className="relative min-w-[96px] flex-1 sm:flex-none">
                   <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -2701,7 +2449,7 @@ export function SelfApiPage() {
                     onChange={(e) => setInput(e.target.value)}
                     placeholder="搜模型/通道..."
                     aria-label="搜索模型或通道"
-                    className="w-full sm:w-36 rounded-md border border-slate-200/90 bg-white py-1 sm:py-0.5 pl-7 pr-2 text-[11.5px] focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                    className="w-full sm:w-36 rounded-md border border-slate-200/90 bg-white py-1 sm:py-0.5 pl-7 pr-2 text-[16px] sm:text-[11.5px] focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
                   />
                 </div>
 
@@ -2749,7 +2497,7 @@ export function SelfApiPage() {
                         onClick={() => setDensity("compact")}
                         className={`rounded px-2 py-0.5 font-medium ${
                           density === "compact"
-                            ? "bg-slate-900 text-white dark:bg-slate-200 dark:text-slate-900"
+                            ? "bg-slate-900 text-white dark:bg-blue-700 dark:text-white"
                             : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
                         }`}
                       >
@@ -2760,7 +2508,7 @@ export function SelfApiPage() {
                         onClick={() => setDensity("comfortable")}
                         className={`rounded px-2 py-0.5 font-medium ${
                           density === "comfortable"
-                            ? "bg-slate-900 text-white dark:bg-slate-200 dark:text-slate-900"
+                            ? "bg-slate-900 text-white dark:bg-blue-700 dark:text-white"
                             : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
                         }`}
                       >
@@ -2781,15 +2529,6 @@ export function SelfApiPage() {
               </div>
             )}
 
-            {/* Flowing 2px Blue Progress Bar */}
-            <div className="relative h-[2px] w-full overflow-hidden bg-transparent">
-              {(busy || quotes.isFetching) && (
-                <div
-                  className="h-full w-1/3 rounded-full bg-gradient-to-r from-blue-400 via-blue-600 to-indigo-500"
-                  style={{ animation: "rp-progress-slide 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite" }}
-                />
-              )}
-            </div>
 
             <div aria-busy={busy || quotes.isFetching}>
               {busy ? (
@@ -2798,14 +2537,7 @@ export function SelfApiPage() {
                 </div>
               ) : results.ordered.length === 0 ? (
                 quotes.isError && !quotes.data ? null : (
-                  <div className={`px-4 py-10 text-center text-xs ${muted}`}>
-                    {quotes.hasNextPage ? "已载入的路线中没有匹配项，可继续加载。" : "当前筛选条件下暂无路线。"}
-                    {filtered && (
-                      <button type="button" onClick={reset} className={`ml-2 ${textLink}`}>
-                        重置筛选
-                      </button>
-                    )}
-                  </div>
+                  <V3EmptyState title="暂无匹配路线" description={quotes.hasNextPage ? "可继续加载其他报价。" : "可尝试放宽筛选条件。"} action={filtered && <button className={textLink} onClick={reset}>重置筛选</button>} />
                 )
               ) : view === "cards" ? (
                 <ModelCards market={market} data={detail.data} models={Array.from(results.models.values())} unit={unit} open={setDrawer} />
@@ -2844,7 +2576,7 @@ export function SelfApiPage() {
       <section
         id="team-billing"
         ref={teamBillingRef}
-        className="scroll-mt-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/85 bg-white px-3.5 py-2 text-[11.5px] shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900"
+        className="scroll-mt-20 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-2 text-xs dark:border-slate-800"
       >
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
           <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
@@ -2872,7 +2604,7 @@ export function SelfApiPage() {
           </Link>
         </div>
       </section>
-
+      </V3WorkspaceFrame>
       {drawer === "supply" || drawer === "nodes" ? (
         <SupplyDrawer
           pool={supplyPool}

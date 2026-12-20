@@ -367,7 +367,7 @@ class BuildAndStage0IntegrationTests(unittest.TestCase):
                     f"const b = await (await onRequestGet(mk('plain0.example'))).text();\n"
                     f"console.log(JSON.stringify({{ a, b }}));\n"
                 )
-                r = subprocess.run([node, "--input-type=module", "-e", harness], capture_output=True, text=True)
+                r = subprocess.run([node, "--input-type=module", "-e", harness], capture_output=True, text=True, encoding="utf-8", errors="replace")
                 self.assertEqual(r.returncode, 0, msg=r.stderr)
                 out = json.loads(r.stdout)
                 self.assertNotIn('id="sec-peek"', out["a"])
@@ -449,7 +449,7 @@ class BuildAndStage0IntegrationTests(unittest.TestCase):
                     f"const b = await (await onRequestGet(mk('plain0.example'))).text();\n"
                     f"console.log(JSON.stringify({{ a, b }}));\n"
                 )
-                r = subprocess.run([node, "--input-type=module", "-e", harness], capture_output=True, text=True)
+                r = subprocess.run([node, "--input-type=module", "-e", harness], capture_output=True, text=True, encoding="utf-8", errors="replace")
                 self.assertEqual(r.returncode, 0, msg=r.stderr)
                 out = json.loads(r.stdout)
                 self.assertIn('id="sec-closed-catalog"', out["a"])
@@ -475,7 +475,7 @@ class FrontendLightboxTests(unittest.TestCase):
         if not node:
             self.skipTest("node not installed")
         for rel in ("assets/app.js", "functions/site/[[slug]].js"):
-            r = subprocess.run([node, "--check", str(ROOT / rel)], capture_output=True, text=True)
+            r = subprocess.run([node, "--check", str(ROOT / rel)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(r.returncode, 0, msg=f"{rel}: {r.stderr}")
 
 

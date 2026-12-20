@@ -47,6 +47,8 @@ import {
 } from "../lib/playground-api";
 import { appStore, useAppStore } from "../lib/store";
 import { ToolsSubNav } from "../components/ToolsSubNav";
+import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3SegmentedControl, V3SectionHeader, V3KpiStrip, V3EmptyState } from "../components/V3Primitives";
+import { LatencyBadge } from "../components/MarketDataVisuals";
 
 type PlaygroundTab = "platform" | "byok";
 
@@ -170,6 +172,13 @@ function PlaygroundTurnstile({
   const [verified, setVerified] = useState(false);
   const [loadErr, setLoadErr] = useState(false);
 
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
+  useEffect(() => {
+    const root = document.documentElement;
+    const observer = new MutationObserver(() => setDark(root.classList.contains("dark")));
+    observer.observe(root, {attributes:true, attributeFilter:["class"]});
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     let cancelled = false;
     setVerified(false);
@@ -180,11 +189,10 @@ function PlaygroundTurnstile({
       .then(() => {
         if (cancelled || !containerRef.current || !window.turnstile) return;
         containerRef.current.innerHTML = "";
-        const isDark = document.documentElement.classList.contains("dark");
         widgetIdRef.current = window.turnstile.render(containerRef.current, {
           sitekey,
           action: "playground",
-          theme: isDark ? "dark" : "light",
+          theme: dark ? "dark" : "light",
           size: "flexible",
           callback: (token: string) => {
             if (cancelled) return;
@@ -223,7 +231,7 @@ function PlaygroundTurnstile({
       }
       widgetIdRef.current = null;
     };
-  }, [sitekey]);
+  }, [sitekey, dark]);
 
   useEffect(() => {
     if (resetNonce === 0) return;
@@ -812,18 +820,8 @@ export function PlaygroundPage() {
   const liveReady = Boolean(config?.liveReady) && !allChannelsDepleted;
 
   return (
-    <div className="min-w-0 space-y-2 pb-10">
-      {/* Ultra-Compact Top Command Bar (100% aligned with MarketPage `/` ~48px density) */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 sm:gap-x-4 sm:gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 sm:gap-x-3 sm:gap-y-1">
-          <h1 className="whitespace-nowrap text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
-            多渠道实测沙盒
-          </h1>
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] leading-tight text-slate-500 tnum dark:text-slate-400">
-            <span className="font-semibold text-emerald-700 dark:text-emerald-400">BYOK 零存储就绪</span>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
-            <span>1–3 路并发测 TTFT / tok/s / 原始回显 / 单次费</span>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
+    <V3WorkspaceFrame className="min-w-0">
+      <V3PageHeader title="多渠道实测沙盒" leading={<ToolsSubNav />} meta={<>
             {configQ.isLoading ? (
               <span className="inline-flex items-center gap-1 text-slate-400">
                 <Loader2 className="h-3 w-3 animate-spin" /> 同步免费池…
@@ -848,11 +846,7 @@ export function PlaygroundPage() {
             >
               <RefreshCw className={`h-3 w-3 ${configQ.isFetching ? "animate-spin" : ""}`} />
             </button>
-          </div>
-        </div>
-
-        <div className="rp-no-scrollbar -mx-1 flex w-[calc(100%+0.5rem)] min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:w-auto sm:max-w-full sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
-          <ToolsSubNav className="shrink-0" />
+          </>} actions={<>
           <button
             type="button"
             onClick={() => appStore.openConfigGenerator({ model: selectedModel })}
@@ -867,8 +861,7 @@ export function PlaygroundPage() {
           >
             证据流 ↗
           </Link>
-        </div>
-      </div>
+          </>} />
 
       {/* Contextual honesty banner when arriving from a specific market/detail row */}
       {sourceContext && sourceContext.name && (
@@ -915,56 +908,10 @@ export function PlaygroundPage() {
       )}
 
       {/* Main Single-Layer Terminal Container (100% aligned with MarketPage) */}
-      <section className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        {/* Row A: Mode Segmented Control + Quick Model Pills + Progressive Disclosure Quota Rules */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 sm:px-3.5 sm:py-1.5 dark:border-slate-800">
-          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto">
-            <div className="grid w-full grid-cols-2 rounded-md bg-slate-100 p-0.5 text-[11.5px] sm:inline-flex sm:w-auto dark:bg-slate-800/90" role="tablist" aria-label="实测模式">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "byok"}
-                onClick={() => {
-                  userPickedTabRef.current = true;
-                  setActiveTab("byok");
-                  setRunError(null);
-                }}
-                className={`inline-flex min-h-[34px] items-center justify-center gap-1 whitespace-nowrap rounded px-2 py-0.5 font-semibold transition-all sm:min-h-0 sm:px-2.5 ${
-                  activeTab === "byok"
-                    ? "bg-white text-emerald-700 shadow-2xs dark:bg-slate-700 dark:text-emerald-300"
-                    : "text-slate-500 hover:text-slate-900 dark:text-slate-400"
-                }`}
-              >
-                <KeyRound className="h-3 w-3 shrink-0" />
-                <span>自带 Key 并行对比</span>
-                <span className="hidden rounded bg-emerald-50 px-1 text-[9.5px] font-medium text-emerald-700 sm:inline dark:bg-emerald-950/70 dark:text-emerald-300">
-                  零存储
-                </span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "platform"}
-                onClick={() => {
-                  userPickedTabRef.current = true;
-                  setActiveTab("platform");
-                  setRunError(null);
-                }}
-                className={`inline-flex min-h-[34px] items-center justify-center gap-1 whitespace-nowrap rounded px-2 py-0.5 font-semibold transition-all sm:min-h-0 sm:px-2.5 ${
-                  activeTab === "platform"
-                    ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
-                    : "text-slate-500 hover:text-slate-900 dark:text-slate-400"
-                }`}
-              >
-                <Zap className="h-3 w-3 shrink-0" />
-                <span>平台免费体验池</span>
-                {!liveReady && (
-                  <span className="hidden rounded bg-slate-200/80 px-1 text-[9.5px] font-normal text-slate-500 sm:inline dark:bg-slate-700 dark:text-slate-400">
-                    {allChannelsDepleted ? "已满" : "待绑定"}
-                  </span>
-                )}
-              </button>
-            </div>
+      <section>
+        <V3Toolbar>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <V3SegmentedControl<PlaygroundTab> ariaLabel="实测模式" options={[{value:"byok",label:"自带 Key"},{value:"platform",label:"平台体验"}]} value={activeTab} onChange={next => { userPickedTabRef.current = true; setActiveTab(next); setRunError(null); }} />
 
             <span className="hidden md:inline text-slate-200 dark:text-slate-700">|</span>
 
@@ -1027,7 +974,7 @@ export function PlaygroundPage() {
               {showQuotaRules ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
             </button>
           </div>
-        </div>
+        </V3Toolbar>
 
         {/* L1 Collapsible Rules Strip (Progressive Disclosure) */}
         {showQuotaRules && (
@@ -1035,7 +982,7 @@ export function PlaygroundPage() {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span className="inline-flex items-center gap-1">
                 <Lock className="h-3.5 w-3.5 text-emerald-600" />
-                BYOK 密钥仅本次内存转发，绝不写库/日志；内置 SSRF 防护，仅放行公网 HTTPS 中转站。
+                密钥仅用于本次转发，只允许连接公网 HTTPS 站点。
               </span>
               <span className="inline-flex items-center gap-1">
                 <Coins className="h-3.5 w-3.5 text-blue-600" />
@@ -1043,7 +990,7 @@ export function PlaygroundPage() {
               </span>
               <span className="inline-flex items-center gap-1">
                 <Clock className="h-3.5 w-3.5 text-slate-400" />
-                单次固定 max_tokens=256 · 18 秒超时保护
+                每次最多输出 256 个 token，超过 18 秒停止等待。
               </span>
             </div>
           </div>
@@ -1074,7 +1021,7 @@ export function PlaygroundPage() {
                   {byokStations.map((st, idx) => (
                     <div
                       key={st.uid}
-                      className="min-w-0 rounded-lg border border-slate-200/85 bg-slate-50/55 p-2.5 dark:border-slate-800 dark:bg-slate-950/45"
+                      className="min-w-0 border-b border-slate-100 py-2 dark:border-slate-800"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-initial">
@@ -1290,7 +1237,7 @@ export function PlaygroundPage() {
                     <span className="text-[10.5px] text-slate-400">同标准计时 · 公开可验</span>
                   </div>
                   {channels.length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-slate-200 px-3 py-3 text-[11.5px] text-slate-400 dark:border-slate-700">
+                    <div className="px-3 py-2 text-xs text-slate-600 dark:text-slate-300">
                       {configQ.isLoading ? "正在读取通道配额…" : "暂未绑定平台免费体验通道密钥。"}
                     </div>
                   ) : (
@@ -1408,49 +1355,10 @@ export function PlaygroundPage() {
           {/* RIGHT PANE (7 cols): Live Comparison Stage */}
           <div className="min-w-0 bg-slate-50/35 p-3 sm:p-3.5 lg:col-span-7 dark:bg-slate-950/30">
             {!runResult ? (
-              <div className="flex h-full flex-col justify-between gap-3">
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-800 dark:text-slate-100">
-                      <Activity className="h-4 w-4 text-blue-600" />
-                      实时实测结果对比台
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-                      <Gauge className="h-3.5 w-3.5" /> 全真实回执 · 无模拟造假
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 tnum">
-                    {[
-                      ["TTFT 首字延迟", "ms 级真实首块到达"],
-                      ["输出吞吐", "真实 tok/s 速率"],
-                      ["原始模型回显", "核对是否改名/降级"],
-                      ["单次实测费用", "按实际 usage 核算"],
-                    ].map(([title, sub]) => (
-                      <div
-                        key={title}
-                        className="rounded-lg border border-slate-200/80 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900"
-                      >
-                        <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">{title}</div>
-                        <div className="mt-1 text-[10.5px] text-slate-400">{sub}</div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="rounded-lg border border-dashed border-slate-200/90 bg-white/80 p-4 text-[12px] text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
-                    <div className="font-semibold text-slate-700 dark:text-slate-200">
-                      在左侧填入 1–3 家中转站的 Base URL 与 Key（或直接点你加密库里的站名一键带入），点击「一键并发实测」：
-                    </div>
-                    <ul className="mt-2 list-disc space-y-1 pl-4 text-[11.5px]">
-                      <li>同时向多站发出完全相同的题目，自动高亮<strong>最快首字 TTFT</strong> 与<strong>单次费用最低</strong>通道；</li>
-                      <li>直接展示上游返回的原始 <code className="font-mono">model</code> 字段，与请求名不符时自动标黄提醒；</li>
-                      <li>测完胜出通道可一键唤起<strong>客户端配置生成器</strong>（Claude Code / Codex / Cursor / Cherry Studio）。</li>
-                    </ul>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5 text-[11px] text-slate-500 dark:border-slate-800">
-                  <span>选好站点想统一管多站密码、Cookie 与 Key？</span>
+              <div>
+                <V3SectionHeader title="实测结果" />
+                <V3EmptyState title={running ? "正在等待结果…" : "尚无测试结果"} description="选择通道并发起测试后，可比较首字耗时、输出速度与费用。" />
+                <div className="flex flex-wrap justify-end gap-2 text-xs">
                   <div className="flex items-center gap-2">
                     <Link href="/verify" className="font-semibold text-blue-600 hover:underline dark:text-blue-400">
                       进入 Key 验真工作台 →
@@ -1537,32 +1445,12 @@ export function PlaygroundPage() {
                             </span>
                           </div>
 
-                          <div className="mt-2 grid grid-cols-2 gap-2 rounded-md bg-slate-50 p-2 text-center tnum sm:grid-cols-4 sm:gap-1.5 dark:bg-slate-950/60">
-                            <div className="min-w-0">
-                              <div className="text-[10px] text-slate-400">TTFT</div>
-                              <div className={`font-mono text-[12px] font-bold ${isFastest ? "text-emerald-600" : "text-slate-900 dark:text-white"}`}>
-                                {item.ttftMs != null ? `${Math.round(item.ttftMs)}ms` : "—"}
-                              </div>
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-[10px] text-slate-400">总耗时</div>
-                              <div className="font-mono text-[12px] font-bold text-slate-800 dark:text-slate-100">
-                                {Math.round(item.totalMs)}ms
-                              </div>
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-[10px] text-slate-400">吞吐</div>
-                              <div className="font-mono text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
-                                {item.tps != null ? `${item.tps.toFixed(1)}/s` : "—"}
-                              </div>
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-[10px] text-slate-400">费用</div>
-                              <div className={`truncate font-mono text-[11.5px] font-bold ${isCheapest ? "text-blue-600" : "text-slate-700 dark:text-slate-200"}`}>
-                                {formatRunCost(item.estCostCny)}
-                              </div>
-                            </div>
-                          </div>
+                          <V3KpiStrip items={[
+                            { label:"首字 / 速度", value:<LatencyBadge medianMs={null} ttftMs={item.ttftMs} tps={item.tps} />, hidden:!(item.ttftMs && item.ttftMs > 0) },
+                            { label:"输出速度", value:`${item.tps?.toFixed(1)} tok/s`, hidden:!!item.ttftMs || !item.tps },
+                            { label:"总耗时", value:`${Math.round(item.totalMs)} ms`, hidden:!item.totalMs },
+                            { label:"估算费用", value:formatRunCost(item.estCostCny), hidden:item.estCostCny == null }
+                          ]} />
 
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
                             <span className="min-w-0 text-slate-400">
@@ -1645,6 +1533,6 @@ export function PlaygroundPage() {
           </div>
         </div>
       </section>
-    </div>
+    </V3WorkspaceFrame>
   );
 }

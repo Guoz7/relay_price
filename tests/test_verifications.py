@@ -185,7 +185,7 @@ class VerificationLedgerTests(unittest.TestCase):
                     f"const res = await onRequestGet(ctx);\n"
                     f"console.log(await res.text());\n"
                 )
-                r = subprocess.run(["node", "--input-type=module", "-e", harness], capture_output=True, text=True)
+                r = subprocess.run(["node", "--input-type=module", "-e", harness], capture_output=True, text=True, encoding="utf-8", errors="replace")
                 self.assertEqual(r.returncode, 0, msg=r.stderr)
                 self.assertIn("最新已存验证证明", r.stdout)
                 self.assertIn("RouterHubs 监测", r.stdout)

@@ -479,10 +479,28 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
         if st.get("oidc_enabled") or raw_st.get("oidc_enabled"):
             oauth_list.append("OIDC")
 
+        stripe_veto = (
+            st_deep.get("enable_stripe_topup") is False
+            or st.get("enable_stripe_topup") is False
+            or st.get("stripe_enabled") is False
+            or raw_st.get("enable_stripe_topup") is False
+            or raw_st.get("stripe_enabled") is False
+        )
+        stripe_ok = (not stripe_veto) and (
+            st_deep.get("enable_stripe_topup") is True
+            or st.get("enable_stripe_topup") is True
+            or st.get("stripe_enabled") is True
+            or raw_st.get("enable_stripe_topup") is True
+            or raw_st.get("stripe_enabled") is True
+        )
         pay_set: list[str] = []
         for pm in list(st.get("payment_methods") or raw_st.get("payment_methods") or []) + list(biz.get("pay_methods") or []):
             pm_s = str(pm or "").strip()
-            if pm_s and pm_s not in pay_set:
+            if not pm_s or pm_s.startswith(("{", "[")):
+                continue
+            if pm_s.lower() == "stripe" and not stripe_ok:
+                continue
+            if pm_s not in pay_set:
                 pay_set.append(pm_s)
 
         # Modality breakdown across this station's unique models
@@ -702,6 +720,12 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
         c_infra = infra_map.get(dom) if isinstance(infra_map.get(dom), dict) else {}
         c_protos = c_infra.get("protocols") if isinstance(c_infra.get("protocols"), dict) else {}
         c_sp = status_pages_map.get(dom) if isinstance(status_pages_map.get(dom), dict) else None
+        c_stripe_ok = c_deep.get("enable_stripe_topup") is True
+        c_pay_methods = [
+            pm_s for pm in (c_biz.get("pay_methods") or [])
+            for pm_s in (str(pm or "").strip(),)
+            if pm_s and not pm_s.startswith(("{", "[")) and (pm_s.lower() != "stripe" or c_stripe_ok)
+        ][:6]
         gw_profile = {
             "engine": {"system": sys_n, "version": None, "startTime": None},
             "onboarding": {
@@ -712,7 +736,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
             },
             "billing": {
                 "payOnline": bool(c_deep.get("purchase_subscription_enabled")) if c_deep.get("purchase_subscription_enabled") is not None else None,
-                "payMethods": list(c_biz.get("pay_methods") or [])[:6],
+                "payMethods": c_pay_methods,
                 "shopUrls": [str(u)[:160] for u in (c_contact.get("shop_urls") or [])[:2]],
             },
             "capabilities": {

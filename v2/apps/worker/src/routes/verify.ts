@@ -41,6 +41,21 @@ export function normalizeVerifyBody(raw: unknown): Record<string, unknown> | nul
   };
 }
 
+function isBlockedVerifyHost(url: URL): boolean {
+  // URL.hostname canonicalizes IPv4 shorthand, integer and octal forms before the range check.
+  const host = url.hostname.toLowerCase().replace(/\.+$/, "").replace(/^\[|\]$/g, "");
+  if (!host || isPrivateHost(host)) return true;
+  // Includes unspecified, loopback, IPv4-compatible/mapped, ULA and link-local IPv6.
+  return host.startsWith("::") || /^(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):/.test(host);
+}
+
+function normalizeVerifyBaseUrl(url: URL): string {
+  const path = url.pathname.replace(/\/+$/, "")
+    .replace(/\/(?:chat\/completions|messages|responses|models)$/i, "")
+    .replace(/\/v1$/i, "");
+  return `${url.origin}${path}`.replace(/\/+$/, "");
+}
+
 /**
  * Signs and dispatches an async radar-verified webhook to agentied-free
  * when a live key probe succeeds on an allowlisted welfare origin.
@@ -173,11 +188,11 @@ export async function handleVerifyPost(c: Context<{ Bindings: Env }>) {
   if (u.protocol !== "https:" && u.protocol !== "http:") {
     return c.json({ ok: false, error: "仅支持 HTTP/HTTPS 地址" }, 400);
   }
-  if (isPrivateHost(u.hostname)) {
+  if (isBlockedVerifyHost(u)) {
     return c.json({ ok: false, error: "安全策略拦截：禁止探测内网或本机地址" }, 403);
   }
 
-  const cleanBase = baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
+  const cleanBase = normalizeVerifyBaseUrl(u);
   const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 18000);
@@ -212,6 +227,7 @@ export async function handleVerifyPost(c: Context<{ Bindings: Env }>) {
 
     const res = await fetch(endpoint, {
       method: "POST",
+      redirect: "manual",
       headers,
       body: JSON.stringify(payload),
       signal: controller.signal,
@@ -1333,11 +1349,11 @@ export async function handleDeepVerifyPost(c: Context<{ Bindings: Env }>) {
   if (u.protocol !== "https:" && u.protocol !== "http:") {
     return c.json({ ok: false, error: "仅支持 HTTP/HTTPS 地址" }, 400);
   }
-  if (isPrivateHost(u.hostname)) {
+  if (isBlockedVerifyHost(u)) {
     return c.json({ ok: false, error: "安全策略拦截：禁止探测内网或本机地址" }, 403);
   }
 
-  const cleanBase = baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
+  const cleanBase = normalizeVerifyBaseUrl(u);
   const requestedSet = new Set<DeepVerifyCheckId>(parsed.data.checks ?? DEEP_CHECK_ORDER);
   const selectedChecks = DEEP_CHECK_ORDER.filter((id) => requestedSet.has(id));
 

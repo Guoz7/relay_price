@@ -504,6 +504,7 @@ describe("Track 1 — Neutral Curation Engine (`evaluateRowCuration` & `/api/v1/
     // idle_24h when modelVerif.uptime24h === 0 -> tier3_caution
     const idle = evaluateRowCuration({
       ...base,
+      nowMs: Date.parse("2026-12-10T05:00:00Z"),
       verifications: [
         {
           modelSlug: "gpt-6-astra",

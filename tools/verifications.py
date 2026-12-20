@@ -68,6 +68,19 @@ SOURCE_LABELS: dict[str, str] = {
 }
 
 
+_VALID_TLD_RE = re.compile(r"^(?:[a-z]{2,24}|xn--[a-z0-9-]{2,59})$")
+_VALID_HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def _is_valid_host(dom: str) -> bool:
+    if not dom or "." not in dom or any(c in dom for c in (" ", "?", "#", "/", "\\")):
+        return False
+    parts = dom.split(".")
+    if len(parts) < 2 or not _VALID_TLD_RE.match(parts[-1]):
+        return False
+    return all(bool(_VALID_HOST_LABEL_RE.match(p)) for p in parts)
+
+
 def norm_domain(raw: str) -> str:
     return R.norm_domain(raw or "")
 
@@ -207,7 +220,9 @@ def reduce_ledger(events: list[dict[str, Any]]) -> dict[str, Any]:
     by_dom: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for ev in events:
         d = norm_domain(str(ev.get("domain") or ""))
-        if d:
+        if d and _is_valid_host(d):
+            if ev.get("source_name") == "aisuce" and str(ev.get("model") or "").strip() == "查看":
+                continue
             by_dom[d].append(ev)
 
     stations_out: dict[str, dict[str, Any]] = {}
@@ -379,8 +394,100 @@ def load_latest(data_dir: Path | None = None) -> dict[str, dict[str, Any]]:
 
 
 # ---------------------------------------------------------------- external parsers (read-only)
+def _parse_hvoyai_channel_stats(doc: dict[str, Any], model_id: str, tab: str, probe_mode: str, updated_at: str) -> list[dict[str, Any]]:
+    """Parse modern HvoyAI embedded JSON `channelStats.models` payload (2026-12+ layout)."""
+    models_map = (doc.get("channelStats") or {}).get("models")
+    if not isinstance(models_map, dict) or not models_map:
+        return []
+    rows = models_map.get(model_id)
+    if not isinstance(rows, list):
+        # Fallback: single-model tab page may key by canonical/lower variant
+        low_target = model_id.strip().lower()
+        for k, v in models_map.items():
+            if isinstance(v, list) and (str(k).strip().lower() == low_target or len(models_map) == 1):
+                rows = v
+                if not model_id:
+                    model_id = str(k)
+                break
+    if not isinstance(rows, list):
+        return []
+    out: list[dict[str, Any]] = []
+    seen_key: set[tuple[str, str]] = set()
+    proof_url = f"https://www.hvoyai.com/leaderboard/{tab}/"
+    doc_ts = str(doc.get("updatedAt") or updated_at or R.now_iso())
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        dom = norm_domain(str(row.get("siteDomain") or row.get("siteUrl") or ""))
+        if not _is_valid_host(dom):
+            continue
+        grp = str(row.get("channel") or row.get("displayName") or "").strip()
+        key = (dom, grp)
+        if key in seen_key:
+            continue
+        seen_key.add(key)
+        row_mode = str(row.get("probeMode") or probe_mode or "liveness").strip().lower()
+        pass_raw = _fin_num(row.get("passRate"))
+        online_raw = _fin_num(row.get("onlineRate"))
+        # In full probe mode prefer passRate when available; otherwise onlineRate
+        primary_pct = pass_raw if (row_mode == "full" and pass_raw is not None) else (online_raw if online_raw is not None else pass_raw)
+        samples_raw = _fin_num(row.get("sampleCount"))
+        samples = int(round(samples_raw)) if samples_raw is not None else 0
+        if primary_pct is None or samples < 1:
+            continue
+        rate = max(0.0, min(1.0, primary_pct / 100.0))
+        lat_s = _fin_num(row.get("avgLatencyS"))
+        lat_ms = int(round(lat_s * 1000)) if lat_s is not None and lat_s >= 0 else None
+        rank_raw = _fin_num(row.get("rankAppliedRank"))
+        rank = int(round(rank_raw)) if rank_raw is not None else None
+        row_ts = str(row.get("lastProbedAt") or row.get("dataUpdatedAt") or doc_ts)
+        row_model = str(row.get("modelKey") or model_id or "").strip()
+        if rate >= 0.90:
+            verdict = "authentic" if row_mode == "full" else "verified_live"
+        elif rate >= 0.70:
+            verdict = "suspect"
+        else:
+            verdict = "downgraded"
+        mode_lbl = "满血实测" if row_mode == "full" else "可用性实测"
+        lat_txt = f"，延迟 {lat_ms / 1000:.1f}s" if lat_ms is not None else ""
+        grp_txt = f" / {grp}" if grp else ""
+        summary = f"HvoyAI {mode_lbl}（{row_model}{grp_txt}）：通过/在线率 {rate:.0%}（{samples} 次样本{lat_txt}）"
+        metrics: dict[str, Any] = {
+            "pass_rate": round(rate, 4),
+            "samples": samples,
+            "latency_ms": lat_ms,
+            "rank": rank,
+        }
+        if online_raw is not None:
+            metrics["uptime_24h"] = round(max(0.0, min(100.0, online_raw)), 2)
+        out.append(make_event(
+            domain=dom,
+            model=row_model,
+            group=grp,
+            verdict=verdict,
+            source_type="external_attestation",
+            source_name="hvoyai",
+            verified_at=row_ts,
+            tier=f"external_{row_mode or 'liveness'}",
+            summary=summary,
+            metrics=metrics,
+            proof_url=proof_url,
+        ))
+    return out
+
+
 def parse_hvoyai_tab_html(page_html: str, model_id: str, tab: str, probe_mode: str, updated_at: str) -> list[dict[str, Any]]:
-    """Parse one HvoyAI leaderboard tab HTML table into structured external_attestation events."""
+    """Parse one HvoyAI leaderboard tab (embedded channelStats JSON first, legacy HTML table fallback)."""
+    for s in re.findall(r"<script[^>]*>(.*?)</script>", page_html, re.S):
+        if "channelStats" in s and s.lstrip().startswith("{"):
+            try:
+                doc = json.loads(s)
+            except ValueError:
+                continue
+            if isinstance(doc, dict):
+                parsed = _parse_hvoyai_channel_stats(doc, model_id, tab, probe_mode, updated_at)
+                if parsed:
+                    return parsed
     m_tb = re.search(r"<tbody>(.*?)</tbody>", page_html, re.S | re.I)
     if not m_tb:
         return []
@@ -393,7 +500,7 @@ def parse_hvoyai_tab_html(page_html: str, model_id: str, tab: str, probe_mode: s
             continue
         m_span = re.search(r"<span[^>]*>(.*?)</span>", tds[1], re.S | re.I)
         dom = norm_domain(re.sub(r"<[^>]+>", "", m_span.group(1)) if m_span else "")
-        if not dom or "." not in dom or dom in seen_dom:
+        if not _is_valid_host(dom) or dom in seen_dom:
             continue
         seen_dom.add(dom)
         rank_m = re.search(r"\d+", re.sub(r"<[^>]+>", "", tds[0]))
@@ -925,12 +1032,17 @@ def parse_aisuce_html(page_html: str, fallback_ts: str = "") -> list[dict[str, A
         if not m_host:
             continue
         dom = norm_domain(m_host.group(1))
-        if not dom or "." not in dom or dom in seen:
+        if not _is_valid_host(dom) or dom in seen:
             continue
         seen.add(dom)
         tds = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", x))).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S | re.I)]
         if len(tds) < 8:
             continue
+        best_model = tds[8] if len(tds) > 8 else ""
+        if best_model in ("查看", "详情", ""):
+            # Aisuce redesigned rows where td[8] is an action button ("查看") have shifted columns / model slugs in host
+            if best_model in ("查看", "详情"):
+                continue
         sc_m = re.search(r"(\d+(?:\.\d+)?)", tds[2])
         sc_v = float(sc_m.group(1)) if sc_m else None
         has_risk = "有风险" in tds[2] or "异常" in tds[2]
@@ -938,7 +1050,6 @@ def parse_aisuce_html(page_html: str, fallback_ts: str = "") -> list[dict[str, A
         ttft_m = re.search(r"(\d+(?:\.\d+)?)\s*秒", tds[7])
         lat_ms = int(round(float(lat_m.group(1)) * 1000)) if lat_m else None
         ttft_ms = int(round(float(ttft_m.group(1)) * 1000)) if ttft_m else None
-        best_model = tds[8] if len(tds) > 8 else ""
         if sc_v is None:
             continue
         if sc_v < 50.0:

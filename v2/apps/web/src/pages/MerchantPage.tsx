@@ -1,17 +1,16 @@
+import { V3WorkspaceFrame, V3PageHeader, V3KpiStrip, V3Toolbar, V3SegmentedControl, V3SectionHeader, V3EmptyState } from "../components/V3Primitives";
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   AlertCircle,
   AlertTriangle,
-  Building2,
   Check,
   CheckCircle2,
   Copy,
   KeyRound,
   Loader2,
   Megaphone,
-  ShieldAlert,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -266,46 +265,14 @@ export function MerchantPage() {
   const suspendedList = registry?.suspended ?? [];
 
   return (
-    <div className="min-w-0 space-y-3 pb-10">
-      {/* Hero */}
-      <section className="rounded-xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-blue-600 dark:text-blue-400">
-            <Building2 className="h-4 w-4" />
-            <span>域名所有权实时机检 · 认领绝不干涉评分排序</span>
-          </div>
-          <Link href="/submit" className="text-xs font-semibold text-slate-500 hover:text-blue-600 dark:text-slate-400">
-            ← 返回提交收录 / 纠错
-          </Link>
-        </div>
-        <h1 className="mt-1.5 text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
-          商家入驻认领与活动管理中心
-        </h1>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-          中转站站长可通过 <code className="font-mono">.well-known</code> 文件、DNS TXT 或公开公告栏实时机检域名所有权，认领档案并发布合规优惠/维护通知。
-        </p>
-
-        <div className="mt-4 grid grid-cols-3 gap-2.5 text-center text-xs">
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/60">
-            <div className="text-lg font-bold text-emerald-600 tnum dark:text-emerald-400">
-              {registry?.verified_count ?? 0}
-            </div>
-            <div className="text-slate-500 dark:text-slate-400">已认领站长</div>
-          </div>
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/60">
-            <div className="text-lg font-bold text-blue-600 tnum dark:text-blue-400">
-              {(registry?.notice_count ?? 0) + (registry?.pending_notice_count ?? 0)}
-            </div>
-            <div className="text-slate-500 dark:text-slate-400">活动 / 待审公告</div>
-          </div>
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/60">
-            <div className="text-lg font-bold text-rose-600 tnum dark:text-rose-400">
-              {registry?.suspended_count ?? 27}
-            </div>
-            <div className="text-slate-500 dark:text-slate-400">风控熔断冻结</div>
-          </div>
-        </div>
-      </section>
+    <V3WorkspaceFrame className="min-w-0 tnum">
+      <V3PageHeader title="商家认领与公告" subtitle="验证域名所有权后即可管理站点公告。认领不影响评分。" actions={<Link className="text-xs text-blue-600" href="/submit">提交收录 / 纠错</Link>} />
+      <V3KpiStrip items={[
+        { label: "已认领站点", value: registry?.verified_count ?? "—" },
+        { label: "活动公告", value: registry?.notice_count ?? "—" },
+        { label: "待审公告", value: registry?.pending_notice_count ?? "—" },
+        { label: "停权站点", value: registry?.suspended_count ?? "—" },
+      ]} />
 
       {/* 4 Neutrality Red-Lines */}
       <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -313,11 +280,11 @@ export function MerchantPage() {
           ["所有权机检", "仅接受 HTTPS / DNS 实时验签，杜绝冒名认领"],
           ["严守不改分", "七维评分、Stage 1 B 级封顶与自然排序完全独立"],
           ["同域链接锁", "每站最多 2 条生效、≤30 天、外链锁定同域 HTTPS"],
-          ["造假即熔断", "触发 fake / suspect 红牌立即停权并全站公示"],
+          ["造假即熔断", "触发 造假或疑似掉包 红牌立即停权并全站公示"],
         ].map(([title, desc]) => (
           <div
             key={title}
-            className="rounded-xl border border-slate-200/80 bg-white px-3.5 py-3 text-xs dark:border-slate-800 dark:bg-slate-900"
+            className="px-3.5 py-3 text-xs min-w-0 border-b border-slate-100 dark:border-slate-800"
           >
             <div className="font-bold text-slate-900 dark:text-white">{title}</div>
             <div className="mt-0.5 text-[11.5px] leading-relaxed text-slate-500 dark:text-slate-400">{desc}</div>
@@ -326,32 +293,11 @@ export function MerchantPage() {
       </div>
 
       {/* Main Tab Card */}
-      <section className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50/80 p-1.5 text-xs font-bold dark:border-slate-800 dark:bg-slate-950/60">
-          {(
-            [
-              ["claim", "① 域名所有权认领", ShieldCheck],
-              ["notice", "② 发布活动 / 维护公告", Megaphone],
-              ["registry", `③ 认领与熔断公示 (${verifiedList.length + suspendedList.length})`, ShieldAlert],
-            ] as const
-          ).map(([id, label, Icon]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 transition-colors ${
-                tab === id
-                  ? "bg-white text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
-                  : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{label}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="p-6">
+      <section>
+        <V3Toolbar><V3SegmentedControl<typeof tab> ariaLabel="商家操作" value={tab} onChange={setTab} options={[
+          { value: "claim", label: "域名认领" }, { value: "notice", label: "发布公告" }, { value: "registry", label: "站点公示" },
+        ]} /></V3Toolbar>
+        <div className="min-w-0 px-3 py-4 sm:px-4">
           {tab === "claim" && (
             <form onSubmit={handleVerifyClaim} className="space-y-4">
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -412,7 +358,7 @@ export function MerchantPage() {
               </div>
 
               {challengeInfo && (
-                <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-xs dark:border-blue-900/60 dark:bg-blue-950/35">
+                <div className="p-3.5 text-xs min-w-0 border-b border-slate-100 dark:border-slate-800">
                   <div className="font-bold text-blue-900 dark:text-blue-200">请按下面说明放置验证标记（30 分钟有效）：</div>
                   <p className="mt-1 text-slate-700 dark:text-slate-300">{challengeInfo.instructions}</p>
                   <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-slate-950 px-3 py-2 font-mono text-[11px] text-emerald-300">
@@ -479,7 +425,7 @@ export function MerchantPage() {
                 </label>
               </div>
 
-              <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+              <div className="space-y-2 p-3.5 text-xs min-w-0 border-b border-slate-100 dark:border-slate-800">
                 <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
                   <input type="checkbox" checked={openPricing} onChange={(e) => setOpenPricing(e.target.checked)} />
                   已/将开放只读公开价格接口（申请 Stage 1 比价）
@@ -530,7 +476,7 @@ export function MerchantPage() {
               </div>
 
               {claimResult && (
-                <div className="space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                <div className="space-y-2.5 p-4 text-xs min-w-0 border-b border-slate-100 dark:border-slate-800">
                   <div className="flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-300">
                     <CheckCircle2 className="h-4 w-4 shrink-0" />
                     <span>{claimResult.domain} 域名所有权核验通过！</span>
@@ -683,7 +629,7 @@ export function MerchantPage() {
               </button>
 
               {noticeResult && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                <div className="p-4 text-xs min-w-0 border-b border-slate-100 dark:border-slate-800">
                   <div className="flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-300">
                     <CheckCircle2 className="h-4 w-4 shrink-0" />
                     <span>活动已通过机检并进入待审队列（编号：{noticeResult.id}）</span>
@@ -696,16 +642,12 @@ export function MerchantPage() {
           {tab === "registry" && (
             <div className="space-y-5">
               <div>
-                <h3 className="text-xs font-bold text-slate-900 dark:text-white">
-                  已通过域名所有权核验的认领站点（{verifiedList.length} 家）
-                </h3>
+                <V3SectionHeader title="已核验站点" count={verifiedList.length} />
                 {verifiedList.length === 0 ? (
-                  <p className="mt-2 rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                    暂无已认领站长；完成「① 域名所有权认领」实时机检后将自动公示在此列表中。
-                  </p>
+                  <V3EmptyState title={registry ? "暂无已认领站点" : "认领记录暂不可用"} />
                 ) : (
-                  <div className="mt-2 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-                    <table className="w-full text-left text-xs">
+                  <div className="mt-2 overflow-x-auto min-w-0 border-b border-slate-100 dark:border-slate-800">
+                    <table className="w-full min-w-[540px] text-left text-xs">
                       <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
                         <tr>
                           <th className="px-3 py-2 font-semibold">站点</th>
@@ -737,10 +679,10 @@ export function MerchantPage() {
                 )}
               </div>
 
-              <div className="rounded-xl border border-rose-200/80 bg-rose-50/50 p-4 dark:border-rose-900/50 dark:bg-rose-950/25">
+              <div className="p-4 min-w-0 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-center gap-2 text-xs font-bold text-rose-800 dark:text-rose-300">
                   <AlertTriangle className="h-4 w-4 shrink-0" />
-                  <span>风控熔断 / 停权公示（{suspendedList.length} 家）</span>
+                  <span>风控熔断 / 停权公示（{registry?.suspended.length ?? "—"} 家）</span>
                 </div>
                 <p className="mt-1 text-[11.5px] text-rose-700/80 dark:text-rose-300/80">
                   以下站点曾因实测掉包/造假或风控异常被禁止自助认领及发布活动：
@@ -760,6 +702,6 @@ export function MerchantPage() {
           )}
         </div>
       </section>
-    </div>
+    </V3WorkspaceFrame>
   );
 }

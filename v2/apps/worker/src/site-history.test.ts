@@ -758,12 +758,12 @@ describe("Site history API & Free/Pro entitlement gating", () => {
     expect(proCodeJson.entitlement.hiddenVerifications).toBe(0);
   });
 
-  it("6) gracefully falls back to snapshot hbStrip + core.verifications on D1 quota errors with identical Anon/Free/Pro windows", async () => {
+  it("6) preserves snapshot verifications without synthesizing daily health on D1 quota errors for Anon/Free/Pro", async () => {
     const { env, freeToken, adminToken } = await buildEnv(makeQuotaExceededDb());
     const cookie = await mintSessionCookie(env);
     const url = "https://agentied.work/api/v1/sites/healthy-relay.example/history";
 
-    // Unauthenticated browser on D1 quota fallback -> full 30 health days + all 4 snapshot verifications
+    // Unauthenticated browser on D1 quota fallback -> no fabricated daily health + all 4 snapshot verifications
     const anonSnapRes = await app.fetch(
       new Request(url, {
         headers: {
@@ -792,12 +792,7 @@ describe("Site history API & Free/Pro entitlement gating", () => {
       };
     };
     expect(anonSnapJson.ok).toBe(true);
-    expect(anonSnapJson.healthSeries).toHaveLength(30);
-    expect(anonSnapJson.healthSeries[29]).toMatchObject({
-      day: "2026-12-09",
-      uptimePct: 100,
-      p50Ms: 420,
-    });
+    expect(anonSnapJson.healthSeries).toEqual([]);
     expect(anonSnapJson.verifications).toHaveLength(4);
     expect(anonSnapJson.verifications[0]!.verifiedAt).toBe("2026-12-09T08:00:00Z");
     expect(anonSnapJson.entitlement).toMatchObject({
@@ -811,7 +806,7 @@ describe("Site history API & Free/Pro entitlement gating", () => {
       hiddenPricePoints: 0,
     });
 
-    // Logged-in Free user on D1 quota fallback -> same full window
+    // Logged-in Free user on D1 quota fallback -> same honest empty health series
     const freeSnapRes = await app.fetch(
       new Request(url, {
         headers: {
@@ -828,12 +823,7 @@ describe("Site history API & Free/Pro entitlement gating", () => {
 
     const freeSnapJson = (await freeSnapRes.json()) as typeof anonSnapJson;
     expect(freeSnapJson.ok).toBe(true);
-    expect(freeSnapJson.healthSeries).toHaveLength(30);
-    expect(freeSnapJson.healthSeries[29]).toMatchObject({
-      day: "2026-12-09",
-      uptimePct: 100,
-      p50Ms: 420,
-    });
+    expect(freeSnapJson.healthSeries).toEqual([]);
     expect(freeSnapJson.verifications).toHaveLength(4);
     expect(freeSnapJson.verifications[0]!.verifiedAt).toBe("2026-12-09T08:00:00Z");
     expect(freeSnapJson.entitlement).toMatchObject({
@@ -847,7 +837,7 @@ describe("Site history API & Free/Pro entitlement gating", () => {
       hiddenPricePoints: 0,
     });
 
-    // Pro user on D1 quota fallback -> full 30-day hbStrip healthSeries + all 4 snapshot verifications
+    // Pro user on D1 quota fallback -> no synthesized hbStrip series + all 4 snapshot verifications
     const proSnapRes = await app.fetch(
       new Request(url, {
         headers: {
@@ -864,11 +854,7 @@ describe("Site history API & Free/Pro entitlement gating", () => {
 
     const proSnapJson = (await proSnapRes.json()) as typeof freeSnapJson;
     expect(proSnapJson.ok).toBe(true);
-    expect(proSnapJson.healthSeries).toHaveLength(30);
-    // Tail of healthyHb is `...sxo` -> index 27='s' (95%, p90Ms 780), index 28='x' (0%, null), index 29='o' (100%, 420ms)
-    expect(proSnapJson.healthSeries[27]).toMatchObject({ uptimePct: 95, p50Ms: 780 });
-    expect(proSnapJson.healthSeries[28]).toMatchObject({ uptimePct: 0, p50Ms: null });
-    expect(proSnapJson.healthSeries[29]).toMatchObject({ day: "2026-12-09", uptimePct: 100, p50Ms: 420 });
+    expect(proSnapJson.healthSeries).toEqual([]);
     expect(proSnapJson.verifications).toHaveLength(4);
     expect(proSnapJson.verifications[0]!.verifiedAt).toBe("2026-12-09T08:00:00Z");
     expect(proSnapJson.verifications[3]!.verifiedAt).toBe("2026-12-06T08:00:00Z");

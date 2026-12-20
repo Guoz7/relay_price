@@ -42,7 +42,7 @@ interface Props {
   rateExpired?: boolean;
   /** L-D / conflicting rate: render the original-site price and an honest CNY interval instead of a guessed number. */
   rateGuarded?: boolean;
-  /** Short reason shown under the original price when no interval is available. */
+  /** Short explanation in the guarded price tooltip. */
   guardReason?: string;
   /** Model-level truth (official discount fold, raw USD price, CNY interval). */
   truth?: Pick<RowTruth, "officialDiscountFold" | "rawUsdIn" | "rawUsdOut" | "cnyInRange" | "cnyOutRange" | "rateExpired">;
@@ -206,6 +206,7 @@ export function PriceDisplay({
       );
     }
     tip = [
+      guardReason ? `待核原因：${guardReason}` : "",
       "充值汇率未核实，页面不给出单一人民币价，避免误导",
       isFiniteNum(rawIn) ? `原站标价：输入 ${fmtUsd(rawIn)}/M${isFiniteNum(rawOut) ? ` · 输出 ${fmtUsd(rawOut)}/M` : ""}` : "",
       inRange ? `折合人民币区间：输入 ${inRange}${outRange ? ` · 输出 ${outRange}` : ""}` : "",

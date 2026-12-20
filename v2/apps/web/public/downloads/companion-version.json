@@ -1,5 +1,5 @@
 {
-  "version": "1.6.0",
+  "version": "1.6.2",
   "downloadUrl": "https://agentied.work/downloads/relayprice-companion-ext.zip",
   "changelog": "新增全站统一端到端加密（E2EE）云端密码本支持：打开站点自动解密注入云端已存 Session Cookie 免登与账号密码/Key，并支持一键把当前登录态加密回写云端跨设备同步",
   "updatedAt": "2026-12-16"

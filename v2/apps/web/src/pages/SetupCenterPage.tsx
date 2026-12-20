@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearch } from "wouter";
 import {
   AlertTriangle,
@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { useAppStore } from "../lib/store";
 import { ToolsSubNav } from "../components/ToolsSubNav";
+import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3SegmentedControl, V3SectionHeader } from "../components/V3Primitives";
 import { buildAllClientConfigs } from "../lib/clientConfigTemplates";
 import { buildSelfOpUrl } from "../lib/utm";
 
@@ -113,7 +114,7 @@ const CURSOR_CHECKLIST_ITEMS = [
 const PITFALL_CHECKLIST = [
   {
     num: "①",
-    title: "检查 rawModelName 前后缀（防 404 / 找不到模型）",
+    title: "检查模型调用名的前后缀",
     tag: "别名失配高发",
     tone: "amber",
     desc: "很多中转站并不会用标准短名，而是保留上游前缀或通道后缀（例如 deepseek-ai/DeepSeek-V3.2、Pro/deepseek-ai/DeepSeek-V3.2）。从比价页点入本页时会自动带入原始名；手动填写时请直接复制对方模型广场的精确字符（区分大小写）。",
@@ -304,7 +305,7 @@ function CodeSnippetCard({
           {isCopied ? "已复制" : "一键复制"}
         </button>
       </div>
-      <pre className={`max-w-full overflow-x-auto p-3 font-mono text-[11.5px] leading-relaxed sm:p-3.5 sm:text-[12px] ${codeColor}`}>
+      <pre className={`max-w-full overflow-x-auto whitespace-pre-wrap break-all p-3 font-mono text-xs ${codeColor}`}>
         {code}
       </pre>
     </div>
@@ -419,10 +420,26 @@ export function SetupCenterPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showPitfalls, setShowPitfalls] = useState(false);
   const [prefillBanner, setPrefillBanner] = useState<string | null>(null);
+  const hadUrlPrefill = useRef(false);
+
+  const handleReset = () => {
+    setMode("custom");
+    setCustomBaseUrl("");
+    setStationName("");
+    setCanonicalModel("");
+    setRawModelName("deepseek-v3.2");
+    setGroupName("");
+    setApiKey("");
+    setShowKey(false);
+    setProtocolRaw("");
+    setClineProvider("openai");
+    setPrefillBanner(null);
+    setCopiedId(null);
+  };
 
   // Sync URL query params (`mode`, `baseUrl`, `name`, `model`, `rawModel`, `group`, `client`, `protocol`)
   useLayoutEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
+    const sp = new URLSearchParams(queryRevision);
 
     const qMode = sp.get("mode")?.trim().toLowerCase() || "";
     const qBaseUrl = sp.get("baseUrl")?.trim() || "";
@@ -433,11 +450,12 @@ export function SetupCenterPage() {
     const qClient = sp.get("client")?.trim() || "";
     const qProtocol = sp.get("protocol")?.trim() || "";
 
-    const hasAnyParam = Boolean(qMode || qBaseUrl || qName || qModel || qRawModel || qGroup || qClient || qProtocol);
+    // Never import credentials from a share URL. A previous vault match must not survive navigation.
+    const hasAnyParam = Boolean(qMode || qBaseUrl || qName || qModel || qRawModel || qGroup || qClient || qProtocol || sp.has("apiKey"));
+    if (!hasAnyParam && !hadUrlPrefill.current) return;
+    hadUrlPrefill.current = hasAnyParam;
+    handleReset();
     if (!hasAnyParam) return;
-
-    setApiKey("");
-    setPrefillBanner(null);
 
     let isAgentiedUrl = false;
     try {
@@ -654,19 +672,6 @@ export function SetupCenterPage() {
     triggerCopy("share_link", shareUrl);
   };
 
-  const handleReset = () => {
-    setMode("custom");
-    setCustomBaseUrl("");
-    setStationName("");
-    setCanonicalModel("");
-    setRawModelName("deepseek-v3.2");
-    setGroupName("");
-    setApiKey("");
-    setProtocolRaw("");
-    setPrefillBanner(null);
-    setCopiedId(null);
-  };
-
   const snippets = useMemo(() => {
     const { origin, v1Url } = urlInfo;
     const key = displayKey;
@@ -787,26 +792,8 @@ export function SetupCenterPage() {
   );
 
   return (
-    <div className="min-w-0 space-y-2 pb-10">
-      {/* Ultra-Compact Top Command Bar (100% aligned with MarketPage `/` ~48px density) */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 sm:gap-x-4 sm:gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 sm:gap-x-3 sm:gap-y-1">
-          <h1 className="whitespace-nowrap text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
-            10 秒客户端配置中心
-          </h1>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] leading-tight text-slate-500 tnum dark:text-slate-400">
-            <span className="font-semibold text-emerald-700 dark:text-emerald-400">零知识本机拼接</span>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
-            <span>自动适配 <code className="font-mono text-[11px]">/v1</code> 与 <code className="font-mono text-[11px]">rawModelName</code></span>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
-            <span className="max-w-full break-all font-mono text-slate-700 sm:truncate dark:text-slate-200">{providerDisplayName}</span>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
-            <code className="max-w-full break-all font-mono text-blue-700 dark:text-blue-400">{effectiveModel}</code>
-          </div>
-        </div>
-
-        <div className="rp-no-scrollbar -mx-1 flex w-[calc(100%+0.5rem)] min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:w-auto sm:max-w-full sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
-          <ToolsSubNav className="shrink-0" />
+    <V3WorkspaceFrame className="min-w-0">
+      <V3PageHeader leading={<ToolsSubNav />} title="10 秒客户端配置" actions={
           <button
             type="button"
             onClick={handleCopyShareLink}
@@ -820,8 +807,7 @@ export function SetupCenterPage() {
             {copiedId === "share_link" ? <Check className="h-3 w-3" /> : <Share2 className="h-3 w-3" />}
             {copiedId === "share_link" ? "已复制链接" : "复制配置链接"}
           </button>
-        </div>
-      </div>
+      } />
 
       {/* Auto Pre-fill Notice from URL Query Params */}
       {prefillBanner && (
@@ -849,75 +835,11 @@ export function SetupCenterPage() {
         </div>
       )}
 
-      {/* Main Single-Layer Workbench Container (100% aligned with MarketPage) */}
-      <section className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        {/* Top Control Strip: Provider Mode Segmented Control + 6 Client Tabs + Pitfall Disclosure Toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/60 px-3 py-2 sm:px-3.5 sm:py-1.5 dark:border-slate-800 dark:bg-slate-950/45">
-          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto">
-            <div className="grid w-full grid-cols-2 rounded-md bg-slate-200/70 p-0.5 text-[11.5px] sm:inline-flex sm:w-auto dark:bg-slate-800" role="tablist" aria-label="通道来源">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "custom"}
-                onClick={() => {
-                  if (mode !== "custom") setApiKey("");
-                  setMode("custom");
-                }}
-                className={`inline-flex min-h-[34px] items-center justify-center gap-1 whitespace-nowrap rounded px-2.5 py-0.5 font-semibold transition-all sm:min-h-0 ${
-                  mode === "custom"
-                    ? "bg-white text-blue-700 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
-                }`}
-              >
-                <Globe className="h-3 w-3 shrink-0" />
-                <span>任意第三方站</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "onekey"}
-                onClick={() => {
-                  if (mode !== "onekey") setApiKey("");
-                  setMode("onekey");
-                }}
-                className={`inline-flex min-h-[34px] items-center justify-center gap-1 whitespace-nowrap rounded px-2.5 py-0.5 font-semibold transition-all sm:min-h-0 ${
-                  mode === "onekey"
-                    ? "bg-white text-emerald-700 shadow-2xs dark:bg-slate-700 dark:text-emerald-300"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
-                }`}
-              >
-                <Sparkles className="h-3 w-3 shrink-0" />
-                <span>自营 agentied.top</span>
-              </button>
-            </div>
-
-            <span className="hidden lg:inline text-slate-200 dark:text-slate-700">|</span>
-
-            <div className="rp-no-scrollbar -mx-1 flex w-[calc(100%+0.5rem)] flex-nowrap items-center gap-1.5 overflow-x-auto px-1 pb-0.5 md:mx-0 md:w-auto md:gap-1 md:px-0 md:pb-0" role="tablist" aria-label="选择客户端">
-              {CLIENT_TABS.map((tab) => {
-                const active = clientTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setClientTab(tab.id)}
-                    title={`${tab.label}（${tab.sub} · ${tab.protoTag}）`}
-                    className={`inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-0.5 text-[11.5px] font-semibold transition-colors md:min-h-0 ${
-                      active
-                        ? "border-blue-600 bg-blue-600 text-white shadow-2xs"
-                        : "border-slate-200/90 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    <span className={`hidden xl:inline text-[9.5px] font-normal ${active ? "text-blue-100" : "text-slate-400"}`}>
-                      {tab.protoTag}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+      <section>
+        <V3Toolbar>
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <V3SegmentedControl<ProviderMode> ariaLabel="通道来源" value={mode} options={[{value:"custom",label:"第三方站点"},{value:"onekey",label:"自营 agentied.top"}]} onChange={next => { if (mode !== next) setApiKey(""); setMode(next); }} />
+            <V3SegmentedControl<SetupClientId> ariaLabel="选择客户端" value={clientTab} options={CLIENT_TABS.map(t => ({value:t.id,label:t.label,title:t.sub}))} onChange={setClientTab} />
           </div>
 
           <button
@@ -934,7 +856,7 @@ export function SetupCenterPage() {
             <span>防坑自检 (4)</span>
             {showPitfalls ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
           </button>
-        </div>
+        </V3Toolbar>
 
         {/* L1 Progressive Disclosure: Pitfalls Drawer (hidden by default to keep fold clean) */}
         {showPitfalls && (
@@ -958,6 +880,7 @@ export function SetupCenterPage() {
         <div className="grid grid-cols-1 divide-y divide-slate-100 lg:grid-cols-12 lg:divide-x lg:divide-y-0 dark:divide-slate-800">
           {/* LEFT PANE (5 cols): Provider & Parameters */}
           <div className="min-w-0 p-3 sm:p-3.5 lg:col-span-5">
+            <V3SectionHeader title="连接参数" />
         {mode === "custom" ? (
           <div className="space-y-3">
             {vault.length > 0 && (() => {
@@ -1069,7 +992,7 @@ export function SetupCenterPage() {
 
               <div className="min-w-0">
                 <label className="mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
-                  <span>原始模型调用名（rawModelName）</span>
+                  <span>站点模型调用名</span>
                   {canonicalModel && (
                     <span className="font-mono text-[11px] font-normal text-slate-500 dark:text-slate-400">
                       标准名：{canonicalModel}
@@ -1188,7 +1111,7 @@ export function SetupCenterPage() {
           </div>
         ) : (
           /* Mode B: 官方试运行通道（仅 agentied.top） */
-          <div className="mt-2 space-y-3 rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-3 sm:mt-4 sm:space-y-4 sm:p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+          <div className="space-y-3 py-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-emerald-900 dark:text-emerald-200">
                 <Server className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -1207,7 +1130,7 @@ export function SetupCenterPage() {
             </div>
 
             {/* Official trial channel (single route) */}
-            <div className="rounded-xl border border-emerald-500 bg-white p-3.5 ring-1 ring-emerald-500/30 dark:border-emerald-500 dark:bg-slate-900">
+            <div className="border-y border-slate-100 py-2 dark:border-slate-800">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-[13px] font-bold text-slate-900 dark:text-white">{activeOneKeyRoute.name}</span>
                 <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300">
@@ -1344,6 +1267,7 @@ export function SetupCenterPage() {
 
           {/* RIGHT PANE (7 cols): Live Copyable Snippets for Active Client */}
           <div className="min-w-0 bg-slate-50/35 p-3 sm:p-3.5 lg:col-span-7 dark:bg-slate-950/30">
+            <V3SectionHeader title="客户端配置" />
         {/* Dynamic Warnings (Placeholder URL / Protocol Mismatch) */}
         <div className="space-y-2.5">
           {mode === "custom" && urlInfo.isPlaceholder && (
@@ -1860,6 +1784,6 @@ export function SetupCenterPage() {
           </div>
         </div>
       </section>
-    </div>
+    </V3WorkspaceFrame>
   );
 }

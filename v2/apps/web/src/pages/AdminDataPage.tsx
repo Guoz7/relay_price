@@ -62,6 +62,7 @@ import {
   type PartnerRegistryTier,
 } from "../lib/api";
 import { downloadCsvFile } from "../lib/csv";
+import { clearAdminE2eeVault } from "../lib/e2eeCloudVault";
 import { appStore, useAppStore } from "../lib/store";
 
 import { AdminPriceShieldTab } from "../components/AdminPriceShieldTab";
@@ -1055,6 +1056,7 @@ export function AdminDataPage() {
   };
 
   const handleLockExit = () => {
+    clearAdminE2eeVault();
     writeSessionSecret("");
     setManualSecret("");
     setSecretInput("");
@@ -3074,7 +3076,7 @@ export function AdminDataPage() {
               分区标签、场景预过滤与外跳风险确认页处理。任何策略修改将自动写入公开治理审计日志。
             </p>
           </div>
-          <AdminPriceShieldTab secret={secret} />
+          <AdminPriceShieldTab secret={secret} notify={notify} />
         </div>
       )}
 

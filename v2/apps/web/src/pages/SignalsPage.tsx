@@ -1,3 +1,5 @@
+import { OfficialPriceScaleBar, SevenGateBar } from "../components/MarketDataVisuals";
+import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3SegmentedControl, V3KpiStrip, V3EmptyState } from "../components/V3Primitives";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
@@ -15,7 +17,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
-import { fmtAgeShort, fmtDiscountZh, fmtMoney, fmtRank, formatRelativeTime } from "@relay/shared";
+import { fmtAgeShort, fmtMoney, fmtRank, formatRelativeTime } from "@relay/shared";
 import {
   ApiError,
   fetchChanges,
@@ -67,19 +69,18 @@ function formatFlagReasonZh(raw: string | null | undefined, status?: string): st
   return "存在异常风险";
 }
 
+function isPageRestricted(error: unknown): boolean {
+  return error instanceof ApiError &&
+    (error.status === 401 || error.code === "auth_required" || error.code === "pagination_limit");
+}
+
+function retrySignalsPage(count: number, err: unknown): boolean {
+  return count < 2 && !isPageRestricted(err) && !(err instanceof ApiError && (err.status === 403 || err.status === 429));
+}
+
 function SignalsPaginationLimitCard({ onResetPage }: { onResetPage: () => void }) {
   return (
-    <div className="mx-auto max-w-lg rounded-2xl border border-blue-200/85 bg-gradient-to-b from-blue-50/75 via-white to-white p-6 text-center shadow-xs dark:border-blue-900/60 dark:from-blue-950/35 dark:via-slate-900 dark:to-slate-900">
-      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100/90 text-blue-600 dark:bg-blue-950/80 dark:text-blue-300">
-        <ShieldCheck className="h-5 w-5" />
-      </div>
-      <h3 className="mt-3 text-[15px] font-bold text-slate-900 dark:text-white">
-        已展示前 100+ 精选结果（防批量抓库保护）
-      </h3>
-      <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-300">
-        普通选站建议直接在上方输入站名关键词或价格上限精准定位；或免费登录账号立即解锁全库无限制翻页。
-      </p>
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+    <V3EmptyState title="登录后可继续翻页" action={<>
         <button
           type="button"
           onClick={onResetPage}
@@ -94,18 +95,12 @@ function SignalsPaginationLimitCard({ onResetPage }: { onResetPage: () => void }
         >
           免费登录解锁全库
         </button>
-      </div>
-    </div>
+    </>} />
   );
 }
 
 type SignalsMode = "feed" | "changes" | "trust";
 
-const COMMUNITY_TABS: ReadonlyArray<{ mode: SignalsMode; href: string; label: string }> = [
-  { mode: "feed", href: "/community", label: "综合证据流" },
-  { mode: "trust", href: "/trust", label: "避坑红黑榜" },
-  { mode: "changes", href: "/changes", label: "调价监控" },
-];
 
 type FeedFilter = "all" | CommunityFeedType;
 
@@ -146,11 +141,13 @@ const FEED_KIND_META: Record<CommunityFeedType, { label: string; tone: string; I
   },
 };
 
+function priceTone(kind: string) { return "font-mono font-semibold " + (kind === "down" ? "text-emerald-700 dark:text-emerald-400" : kind === "up" ? "text-amber-700 dark:text-amber-400" : "text-slate-900 dark:text-white"); }
+
 function feedMetricChips(ev: CommunityFeedEvent): string[] {
   const chips: string[] = [];
   if (ev.model) chips.push(`模型 ${ev.model}`);
   if (ev.price && (ev.price.oldInCny != null || ev.price.newInCny != null)) {
-    const pct = ev.price.pctDelta != null ? ` (${ev.price.pctDelta > 0 ? "+" : ""}${ev.price.pctDelta}%)` : "";
+    const pct = ev.price.pctDelta ? ` (${ev.price.pctDelta > 0 ? "+" : ""}${ev.price.pctDelta}%)` : "";
     chips.push(`输入 ${fmtMoney(ev.price.oldInCny)} → ${fmtMoney(ev.price.newInCny)}${pct}`);
   }
   if (ev.perf) {
@@ -178,11 +175,7 @@ function CommunityFeedPanel() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200/80 bg-white bg-linear-to-r from-blue-50/55 via-transparent to-transparent px-3.5 py-2.5 text-xs shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900 dark:from-blue-950/35">
-        <p className="max-w-2xl leading-relaxed text-slate-600 dark:text-slate-300">
-          只收<b className="font-semibold text-slate-900 dark:text-white">锚定站点</b>的结构化实测与实充证据，不做灌水论坛，也不做星级刷分。
-        </p>
-        <div className="flex flex-wrap gap-1.5">
+      <V3Toolbar><div className="flex flex-wrap gap-2">
           <Link
             href="/playground"
             className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[11.5px] font-semibold text-white shadow-2xs hover:bg-blue-700"
@@ -196,37 +189,13 @@ function CommunityFeedPanel() {
             <ClipboardCheck className="h-3.5 w-3.5" /> 去站点详情补实充证据
           </Link>
         </div>
-      </div>
-
-      <div className="rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3.5 py-2.5 sm:px-4 sm:py-3 dark:border-slate-800">
-          <div className="rp-no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto text-xs sm:flex-wrap sm:overflow-visible">
-            {FEED_FILTERS.map(({ key, label }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setFilter(key)}
-                className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 font-semibold sm:py-1 ${
-                  filter === key
-                    ? "bg-slate-900 text-white dark:bg-blue-600"
-                    : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {legend && (
-            <span className="text-[11px] text-slate-400">
-              {(["E1", "E2", "E3"] as const).map((k) => `${k} ${legend[k]}`).join(" · ")}
-            </span>
-          )}
-        </div>
+      </V3Toolbar>
+      <div><V3Toolbar><V3SegmentedControl ariaLabel="证据类型" options={FEED_FILTERS.map(f=>({value:f.key,label:f.label}))} value={filter} onChange={setFilter} /></V3Toolbar>
 
         <ul className="divide-y divide-slate-100 dark:divide-slate-800">
           {feedQ.isLoading &&
             Array.from({ length: 5 }).map((_, idx) => (
-              <li key={`feed-skel-${idx}`} className="animate-pulse px-4 py-3.5">
+              <li key={`feed-skel-${idx}`} className="animate-pulse motion-reduce:animate-none px-4 py-3.5">
                 <div className="h-4 w-2/3 rounded bg-slate-200 dark:bg-slate-800" />
                 <div className="mt-2 h-3 w-1/2 rounded bg-slate-100 dark:bg-slate-800/70" />
               </li>
@@ -239,7 +208,7 @@ function CommunityFeedPanel() {
           )}
 
           {!feedQ.isLoading && !feedQ.isError && events.length === 0 && (
-            <li className="px-4 py-10 text-center text-xs text-slate-400">暂无符合筛选条件的证据条目</li>
+            <li className="px-4 py-10 text-center text-xs text-slate-400"><V3EmptyState title="暂无匹配的证据" /></li>
           )}
 
           {events.map((ev) => {
@@ -266,7 +235,7 @@ function CommunityFeedPanel() {
                     className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                     title={legend?.[ev.evidenceLevel] ?? "证据等级由系统按证据来源自动标注"}
                   >
-                    证据 {ev.evidenceLevel}
+                    {legend?.[ev.evidenceLevel] ?? "证据来源待确认"}
                   </span>
                   <span className="ml-auto text-[11px] text-slate-400">{formatRelativeTime(ev.ts)}</span>
                 </div>
@@ -335,9 +304,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
     queryKey: ["changes", chgType, chgQ.trim(), chgPage, Boolean(authToken)],
     queryFn: () => fetchChanges({ type: chgType, q: chgQ.trim(), page: chgPage }),
     enabled: mode === "changes",
-    retry: (count, err) =>
-      !(err instanceof ApiError && (err.status === 403 || err.status === 429 || err.code === "pagination_limit")) &&
-      count < 2,
+    retry: retrySignalsPage,
   });
 
   // P0 fix: NEVER use keepPreviousData on trustQ so whitelist stations never flash red when switching tabs
@@ -345,15 +312,11 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
     queryKey: ["trust", trustTab, trustPage, Boolean(authToken)],
     queryFn: () => fetchTrust(trustTab, trustPage),
     enabled: mode === "trust",
-    retry: (count, err) =>
-      !(err instanceof ApiError && (err.status === 403 || err.status === 429 || err.code === "pagination_limit")) &&
-      count < 2,
+    retry: retrySignalsPage,
   });
 
-  const isChangesPaginationLimit =
-    changesQ.isError && changesQ.error instanceof ApiError && changesQ.error.code === "pagination_limit";
-  const isTrustPaginationLimit =
-    trustQ.isError && trustQ.error instanceof ApiError && trustQ.error.code === "pagination_limit";
+  const isChangesPaginationLimit = changesQ.isError && isPageRestricted(changesQ.error);
+  const isTrustPaginationLimit = trustQ.isError && isPageRestricted(trustQ.error);
 
   const lastTrustCountsRef = useRef<{ verified: number; flagged: number; free: number } | null>(null);
   if (trustQ.data?.counts) {
@@ -379,84 +342,14 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
   const isFlaggedTabReady = !isTrustBusy && trustTab === "flagged" && trustQ.data?.tab === "flagged";
 
   return (
-    <div className="min-w-0 space-y-2 pb-10">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="whitespace-nowrap text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
-            {mode === "trust" ? "避坑红黑榜" : mode === "changes" ? "调价监控" : "实测证据流"}
-          </h1>
-          <p className="text-[11.5px] leading-tight text-slate-500 dark:text-slate-400">
-            {mode === "trust"
-              ? "真实对话实测、30 天在线率与异常隔离红黑榜，选站前先排雷"
-              : mode === "changes"
-                ? "全库模型价格异动、降价、涨价预警与上新实时追踪"
-                : "锚定站点的结构化实测、实充与汇率审计日志（次级证据归档）"}
-          </p>
-        </div>
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
-          {mode === "feed" ? (
-            <nav aria-label="证据与选站视图" className="rp-no-scrollbar inline-flex max-w-full overflow-x-auto rounded-lg border border-slate-200/90 bg-slate-100/85 p-0.5 text-[12px] dark:border-slate-800 dark:bg-slate-900">
-              {COMMUNITY_TABS.map((t) => (
-                <Link
-                  key={t.mode}
-                  href={t.href}
-                  aria-current={mode === t.mode ? "page" : undefined}
-                  className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-2.5 py-1 transition-colors ${
-                    mode === t.mode
-                      ? "bg-white font-semibold text-blue-600 shadow-2xs dark:bg-slate-800 dark:text-blue-400"
-                      : "font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-                  }`}
-                >
-                  {t.label}
-                </Link>
-              ))}
-            </nav>
-          ) : (
-            <>
-              <SelectionSubNav />
-              <Link
-                href="/community"
-                className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              >
-                实测证据流 →
-              </Link>
-            </>
-          )}
-        </div>
-      </div>
+    <V3WorkspaceFrame className="min-w-0 tnum">
+      <V3PageHeader leading={<SelectionSubNav />} title={mode==="trust"?"避坑红黑榜":mode==="changes"?"调价监控":"实测证据流"} actions={mode!=="feed" && <Link className="text-xs text-blue-600 dark:text-blue-400" href="/community">实测证据流 →</Link>} />
 
       {mode === "feed" && <CommunityFeedPanel />}
 
       {mode === "changes" && (
-        <div className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3.5 py-2.5 sm:px-4 sm:py-3 dark:border-slate-800">
-            <div className="rp-no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto text-xs sm:flex-wrap sm:overflow-visible">
-              {([
-                [
-                  "all",
-                  chgCounts
-                    ? `全部 (${(chgCounts.down || 0) + (chgCounts.up || 0) + (chgCounts.new || 0)})`
-                    : "全部",
-                ],
-                ["down", chgCounts ? `降价 (${chgCounts.down || 0})` : "降价"],
-                ["up", chgCounts ? `涨价预警 (${chgCounts.up || 0})` : "涨价预警"],
-                ["new", chgCounts ? `上新 (${chgCounts.new || 0})` : "上新"],
-              ] as const).map(([k, lbl]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => {
-                    setChgType(k);
-                    setChgPage(1);
-                  }}
-                  className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 font-semibold sm:py-1 ${
-                    chgType === k ? "bg-slate-900 text-white dark:bg-blue-600" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
+        <div><V3KpiStrip items={[{label:"降价",value:chgCounts?.down,hidden:!chgCounts?.down},{label:"涨价",value:chgCounts?.up,hidden:!chgCounts?.up},{label:"上新",value:chgCounts?.new,hidden:!chgCounts?.new}]} />
+          <V3Toolbar><V3SegmentedControl ariaLabel="价格变动" options={[{value:"all",label:"全部"},{value:"down",label:"降价"},{value:"up",label:"涨价"},{value:"new",label:"上新"}]} value={chgType} onChange={v=>{setChgType(v);setChgPage(1)}} />
             <div className="relative w-full sm:w-auto">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
@@ -467,16 +360,16 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                   setChgPage(1);
                 }}
                 placeholder="筛选站名或模型..."
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-xs focus:border-blue-500 focus:bg-white focus:outline-none sm:w-48 dark:border-slate-700 dark:bg-slate-950"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-xs focus:border-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none sm:w-48 dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
-          </div>
+          </V3Toolbar>
 
           {/* Mobile Price Change Cards (< md) */}
           <div className="divide-y divide-slate-100 md:hidden dark:divide-slate-800">
             {(changesQ.isLoading || changesQ.isFetching) &&
               Array.from({ length: 5 }).map((_, idx) => (
-                <div key={`m-chg-skel-${idx}`} className="animate-pulse space-y-2 px-3.5 py-3">
+                <div key={`m-chg-skel-${idx}`} className="animate-pulse motion-reduce:animate-none space-y-2 px-3.5 py-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="h-4 w-32 rounded bg-slate-200 dark:bg-slate-800" />
                     <div className="h-3.5 w-14 rounded bg-slate-100 dark:bg-slate-800/70" />
@@ -543,10 +436,10 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                           <span className="text-slate-400">{fmtMoney(r.old_in_cny)}</span>
                         )}
                         <span className="text-slate-400">→</span>
-                        <span className="text-[13px] font-extrabold text-rose-700 dark:text-rose-400">
+                        <span className={priceTone(r.change_type)}>
                           {fmtMoney(r.new_in_cny)}
                         </span>
-                        {r.pct_delta != null && (
+                        {r.pct_delta != null && r.pct_delta !== 0 && (
                           <span className={`font-bold ${r.pct_delta < 0 ? "text-emerald-600" : "text-rose-600"}`}>
                             {r.pct_delta > 0 ? `+${r.pct_delta}%` : `${r.pct_delta}%`}
                           </span>
@@ -558,7 +451,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
               })}
 
             {!changesQ.isLoading && !changesQ.isFetching && !changesQ.isError && validChangeRows.length === 0 && (
-              <div className="px-4 py-10 text-center text-xs text-slate-400">暂无符合筛选条件的有效调价记录</div>
+              <div className="px-4 py-10 text-center text-xs text-slate-400"><V3EmptyState title="暂无匹配的调价记录" /></div>
             )}
           </div>
 
@@ -577,7 +470,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {(changesQ.isLoading || changesQ.isFetching) &&
                   Array.from({ length: 6 }).map((_, idx) => (
-                    <tr key={`chg-skel-${idx}`} className="animate-pulse">
+                    <tr key={`chg-skel-${idx}`} className="animate-pulse motion-reduce:animate-none">
                       <td className="py-3 pl-4 pr-3">
                         <div className="h-5 w-14 rounded bg-slate-200 dark:bg-slate-800" />
                       </td>
@@ -647,8 +540,8 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                             <span className="text-slate-400">{fmtMoney(r.old_in_cny)}</span>
                           )}
                           <span className="mx-1.5 text-slate-400">→</span>
-                          <span className="font-extrabold text-rose-700 dark:text-rose-400">{fmtMoney(r.new_in_cny)}</span>
-                          {r.pct_delta != null && (
+                          <span className={priceTone(r.change_type)}>{fmtMoney(r.new_in_cny)}</span>
+                          {r.pct_delta != null && r.pct_delta !== 0 && (
                             <span className={`ml-1.5 font-bold ${r.pct_delta < 0 ? "text-emerald-600" : "text-rose-600"}`}>
                               {r.pct_delta > 0 ? `+${r.pct_delta}%` : `${r.pct_delta}%`}
                             </span>
@@ -662,7 +555,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                 {!changesQ.isLoading && !changesQ.isFetching && !changesQ.isError && validChangeRows.length === 0 && (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-slate-400">
-                      暂无符合筛选条件的有效调价记录
+                      <V3EmptyState title="暂无匹配的调价记录" />
                     </td>
                   </tr>
                 )}
@@ -670,8 +563,13 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
             </table>
           </div>
 
-          {changesQ.data && changesQ.data.pagination.totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
+          {changesQ.isError && !isChangesPaginationLimit && chgPage > 1 && (
+            <button type="button" className="mx-auto mb-4 block text-sm font-semibold text-blue-600" onClick={() => setChgPage(1)}>
+              返回第 1 页
+            </button>
+          )}
+          {!changesQ.isError && changesQ.data && changesQ.data.pagination.totalPages > 1 && (
+            <div className="flex flex-wrap gap-2 items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
               <span>
                 第 {changesQ.data.pagination.page} / {changesQ.data.pagination.totalPages} 页
               </span>
@@ -699,51 +597,14 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
       )}
 
       {mode === "trust" && (
-        <div className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-          <div className="rp-no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-slate-100 px-3.5 py-2.5 text-xs sm:flex-wrap sm:gap-2 sm:overflow-visible sm:px-4 sm:py-3 dark:border-slate-800">
-            {[
-              [
-                "verified",
-                trustCounts ? `人工实测通过 (${trustCounts.verified})` : "人工实测通过",
-                ShieldCheck,
-              ],
-              [
-                "flagged",
-                trustCounts ? `避坑预警隔离 (${trustCounts.flagged})` : "避坑预警隔离",
-                ShieldAlert,
-              ],
-              [
-                "free",
-                trustCounts ? `0 元免费试水 (${trustCounts.free})` : "0 元免费试水",
-                Sparkles,
-              ],
-            ].map(([k, lbl, Icon]) => {
-              const Ic = Icon as typeof ShieldCheck;
-              return (
-                <button
-                  key={k as string}
-                  type="button"
-                  onClick={() => {
-                    const nextTab = k as string;
-                    setTrustTab(nextTab);
-                    setTrustPage(1);
-                    setLocation(nextTab === "verified" ? "/trust" : `/trust?tab=${nextTab}`);
-                  }}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 font-bold ${
-                    trustTab === k ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                  }`}
-                >
-                  <Ic className="h-3.5 w-3.5" /> {lbl as string}
-                </button>
-              );
-            })}
-          </div>
+        <div><V3KpiStrip items={[{label:"实测通过",value:trustCounts?.verified,hidden:!trustCounts?.verified},{label:"风险隔离",value:trustCounts?.flagged,hidden:!trustCounts?.flagged},{label:"免费试水",value:trustCounts?.free,hidden:!trustCounts?.free}]} />
+        <V3Toolbar><V3SegmentedControl ariaLabel="站点分类" options={[{value:"verified",label:"实测通过"},{value:"flagged",label:"风险隔离"},{value:"free",label:"免费试水"}]} value={trustTab} onChange={nextTab=>{setTrustTab(nextTab);setTrustPage(1);setLocation(nextTab==="verified"?"/trust":`/trust?tab=${nextTab}`)}} /></V3Toolbar>
 
           {/* Mobile Trust Station Cards (< md) */}
           <div className="divide-y divide-slate-100 md:hidden dark:divide-slate-800">
             {isTrustBusy &&
               Array.from({ length: 5 }).map((_, idx) => (
-                <div key={`m-trust-skel-${idx}`} className="animate-pulse space-y-2.5 px-3.5 py-3">
+                <div key={`m-trust-skel-${idx}`} className="animate-pulse motion-reduce:animate-none space-y-2.5 px-3.5 py-3">
                   <div className="flex items-center gap-2.5">
                     <div className="h-9 w-9 shrink-0 rounded-xl bg-slate-200 dark:bg-slate-800" />
                     <div className="flex-1 space-y-1.5">
@@ -778,7 +639,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                   <article key={`m-tr-${siteId}`} className="space-y-2.5 px-3.5 py-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <StationIdentity
+                        <StationIdentity compact
                           domain={displayDomain}
                           siteToken={r.siteToken}
                           name={r.name}
@@ -786,7 +647,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                           score={r.score}
                           verifLevel={r.verif_level}
                           groupCount={r.group_count}
-                        />
+                        /><SevenGateBar passport={r.passport} />
                       </div>
                       <div className="shrink-0 text-right text-xs">
                         {isFlaggedTabReady && trustTab === "flagged" ? (
@@ -794,9 +655,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                             {formatFlagReasonZh(r.flag_reason, r.status)}
                           </span>
                         ) : (
-                          <span className="font-bold text-rose-700 tnum dark:text-rose-400">
-                            {fmtDiscountZh(r.off_pct)}
-                          </span>
+                          r.off_pct != null && r.off_pct > 0 ? <OfficialPriceScaleBar fold={r.off_pct / 10} compact /> : "暂无基线"
                         )}
                       </div>
                     </div>
@@ -835,7 +694,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
               })}
 
             {!isTrustBusy && !trustQ.isError && trustQ.data && trustQ.data.rows.length === 0 && (
-              <div className="px-4 py-10 text-center text-xs text-slate-400">该分类下暂无站点数据</div>
+              <div className="px-4 py-10 text-center text-xs text-slate-400"><V3EmptyState title="该分类暂无站点" /></div>
             )}
           </div>
 
@@ -854,7 +713,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {isTrustBusy &&
                   Array.from({ length: 6 }).map((_, idx) => (
-                    <tr key={`trust-skel-${idx}`} className="animate-pulse">
+                    <tr key={`trust-skel-${idx}`} className="animate-pulse motion-reduce:animate-none">
                       <td className="py-3.5 pl-4 pr-3">
                         <div className="flex items-center gap-3">
                           <div className="h-10 w-10 shrink-0 rounded-xl bg-slate-200 dark:bg-slate-800" />
@@ -905,7 +764,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                     return (
                       <tr key={siteId} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <td className="py-3 pl-4 pr-3">
-                          <StationIdentity
+                          <StationIdentity compact
                             domain={displayDomain}
                             siteToken={r.siteToken}
                             name={r.name}
@@ -913,7 +772,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                             score={r.score}
                             verifLevel={r.verif_level}
                             groupCount={r.group_count}
-                          />
+                          /><SevenGateBar passport={r.passport} />
                         </td>
                         <td className="px-3 py-3 text-xs">
                           {isFlaggedTabReady && trustTab === "flagged" ? (
@@ -921,7 +780,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                               {formatFlagReasonZh(r.flag_reason, r.status)}
                             </span>
                           ) : (
-                            <span className="font-bold text-rose-700 dark:text-rose-400">{fmtDiscountZh(r.off_pct)}</span>
+                            r.off_pct != null && r.off_pct > 0 ? <OfficialPriceScaleBar fold={r.off_pct / 10} compact /> : "暂无基线"
                           )}
                         </td>
                         <td className="px-3 py-3">
@@ -953,7 +812,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                 {!isTrustBusy && !trustQ.isError && trustQ.data && trustQ.data.rows.length === 0 && (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-xs text-slate-400">
-                      该分类下暂无站点数据
+                      <V3EmptyState title="该分类暂无站点" />
                     </td>
                   </tr>
                 )}
@@ -961,8 +820,13 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
             </table>
           </div>
 
-          {trustQ.data && trustQ.data.pagination.totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 tnum">
+          {trustQ.isError && !isTrustPaginationLimit && trustPage > 1 && (
+            <button type="button" className="mx-auto mb-4 block text-sm font-semibold text-blue-600" onClick={() => setTrustPage(1)}>
+              返回第 1 页
+            </button>
+          )}
+          {!trustQ.isError && trustQ.data && trustQ.data.pagination.totalPages > 1 && (
+            <div className="flex flex-wrap gap-2 items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 tnum">
               <span>
                 共 {trustQ.data.pagination.total} 家站点 · 第 {trustQ.data.pagination.page} / {trustQ.data.pagination.totalPages} 页
               </span>
@@ -988,6 +852,6 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
           )}
         </div>
       )}
-    </div>
+    </V3WorkspaceFrame>
   );
 }

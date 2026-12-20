@@ -52,8 +52,15 @@ FACTORY_STRIPE_UNIT_PRICE = 8.0
 # Tightened Bilingual Min-Topup Regexes
 # ============================================================================
 
-# Reject numbers immediately followed by discount/rate/token/bonus units
-_TOPUP_BAD_SUFFIX = r"(?!\s*(?:折|%|％|/|每|百万|[mkMK]\b|token|tokens|次|张|条|天|小时|分钟|秒|个|人|位|群|倍|减|送|赠|返))"
+# Reject numbers immediately followed by discount/rate/token/bonus/age units
+_TOPUP_BAD_SUFFIX = r"(?!\s*(?:折|%|％|/|每|百万|[mkMK]\b|token|tokens|次|张|条|天|小时|分钟|秒|个|人|位|群|倍|减|送|赠|返|岁|周岁|起退|起开|起售|起租|起提|起价))"
+
+# Context veto around matched min-topup span: reject age, invoice, withdraw, VIP, promo bonus, latency, discount
+_TOPUP_FP_CTX_RE = re.compile(
+    r"(?:年满|周岁|发票|开票|提现|起退|起开|起售|起租|起提|起价|幸运值|抽奖|邀请|满\s*\d+(?:\.\d+)?\s*(?:天|小时|日|周|月|元?\s*(?:赠|送|返|减))|"
+    r"折起|折扣|倍率|延迟|套餐最低|VIP\s*(?:门槛|等级|分组)|入\s*VIP|累计充值)",
+    re.I,
+)
 
 # Explicit CNY minimum top-up patterns (high precision -> L-B when from station text)
 MIN_TOPUP_CNY_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -95,6 +102,11 @@ MIN_TOPUP_CNY_PATTERNS: tuple[re.Pattern[str], ...] = (
         + _TOPUP_BAD_SUFFIX,
         re.I,
     ),
+    # e.g. 充 5 元起 / 支付宝充值,1元起 / 客服充值 1 元起 / 购买额度卡（1 元起）
+    re.compile(
+        r"(?:(?:支付宝|微信|在线|客服)?充(?:值)?|额度卡)\s*[（(\[，,：:=\s]?\s*[¥￥]?\s*(\d+(?:\.\d+)?)\s*(?:元|块|RMB|CNY)\s*起(?!退|开|售|租|提|价)",
+        re.I,
+    ),
     # e.g. min top-up ¥10 / minimum recharge 20 CNY
     re.compile(
         r"\bmin(?:imum)?\s*(?:top[- ]?up|recharge|deposit)(?:\s+amount)?\s*(?:is|:|=)?\s*(?:[¥￥]\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:CNY|RMB))"
@@ -103,7 +115,7 @@ MIN_TOPUP_CNY_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
 )
 
-CHINESE_ONE_YUAN_TOPUP_RE = re.compile(r"(?:一元起充|一块起充|最低一元|一元起步)")
+CHINESE_ONE_YUAN_TOPUP_RE = re.compile(r"(?:一元起充|一块起充|最低一元|一元起步|(?:充值|起充|额度卡)[^。！？!\n]{0,6}(?:一元起|一块起)(?!退|开|售|租|提|价))")
 
 # Unitless Chinese minimum top-up (e.g. 最小充值金额 20, 最低起充 10) -> L-C (could be CNY or quota units)
 MIN_TOPUP_UNITLESS_RE = re.compile(
@@ -133,9 +145,14 @@ MIN_TOPUP_USD_PATTERNS: tuple[re.Pattern[str], ...] = (
 # Tightened Bilingual Rate Extraction Regexes
 # ============================================================================
 
-# Negative-context guard: reject warning/anti-scam phrases like "警惕1元1美金充值" or "并非1:1"
+# Negative-context guard: reject warning/anti-scam phrases, official price parity claims, and aspect ratios
 _RATE_NEG_PREFIX_RE = re.compile(
-    r"(?:警惕|谨防|小心|切勿|勿信|不要相信|不要轻信|并非|不是|假冒|仿冒|严防|切忌|避免|杜绝)[^。！？!\n]{0,12}$",
+    r"(?:警惕|谨防|小心|切勿|勿信|不要相信|不要轻信|并非|不是|假冒|仿冒|严防|切忌|避免|杜绝|有的站|有些站|其他站|别的站|"
+    r"与官方价|官方价|原厂|不加价|倍率展示|专属绑定|图片比例|分辨率|宽高比)[^。！？!\n]{0,14}$",
+    re.I,
+)
+_RATE_NEG_SUFFIX_RE = re.compile(
+    r"^[^。！？!\n]{0,12}(?:不加价|对齐官方|倍率展示|专属绑定|对应美元|分辨率|宽高)",
     re.I,
 )
 
@@ -143,7 +160,8 @@ RMB_1TO1_PROOF_RE = re.compile(
     r"(?:"
     r"1\s*(?:元|块|r|rmb|cny|￥|¥)(?:\s*(?:rmb|cny|人民币))?\s*(?:[=＝/:：]|兑(?:换)?|换|充(?:值)?|抵)\s*1\s*(?:美元|美金|美刀|刀|\$|USD)"
     r"|1\s*(?:美元|美金|美刀|刀|\$|USD)\s*(?:[=＝/:：]|兑(?:换)?|换)\s*1\s*(?:元|块|r|rmb|cny|￥|¥)"
-    r"|1\s*[:：]\s*1\s*(?:人民币|RMB|CNY|充值|兑换)"
+    r"|1\s*[:：]\s*1\s*(?:人民币|RMB|CNY|充值|兑换|比例)"
+    r"|(?:充值|兑换|站内)?比例\s*(?:为|是|[:：=])?\s*1\s*[:：]\s*1(?!\s*(?:专属|绑定|倍率|不加价|对应美元))"
     r"|(?:人民币|RMB|CNY)\s*1\s*[:：]\s*1"
     r"|一元一刀|1元一刀|1元1刀|1块1刀|一块一刀|1块一刀"
     r"|一元(?:模型|中转|API|站)"
@@ -165,9 +183,9 @@ CNY_PER_USD_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"\$\s*1(?:\.0+)?\s*[=＝≈约:：]\s*(?:[¥￥]\s*([0-9]+(?:\.[0-9]+)?)|([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|人民币|CNY|RMB))",
         re.I,
     ),
-    # 2元/刀, 1.5元=1刀, 1.2元兑换1美金, 1.5 元 RMB 兑换 1 刀, 2 RMB / USD, 仅需 0.5 元 即可充值 1 美元
+    # 2元/刀, 0.6元一刀, 1.5元=1刀, 1.2元兑换1美金, 1.5 元 RMB 兑换 1 刀, 2 RMB / USD, 仅需 0.5 元 即可充值 1 美元
     re.compile(
-        r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|人民币|RMB|CNY|r)(?:\s*(?:RMB|CNY|人民币))?\s*(?:[=＝/每:：]|兑(?:换)?|即可(?:充值|兑换)|换)\s*1?\s*(?:美元|美金|美刀|刀|USD|\$)",
+        r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|人民币|RMB|CNY|r)(?:\s*(?:RMB|CNY|人民币))?\s*(?:[=＝/每:：]|兑(?:换)?|即可(?:充值|兑换)|换|一)\s*1?\s*(?:美元|美金|美刀|刀|USD|\$)",
         re.I,
     ),
     # ¥2.5 = $1, ¥ 0.6 = $ 1, ¥1.5/1$
@@ -182,11 +200,12 @@ CNY_PER_USD_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
 )
 
-# Explicit N CNY = M USD (e.g. 10元=5刀 -> 2.0 CNY/USD; 1元=5刀 -> 0.2; 1￥:10$ -> 0.1; ¥1=$5 -> 0.2; 1 RMB = 2 USD -> 0.5)
+# Explicit N CNY = M USD (e.g. 10元=5刀 -> 2.0; 1元充值10刀 -> 0.1; 1:10充值兑换比例 -> 0.1; ¥1=$5 -> 0.2)
 CNY_EQ_USD_PAIR_RE = re.compile(
     r"(?:"
-    r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|RMB|CNY|r|￥|¥)(?:\s*(?:RMB|CNY|人民币))?\s*(?:[=＝:：]|兑(?:换)?|换)\s*(?:\$\s*)?([0-9]+(?:\.[0-9]+)?)\s*(?:美元|美金|美刀|刀|USD|\$)"
+    r"(?<![0-9.])([0-9]+(?:\.[0-9]+)?)\s*(?:元|块|RMB|CNY|r|￥|¥)(?:\s*(?:RMB|CNY|人民币))?\s*(?:[=＝:：]|兑(?:换)?|换|充(?:值)?)\s*(?:\$\s*)?([0-9]+(?:\.[0-9]+)?)\s*(?:美元|美金|美刀|刀|USD|\$)"
     r"|[¥￥]\s*([0-9]+(?:\.[0-9]+)?)\s*(?:[=＝:：]|兑(?:换)?)\s*\$\s*([0-9]+(?:\.[0-9]+)?)"
+    r"|(?<![0-9.])(1)\s*[:：]\s*([0-9]+(?:\.[0-9]+)?)\s*(?:充值)?兑换(?:美元)?(?:比例|额度)"
     r")",
     re.I,
 )
@@ -247,6 +266,18 @@ def _to_float(val: Any) -> float | None:
         except ValueError:
             return None
     return None
+
+
+def _same_clause(text: str, start: int, end: int) -> str:
+    """Return the clause containing [start, end) bounded by sentence/clause punctuation (max +-24 chars)."""
+    left = max(0, start - 24)
+    right = min(len(text), end + 24)
+    before = text[left:start]
+    after = text[end:right]
+    # Trim across clause separators so e.g. "满20元起充，支持开票。" never rejects the top-up clause
+    b_parts = re.split(r"[，,。！？!；;\n]", before)
+    a_parts = re.split(r"[，,。！？!；;\n]", after)
+    return (b_parts[-1] if b_parts else "") + text[start:end] + (a_parts[0] if a_parts else "")
 
 
 def extract_min_topup_candidates(
@@ -321,28 +352,32 @@ def extract_min_topup_candidates(
 
         matched_cny = False
         for pat in MIN_TOPUP_CNY_PATTERNS:
-            m = pat.search(txt)
-            if not m:
-                continue
-            num_str = next((g for g in m.groups() if g is not None), None)
-            val = _to_float(num_str)
-            if val is not None and 0.1 <= val <= 10000:
-                facts.append(
-                    SS.FieldFact(
-                        field="min_topup_cny",
-                        value=round(val, 2),
-                        grade="L-B",
-                        source=f"text_cny:{src_name}",
-                        observed_at=observed_at,
-                        ttl_hours=336.0,
+            for m in pat.finditer(txt):
+                ctx = _same_clause(txt, m.start(), m.end())
+                if _TOPUP_FP_CTX_RE.search(ctx):
+                    continue
+                num_str = next((g for g in m.groups() if g is not None), None)
+                val = _to_float(num_str)
+                if val is not None and 0.1 <= val <= 10000:
+                    facts.append(
+                        SS.FieldFact(
+                            field="min_topup_cny",
+                            value=round(val, 2),
+                            grade="L-B",
+                            source=f"text_cny:{src_name}",
+                            observed_at=observed_at,
+                            ttl_hours=336.0,
+                        )
                     )
-                )
-                matched_cny = True
+                    matched_cny = True
+                    break
+            if matched_cny:
                 break
         if matched_cny:
             continue
 
-        if CHINESE_ONE_YUAN_TOPUP_RE.search(txt):
+        m_one = CHINESE_ONE_YUAN_TOPUP_RE.search(txt)
+        if m_one and not _TOPUP_FP_CTX_RE.search(_same_clause(txt, m_one.start(), m_one.end())):
             facts.append(
                 SS.FieldFact(
                     field="min_topup_cny",
@@ -394,7 +429,7 @@ def extract_min_topup_candidates(
 
         # Unitless Chinese minimum top-up (e.g. 最小充值金额：20)
         m_u = MIN_TOPUP_UNITLESS_RE.search(txt)
-        if m_u:
+        if m_u and not _TOPUP_FP_CTX_RE.search(_same_clause(txt, m_u.start(), m_u.end())):
             val = _to_float(m_u.group(1))
             if val is not None and 1.0 <= val <= 10000:
                 # Only upgrade to L-B if text itself clearly uses CNY context
@@ -413,9 +448,15 @@ def extract_min_topup_candidates(
     return facts
 
 
-def _is_negated_match(text: str, start: int) -> bool:
+def _is_negated_match(text: str, start: int, end: int | None = None) -> bool:
     prefix = text[max(0, start - 20) : start]
-    return bool(_RATE_NEG_PREFIX_RE.search(prefix))
+    if _RATE_NEG_PREFIX_RE.search(prefix):
+        return True
+    if end is not None:
+        suffix = text[end : min(len(text), end + 16)]
+        if _RATE_NEG_SUFFIX_RE.search(suffix):
+            return True
+    return False
 
 
 def has_explicit_1to1_proof(text: str) -> bool:
@@ -423,7 +464,7 @@ def has_explicit_1to1_proof(text: str) -> bool:
     if not text or not isinstance(text, str):
         return False
     for m in RMB_1TO1_PROOF_RE.finditer(text):
-        if not _is_negated_match(text, m.start()):
+        if not _is_negated_match(text, m.start(), m.end()):
             return True
     return False
 
@@ -459,10 +500,10 @@ def extract_rate_from_text(text: str) -> float | None:
                 candidates.append((prio, m.start(), round(val, 3)))
 
     for m_pair in CNY_EQ_USD_PAIR_RE.finditer(text):
-        if _is_negated_match(text, m_pair.start()):
+        if _is_negated_match(text, m_pair.start(), m_pair.end()):
             continue
-        cny = _to_float(m_pair.group(1) or m_pair.group(3))
-        usd = _to_float(m_pair.group(2) or m_pair.group(4))
+        cny = _to_float(m_pair.group(1) or m_pair.group(3) or m_pair.group(5))
+        usd = _to_float(m_pair.group(2) or m_pair.group(4) or m_pair.group(6))
         if cny and usd and usd > 0:
             rate = cny / usd
             if 0.05 <= rate <= 15.0:
@@ -796,7 +837,7 @@ def disambiguate_station_facts(
         # Find best agreeing cluster (>= 2 independent source families within <= 8%)
         def _family(tag: str) -> str:
             if tag.startswith("text:"):
-                return tag  # announcements vs enrichment:notice vs enrichment:about vs contacts
+                return "text_self_claim"  # Multiple text excerpts on one station are NOT independent corroboration
             return tag
 
         best_cluster: list[tuple[str, float, str]] = []

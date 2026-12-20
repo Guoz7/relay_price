@@ -64,7 +64,7 @@ class VerifyAndInsightsTests(unittest.TestCase):
             tf.write("\n".join(scripts))
             js_path = Path(tf.name)
         try:
-            r = subprocess.run(["node", "--check", str(js_path)], capture_output=True, text=True)
+            r = subprocess.run(["node", "--check", str(js_path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(r.returncode, 0, msg=r.stderr)
         finally:
             js_path.unlink(missing_ok=True)
@@ -443,7 +443,7 @@ class VerifyAndInsightsTests(unittest.TestCase):
         import subprocess
         root = Path(__file__).resolve().parent.parent
         for rel in ("assets/app.js", "functions/api/verify.js", "functions/site/[[slug]].js"):
-            r = subprocess.run(["node", "--check", str(root / rel)], capture_output=True, text=True)
+            r = subprocess.run(["node", "--check", str(root / rel)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(r.returncode, 0, msg=f"{rel}: {r.stderr}")
 
     def test_stage0_index_and_dynamic_pages_function(self):
@@ -504,7 +504,7 @@ class VerifyAndInsightsTests(unittest.TestCase):
                     f"  missStatus: rMiss.status\n"
                     f"}}));\n"
                 )
-                r = subprocess.run(["node", "--input-type=module", "-e", harness], capture_output=True, text=True)
+                r = subprocess.run(["node", "--input-type=module", "-e", harness], capture_output=True, text=True, encoding="utf-8", errors="replace")
                 self.assertEqual(r.returncode, 0, msg=r.stderr)
                 out = json.loads(r.stdout)
                 self.assertEqual(out["staticStatus"], 200)
@@ -597,7 +597,7 @@ class VerifyAndInsightsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "app.min.js"
             p.write_text(min_js, encoding="utf-8")
-            r = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True)
+            r = subprocess.run(["node", "--check", str(p)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(r.returncode, 0, msg=r.stderr)
 
     def test_app_js_sort_first_desc_and_unknown_last(self):
@@ -611,7 +611,7 @@ class VerifyAndInsightsTests(unittest.TestCase):
             "function run(vals,asc){g=vals.map(cell);" + fn + "return g.map(function(x){return x[0].children[0].dataset.v});}\n"
             "console.log(JSON.stringify([run(['na','400','9e9','1200','na','30'],false),run(['na','400','1200','30'],true)]));"
         )
-        r = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
+        r = subprocess.run(["node", "-e", harness], capture_output=True, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(r.returncode, 0, msg=r.stderr)
         desc, asc = json.loads(r.stdout)
         self.assertEqual(desc[:3], ["1200", "400", "30"])
@@ -655,7 +655,7 @@ class VerifyAndInsightsTests(unittest.TestCase):
             "};\n"
             "console.log(JSON.stringify(out));\n"
         )
-        r = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
+        r = subprocess.run(["node", "-e", harness], capture_output=True, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(r.returncode, 0, msg=r.stderr)
         res = json.loads(r.stdout)
         for k in ("ds_v32", "ds32", "dsv32", "ds_32", "deepseek_sp"):
@@ -692,7 +692,7 @@ class VerifyAndInsightsTests(unittest.TestCase):
             "matchDiscModel('suno_uploads','ds')"
             "]));"
         )
-        r = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
+        r = subprocess.run(["node", "-e", harness], capture_output=True, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(r.returncode, 0, msg=r.stderr)
         self.assertEqual(json.loads(r.stdout), [True, True, True, False])
 
@@ -723,7 +723,7 @@ class VerifyAndInsightsTests(unittest.TestCase):
                 tf.write("\n".join(scripts))
                 js_path = Path(tf.name)
             try:
-                r = subprocess.run([node, "--check", str(js_path)], capture_output=True, text=True)
+                r = subprocess.run([node, "--check", str(js_path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
                 self.assertEqual(r.returncode, 0, msg=r.stderr)
             finally:
                 js_path.unlink(missing_ok=True)
@@ -781,7 +781,7 @@ assert.equal(cBad.radarTicket, '');
 assert.equal(cBad.url, '');
 console.log('VP_RADAR_OK');
 """
-            r2 = subprocess.run([node, "--input-type=module", "-e", harness], capture_output=True, text=True)
+            r2 = subprocess.run([node, "--input-type=module", "-e", harness], capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(r2.returncode, 0, msg=f"stderr:\n{r2.stderr}\nstdout:\n{r2.stdout}")
             self.assertIn("VP_RADAR_OK", r2.stdout)
 
@@ -793,7 +793,7 @@ console.log('VP_RADAR_OK');
             self.skipTest("node not installed")
         root = Path(__file__).resolve().parent.parent
         verify_js = root / "functions" / "api" / "verify.js"
-        r_chk = subprocess.run([node, "--check", str(verify_js)], capture_output=True, text=True)
+        r_chk = subprocess.run([node, "--check", str(verify_js)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(r_chk.returncode, 0, msg=r_chk.stderr)
 
         verify_uri = verify_js.as_uri()
@@ -943,7 +943,7 @@ assert.equal(calls.length, cBeforeFf + 1);
 
 console.log('VERIFY_WEBHOOK_OK');
 """
-        r = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True)
+        r = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(r.returncode, 0, msg=f"stderr:\n{r.stderr}\nstdout:\n{r.stdout}")
         self.assertIn("VERIFY_WEBHOOK_OK", r.stdout)
 

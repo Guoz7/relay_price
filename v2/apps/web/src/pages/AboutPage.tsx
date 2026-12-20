@@ -1,3 +1,4 @@
+import { V3WorkspaceFrame, V3PageHeader, V3Toolbar } from "../components/V3Primitives";
 import { useState } from "react";
 import { Link } from "wouter";
 import { Check, Copy, Scale, ShieldCheck, Sparkles } from "lucide-react";
@@ -63,19 +64,9 @@ export function AboutPage() {
   };
 
   return (
-    <div className="min-w-0 space-y-3 pb-10">
-      <section className="rounded-xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center gap-2 text-xs font-medium text-blue-600 dark:text-blue-400">
-          <ShieldCheck className="h-4 w-4" />
-          <span>公开可复核 · 绝不接受付费改分</span>
-        </div>
-        <h1 className="mt-1.5 text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
-          AI API 中转站怎么选、防跑路与验真
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          RelayPrice（<code className="font-mono">agentied.work</code>）采用公开透明的<strong>「平台 + 自营」</strong>模式，每一项评分均基于可复核的公开只读接口、统一探活监控与独立真实调用探针结果。未实测站点严格封顶 B 级（&lt; 74 分），自然排序对自营站严格零加权（0% 身份加分），绝不卖分、绝不删差评。
-        </p>
-        <div className="mt-3 flex flex-wrap items-center gap-2.5 text-xs">
+    <V3WorkspaceFrame className="min-w-0 tnum">
+      <V3PageHeader title="评分与计价方法" subtitle="了解公开报价、独立实测和商业关系如何影响选站。" leading={<ShieldCheck className="size-4 text-blue-600" />} />
+      <V3Toolbar><div className="flex flex-wrap gap-3 text-xs">
           <Link
             href="/governance"
             className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
@@ -89,13 +80,13 @@ export function AboutPage() {
             查看企业采购与开票说明 →
           </Link>
         </div>
-      </section>
+      </V3Toolbar>
 
       {/* Stage 0 / 1 / 2 */}
-      <section className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800">
         <h2 className="text-base font-bold text-slate-900 dark:text-white">一、三档认证与 L0–L3 真伪 / 智商双分否决</h2>
-        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-          <table className="w-full text-left text-xs">
+        <div className="mt-3 overflow-x-auto min-w-0 border-b border-slate-100 dark:border-slate-800">
+          <table className="w-full min-w-[540px] text-left text-xs">
             <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
               <tr>
                 <th className="px-3.5 py-2.5 font-semibold">阶段</th>
@@ -125,7 +116,7 @@ export function AboutPage() {
           </table>
         </div>
 
-        <div className="mt-4 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 text-xs leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
+        <div className="mt-4 p-4 text-xs leading-relaxed text-slate-700 dark:text-slate-300 min-w-0 border-b border-slate-100 dark:border-slate-800">
           <div className="mb-1.5 flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
             <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
             L0–L3 动态防作弊抽检（Mulberry32 随机种子）
@@ -139,7 +130,7 @@ export function AboutPage() {
       </section>
 
       {/* 7 Dimensions */}
-      <section className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-center gap-2">
           <Scale className="h-4 w-4 text-blue-600 dark:text-blue-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">二、公开信号七维评分（0–100）</h2>
@@ -149,8 +140,8 @@ export function AboutPage() {
           <span className="font-mono"> S ≥ 85 · A ≥ 75 · B ≥ 65 · C ≥ 50 · D &lt; 50</span>。
         </p>
 
-        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-          <table className="w-full text-left text-xs">
+        <div className="mt-3 overflow-x-auto min-w-0 border-b border-slate-100 dark:border-slate-800">
+          <table className="w-full min-w-[540px] text-left text-xs">
             <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
               <tr>
                 <th className="px-3.5 py-2.5 font-semibold">维度</th>
@@ -181,7 +172,7 @@ export function AboutPage() {
           </li>
         </ul>
 
-        <div className="mt-4 rounded-xl border border-blue-200/80 bg-blue-50/45 p-4 text-xs leading-relaxed text-slate-700 dark:border-blue-900/60 dark:bg-blue-950/25 dark:text-slate-300">
+        <div className="mt-4 p-4 text-xs leading-relaxed text-slate-700 dark:text-slate-300 min-w-0 border-b border-slate-100 dark:border-slate-800">
           <div className="font-bold text-slate-900 dark:text-white">
             行情默认「综合性价比（value）」五因子反唯低价公式
           </div>
@@ -205,7 +196,7 @@ export function AboutPage() {
       </section>
 
       {/* Pricing & Cache Semantics */}
-      <section className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800">
         <h2 className="text-base font-bold text-slate-900 dark:text-white">三、人民币计价口径、防踩雷与三值缓存口径</h2>
         <ul className="mt-2.5 list-disc space-y-2 pl-5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
           <li>
@@ -224,7 +215,7 @@ export function AboutPage() {
       </section>
 
       {/* Independence & Disclosure */}
-      <section className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-6 dark:border-amber-900/50 dark:bg-amber-950/25">
+      <section className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800">
         <h2 className="text-base font-bold text-slate-900 dark:text-white">
           四、「平台 + 官方试运行通道」利益披露与零优待独立性声明
         </h2>
@@ -270,6 +261,6 @@ export function AboutPage() {
           </button>
         </div>
       </section>
-    </div>
+    </V3WorkspaceFrame>
   );
 }

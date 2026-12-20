@@ -2002,7 +2002,7 @@ export function MiniBrowserModal() {
             window.location.origin,
           );
         } else if (Array.isArray(payload.cookies) && payload.cookies.length > 0) {
-          const warnMsg = `⚠ 该站云端已有 ${payload.cookies.length} 条免登 Cookie，但你的伴侣插件当前为 ${companionExtVersion ? `v${companionExtVersion}` : "未连接/旧版"}；请在 chrome://extensions 刷新加载 v1.6.1 后自动免登`;
+          const warnMsg = `⚠ 该站云端已有 ${payload.cookies.length} 条免登 Cookie，但你的伴侣插件当前为 ${companionExtVersion ? `v${companionExtVersion}` : "未连接/旧版"}；请在 chrome://extensions 刷新加载 v1.6.2 后自动免登`;
           setWorkspaceNotice(warnMsg);
           setSyncNoteByDomain((prev) => ({
             ...prev,

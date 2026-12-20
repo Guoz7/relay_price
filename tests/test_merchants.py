@@ -187,7 +187,7 @@ class MerchantGovernanceTests(unittest.TestCase):
         if not node:
             self.skipTest("node not installed")
         js_path = ROOT / "functions" / "api" / "merchant.js"
-        chk = subprocess.run([node, "--check", str(js_path)], capture_output=True, text=True)
+        chk = subprocess.run([node, "--check", str(js_path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(chk.returncode, 0, msg=chk.stderr)
 
         js_uri = js_path.resolve().as_uri()
@@ -209,7 +209,7 @@ class MerchantGovernanceTests(unittest.TestCase):
             f"}});\n"
             f"console.log(JSON.stringify({{ r1, r2, c1, c2, vBad, vGood, initRes, banStatus: banRes.status }}));\n"
         )
-        run = subprocess.run([node, "--input-type=module", "-e", harness], capture_output=True, text=True)
+        run = subprocess.run([node, "--input-type=module", "-e", harness], capture_output=True, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(run.returncode, 0, msg=run.stderr)
         out = json.loads(run.stdout)
         self.assertEqual(out["r1"], "sub.relay.test")

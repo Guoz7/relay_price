@@ -1,10 +1,10 @@
+import { V3WorkspaceFrame, V3PageHeader, V3SectionHeader, V3EmptyState, V3KpiStrip } from "../components/V3Primitives";
+import { ScoreRingGauge, HeartbeatBarChart, LatencyBadge, SevenDimSparkBars, SevenGateBar } from "../components/MarketDataVisuals";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
-  Activity,
   ArrowRight,
   ArrowUpRight,
-  Building2,
   FileCheck2,
   FileText,
   Info,
@@ -14,13 +14,13 @@ import {
   SlidersHorizontal,
   Users,
 } from "lucide-react";
-import { fmtMoney, fmtSecZh, SELF_OPERATED_PROFILES } from "@relay/shared";
+import { classifyTimestampFreshness, fmtMoney, fmtSecZh, SELF_OPERATED_PROFILES } from "@relay/shared";
 import { fetchMarket, fetchSiteDetail, isMaskedDomain } from "../lib/api";
 import { appStore } from "../lib/store";
 import { buildSelfOpUrl } from "../lib/utm";
 
 const CARD =
-  "rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900";
+  "min-w-0 border-b border-slate-100 dark:border-slate-800";
 
 const TEAM_SCENARIOS = [
   {
@@ -91,6 +91,17 @@ const PROCUREMENT_STEPS = [
 
 const TRIAL_DOMAIN = "agentied.top";
 
+function StationSignals({ row }: { row: Awaited<ReturnType<typeof fetchMarket>>["rows"][number] }) {
+  const muted = row.siteReachableRecent !== true || row.uptimeSamples === 0 ||
+    classifyTimestampFreshness(row.quote.fetchedAt, { staleAfterHours: 12, expiredAfterHours: 48 }).state !== "fresh";
+  return <div className="mt-1 flex flex-wrap items-center gap-2">
+    {Number.isFinite(row.score) && <ScoreRingGauge score={row.score} />}
+    {row.hbStrip && <HeartbeatBarChart hbStrip={row.hbStrip} muted={muted} />}
+    <LatencyBadge medianMs={row.medianMs} muted />
+    {row.dims?.every(Number.isFinite) && <SevenDimSparkBars dims={row.dims} compact />}
+    <SevenGateBar passport={row.passport} />
+  </div>;
+}
 export function BusinessPage() {
   const agentiedQ = useQuery({
     queryKey: ["site-detail", TRIAL_DOMAIN],
@@ -123,19 +134,8 @@ export function BusinessPage() {
   const marketRows = enterpriseMarketQ.data?.rows ?? [];
 
   return (
-    <div className="min-w-0 space-y-2 pb-10 text-slate-700 dark:text-slate-200">
-      {/* Ultra-Compact Top Command Bar (aligned with MarketPage / SelfApiPage) */}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="whitespace-nowrap text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
-            团队采购与对公开票
-          </h1>
-          <span className="text-[11.5px] leading-tight text-slate-500 dark:text-slate-400">
-            统一团队子 Key、对公转账与月度对账单 · 先在自营通道小额试跑再按书面协议签约
-          </span>
-        </div>
-
-        <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-1.5 text-[11.5px] sm:w-auto">
+    <V3WorkspaceFrame className="min-w-0 tnum">
+      <V3PageHeader title="团队采购与对公开票" subtitle="按成员分配用量，按书面协议结算。" actions={<>
           <Link
             href="/api"
             className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-3 py-1 font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 sm:min-h-0 sm:px-2.5 sm:py-0.5 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
@@ -150,14 +150,19 @@ export function BusinessPage() {
           </Link>
           <button
             type="button"
-            onClick={() => appStore.openInquiryModal("enterprise", "团队采购与开票说明页")}
+            onClick={() => appStore.openInquiryModal("enterprise", "团队采购与开票说明页", null)}
             className="inline-flex min-h-[40px] w-full items-center justify-center gap-1 whitespace-nowrap rounded-xl bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 sm:min-h-0 sm:w-auto sm:rounded-full sm:px-2.5 sm:py-0.5 sm:text-[11.5px]"
           >
             <FileCheck2 className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
             对接团队采购 / 开票
           </button>
-        </div>
-      </div>
+      </>} />
+      <V3KpiStrip items={[
+        { label: "自营旗舰报价", value: agentiedQ.data?.flagshipQuotes?.length ?? "—" },
+        { label: "本页候选报价", value: enterpriseMarketQ.data?.rows.length ?? "—" },
+        { label: "自营抓价可达率", value: trialStation?.uptime30d != null ? trialStation.uptime30d.toFixed(1) + "%" : "—" },
+        { label: "自营接口耗时", value: trialStation?.medianMs != null ? fmtSecZh(trialStation.medianMs) : "—" },
+      ]} />
 
       {/* Unified Overview Card: Scenarios + Clickable Monthly Tiers */}
       <section className={`${CARD} overflow-hidden`}>
@@ -216,25 +221,7 @@ export function BusinessPage() {
         {/* Self-Op Live Quotes */}
         <div className={`${CARD} flex flex-col justify-between overflow-hidden lg:col-span-6`}>
           <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-linear-to-r from-blue-50/50 via-transparent to-transparent px-4 py-2.5 dark:border-slate-800 dark:from-blue-950/30">
-              <div className="flex items-center gap-2">
-                <Building2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                <span className="text-xs font-semibold text-slate-900 dark:text-white">自营直采通道实时价</span>
-                <code className="font-mono text-[11.5px] text-slate-500 dark:text-slate-400">
-                  {TRIAL_DOMAIN}
-                </code>
-              </div>
-              <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 tnum dark:text-slate-400">
-                <Activity className="h-3 w-3 text-slate-400" />
-                {trialStation
-                  ? `抓价可达 ${trialStation.uptime30d != null ? `${trialStation.uptime30d.toFixed(1)}%` : "统计中"}${
-                      trialStation.medianMs != null ? ` · ${fmtSecZh(trialStation.medianMs)}` : ""
-                    }`
-                  : agentiedQ.isLoading
-                    ? "读取中…"
-                    : "公开档案"}
-              </span>
-            </div>
+            <V3SectionHeader title="自营直采通道实时价" right={<code>{TRIAL_DOMAIN}</code>} />
 
             <div className="min-w-0">
               {agentiedQ.isLoading ? (
@@ -259,15 +246,7 @@ export function BusinessPage() {
                   </div>
                 </div>
               ) : trialQuotes.length === 0 ? (
-                <div className="flex items-center justify-between px-4 py-5 text-xs text-slate-500 dark:text-slate-400">
-                  <span>暂无公开旗舰报价摘要，可直接前往自营 API 查看完整模型表。</span>
-                  <Link
-                    href="/api"
-                    className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                  >
-                    去自营 API →
-                  </Link>
-                </div>
+                <V3EmptyState title="暂无公开旗舰报价" action={<Link href="/api">查看自营模型表 →</Link>} />
               ) : (
                 <>
                   {/* Mobile Stacked Self-Op Quote Cards (< md) */}
@@ -437,8 +416,9 @@ export function BusinessPage() {
                                 {row.name || row.domain}
                               </Link>
                               <div className="truncate font-mono text-[10.5px] text-slate-400">
-                                {row.quote.groupName} · {row.passport?.rateGrade ?? "L-C"}
+                                {row.quote.groupName}
                               </div>
+                              <StationSignals row={row} />
                             </div>
                             <div className="shrink-0">
                               {row.supportsInvoice ? (
@@ -509,8 +489,9 @@ export function BusinessPage() {
                                   {row.name || row.domain}
                                 </Link>
                                 <div className="font-mono text-[10.5px] text-slate-400">
-                                  {row.quote.groupName} · {row.passport?.rateGrade ?? "L-C"}
+                                  {row.quote.groupName}
                                 </div>
+                                <StationSignals row={row} />
                               </td>
                               <td className="px-3 py-2 text-right">{fmtMoney(row.quote.inputCny)}</td>
                               <td className="px-3 py-2 text-right">{fmtMoney(row.quote.outputCny)}</td>
@@ -594,6 +575,6 @@ export function BusinessPage() {
           </span>
         </div>
       </section>
-    </div>
+    </V3WorkspaceFrame>
   );
 }

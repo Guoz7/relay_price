@@ -6,6 +6,7 @@ This module keeps a small curated suffix list (no network, no third-party PSL pa
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 CN_PROVINCES = (
@@ -33,8 +34,16 @@ SHARED_HOST_SUFFIXES: frozenset[str] = frozenset({
     "sslip.io", "nip.io", "xip.io", "traefik.me", "lvh.me", "localtest.me", "ts.net", "ccwu.cc", "kdns.fr",
     "myddns.me", "abrdns.com", "serv00.net", "ct8.pl", "cloud-ip.cc", "ip.cc", "dns.navy", "no-ip.org",
     "no-ip.biz", "mooo.com", "strangled.net", "chickenkiller.com", "dynu.net", "cpolar.cn", "cpolar.top",
-    "natappfree.cc",
+    "natappfree.cc", "loc.cc",
 })
+
+# ISP reverse-DNS PTR hostnames (e.g. static-64-83-13-37.dsl.cavtel.net, stative-64-83-9-29.dialup.cavtel.net)
+# must never inherit the ISP's 25+ year root domain age or global traffic rank.
+_ISP_PTR_HOST_RE = re.compile(
+    r"(?:^|\.)(?:static|stative|dynamic|dyn|dhcp|ppp|dsl|dialup|adsl|broadband|cable|fiber|pool|cpe|host|ip)"
+    r"[-.]?\d{1,3}[-.]\d{1,3}[-.]\d{1,3}[-.]\d{1,3}\.",
+    re.I,
+)
 
 REGISTRY_FIELDS = (
     "domain_age_days", "domain_registered_at", "domain_expires_at", "registrar",
@@ -58,9 +67,22 @@ def _longest_suffix(d: str, suffixes: frozenset[str]) -> str | None:
     return best
 
 
+def is_isp_ptr_host(domain: Any) -> bool:
+    """True when `domain` is an ISP reverse-DNS PTR hostname (IP encoded in leftmost label)."""
+    d = _norm(domain)
+    return bool(d and _ISP_PTR_HOST_RE.search(d))
+
+
 def shared_host_of(domain: Any) -> str | None:
     """Shared platform suffix when `domain` is a tenant subdomain (jbbt.pages.dev -> "pages.dev"), else None."""
-    return _longest_suffix(_norm(domain), SHARED_HOST_SUFFIXES)
+    d = _norm(domain)
+    sh = _longest_suffix(d, SHARED_HOST_SUFFIXES)
+    if sh:
+        return sh
+    if is_isp_ptr_host(d):
+        parts = [p for p in d.split(".") if p]
+        return ".".join(parts[-2:]) if len(parts) >= 2 else "isp_ptr"
+    return None
 
 
 def multi_level_suffix_of(domain: Any) -> str | None:

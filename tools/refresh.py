@@ -102,7 +102,7 @@ def norm_domain(s: str) -> str:
     for p in ("https://", "http://"):
         if s.startswith(p):
             s = s[len(p):]
-    s = s.split("/")[0].split(":")[0]
+    s = s.split("/")[0].split("?")[0].split("#")[0].split(":")[0]
     if s.startswith("www."):
         s = s[4:]
     return s
@@ -872,7 +872,9 @@ def _slim_status(status: dict[str, Any] | None) -> dict[str, Any] | None:
         "linuxdo_oauth", "github_oauth", "telegram_oauth", "email_verification", "turnstile_check",
         "top_up_link", "server_address", "docs_link",
         # public site settings (read-only, never user/admin secrets)
-        "enable_online_topup", "min_topup", "quota_for_new_user", "aff_enabled", "wechat_login", "oidc_enabled",
+        "enable_online_topup", "enable_stripe_topup", "stripe_enabled",
+        "AlipayFaceToFaceEnabled", "customUsdtRate", "customPayPalUsdRate", "payment_enabled",
+        "min_topup", "quota_for_new_user", "aff_enabled", "wechat_login", "oidc_enabled",
         "uptime_kuma", "uptime_kuma_enabled",
     )
     out = {k: status.get(k) for k in keep if k in status and not isinstance(status.get(k), (dict, list))}

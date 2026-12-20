@@ -226,19 +226,31 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=64)
     ap.add_argument("--timeout", type=float, default=5.0)
     ap.add_argument("--all", action="store_true", help="Re-sweep even domains that already have weekTokens")
+    ap.add_argument("--top-stations", type=int, default=0, help="Also include top N active stations from _internal_snap/stations.json (0 = procurement catalog only)")
+    ap.add_argument("--only-top-stations", action="store_true", help="Sweep ONLY the top N stations from stations.json (skip full procurement catalog)")
     ap.add_argument("--out-raw", type=Path, default=None, help="Optional raw sweep JSON output path")
     args = ap.parse_args()
 
-    cat = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
     tel = json.loads(TELEMETRY_PATH.read_text(encoding="utf-8")) if TELEMETRY_PATH.exists() else {}
     by_dom = tel.get("byDomain") or {}
 
     all_doms: set[str] = set()
-    for p in cat.get("projects") or []:
-        for r in p.get("rows") or []:
-            d = str(r.get("domain") or "").strip().lower()
-            if d and d != "agentied.top":
-                all_doms.add(d)
+    if not args.only_top_stations and CATALOG_PATH.exists():
+        cat = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+        for p in cat.get("projects") or []:
+            for r in p.get("rows") or []:
+                d = str(r.get("domain") or "").strip().lower()
+                if d and d != "agentied.top":
+                    all_doms.add(d)
+    if args.top_stations and args.top_stations > 0:
+        st_path = ROOT / "v2" / "apps" / "web" / "public" / "_internal_snap" / "stations.json"
+        if st_path.exists():
+            st_rows = (json.loads(st_path.read_text(encoding="utf-8")) or {}).get("rows") or []
+            for r in st_rows[: args.top_stations]:
+                if isinstance(r, list) and r and r[0]:
+                    d = str(r[0]).strip().lower()
+                    if d and d != "agentied.top":
+                        all_doms.add(d)
 
     if args.all:
         targets = sorted(all_doms)

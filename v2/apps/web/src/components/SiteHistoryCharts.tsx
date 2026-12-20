@@ -1,22 +1,20 @@
 import { useId, useMemo, useState } from "react";
 import {
-  Activity,
   AlertTriangle,
   CheckCircle2,
-  Clock,
-  ShieldCheck,
-  TrendingDown,
-  TrendingUp,
   XCircle,
   Zap,
 } from "lucide-react";
-import { fmtMoney, fmtSecZh, formatRelativeTime } from "@relay/shared";
+import { fmtMoney, formatRelativeTime } from "@relay/shared";
 import type {
   SiteHealthPoint,
   SiteHistoryResponse,
   SiteHistoryVerificationItem,
 } from "../lib/api";
-
+import { V3SectionHeader, V3SegmentedControl, V3KpiStrip, V3EmptyState } from "./V3Primitives";
+import { LatencyBadge } from "./MarketDataVisuals";
+const dayMs = (day: string) => Date.parse(day + "T00:00:00Z");
+const DAY = 86400000;
 export interface SiteHistoryChartsProps {
   history: SiteHistoryResponse;
 }
@@ -71,8 +69,8 @@ function getUptimePalette(uptimePct: number | null): {
 } {
   if (uptimePct == null) {
     return {
-      barFill: "#94a3b8",
-      barHoverFill: "#64748b",
+      barFill: "currentColor",
+      barHoverFill: "currentColor",
       badgeCls: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
       label: "暂无采样",
     };
@@ -146,11 +144,10 @@ function PriceTrendChart({ priceSeries }: { priceSeries: SiteHistoryResponse["pr
     const ySpan = Math.max(1e-6, yMax - yMin);
 
     const yTicks = [0, 0.33, 0.66, 1].map((t) => yMin + ySpan * (1 - t));
-    const items = points.map((pt, idx) => {
-      const x =
-        points.length === 1
-          ? pad.left + plotW / 2
-          : pad.left + (idx / (points.length - 1)) * plotW;
+    const start = dayMs(stats.firstPt.day);
+    const spanMs = dayMs(stats.lastPt.day) - start;
+    const items = points.map((pt) => {
+      const x = pad.left + (spanMs > 0 ? (dayMs(pt.day) - start) / spanMs : 0.5) * plotW;
       const y = pad.top + (1 - (pt.price - yMin) / ySpan) * plotH;
       return { x, y, day: pt.day, price: pt.price };
     });
@@ -159,23 +156,15 @@ function PriceTrendChart({ priceSeries }: { priceSeries: SiteHistoryResponse["pr
   }, [points, stats, plotW, plotH, pad.left, pad.top]);
 
   const linePath = useMemo(() => {
-    if (coords.items.length === 0) return "";
-    if (coords.items.length === 1) {
-      const only = coords.items[0]!;
-      return `M ${pad.left} ${only.y.toFixed(1)} L ${W - pad.right} ${only.y.toFixed(1)}`;
-    }
+    if (coords.items.length < 2) return "";
     return coords.items
       .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
       .join(" ");
   }, [coords.items, pad.left, pad.right, W]);
 
   const areaPath = useMemo(() => {
-    if (coords.items.length === 0) return "";
+    if (coords.items.length < 2) return "";
     const baselineY = (pad.top + plotH).toFixed(1);
-    if (coords.items.length === 1) {
-      const only = coords.items[0]!;
-      return `M ${pad.left} ${only.y.toFixed(1)} L ${W - pad.right} ${only.y.toFixed(1)} L ${W - pad.right} ${baselineY} L ${pad.left} ${baselineY} Z`;
-    }
     const first = coords.items[0]!;
     const last = coords.items[coords.items.length - 1]!;
     return `${linePath} L ${last.x.toFixed(1)} ${baselineY} L ${first.x.toFixed(1)} ${baselineY} Z`;
@@ -186,94 +175,17 @@ function PriceTrendChart({ priceSeries }: { priceSeries: SiteHistoryResponse["pr
   const hoverPrev = hoverIdx != null && hoverIdx > 0 ? coords.items[hoverIdx - 1] ?? null : null;
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              历史输入价格走势（每百万 Token · 元）
-            </h3>
-            <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 tnum">
-              近 {points.length} 天曲线
-            </span>
-          </div>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            追踪本站按日采样输入单价波动，快速识别暗中涨价或降价促销节点
-          </p>
-        </div>
-
-        {/* Model Switcher Capsules */}
-        {priceSeries.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {priceSeries.map((s) => {
-              const isActive = s.modelSlug === activeSeries?.modelSlug;
-              return (
-                <button
-                  key={s.modelSlug}
-                  type="button"
-                  onClick={() => {
-                    setSelectedSlug(s.modelSlug);
-                    setHoverIdx(null);
-                  }}
-                  className={`rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition-colors tnum ${
-                    isActive
-                      ? "bg-blue-600 text-white shadow-xs"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                  }`}
-                >
-                  {s.label || s.modelSlug}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* KPI Callout Strip */}
-      {stats && (
-        <div className="mt-3 grid grid-cols-3 gap-2.5 tnum">
-          <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/50">
-            <div className="text-[11px] text-slate-500">当前最新价</div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-              <span className="text-sm font-extrabold text-slate-900 dark:text-white">
-                {fmtMoney(stats.lastPt.price)}
-              </span>
-              {stats.deltaPct != null && stats.deltaPct !== 0 && (
-                <span
-                  className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
-                    stats.deltaPct > 0
-                      ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
-                      : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                  }`}
-                >
-                  {stats.deltaPct > 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
-                  {stats.deltaPct > 0 ? `+${stats.deltaPct}%` : `${stats.deltaPct}%`}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/50">
-            <div className="text-[11px] text-slate-500">区间最低</div>
-            <div className="mt-0.5 flex items-baseline gap-1.5">
-              <span className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
-                {fmtMoney(stats.minPt.price)}
-              </span>
-              <span className="text-[10.5px] text-slate-400">{stats.minPt.day.slice(5)}</span>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/50">
-            <div className="text-[11px] text-slate-500">区间最高</div>
-            <div className="mt-0.5 flex items-baseline gap-1.5">
-              <span className="text-sm font-extrabold text-rose-700 dark:text-rose-400">
-                {fmtMoney(stats.maxPt.price)}
-              </span>
-              <span className="text-[10.5px] text-slate-400">{stats.maxPt.day.slice(5)}</span>
-            </div>
-          </div>
-        </div>
-      )}
+    <section className="min-w-0 border-b border-slate-100 dark:border-slate-800">
+      <V3SectionHeader title="历史输入价格（元 / 百万 Token）" right={points.length === 1 ? "仅 1 个采样点（仅供参照）" : `采样 ${points.length} 天`} />
+      {activeSeries && <V3SegmentedControl ariaLabel="价格走势型号" value={activeSeries.modelSlug}
+        options={priceSeries.map(s => ({value:s.modelSlug,label:s.label || s.modelSlug}))}
+        onChange={slug => {setSelectedSlug(slug); setHoverIdx(null);}} />}
+      {stats && <V3KpiStrip className="font-mono" items={[
+        {label:"最新价 · " + stats.lastPt.day, value:fmtMoney(stats.lastPt.price)},
+        {label:"区间最低 · " + stats.minPt.day, value:fmtMoney(stats.minPt.price), hidden:points.length < 2},
+        {label:"区间最高 · " + stats.maxPt.day, value:fmtMoney(stats.maxPt.price), hidden:points.length < 2},
+        {label:"区间涨跌", value:String(stats.deltaPct) + "%", hidden:points.length < 2 || stats.deltaPct == null}
+      ]} />}
 
       {/* SVG Line Chart */}
       {coords.items.length > 0 ? (
@@ -294,7 +206,7 @@ function PriceTrendChart({ priceSeries }: { priceSeries: SiteHistoryResponse["pr
               </div>
               {hoverPrev && hoverPrev.price > 0 && (
                 <div className="text-[10px] text-slate-500">
-                  较前日{" "}
+                  较上次采样{" "}
                   {(() => {
                     const diff = Math.round(((hovered.price - hoverPrev.price) / hoverPrev.price) * 1000) / 10;
                     return diff === 0 ? "持平" : diff > 0 ? `+${diff}%` : `${diff}%`;
@@ -328,7 +240,7 @@ function PriceTrendChart({ priceSeries }: { priceSeries: SiteHistoryResponse["pr
                     x2={W - pad.right}
                     y2={y}
                     stroke="currentColor"
-                    className="text-slate-200/80 dark:text-slate-800"
+                    className="text-slate-300 dark:text-slate-600"
                     strokeDasharray="3 3"
                   />
                   <text
@@ -430,9 +342,7 @@ function PriceTrendChart({ priceSeries }: { priceSeries: SiteHistoryResponse["pr
           </svg>
         </div>
       ) : (
-        <div className="mt-3 rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-xs text-slate-400 dark:border-slate-800">
-          暂无该站点的按日价格走势样本（新收录站点或快照降级期间仅展示下方稳定性与验真曲线）
-        </div>
+        <V3EmptyState title="暂无按日价格样本" />
       )}
     </section>
   );
@@ -442,7 +352,7 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   const summary = useMemo(() => {
-    const uptimes = healthSeries
+    const uptimes = healthSeries.filter(d => d.checksTotal > 0)
       .map((d) => d.uptimePct)
       .filter((v): v is number => v != null && Number.isFinite(v));
     const latencies = healthSeries
@@ -472,11 +382,12 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
     );
     const maxLatency = Math.ceil((maxLatRaw * 1.15) / 100) * 100;
 
-    const slotW = plotW / healthSeries.length;
+    const start = dayMs(healthSeries[0]!.day);
+    const slotW = plotW / (1 + (dayMs(healthSeries[healthSeries.length - 1]!.day) - start) / DAY);
     const barW = Math.min(34, Math.max(4, slotW * 0.66));
 
-    const bars = healthSeries.map((pt, idx) => {
-      const centerX = pad.left + idx * slotW + slotW / 2;
+    const bars = healthSeries.map((pt) => {
+      const centerX = pad.left + ((dayMs(pt.day) - start) / DAY + 0.5) * slotW;
       const x = centerX - barW / 2;
       const pct = pt.uptimePct != null ? Math.max(0, Math.min(100, pt.uptimePct)) : null;
       const rawH = pct != null ? (pct / 100) * plotH : 4;
@@ -489,11 +400,12 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
       return { x, w: barW, y, h, pt, centerX, latY };
     });
 
-    const latPts = bars.filter((b): b is typeof b & { latY: number } => b.latY != null);
-    const latPath =
-      latPts.length >= 2
-        ? latPts.map((b, i) => `${i === 0 ? "M" : "L"} ${b.centerX.toFixed(1)} ${b.latY.toFixed(1)}`).join(" ")
-        : "";
+    const latPath = bars.map((bar, i) => {
+      if (bar.latY == null) return "";
+      const prev = bars[i - 1];
+      const connected = prev?.latY != null && dayMs(bar.pt.day) - dayMs(prev.pt.day) === DAY;
+      return `${connected ? "L" : "M"} ${bar.centerX} ${bar.latY}`;
+    }).join(" ");
 
     return { bars, latPath, maxLatency };
   }, [healthSeries, plotW, plotH, pad.left, pad.top]);
@@ -503,37 +415,12 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
   const avgPalette = getUptimePalette(summary.avgUptime);
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex flex-wrap items-start justify-between gap-2.5">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
-              <Activity className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              30 天稳定性心跳柱状图 &amp; 延迟趋势
-            </h3>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300 tnum">
-              近 {healthSeries.length} 天
-            </span>
-          </div>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            按日可用率柱状分布（绿 ≥98% · 黄 90–98% · 红 &lt;90%）叠加中位延迟折线
-          </p>
-        </div>
-
-        {/* Summary & Median Latency Badges */}
-        <div className="flex flex-wrap items-center gap-2 tnum">
-          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-bold ${avgPalette.badgeCls}`}>
-            平均可用率 {summary.avgUptime != null ? `${summary.avgUptime}%` : "—"}
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-1 text-[11.5px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-            <Clock className="h-3.5 w-3.5" />
-            中位延迟{" "}
-            {summary.medianLatencyMs != null
-              ? `${fmtSecZh(summary.medianLatencyMs)} (${Math.round(summary.medianLatencyMs)}ms)`
-              : "待采样"}
-          </span>
-        </div>
-      </div>
+    <section className="min-w-0 border-b border-slate-100 dark:border-slate-800">
+      <V3SectionHeader title={`可用率与延迟 · 采样 ${healthSeries.filter(d => d.checksTotal > 0).length} 天`} />
+      <V3KpiStrip items={[
+        {label:"采样日平均可用率", value:<span className={avgPalette.badgeCls}>{summary.avgUptime == null ? "—" : summary.avgUptime + "%"}</span>},
+        {label:"中位延迟",value:summary.medianLatencyMs ? <LatencyBadge medianMs={summary.medianLatencyMs} muted /> : "待采样"}
+      ]} />
 
       {geometry.bars.length > 0 ? (
         <div
@@ -549,18 +436,16 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
             >
               <div className="font-mono text-[10.5px] text-slate-500">{hoveredBar.pt.day}</div>
               <div className="font-extrabold text-slate-900 dark:text-white">
-                可用率 {hoveredBar.pt.uptimePct != null ? `${hoveredBar.pt.uptimePct}%` : "—"}
+                可用率 {hoveredBar.pt.checksTotal > 0 && hoveredBar.pt.uptimePct != null ? `${hoveredBar.pt.uptimePct}%` : "无采样"}
                 {hoveredBar.pt.checksTotal > 0 && (
                   <span className="ml-1 font-normal text-slate-400">
                     ({hoveredBar.pt.checksOk}/{hoveredBar.pt.checksTotal})
                   </span>
                 )}
               </div>
-              <div className="text-[10.5px] text-indigo-600 dark:text-indigo-400">
+              <div className="text-[10.5px] text-slate-600 dark:text-slate-400">
                 中位延迟{" "}
-                {hoveredBar.pt.p50Ms != null
-                  ? `${fmtSecZh(hoveredBar.pt.p50Ms)} (${Math.round(hoveredBar.pt.p50Ms)}ms)`
-                  : "—"}
+                {hoveredBar.pt.p50Ms ? <LatencyBadge medianMs={hoveredBar.pt.p50Ms} muted /> : "—"}
                 {hoveredBar.pt.p90Ms != null ? ` · P90 ${Math.round(hoveredBar.pt.p90Ms)}ms` : ""}
               </div>
             </div>
@@ -570,7 +455,7 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
             viewBox={`0 0 ${W} ${H}`}
             className="h-48 w-full overflow-visible sm:h-52"
             role="img"
-            aria-label="30天稳定性心跳柱状图与延迟趋势"
+            aria-label="按日可用率与延迟趋势"
           >
             {/* Left Y-axis ticks for Uptime % */}
             {[100, 98, 90, 50, 0].map((pct) => {
@@ -584,7 +469,7 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
                     x2={W - pad.right}
                     y2={y}
                     stroke={pct === 98 ? "#10b981" : pct === 90 ? "#f59e0b" : "currentColor"}
-                    className={isThreshold ? "opacity-45" : "text-slate-200/80 dark:text-slate-800"}
+                    className={isThreshold ? "opacity-45" : "text-slate-300 dark:text-slate-600"}
                     strokeDasharray={isThreshold ? "4 3" : "2 3"}
                   />
                   {pct !== 98 && (
@@ -610,7 +495,7 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
                   x={W - pad.right + 7}
                   y={y + 3.5}
                   textAnchor="start"
-                  className="fill-indigo-400 font-mono text-[9.5px]"
+                  className="fill-slate-400 font-mono text-[9.5px]"
                 >
                   {ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`}
                 </text>
@@ -621,6 +506,7 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
             {geometry.bars.map((b, idx) => {
               const palette = getUptimePalette(b.pt.uptimePct);
               const isHovered = idx === hoverIdx;
+              if (b.pt.uptimePct == null || !b.pt.checksTotal) return <circle key={b.pt.day} cx={b.centerX} cy={pad.top + plotH} r={2} className="fill-slate-300 dark:fill-slate-600"><title>{b.pt.day} 无采样</title></circle>;
               return (
                 <g key={b.pt.day}>
                   <rect
@@ -641,7 +527,7 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
               <path
                 d={geometry.latPath}
                 fill="none"
-                stroke="#6366f1"
+                className="stroke-slate-500 dark:stroke-slate-400"
                 strokeWidth={2}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -659,7 +545,7 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
                   cx={b.centerX}
                   cy={b.latY}
                   r={isHovered ? 4.5 : 2.5}
-                  className="fill-indigo-500 stroke-white dark:stroke-slate-900"
+                  className="fill-slate-500 stroke-white dark:stroke-slate-900"
                   strokeWidth={1.5}
                 />
               );
@@ -684,11 +570,11 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
 
             {/* Hover hit strips */}
             {geometry.bars.map((b, idx) => {
-              const slotW = plotW / geometry.bars.length;
+              const slotW = b.w;
               return (
                 <rect
                   key={`hit-${b.pt.day}`}
-                  x={pad.left + idx * slotW}
+                  x={b.centerX - slotW / 2}
                   y={pad.top}
                   width={Math.max(4, slotW)}
                   height={plotH}
@@ -713,16 +599,14 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
                 <span className="h-2.5 w-2.5 rounded-xs bg-rose-500" /> &lt;90% 异常
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-0.5 w-4 rounded-full bg-indigo-500" /> 中位延迟趋势 (ms/s)
+                <span className="h-0.5 w-4 rounded-full bg-slate-500" /> 中位延迟趋势 (ms/s)
               </span>
             </div>
-            <span className="tnum">共 {healthSeries.length} 个日度采样点</span>
+            <span>灰点或空白：无采样</span>
           </div>
         </div>
       ) : (
-        <div className="mt-3 rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-xs text-slate-400 dark:border-slate-800">
-          暂无按日心跳与延迟采样数据
-        </div>
+        <V3EmptyState title="暂无按日可用率与延迟样本" />
       )}
     </section>
   );
@@ -730,23 +614,8 @@ function HealthHeartbeatChart({ healthSeries }: { healthSeries: SiteHealthPoint[
 
 function VerificationTimeline({ verifications }: { verifications: SiteHistoryVerificationItem[] }) {
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
-              <ShieldCheck className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              深度验真历史时间轴
-            </h3>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300 tnum">
-              已展示 {verifications.length} 条档案
-            </span>
-          </div>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            记录真 Token 对话实测的 TTFT 首字延迟、TPS 吐字速度、缓存命中率与 IQ 智商通过率
-          </p>
-        </div>
-      </div>
+    <section className="min-w-0">
+      <V3SectionHeader title="验真历史记录" count={verifications.length} />
 
       {verifications.length > 0 ? (
         <div className="mt-4 space-y-3 border-l-2 border-slate-200 pl-4 dark:border-slate-800">
@@ -822,7 +691,7 @@ function VerificationTimeline({ verifications }: { verifications: SiteHistoryVer
                   <div className="rounded-lg border border-slate-100 bg-white px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-900">
                     <div className="text-[10.5px] text-slate-400">TTFT 首字延迟</div>
                     <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                      {v.ttftMs != null ? `${fmtSecZh(v.ttftMs)} (${Math.round(v.ttftMs)}ms)` : "—"}
+                      {v.ttftMs ? <LatencyBadge medianMs={null} ttftMs={v.ttftMs} /> : "—"}
                     </div>
                   </div>
                   <div className="rounded-lg border border-slate-100 bg-white px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-900">
@@ -877,9 +746,7 @@ function VerificationTimeline({ verifications }: { verifications: SiteHistoryVer
 
         </div>
       ) : (
-        <div className="mt-3 rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-xs text-slate-400 dark:border-slate-800">
-          暂无深度验真历史记录
-        </div>
+        <V3EmptyState title="暂无验真历史记录" />
       )}
     </section>
   );

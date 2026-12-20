@@ -25,7 +25,7 @@ import {
 const CHROME_EXT_URL = "chrome://extensions/";
 const EDGE_EXT_URL = "edge://extensions/";
 const EXT_DOWNLOAD_URL = "/downloads/relayprice-companion-ext.zip";
-const LATEST_COMPANION_VERSION = "1.6.0";
+const LATEST_COMPANION_VERSION = "1.6.2";
 
 function isVersionOlderThan(current: string, target: string): boolean {
   const a = current.trim().split(".").map((n) => Number.parseInt(n, 10) || 0);

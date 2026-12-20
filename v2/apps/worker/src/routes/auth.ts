@@ -12,6 +12,7 @@ import { isAdminUsername } from "../lib/rate-overrides.js";
 import { getUserSubscription, loadPriceShieldPolicy, redeemActivationCode } from "../lib/price-shield.js";
 import {
   deleteVaultSiteItem,
+  ensureVaultSiteItemsTable,
   getVaultSiteItem,
   getVaultSummary,
   upsertVaultSiteItem,
@@ -230,7 +231,10 @@ async function authenticateBearer(
     const sess = await env.AUTH_KV.get<KvSessionRecord>(`${KV_SESSION_PREFIX}${tokenHash}`, "json");
     if (sess && sess.expires_at > nowIso) {
       const user = await env.AUTH_KV.get<UserRecord>(`${KV_USER_PREFIX}${sess.username}`, "json");
-      if (user) return { user, tokenHash, viaKv: true };
+      // Re-registering an email must not reconnect an earlier account's sessions.
+      if (user && (!sess.created_at || Date.parse(sess.created_at) >= Date.parse(user.created_at))) {
+        return { user, tokenHash, viaKv: true };
+      }
     }
     // Read-only fallback to D1 sessions for existing logged-in browsers
     try {
@@ -737,27 +741,28 @@ authRoutes.delete("/auth/account", async (c) => {
   }
 
   try {
-    if (c.env.AUTH_KV) {
-      await Promise.all([
-        c.env.AUTH_KV.delete(`${KV_USER_PREFIX}${authed.user.username}`),
-        c.env.AUTH_KV.delete(`${KV_SESSION_PREFIX}${authed.tokenHash}`),
-      ]);
-      // Best-effort cleanup if legacy D1 row exists (ignore D1 write limit errors)
-      if (authed.user.id) {
-        try {
-          await c.env.DB.batch([
-            c.env.DB.prepare("DELETE FROM user_sessions WHERE user_id = ?").bind(authed.user.id),
-            c.env.DB.prepare("DELETE FROM user_accounts WHERE id = ?").bind(authed.user.id),
-          ]);
-        } catch {
-          // ignore if D1 is write-throttled
-        }
+    const { username, id } = authed.user;
+    // Clean D1 atomically first so a failed batch leaves the KV login available for retry.
+    await ensureVaultSiteItemsTable(c.env);
+    const cleanup = [c.env.DB.prepare("DELETE FROM vault_site_items WHERE owner_key = ?").bind(`u:${username}`)];
+    if (id) {
+      cleanup.push(
+        c.env.DB.prepare("DELETE FROM user_sessions WHERE user_id = ?").bind(id),
+        c.env.DB.prepare("DELETE FROM user_accounts WHERE id = ?").bind(id),
+      );
+    }
+    const results = await c.env.DB.batch(cleanup);
+    if (results.some((result) => !result.success)) throw new Error("D1 account cleanup failed");
+
+    const kv = c.env.AUTH_KV;
+    if (kv) {
+      const emailCheck = validateRegistrationEmail(username);
+      if (emailCheck.ok) {
+        const aliasKey = `${KV_CANONICAL_PREFIX}${emailCheck.canonicalEmail}`;
+        if (await kv.get(aliasKey) === username) await kv.delete(aliasKey);
       }
-    } else {
-      await c.env.DB.batch([
-        c.env.DB.prepare("DELETE FROM user_sessions WHERE user_id = ?").bind(authed.user.id),
-        c.env.DB.prepare("DELETE FROM user_accounts WHERE id = ?").bind(authed.user.id),
-      ]);
+      await kv.delete(`${KV_SESSION_PREFIX}${authed.tokenHash}`);
+      await kv.delete(`${KV_USER_PREFIX}${username}`);
     }
     return c.json({ ok: true });
   } catch (err) {

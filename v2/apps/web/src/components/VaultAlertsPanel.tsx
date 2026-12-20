@@ -24,6 +24,7 @@ import {
   type VaultAlertTestResponse,
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
+import { V3SectionHeader, V3Toolbar, V3KpiStrip } from "./V3Primitives";
 
 function fmtAlertTime(iso: string): string {
   const ts = Date.parse(iso);
@@ -114,7 +115,7 @@ export function VaultAlertsPanel() {
     onSuccess: (res: VaultAlertTestResponse) => {
       setTestResult({
         ok: Boolean(res.delivered),
-        message: res.message || `已通过 ${res.provider} 送达测试卡片 (HTTP ${res.httpStatus})`,
+        message: res.message || (res.delivered ? `已通过 ${res.provider} 送达测试卡片 (HTTP ${res.httpStatus})` : "测试告警未送达"),
       });
     },
     onError: (err: unknown) => {
@@ -129,20 +130,20 @@ export function VaultAlertsPanel() {
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/85 bg-white px-3.5 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-slate-800 dark:bg-slate-900">
         <div className="flex min-w-0 flex-1 items-center gap-2 text-[12px]">
-          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-300">
+          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600 dark:bg-blue-950/70 dark:text-blue-300">
             <BellRing className="h-3.5 w-3.5" />
           </span>
           <span className="whitespace-nowrap font-semibold text-slate-800 dark:text-slate-100">
-            Vault 止损雷达
+            站点异动监控
           </span>
           <span className="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
-            登录后免费盯盘收藏站点：暗中涨价 ≥10%、掉线骤降或触发风险隔离即时提醒（零知识架构 · Key 永不上传）
+            登录后查看收藏站点的价格与可用性变化。
           </span>
         </div>
         <button
           type="button"
           onClick={() => appStore.openAuthGate("登录账号立即启用 Vault 暗中涨价与掉线止损雷达", "login")}
-          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-indigo-50 px-2.5 py-1 text-[11.5px] font-semibold text-indigo-700 ring-1 ring-indigo-200/80 transition-colors hover:bg-indigo-600 hover:text-white dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-800"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-blue-50 px-2.5 py-1 text-[11.5px] font-semibold text-blue-700 ring-1 ring-blue-200/80 transition-colors hover:bg-blue-600 hover:text-white dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800"
         >
           登录启用雷达
         </button>
@@ -154,64 +155,19 @@ export function VaultAlertsPanel() {
   const counts = data?.counts ?? { total: 0, priceHikes: 0, outageRisks: 0, priceDrops: 0 };
   const alerts: VaultAlertItem[] = data?.alerts ?? [];
   const hasUrgent = counts.priceHikes + counts.outageRisks > 0;
+  const allClear = checkQ.isSuccess && prefsQ.isSuccess && data && data.checkedCount > 0 &&
+    !data.truncatedCount && alerts.length === 0 && vaultTargets.length > 0;
   const hasDetail = alerts.length > 0 || (data?.marketSampleHikes?.length ?? 0) > 0;
 
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-slate-800 dark:bg-slate-900">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 text-[12px] tnum">
-          <span
-            className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-white ${
-              hasUrgent ? "bg-rose-600" : "bg-emerald-600"
-            }`}
-          >
-            {hasUrgent ? <BellRing className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
-          </span>
-          <span className="font-semibold text-slate-900 dark:text-white">Vault 止损雷达</span>
-          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-            盯盘 {vaultTargets.length} 站
-          </span>
-          <span
-            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-              counts.priceHikes > 0
-                ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
-                : "bg-slate-50 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400"
-            }`}
-          >
-            <TrendingUp className="h-3 w-3" /> 涨价(≥{thresholdPct}%) {counts.priceHikes}
-          </span>
-          <span
-            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-              counts.outageRisks > 0
-                ? "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                : "bg-slate-50 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400"
-            }`}
-          >
-            <ShieldAlert className="h-3 w-3" /> 掉线/隔离 {counts.outageRisks}
-          </span>
-          <span
-            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-              counts.priceDrops > 0
-                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                : "bg-slate-50 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400"
-            }`}
-          >
-            <TrendingDown className="h-3 w-3" /> 降价 {counts.priceDrops}
-          </span>
-          {!checkQ.isLoading && alerts.length === 0 && vaultTargets.length > 0 && (
-            <span className="hidden xl:inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-              <CheckCircle2 className="h-3 w-3" /> 近期无异常 · Key 仅留本机
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+    <section className="border-b border-slate-100 dark:border-slate-800">
+      <V3SectionHeader title="站点异动监控" count={vaultTargets.length} right={<>
           <button
             type="button"
             onClick={() => setShowPrefs((v) => !v)}
             className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11.5px] font-semibold transition ${
               showPrefs
-                ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300"
+                ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
             }`}
           >
@@ -227,12 +183,27 @@ export function VaultAlertsPanel() {
             <RefreshCw className={`h-3 w-3 ${checkQ.isFetching ? "animate-spin" : ""}`} />
             刷新
           </button>
+      </>} />
+      <V3KpiStrip items={[
+        {label:`涨价 ≥${thresholdPct}%`,value:counts.priceHikes,tone:"rose",hidden:!counts.priceHikes},
+        {label:"掉线或隔离",value:counts.outageRisks,tone:"amber",hidden:!counts.outageRisks},
+        {label:"降价",value:counts.priceDrops,tone:"emerald",hidden:!counts.priceDrops}
+      ]} />
+      {allClear && <p className="px-3.5 py-2 text-xs text-slate-500">近期未发现异常</p>}
+
+      {([
+        {query:checkQ, label:"预警检查失败，无法确认近期状态", retry:"重试检查", previous:Boolean(data)},
+        {query:prefsQ, label:"预警规则加载失败，当前阈值可能不准确", retry:"重试规则", previous:false},
+      ] as const).map(({query,label,retry,previous}) => query.isError && (
+        <div role="alert" key={retry} className="flex flex-wrap items-center gap-2 border-l-2 border-amber-500 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+          <span>{label}：{query.error?.message || "请稍后重试"}{previous && "（显示上次检查结果）"}</span>
+          <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()} className="underline">{retry}</button>
         </div>
-      </div>
+      ))}
 
       {/* Collapsible Push / Threshold Settings */}
       {showPrefs && (
-        <div className="border-t border-slate-100 bg-indigo-50/35 p-3.5 dark:border-slate-800 dark:bg-indigo-950/20">
+        <V3Toolbar><div className="w-full py-1">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300">
@@ -295,7 +266,7 @@ export function VaultAlertsPanel() {
                 type="button"
                 disabled={testWebhookMut.isPending}
                 onClick={() => testWebhookMut.mutate()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-60 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-60 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-950/60"
               >
                 {testWebhookMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                 发送测试告警
@@ -304,7 +275,7 @@ export function VaultAlertsPanel() {
                 type="button"
                 disabled={savePrefsMut.isPending}
                 onClick={() => savePrefsMut.mutate()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
               >
                 {savePrefsMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                 保存预警规则
@@ -324,7 +295,7 @@ export function VaultAlertsPanel() {
               {testResult.message}
             </div>
           )}
-        </div>
+        </div></V3Toolbar>
       )}
 
       {/* Triggered Alerts List (only expanded when there are alerts, samples, or prefs open) */}
@@ -335,17 +306,11 @@ export function VaultAlertsPanel() {
             <Loader2 className="h-3.5 w-3.5 animate-spin" /> 正在比对 Vault 站点与最新全网价格快照…
           </div>
         ) : alerts.length > 0 ? (
-          <div className="space-y-1.5">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {alerts.map((a) => (
               <div
                 key={a.id}
-                className={`flex flex-col gap-1.5 rounded-lg border px-3 py-2 sm:flex-row sm:items-center sm:justify-between ${
-                  a.kind === "price_hike"
-                    ? "border-rose-200/85 bg-rose-50/60 dark:border-rose-900/60 dark:bg-rose-950/25"
-                    : a.kind === "outage_risk"
-                      ? "border-amber-200/85 bg-amber-50/60 dark:border-amber-900/60 dark:bg-amber-950/25"
-                      : "border-emerald-200/85 bg-emerald-50/60 dark:border-emerald-900/60 dark:bg-emerald-950/25"
-                }`}
+                className={`flex flex-col gap-1.5 border-l-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between ${a.kind === "price_hike" ? "border-l-rose-500" : a.kind === "outage_risk" ? "border-l-amber-500" : "border-l-emerald-500"}`}
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -377,7 +342,7 @@ export function VaultAlertsPanel() {
             ))}
 
             {(data?.truncatedCount ?? 0) > 0 && (
-              <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[11.5px] text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/35 dark:text-indigo-200">
+              <div className="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-[11.5px] text-blue-900 dark:border-blue-900 dark:bg-blue-950/35 dark:text-blue-200">
                 还有 <strong>{data!.truncatedCount}</strong> 条已触发的预警未在此列出，可调高涨价阈值或缩小 Vault 监控范围后查看。
               </div>
             )}
@@ -405,6 +370,6 @@ export function VaultAlertsPanel() {
         ) : null}
       </div>
       )}
-    </div>
+    </section>
   );
 }

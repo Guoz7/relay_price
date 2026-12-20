@@ -84,8 +84,8 @@ import { AuthGateWall } from "../components/AuthGateWall";
 import { ChannelFilterBar, ChannelTagBadges } from "../components/ChannelTagBadges";
 import {
   EnterpriseComplianceRow,
-  LowRiskWatchPanel,
   LowRiskWatchTrigger,
+  PriceShieldBanner,
 } from "../components/PriceShieldBanner";
 import { getAdAccentTheme, HomeShowcaseDeck, normalizeAdHref } from "../components/HomeShowcaseDeck";
 import { PriceZoneDistributionBar, SevenDimSparkBars } from "../components/MarketDataVisuals";
@@ -200,6 +200,15 @@ async function copyTextSafe(text: string): Promise<boolean> {
 function formatMinTopupShort(val: number | null | undefined): string {
   if (val == null || !Number.isFinite(val)) return "";
   return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(2)));
+}
+
+/** Legacy trialBadge uses ¥5/¥10 cutoffs; classify the reported amount by the public ¥10/¥50 rules. */
+function marketTrial(row: MarketRow) {
+  const amount = row.dossier?.minTopupCny ?? row.minTopupCny;
+  const minAmt = formatMinTopupShort(amount);
+  const canFree = row.hasFree || row.trialBadge === "free_trial";
+  const band = amount == null || !minAmt ? "unknown" : amount <= 10 ? "low" : amount < 50 ? "mid" : "high";
+  return { minAmt, canFree, band };
 }
 
 function isRowFreeQuote(row: MarketRow): boolean {
@@ -484,8 +493,7 @@ function StationStrengthCell({
 function TrialSupportCell({ row }: { row: MarketRow }) {
   const passport = row.passport;
   const dossier = row.dossier;
-  const minAmt = formatMinTopupShort(dossier?.minTopupCny ?? row.minTopupCny);
-  const canFree = row.hasFree || row.trialBadge === "free_trial";
+  const { minAmt, canFree, band } = marketTrial(row);
   const rateGrade = passport?.rateGrade;
   const rateVerified = !passport?.rateExpired && (rateGrade === "L-A" || rateGrade === "L-B");
   const rateUnverified = isRateGuarded(passport);
@@ -524,14 +532,14 @@ function TrialSupportCell({ row }: { row: MarketRow }) {
       <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
         {canFree ? (
           <span className="inline-flex shrink-0 items-center rounded bg-emerald-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75">
-            {minAmt && Number(minAmt) <= 5 ? `可免试·¥${minAmt}起` : "可免试"}
+            {band === "low" ? `可免试·¥${minAmt}起` : "可免试"}
           </span>
         ) : minAmt ? (
           <span
             className={`inline-flex shrink-0 items-center rounded px-1.5 py-[1px] text-[10px] font-semibold leading-tight ring-1 ${
-              Number(minAmt) <= 5
+              band === "low"
                 ? "bg-teal-50 text-teal-700 ring-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/75"
-                : Number(minAmt) <= 10
+                : band === "mid"
                   ? "bg-slate-100 text-slate-700 ring-slate-200/85 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
                   : "bg-amber-50 text-amber-800 ring-amber-200/85 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/75"
             }`}
@@ -687,9 +695,8 @@ function RawModelCopyChip({
 }
 
 function TrialBadgeChip({ row, showUnknown = false }: { row: MarketRow; showUnknown?: boolean }) {
-  const badge = row.trialBadge;
-  if (!badge) return null;
-  if (badge === "free_trial") {
+  const { minAmt: amt, canFree, band } = marketTrial(row);
+  if (canFree) {
     return (
       <span
         className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
@@ -699,36 +706,33 @@ function TrialBadgeChip({ row, showUnknown = false }: { row: MarketRow; showUnkn
       </span>
     );
   }
-  if (badge === "low_min_topup") {
-    const amt = formatMinTopupShort(row.minTopupCny);
+  if (band === "low") {
     return (
       <span
         className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-teal-50 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-teal-700 ring-1 ring-teal-200/80 tnum dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/75"
-        title={`最低起充门槛较低（${amt ? `¥${amt}` : "≤ ¥5"}），小额试错无压力`}
+        title={`低起充（≤¥10）：最低起充 ¥${amt}`}
       >
-        {amt ? `¥${amt}起充` : "低起充"}
+        ¥{amt}起充
       </span>
     );
   }
-  if (badge === "mid_min_topup") {
-    const amt = formatMinTopupShort(row.minTopupCny);
+  if (band === "mid") {
     return (
       <span
         className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-slate-100 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-slate-700 ring-1 ring-slate-200/90 tnum dark:bg-slate-800/90 dark:text-slate-300 dark:ring-slate-700/80"
-        title={`最低起充金额 ${amt ? `¥${amt}` : "¥6–¥9"}（无免费试测额度，支持小额起充）`}
+        title={`中起充（高于 ¥10、低于 ¥50）：最低起充 ¥${amt}，无免费试测额度`}
       >
-        {amt ? `¥${amt}起充` : "中起充"}
+        ¥{amt}起充
       </span>
     );
   }
-  if (badge === "high_min_topup") {
-    const amt = formatMinTopupShort(row.minTopupCny);
+  if (band === "high") {
     return (
       <span
         className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-amber-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-amber-800 ring-1 ring-amber-300/85 tnum dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80"
-        title={`最低起充 ${amt ? `¥${amt}` : "≥ ¥10"} 且无免费试测额度，充值前建议先查口碑或用沙盒对比`}
+        title={`高起充（≥¥50）：最低起充 ¥${amt} 且无免费试测额度，充值前建议先查口碑或用沙盒对比`}
       >
-        {amt ? `¥${amt}起充·无免试` : "高起充·无免试"}
+        ¥{amt}起充·无免试
       </span>
     );
   }
@@ -2901,15 +2905,15 @@ export function MarketPage({
           </div>
         )}
 
-        {/* On-demand Low-Risk Watch Panel (0px height until LowRiskWatchTrigger clicked) */}
-        {watchOpen && data?.priceShield && (
-          <div className="rp-no-print border-b border-amber-200/70 bg-amber-50/20 px-3.5 py-2 dark:border-amber-900/50 dark:bg-amber-950/10">
-            <LowRiskWatchPanel
-              priceShield={data.priceShield}
-              maskedPreviewRows={data.maskedPreviewRows}
-              onClose={() => setWatchOpen(false)}
-            />
-          </div>
+        {data?.priceShield && (data.priceShield.shieldedCount > 0 || (data.priceShield.lowPriceWatchCount ?? 0) > 0) && (
+          <PriceShieldBanner
+            compact
+            watchOnly
+            priceShield={data.priceShield}
+            maskedPreviewRows={data.maskedPreviewRows}
+            open={watchOpen}
+            onOpenChange={setWatchOpen}
+          />
         )}
 
         {/* Active Filter Summary Strip when FilterDrawer is collapsed & any non-default filter is on */}

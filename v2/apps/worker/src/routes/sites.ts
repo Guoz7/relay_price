@@ -12,7 +12,6 @@ import {
 } from "../lib/shield.js";
 import {
   type CoreSnapshot,
-  type SnapStation,
   buildSteadyAlternatives,
   deriveStationPriceZone,
   getSnapshotStationByDomain,
@@ -32,6 +31,7 @@ import {
   evaluateStationPassport,
   findGroupDescInSummary,
   loadEvidenceStations,
+  lookupEvidenceStation,
   resolveCorrectedTopupScale,
   sanitizeDossierForPublic,
   scaleOptCny,
@@ -253,7 +253,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
       loadEvidenceStations(c.env),
     ]);
 
-    const evSt = evidenceStations.byDomain.get(st.domain.trim().toLowerCase()) ?? null;
+    const evSt = lookupEvidenceStation(evidenceStations, st.domain);
     schedulePassiveDemandEnrich(c, st.domain, evSt);
     const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), st.domain);
     const stationChannelTags = dossier?.channelTags ?? [];
@@ -354,15 +354,6 @@ siteRoutes.get("/sites/:domain", async (c) => {
     }
 
     const gov = resolveStationGovernanceMeta(st.domain, partnerMap);
-    const priceZone = deriveStationPriceZone(
-      resolvedFlagshipQuotes.map((q, idx) => ({
-        modelSlug: q.modelSlug,
-        monthlyCny: q.monthlyCny,
-        isFree: (flagshipQuotes.results ?? [])[idx]?.is_free === 1 || q.monthlyCny === 0,
-      })),
-      medianBySlug,
-      { hasFree: st.has_free === 1 },
-    );
     const primaryModelSlug = resolvedFlagshipQuotes[0]?.modelSlug ?? null;
     const verifRecords: CurationVerifRecord[] = (verifsRes.results ?? []).map((v) => ({
       modelSlug: v.model_slug,
@@ -389,6 +380,21 @@ siteRoutes.get("/sites/:domain", async (c) => {
         fetchedAt: st.fetched_at,
         evidenceStation: evSt,
       }),
+    );
+    const priceZone = deriveStationPriceZone(
+      resolvedFlagshipQuotes.map((q, idx) => ({
+        modelSlug: q.modelSlug,
+        monthlyCny: q.monthlyCny,
+        isFree: (flagshipQuotes.results ?? [])[idx]?.is_free === 1 || q.monthlyCny === 0,
+      })),
+      medianBySlug,
+      {
+        hasFree: st.has_free === 1,
+        rateGrade: passport.rateGrade,
+        rateFlag: evSt?.rateFlag ?? null,
+        rateExtracted: evSt?.rateExtracted ?? null,
+        topupPrice: siteEffectiveTopup,
+      },
     );
 
     const [observations, siteToken, steadyAlternatives, supplyPool] = await Promise.all([
@@ -711,63 +717,6 @@ interface HistoryEntitlement {
   hiddenVerifications: number;
 }
 
-function synthesizeHealthSeriesFromSnapshot(
-  st: SnapStation | null,
-  fallbackIso?: string,
-): HistoryHealthPoint[] {
-  if (!st) return [];
-  const tail = (st.hbStrip || "").trim().slice(-PUBLIC_HEALTH_DAYS);
-  if (!tail) return [];
-
-  const parsedAnchor =
-    Date.parse(st.fetchedAt || "") ||
-    Date.parse(st.updatedAt || "") ||
-    Date.parse(fallbackIso || "");
-  const anchorDate = new Date(Number.isFinite(parsedAnchor) && parsedAnchor > 0 ? parsedAnchor : Date.now());
-  const anchorMidnightMs = Date.UTC(
-    anchorDate.getUTCFullYear(),
-    anchorDate.getUTCMonth(),
-    anchorDate.getUTCDate(),
-  );
-
-  const out: HistoryHealthPoint[] = [];
-  for (let i = 0; i < tail.length; i++) {
-    const ch = (tail[i] ?? "").toLowerCase();
-    if (!ch || ch === "." || !ch.trim()) continue;
-    const daysAgo = tail.length - 1 - i;
-    const day = new Date(anchorMidnightMs - daysAgo * 86_400_000).toISOString().slice(0, 10);
-    if (ch === "o" || ch === "l" || ch === "1") {
-      out.push({
-        day,
-        uptimePct: 100,
-        p50Ms: st.medianMs ?? null,
-        p90Ms: st.p90Ms ?? null,
-        checksOk: 1,
-        checksTotal: 1,
-      });
-    } else if (ch === "s") {
-      out.push({
-        day,
-        uptimePct: 95,
-        p50Ms: st.p90Ms ?? (st.medianMs != null ? Math.round(st.medianMs * 1.5) : null),
-        p90Ms: st.p90Ms ?? null,
-        checksOk: 19,
-        checksTotal: 20,
-      });
-    } else {
-      out.push({
-        day,
-        uptimePct: 0,
-        p50Ms: null,
-        p90Ms: null,
-        checksOk: 0,
-        checksTotal: 1,
-      });
-    }
-  }
-  return out;
-}
-
 function extractSnapshotVerifications(core: CoreSnapshot | null, domain: string): HistoryVerificationItem[] {
   if (!core?.verifications) return [];
   const lower = domain.toLowerCase();
@@ -1040,21 +989,20 @@ siteRoutes.get("/sites/:domain/history", async (c) => {
     });
   } catch (err) {
     if (isD1QuotaError(err)) {
-      const [snapHist, snapStation, coreSnap] = await Promise.all([
+      const [snapHist, coreSnap] = await Promise.all([
         querySiteHistoryFromSnapshot(c.env, dom, shieldCtx),
-        getSnapshotStationByDomain(c.env, dom),
         loadCoreSnapshot(c.env),
       ]);
       if (snapHist) {
         const rawPriceSeries = Array.isArray(snapHist.priceSeries)
           ? (snapHist.priceSeries as HistoryPriceSeries[])
           : [];
-        const rawHealth = synthesizeHealthSeriesFromSnapshot(snapStation, coreSnap?.updatedAt);
         const rawVerifs = extractSnapshotVerifications(coreSnap, dom);
         const entitled = applyHistoryEntitlement(
           {
             priceSeries: rawPriceSeries,
-            healthSeries: rawHealth,
+            // hbStrip records recent ticks, not dated daily aggregates or check counts.
+            healthSeries: [],
             verifications: rawVerifs,
           },
           historyTier,

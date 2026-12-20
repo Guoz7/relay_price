@@ -32,7 +32,7 @@ def _node_check(test: unittest.TestCase, js_text: str, label: str = "inline.js")
         tf.write(js_text)
         p = Path(tf.name)
     try:
-        r = subprocess.run([NODE, "--check", str(p)], capture_output=True, text=True)
+        r = subprocess.run([NODE, "--check", str(p)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         test.assertEqual(r.returncode, 0, msg=f"{label}: {r.stderr}")
     finally:
         p.unlink(missing_ok=True)
@@ -199,7 +199,7 @@ class EdgeFunctionsNodeTests(unittest.TestCase):
             (d / "verify.mjs").write_text((ROOT / "functions" / "api" / "verify.js").read_text(encoding="utf-8"), encoding="utf-8")
             script = d / "run.mjs"
             script.write_text(code, encoding="utf-8")
-            r = subprocess.run([NODE, str(script)], capture_output=True, text=True, cwd=td, timeout=20)
+            r = subprocess.run([NODE, str(script)], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=td, timeout=20)
             self.assertEqual(r.returncode, 0, msg=f"node failed:\nSTDOUT:{r.stdout}\nSTDERR:{r.stderr}")
             return json.loads(r.stdout)
 

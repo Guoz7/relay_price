@@ -19,6 +19,21 @@ import {
 
 interface AdminPriceShieldTabProps {
   secret: string;
+  notify: (tone: "ok" | "err", text: string) => void;
+}
+
+function LoadError({ label, query }: {
+  label: string;
+  query: { error: Error | null; isFetching: boolean; refetch: () => Promise<unknown> };
+}) {
+  return (
+    <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+      <span>{label}加载失败：{query.error?.message || "请稍后重试"}</span>
+      <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()} className="shrink-0 rounded-lg border px-3 py-1 font-semibold disabled:opacity-50">
+        {query.isFetching ? "正在重试…" : "重试"}
+      </button>
+    </div>
+  );
 }
 
 function splitLines(text: string): string[] {
@@ -28,7 +43,7 @@ function splitLines(text: string): string[] {
     .filter(Boolean);
 }
 
-export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
+export function AdminPriceShieldTab({ secret, notify }: AdminPriceShieldTabProps) {
   const qc = useQueryClient();
   const [draft, setDraft] = useState<PriceShieldPolicyConfig | null>(null);
   const [whitelistText, setWhitelistText] = useState("");
@@ -75,6 +90,10 @@ export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
       void qc.invalidateQueries({ queryKey: ["public-shield-policy"] });
       setTimeout(() => setSavedNotice(null), 4000);
     },
+    onError: (err) => {
+      setSavedNotice(null);
+      notify("err", `保护策略保存失败：${err.message || "请稍后重试"}`);
+    },
   });
 
   const statusMut = useMutation({
@@ -83,8 +102,10 @@ export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["admin-inquiries"] });
     },
+    onError: (err) => notify("err", `收件箱状态更新失败：${err.message || "请稍后重试"}`),
   });
 
+  if (shieldQ.isError && !draft) return <LoadError label="市场价格保护策略" query={shieldQ} />;
   if (shieldQ.isLoading || !draft) {
     return (
       <div className="flex items-center justify-center py-16 text-slate-500">
@@ -99,6 +120,7 @@ export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
 
   return (
     <div className="space-y-6">
+      {shieldQ.isError && <LoadError label="市场价格保护策略" query={shieldQ} />}
       {/* Live Impact Readout */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -413,10 +435,14 @@ export function AdminPriceShieldTab({ secret }: AdminPriceShieldTabProps) {
         <div className="flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-[15px] font-bold text-slate-900 dark:text-white">
             <Inbox className="h-4.5 w-4.5 text-indigo-600" />
-            企业采购 / 认证入驻 / 申诉复核收件箱（{inquiries.length}）
+            企业采购 / 认证入驻 / 申诉复核收件箱（{inqQ.isSuccess ? inquiries.length : "—"}）
           </h3>
         </div>
-        {inquiries.length === 0 ? (
+        {inqQ.isError ? (
+          <LoadError label="收件箱" query={inqQ} />
+        ) : inqQ.isLoading ? (
+          <p className="mt-3 text-[12.5px] text-slate-400">正在加载收件箱…</p>
+        ) : inquiries.length === 0 ? (
           <p className="mt-3 text-[12.5px] text-slate-400">暂无访客提交的企业采购、认证或申诉意向。</p>
         ) : (
           <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">

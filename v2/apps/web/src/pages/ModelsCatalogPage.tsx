@@ -1,3 +1,4 @@
+import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3SegmentedControl, V3KpiStrip, V3EmptyState } from "../components/V3Primitives";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
@@ -18,6 +19,7 @@ import { fmtMoney, fmtTenBudget } from "@relay/shared";
 import { ApiError, fetchModelsCatalog, isMaskedDomain, type ModelsCatalogRow } from "../lib/api";
 import { AuthGateWall } from "../components/AuthGateWall";
 import { SelectionSubNav } from "../components/SelectionSubNav";
+import { useAppStore } from "../lib/store";
 import { usePageSeo } from "../lib/usePageSeo";
 
 type CatalogSort = "popular" | "cheapest" | "median_asc" | "median_desc" | "official_asc";
@@ -159,6 +161,7 @@ export function ModelsCatalogPage() {
     canonicalPath: "/models",
   });
   const [, setLocation] = useLocation();
+  const { authToken } = useAppStore();
   const searchStr = useSearch();
   const initParams = useMemo(() => new URLSearchParams(searchStr || ""), [searchStr]);
 
@@ -183,18 +186,24 @@ export function ModelsCatalogPage() {
   const [page, setPage] = useState(1);
 
   useEffect(() => {
+    const next = initParams.get("q") || "";
+    setQInput(next);
+    setDebouncedQ(next.trim());
+    setPage(1);
+  }, [initParams]);
+
+  useEffect(() => {
+    const next = qInput.trim();
+    if (next === debouncedQ) return;
     const timer = window.setTimeout(() => {
-      const next = qInput.trim();
-      setDebouncedQ((prev) => {
-        if (prev !== next) setPage(1);
-        return next;
-      });
+      setDebouncedQ(next);
+      setPage(1);
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [qInput]);
+  }, [qInput, debouncedQ]);
 
   const { data, isLoading, isFetching, isError, error } = useQuery({
-    queryKey: ["models-catalog", family, debouncedQ, sort, maxMonthly, minStations, page],
+    queryKey: ["models-catalog", family, debouncedQ, sort, maxMonthly, minStations, page, Boolean(authToken)],
     queryFn: () =>
       fetchModelsCatalog({
         family,
@@ -207,9 +216,12 @@ export function ModelsCatalogPage() {
       }),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    retry: (count, err) =>
+      !(err instanceof ApiError && (err.status === 401 || err.code === "auth_required" || err.code === "pagination_limit")) &&
+      count < 2,
   });
 
-  const corpusTotalRef = useRef<number>(13605);
+  const corpusTotalRef = useRef<number>(0);
   const familyCountMap = useMemo(() => {
     const map: Record<string, number> = {};
     if (!data?.families || data.families.length === 0) return map;
@@ -257,115 +269,18 @@ export function ModelsCatalogPage() {
   const pageItems = buildPageNumbers(pagination.page, pagination.totalPages);
 
   return (
-    <div className="min-w-0 space-y-2 pb-10">
-      {/* Ultra-Compact Top Command Bar (aligned with MarketPage / LeaderboardPage) */}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white tnum">
-            AI API 大模型中转价格库
-          </h1>
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] leading-tight text-slate-500 tnum dark:text-slate-400">
-            <Layers className="h-3 w-3 shrink-0 text-blue-600 dark:text-blue-400" />
-            <span className="font-semibold text-slate-700 dark:text-slate-200">
-              {corpusTotal.toLocaleString("zh-CN")} 款收录
-            </span>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
-            <span className="font-semibold text-blue-600 dark:text-blue-400">
-              {isLoading ? "筛选加载中…" : `当前命中 ${pagination.total.toLocaleString("zh-CN")} 款`}
-            </span>
-            <span className="hidden md:inline text-slate-400">
-              · 横跨官网参考价与全网站点公开报价，点击进入统一比价榜
-            </span>
-          </div>
-        </div>
-
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-          <SelectionSubNav />
-        </div>
-      </div>
-
-      {/* Compact Filter Surface */}
-      <div className="rounded-xl border border-slate-200/85 bg-white p-3 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:p-3.5 dark:border-slate-800 dark:bg-slate-900">
-        {/* Compact 1-Line Channel-Preference Quick Bar */}
-        <div className="rp-no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto rounded-lg border border-slate-200/80 bg-slate-50/75 px-2.5 py-1.5 text-[11.5px] sm:flex-wrap sm:overflow-visible sm:px-3 dark:border-slate-800 dark:bg-slate-950/50">
-          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold text-slate-600 dark:text-slate-300">
-            <Filter className="h-3.5 w-3.5 text-blue-500" />
-            <span>按渠道偏好直达：</span>
-          </span>
-          {CHANNEL_QUICK_ROUTES.map((item) => {
-            const cls =
-              item.tone === "rose"
-                ? "border-rose-200/85 bg-rose-50/75 text-rose-700 hover:bg-rose-100/90 dark:border-rose-900/70 dark:bg-rose-950/45 dark:text-rose-300"
-                : item.tone === "emerald"
-                  ? "border-emerald-200/85 bg-emerald-50/75 text-emerald-700 hover:bg-emerald-100/90 dark:border-emerald-900/70 dark:bg-emerald-950/45 dark:text-emerald-300"
-                  : "border-blue-200/85 bg-blue-50/75 text-blue-700 hover:bg-blue-100/90 dark:border-blue-900/70 dark:bg-blue-950/45 dark:text-blue-300";
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                title={item.title}
-                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11.5px] font-semibold transition-colors ${cls}`}
-              >
-                {item.tone === "rose" ? (
-                  <ShieldAlert className="h-3 w-3 shrink-0" />
-                ) : (
-                  <ShieldCheck className="h-3 w-3 shrink-0" />
-                )}
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </div>
-
-        {/* Brand Family Capsules */}
-        <div className="rp-no-scrollbar mt-2.5 flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-slate-100 pt-2.5 sm:mt-3 sm:flex-wrap sm:overflow-visible sm:pt-3 dark:border-slate-800/80">
-          {FAMILY_CAPSULES.map((item) => {
-            const active = family === item.id;
-            const cnt = familyCountMap[item.id];
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setFamily(item.id);
-                  setPage(1);
-                }}
-                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-all ${
-                  active
-                    ? "bg-blue-600 text-white shadow-xs"
-                    : "bg-slate-100/90 text-slate-600 hover:bg-slate-200/75 hover:text-slate-900 dark:bg-slate-800/90 dark:text-slate-300 dark:hover:bg-slate-800"
-                }`}
-              >
-                <span>{item.label}</span>
-                {cnt != null && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.2 text-[11px] tnum ${
-                      active
-                        ? "bg-white/20 text-white"
-                        : "bg-white/80 text-slate-500 dark:bg-slate-900/80 dark:text-slate-400"
-                    }`}
-                  >
-                    {cnt.toLocaleString("zh-CN")}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Filter & Sort Controls */}
-      <div className="rounded-2xl border border-slate-200/85 bg-white p-3 shadow-xs sm:p-4 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-          {/* Search Input */}
+    <V3WorkspaceFrame className="min-w-0 tnum">
+      <V3PageHeader leading={<SelectionSubNav />} title="全模型库" />
+      <V3KpiStrip items={[{label:"收录模型",value:corpusTotal.toLocaleString(),hidden:!corpusTotal},{label:"符合条件",value:pagination.total.toLocaleString(),hidden:!pagination.total}]} />
+      <V3Toolbar>
           <div className="relative min-w-0 w-full sm:min-w-[240px] sm:max-w-sm sm:flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={qInput}
               onChange={(e) => setQInput(e.target.value)}
-              placeholder="搜模型名或 slug（如 claude-sonnet、deepseek、gpt-4o）..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-8 text-[13px] text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              placeholder="搜索模型名称"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-8 text-[13px] text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
             {qInput && (
               <button
@@ -383,77 +298,13 @@ export function ModelsCatalogPage() {
             )}
           </div>
 
-          {/* Sort Selector */}
-          <div className="flex min-w-0 max-w-full w-full flex-wrap items-center gap-1.5 text-[12.5px] sm:w-auto sm:gap-2">
-            <span className="hidden font-medium text-slate-500 sm:inline dark:text-slate-400">排序方式：</span>
-            <div className="rp-no-scrollbar flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/90 bg-slate-50/80 p-1 sm:flex-wrap sm:overflow-visible dark:border-slate-800 dark:bg-slate-950">
-              {SORT_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => {
-                    setSort(opt.value);
-                    setPage(1);
-                  }}
-                  className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 font-medium transition-colors sm:py-1 ${
-                    sort === opt.value
-                      ? "bg-white font-semibold text-blue-600 shadow-xs dark:bg-slate-800 dark:text-blue-400"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Secondary Row: Max Monthly & Min Stations */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[12.5px] sm:mt-3 sm:gap-3 sm:pt-3 dark:border-slate-800/80">
-          <div className="flex min-w-0 max-w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
-            <div className="rp-no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible">
-              <span className="shrink-0 whitespace-nowrap font-medium text-slate-500 dark:text-slate-400">月估上限：</span>
-              {MAX_MONTHLY_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value || "all"}
-                  type="button"
-                  onClick={() => {
-                    setMaxMonthly(opt.value);
-                    setPage(1);
-                  }}
-                  className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 font-medium transition-colors tnum ${
-                    maxMonthly === opt.value
-                      ? "bg-blue-600 text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200/70 dark:bg-slate-800 dark:text-slate-300"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="rp-no-scrollbar flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible">
-              <span className="shrink-0 whitespace-nowrap font-medium text-slate-500 dark:text-slate-400">最少在售站数：</span>
-              {MIN_STATIONS_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value || "all"}
-                  type="button"
-                  onClick={() => {
-                    setMinStations(opt.value);
-                    setPage(1);
-                  }}
-                  className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 font-medium transition-colors tnum ${
-                    minStations === opt.value
-                      ? "bg-blue-600 text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200/70 dark:bg-slate-800 dark:text-slate-300"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
+        <V3SegmentedControl ariaLabel="排序" options={SORT_OPTIONS} value={sort} onChange={v=>{setSort(v);setPage(1)}} />
+        <V3SegmentedControl ariaLabel="模型家族" options={FAMILY_CAPSULES.filter(f=>f.id===family || familyCountMap[f.id]!==0).map(f=>({value:f.id,label:f.label,count:familyCountMap[f.id]}))} value={family} onChange={v=>{setFamily(v);setPage(1)}} />
+        <details className="w-full text-xs"><summary className="cursor-pointer py-1">高级筛选</summary>
+          <div className="flex flex-wrap items-center gap-2 py-2">月估上限 <V3SegmentedControl options={MAX_MONTHLY_OPTIONS} value={maxMonthly} onChange={v=>{setMaxMonthly(v);setPage(1)}} />
+          最少在售站数 <V3SegmentedControl options={MIN_STATIONS_OPTIONS} value={minStations} onChange={v=>{setMinStations(v);setPage(1)}} /></div>
+          <div className="flex flex-wrap gap-3">{CHANNEL_QUICK_ROUTES.map(r=><Link key={r.href} href={r.href} title={r.title} className="text-blue-600 dark:text-blue-400">{r.label}</Link>)}</div>
+        </details>
           <div className="flex items-center gap-3">
             {isFetching && !isLoading && (
               <span className="text-[12px] text-blue-600 dark:text-blue-400">正在刷新结果…</span>
@@ -468,21 +319,22 @@ export function ModelsCatalogPage() {
               </button>
             )}
           </div>
-        </div>
-      </div>
-
-      {/* Results Table */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200/85 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      </V3Toolbar>
         {isLoading ? (
           <div className="py-20 text-center text-sm text-slate-400">正在加载全模型比价目录…</div>
         ) : isError ? (
-          error instanceof ApiError && (error.status === 401 || error.code === "auth_required") ? (
+          error instanceof ApiError && (error.status === 401 || error.code === "auth_required" || error.code === "pagination_limit") ? (
             <div className="p-6">
               <AuthGateWall
                 compact
                 title="登录后继续查看第 6 页及全量模型目录"
                 subtitle="免费注册后自动恢复当前搜索词与筛选页码，支持查看全网比价与最低价站点。"
               />
+              {page > 1 && (
+                <button type="button" onClick={() => changePage(1)} className="mx-auto mt-3 block text-sm font-semibold text-blue-600">
+                  返回第 1 页
+                </button>
+              )}
             </div>
           ) : (
             <div className="p-10 text-center">
@@ -499,19 +351,7 @@ export function ModelsCatalogPage() {
             </div>
           )
         ) : rows.length === 0 ? (
-          <div className="py-16 text-center">
-            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">没有找到符合当前筛选条件的模型</p>
-            <p className="mt-1 text-xs text-slate-500">可尝试放宽月估上限、最少在售站数或清空搜索词</p>
-            {hasActiveFilter && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-              >
-                <RotateCcw className="h-3.5 w-3.5" /> 清空全部筛选条件
-              </button>
-            )}
-          </div>
+          <V3EmptyState title="没有匹配的模型" description="试试其他关键词或放宽筛选条件。" action={hasActiveFilter && <button onClick={resetFilters}>清空筛选</button>} />
         ) : (
           <>
             {/* Mobile Model Card List (< md) */}
@@ -573,7 +413,7 @@ export function ModelsCatalogPage() {
                     </div>
 
                     {/* Price Comparison Strip */}
-                    <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 tnum dark:border-slate-800 dark:bg-slate-950/40">
+                    <div className="grid grid-cols-2 gap-2 border-t border-slate-100 py-2 font-mono tnum dark:border-slate-800 dark:bg-slate-950/40">
                       <div className="min-w-0">
                         <div className="text-[10.5px] font-medium text-slate-400">全网最低月估</div>
                         {r.cheapest_monthly_cny != null ? (
@@ -612,7 +452,7 @@ export function ModelsCatalogPage() {
                         <div className="text-[10.5px] font-medium text-slate-400">全网中位月估</div>
                         {r.median_monthly_cny != null ? (
                           <>
-                            <div className="mt-0.5 text-[14px] font-bold text-rose-600 dark:text-rose-400">
+                            <div className="mt-0.5 text-[14px] font-bold font-mono text-slate-900 dark:text-white">
                               ≈{fmtMoney(r.median_monthly_cny)}/月
                             </div>
                             {tenTip && (
@@ -638,7 +478,7 @@ export function ModelsCatalogPage() {
                             </span>
                           </>
                         ) : (
-                          <span>含 15 标签筛选 · 免开站档案</span>
+                          <span>暂无官网参考价</span>
                         )}
                       </div>
                       <Link
@@ -658,7 +498,7 @@ export function ModelsCatalogPage() {
               <table className="w-full text-left">
               <thead>
                 <tr className="border-b border-slate-200/80 bg-slate-50/60 text-[12px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
-                  <th className="py-3 pl-4 pr-3">模型名称 / 标准标识 (Slug)</th>
+                  <th className="py-3 pl-4 pr-3">模型名称</th>
                   <th className="px-3 py-3 whitespace-nowrap">品牌家族</th>
                   <th className="px-3 py-3 whitespace-nowrap">在售站数</th>
                   <th className="hidden md:table-cell px-3 py-3 whitespace-nowrap">官网参考价（每百万 Token）</th>
@@ -776,7 +616,7 @@ export function ModelsCatalogPage() {
                       <td className="px-3 py-3.5 whitespace-nowrap tnum">
                         {r.median_monthly_cny != null ? (
                           <div>
-                            <div className="text-[14.5px] font-bold text-rose-600 dark:text-rose-400">
+                            <div className="text-[14.5px] font-bold font-mono text-slate-900 dark:text-white">
                               ≈{fmtMoney(r.median_monthly_cny)}/月
                             </div>
                             {tenTip && (
@@ -799,9 +639,6 @@ export function ModelsCatalogPage() {
                           >
                             全网比价 <ArrowRight className="h-3.5 w-3.5" />
                           </Link>
-                          <span className="text-[10px] text-slate-400 dark:text-slate-500">
-                            含15标签筛选 · 免开站档案
-                          </span>
                         </div>
                       </td>
                     </tr>
@@ -814,7 +651,7 @@ export function ModelsCatalogPage() {
         )}
 
         {/* Complete Pagination Controls */}
-        {pagination.totalPages > 1 && (
+        {!isError && pagination.totalPages > 1 && (
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 px-3.5 py-3 text-[12.5px] text-slate-500 sm:gap-3 sm:px-4 sm:py-3.5 dark:border-slate-800 dark:text-slate-400">
             <div className="tnum">
               共 <span className="font-semibold text-slate-800 dark:text-slate-200">{pagination.total.toLocaleString("zh-CN")}</span> 款模型 · 第{" "}
@@ -880,7 +717,6 @@ export function ModelsCatalogPage() {
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </V3WorkspaceFrame>
   );
 }

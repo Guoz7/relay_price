@@ -1,3 +1,4 @@
+import { V3WorkspaceFrame, V3PageHeader, V3KpiStrip, V3SectionHeader, V3EmptyState } from "../components/V3Primitives";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -92,10 +93,10 @@ const CURATION_TIER_RULES: Array<{
     badgeCls:
       "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
     criteria: [
-      "满足「本模型已独立实测（model_verified 且非异常/降智）」或「站级 L2+/L4+ 实测 + 30 天在线 ≥ 97% + 中位延迟 ≤ 2.5s」",
+      "满足「本模型已独立实测（非异常/降智）」或「站级 L2+/L4+ 实测 + 30 天在线 ≥ 97% + 中位延迟 ≤ 2.5s」",
       "近 30 天公开探活在线率 ≥ 95%，且未触发任何 Tier 3 警示条件",
       "试错门槛友好：支持 0 元免试，或起充门槛 ≤ ¥10（含未设高门槛）；不属于免费非生产体验组",
-      "该模型在 default 默认分组可用，非极低价异常（≥ 0.15x 中位价），无 24h 零调用死链",
+      "该模型在默认分组可用，非极低价异常（≥ 0.15x 中位价），无 24h 零调用死链",
     ],
     signals: "展示「本模型已实测」「24h活跃」「可免试 / 低起充」「调用名」与协议标签",
     treatment:
@@ -121,9 +122,9 @@ const CURATION_TIER_RULES: Array<{
       "bg-amber-50 text-amber-800 ring-1 ring-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900",
     criteria: [
       "命中以下任一项即归入：报价处于极低价高风险带（< 0.15x 中位价或按次 < ¥0.05）",
-      "该模型不在 default 默认分组（defaultGroupAvailable = false，需手动建组/切换分组）",
+      "该模型不在默认分组（需手动建组/切换分组）",
       "公开起充门槛 ≥ ¥50（高额资金锁死试错风险）",
-      "近 24 小时监测零调用（idle_24h）冷门或空置线路",
+      "近 24 小时监测零调用冷门或空置线路",
     ],
     signals: "醒目标注「非默认组」「改名/前缀」「¥50起充·无免试」「24h零调用」与「极低风险」",
     treatment:
@@ -149,7 +150,7 @@ const EVIDENCE_GRADE_CONSTITUTION: Array<{
     priceFormat: "绿色 ¥X.XX/月（已核实实付）",
     criteria:
       "使用真实 API Key 完成端到端模型路由拨测、同前缀双轮真缓存命中验证，并通过 /api/user/self 扣费前后差分反算核实真实人民币汇率。",
-    guarantee: "可进入 Tier 1 严选池与「7 关严验」，超过保鲜期 TTL 后自动降级，绝不永久沿用过期实测。",
+    guarantee: "可进入 Tier 1 严选池与「7 关严验」，超过有效期 后自动降级，绝不永久沿用过期实测。",
   },
   {
     grade: "L-B",
@@ -160,7 +161,7 @@ const EVIDENCE_GRADE_CONSTITUTION: Array<{
     priceFormat: "蓝色 ≈¥X.XX/月（交叉确认）",
     criteria:
       "综合官方公告、充值页原文、公开状态页、真实 HTTP 响应头（X-Frame-Options / CSP / SameSite）及多方探针交叉确认。",
-    guarantee: "汇率与售后等维度达到 L-B 即视作可靠基线，支持一票否决筛选「汇率已核实 (L-A/B)」。",
+    guarantee: "汇率与售后等维度达到 多源交叉 即视作可靠基线，支持一票否决筛选「汇率已核实 (实测或交叉验证)」。",
   },
   {
     grade: "L-C",
@@ -181,7 +182,7 @@ const EVIDENCE_GRADE_CONSTITUTION: Array<{
     dotCls: "bg-slate-300 dark:bg-slate-600",
     priceFormat: "灰色 — + 汇率未核实",
     criteria:
-      "缺乏有效核验证据、命中「疑似出厂默认 7.3（1:1 站忘改）」或「系数未知」风控，或原有证据超出保鲜期 TTL 自动过期。",
+      "缺乏有效核验证据、命中「疑似出厂默认 7.3（1:1 站忘改）」或「系数未知」风控，或原有证据超出有效期 自动过期。",
     guarantee: "强制降级显示灰色 —（拒绝误导折算人民币），不得进入 Tier 1 严选池，且在最便宜排序中后置。",
   },
 ];
@@ -197,49 +198,49 @@ const TTL_EXPIRATION_ROWS: Array<{
     gate: "① 开窗",
     dimension: "嵌框 / SameSite / CF 防护预探",
     ttl: "7 天 (168h)",
-    onExpire: "降级为 L-D · UNKNOWN，标记「已过保鲜期·待复验」",
+    onExpire: "降级为 待核实，标记「已过保鲜期·待复验」",
     displayRule: "Gate 1 铁律：仅 OPEN 展示「站内预览」；过期或非 OPEN 严禁渲染误导性开窗按钮",
   },
   {
     gate: "② 模型",
     dimension: "公开价目表与单模型路由实测",
     ttl: "价目表 24h / 实测 48h",
-    onExpire: "撤销 L-A 单模型实测通过态，提示价目表或实测待复验",
-    displayRule: "非 default 默认组标红预警；改名/加前缀显式暴露原站精确调用名",
+    onExpire: "撤销 独立实测 单模型实测通过态，提示价目表或实测待复验",
+    displayRule: "非默认组标红预警；改名/加前缀显式暴露原站精确调用名",
   },
   {
     gate: "③ 汇率",
     dimension: "充值折算系数与扣费差分核验",
     ttl: "实测 72h / 交叉 48h",
-    onExpire: "自动降级为 L-D（汇率未核实）",
-    displayRule: "L-D 在比价表强制显示灰色 — 并附「汇率未核实」徽章，绝不拿疑似 7.3 误导折算",
+    onExpire: "自动降级为 待核实（汇率未核实）",
+    displayRule: "待核实 在比价表强制显示灰色 — 并附「汇率未核实」徽章，绝不拿疑似 7.3 误导折算",
   },
   {
     gate: "④ 活跃",
     dimension: "24h 调用活跃度与公开状态页",
     ttl: "48h",
-    onExpire: "降级为 L-D（未知），绝不伪造 24h 活跃",
+    onExpire: "降级为 待核实（未知），绝不伪造 24h 活跃",
     displayRule: "第三方 401 隔离站诚实标注无公开调用量；确认 24h 零调用标红预警",
   },
   {
     gate: "⑤ 性能/缓存",
     dimension: "单模型 TTFT、TPS 与双轮真缓存命中",
     ttl: "48h",
-    onExpire: "撤回 L-A 实测速度/真缓存通过态，等待下一轮双轮探针复测",
+    onExpire: "撤回 独立实测 实测速度/真缓存通过态，等待下一轮双轮探针复测",
     displayRule: "声称支持缓存但双轮同前缀命中为 0 时识别假缓存并预警",
   },
   {
     gate: "⑥ 注册/起充",
     dimension: "注册开关、邮箱/人机摩擦、起充门槛与支付方式",
     ttl: "7 天 (168h)",
-    onExpire: "降级为 L-D（起充与注册状态待复验）",
+    onExpire: "降级为 待核实（起充与注册状态待复验）",
     displayRule: "暂停注册站点标红落入 Tier 3；支持「可免试/低起充 ≤¥10」一票否决筛选",
   },
   {
     gate: "⑦ 售后",
     dimension: "客服群、工单系统、文档与公开状态页",
     ttl: "14 天 (336h)",
-    onExpire: "降级为 L-D（售后渠道待复验）",
+    onExpire: "降级为 待核实（售后渠道待复验）",
     displayRule: "三无风险站（NONE）强制展示红色预警条并自动落入 Tier 3 需核实区",
   },
 ];
@@ -418,16 +419,10 @@ export function GovernancePage() {
     retry: 1,
   });
   const auditItems = auditQ.data?.records ?? [];
-  const weights = gov?.algorithm.weights ?? {
-    stability: 0.35,
-    latency: 0.2,
-    price: 0.2,
-    trust: 0.15,
-    feature: 0.1,
-  };
-  const selfBoost = gov?.algorithm.selfOperatedBoost ?? 0;
-  const extremeLowCap = gov?.algorithm.extremeLowCapRatio ?? 0.15;
-  const extremeLowMult = gov?.algorithm.extremeLowRiskMultiplier ?? 0.9;
+  const weights = gov?.algorithm.weights;
+  const extremeLowCap = gov?.algorithm.extremeLowCapRatio;
+  const extremeLowMult = gov?.algorithm.extremeLowRiskMultiplier;
+  const percent = (value?: number | null) => value == null ? "—" : Math.round(value * 100) + "%";
   const policy = gov?.policySummary;
   const partnerStats = gov?.partnerStats;
   const logs = gov?.logs ?? [];
@@ -443,27 +438,9 @@ export function GovernancePage() {
   };
 
   return (
-    <div className="min-w-0 space-y-3 pb-10">
-      {/* Compact Command Bar Header */}
-      <section className="rounded-xl border border-slate-200/85 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="max-w-3xl">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              RelayPrice 平台治理与透明度宪章
-            </div>
-            <h1 className="mt-2 text-[20px] sm:text-[22px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white">
-              平台 + 自营公开披露、反「唯低价论」排序与治理审计
-            </h1>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              RelayPrice（<code className="font-mono text-[13px]">agentied.work</code>）公开披露商业身份、排序公式、价格风险分区与治理记录。我们坚持：
-              <strong className="font-semibold text-slate-900 dark:text-white">
-                竞争性低价本身不构成屏蔽理由，自然排序算法对平台自营零加权（{Math.round(selfBoost * 100)}% 身份加分）
-              </strong>
-              。
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+    <V3WorkspaceFrame className="min-w-0 tnum">
+      <V3PageHeader title="治理与透明度" subtitle="查阅排序规则、商业关系、汇率审计和站长申诉记录。" />
+      <div className="flex flex-wrap gap-2 px-4 py-2">
             <Link
               href="/business"
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
@@ -477,54 +454,16 @@ export function GovernancePage() {
               <Scale className="h-3.5 w-3.5" /> 完整评分方法
             </Link>
           </div>
-        </div>
-
-        {/* Live Governance Status Strip */}
-        <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-5 sm:grid-cols-4 dark:border-slate-800 tnum">
-          <div className="rounded-xl bg-slate-50/85 px-3.5 py-2.5 dark:bg-slate-950/60">
-            <div className="text-[11.5px] text-slate-500">自营自然排序加权</div>
-            <div className="mt-0.5 text-[18px] font-bold text-emerald-600 dark:text-emerald-400">
-              {Math.round(selfBoost * 100)}%（严格零加权）
-            </div>
-          </div>
-          <div className="rounded-xl bg-slate-50/85 px-3.5 py-2.5 dark:bg-slate-950/60">
-            <div className="text-[11.5px] text-slate-500">价格地板硬屏蔽</div>
-            <div className="mt-0.5 text-[15px] font-bold text-slate-900 dark:text-white">
-              {policy
-                ? !policy.marketFloorEnabled
-                  ? "默认关闭（透明分区）"
-                  : "已开启 · 市场地板（低价风险观察区可展开）"
-                : "默认关闭（透明分区）"}
-            </div>
-          </div>
-          <div className="rounded-xl bg-slate-50/85 px-3.5 py-2.5 dark:bg-slate-950/60">
-            <div className="text-[11.5px] text-slate-500">手工黑名单域名</div>
-            <div className="mt-0.5 text-[18px] font-bold text-slate-900 dark:text-white">
-              {policy ? `${policy.blacklistCount} 家` : "—"}
-            </div>
-          </div>
-          <div className="rounded-xl bg-slate-50/85 px-3.5 py-2.5 dark:bg-slate-950/60">
-            <div className="text-[11.5px] text-slate-500">已登记认证 / 返佣合作</div>
-            <div className="mt-0.5 text-[15px] font-bold text-blue-600 dark:text-blue-400">
-              {partnerStats
-                ? `认证 ${partnerStats.certifiedCount} · 返佣 ${partnerStats.affiliateCount}`
-                : "公开可查"}
-            </div>
-          </div>
-        </div>
-      </section>
+      <V3KpiStrip items={[
+        { label: "自营加权", value: gov ? Math.round(gov.algorithm.selfOperatedBoost * 100) + "%" : "—" },
+        { label: "低价屏蔽", value: policy ? (policy.marketFloorEnabled ? "开启" : "关闭") : "—" },
+        { label: "黑名单站点", value: policy?.blacklistCount ?? "—" },
+        { label: "认证 / 合作", value: partnerStats ? partnerStats.certifiedCount + " / " + partnerStats.affiliateCount : "—" },
+      ]} />
 
       {/* Public rate-audit transparency log */}
-      <section className="rounded-xl border border-slate-200/85 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Scale className="h-4.5 w-4.5 text-violet-600 dark:text-violet-400" />
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">汇率审计公开记录（只追加、不改写）</h2>
-          </div>
-          <Link href="/community" className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">
-            查看实测证据流 →
-          </Link>
-        </div>
+      <section className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800">
+        <V3SectionHeader title="汇率审计记录" right={<Link href="/community" className="text-xs text-blue-600">查看实测证据 →</Link>} />
         <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
           管理员评级、群体共识升级与删除操作都会写入独立记录。管理员身份已脱敏，不展示截图与未审核文本。
         </p>
@@ -533,7 +472,7 @@ export function GovernancePage() {
         ) : auditQ.isError ? (
           <p className="mt-3 text-xs text-rose-600">审计记录暂时无法读取，请稍后重试。</p>
         ) : auditItems.length === 0 ? (
-          <p className="mt-3 text-xs text-slate-400">暂无审计记录。</p>
+          <V3EmptyState title="暂无汇率审计记录" />
         ) : (
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-xs tnum">
@@ -562,7 +501,7 @@ export function GovernancePage() {
                     </td>
                     <td className="py-2 pr-3">{it.actor}</td>
                     <td className="py-2 pr-3 font-bold">
-                      {it.prevGrade ?? "—"} → {it.grade ?? "—"}
+                      {EVIDENCE_GRADE_CONSTITUTION.find(e => e.grade === it.prevGrade)?.name ?? "—"} → {EVIDENCE_GRADE_CONSTITUTION.find(e => e.grade === it.grade)?.name ?? "—"}
                     </td>
                     <td className="py-2 pr-3 font-mono">
                       {it.prevRate != null ? `${it.prevRate} → ` : ""}
@@ -581,7 +520,7 @@ export function GovernancePage() {
       </section>
 
       {/* Constitutional Charter: All-Free Big-Trust 4 Permanent Iron Laws */}
-      <section className="rounded-xl border border-emerald-200/90 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:p-5 dark:border-emerald-900/60 dark:bg-slate-900">
+      <section className="p-4 sm:p-5 min-w-0 border-b border-slate-100 dark:border-slate-800">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Lock className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
@@ -601,7 +540,7 @@ export function GovernancePage() {
           {FOUR_IRON_LAWS.map((law) => (
             <div
               key={law.num}
-              className="flex flex-col justify-between rounded-xl border border-emerald-200/75 bg-white/95 p-4 shadow-2xs dark:border-emerald-900/50 dark:bg-slate-950/65"
+              className="flex flex-col justify-between p-4 min-w-0 border-b border-slate-100 dark:border-slate-800"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -646,7 +585,7 @@ export function GovernancePage() {
       {/* 3-Tier Curation Pool Objective Admission Criteria + Non-Negotiable Fund Custody Redline */}
       <section
         id="curation-tiers"
-        className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -663,8 +602,8 @@ export function GovernancePage() {
           针对开发者在低价榜踩坑最多的「点进去找不到模型或改名加前缀」「近 24h 零调用」「默认分组不可用」「¥10+ 高起充且无免试」问题，行情榜通过全公开的三层池自动分层；分层函数严格禁止读取域名、合作关系或自营标记：
         </p>
 
-        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-          <table className="w-full text-left text-xs">
+        <div className="mt-4 overflow-x-auto min-w-0 border-b border-slate-100 dark:border-slate-800">
+          <table className="w-full min-w-[540px] text-left text-xs">
             <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
               <tr>
                 <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">严选池层级</th>
@@ -680,7 +619,6 @@ export function GovernancePage() {
                     <span className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-bold ${row.badgeCls}`}>
                       {row.tier}
                     </span>
-                    <div className="mt-1 font-mono text-[10.5px] text-slate-400">{row.code}</div>
                   </td>
                   <td className="px-3.5 py-3">
                     <ul className="list-disc space-y-1 pl-4">
@@ -700,7 +638,7 @@ export function GovernancePage() {
         </div>
 
         {/* Non-Negotiable Redline: Strictly NO Third-Party Top-Up Agency or Escrow Custody */}
-        <div className="mt-5 rounded-xl border-2 border-rose-200/90 bg-gradient-to-r from-rose-50/75 via-white to-amber-50/50 p-5 dark:border-rose-900/65 dark:from-rose-950/30 dark:via-slate-950/70 dark:to-amber-950/25">
+        <div className="mt-5 p-5 min-w-0 border-b border-slate-100 dark:border-slate-800">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-3 max-w-3xl">
               <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/80 dark:text-rose-300 dark:ring-rose-800">
@@ -758,16 +696,16 @@ export function GovernancePage() {
         </div>
       </section>
 
-      {/* 4-Level Evidence Constitution (L-A/B/C/D) & TTL Auto-Degradation Table */}
+      {/* 4-Level Evidence Constitution (实测或交叉验证/C/D) & TTL Auto-Degradation Table */}
       <section
         id="evidence-constitution"
-        className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Clock className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              四级证据宪法（L-A / L-B / L-C / L-D）与保鲜期 TTL 过期降级表
+              报价证据等级与复核周期
             </h2>
           </div>
           <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
@@ -775,7 +713,7 @@ export function GovernancePage() {
           </span>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-          中转站报价、汇率、开窗策略与缓存命中随时可能变化。RelayPrice 用<strong>四级证据等级</strong>严格区分「真 Key 实测」「多源交叉」「接口自报」与「未知/过期」，并为 7 关分别设定硬性<strong>保鲜期 TTL</strong>——到期未复验自动降级，绝不用过期数据或疑似出厂默认 7.3 误导开发者：
+          中转站报价、汇率、开窗策略与缓存命中随时可能变化。RelayPrice 用<strong>四级证据等级</strong>严格区分「真 Key 实测」「多源交叉」「接口自报」与「未知/过期」，并为 7 关分别设定硬性<strong>有效期</strong>——到期未复验自动降级，绝不用过期数据或疑似出厂默认 7.3 误导开发者：
         </p>
 
         {/* 4 Evidence Grades */}
@@ -783,13 +721,13 @@ export function GovernancePage() {
           {EVIDENCE_GRADE_CONSTITUTION.map((ev) => (
             <div
               key={ev.grade}
-              className="flex flex-col justify-between rounded-xl border border-slate-200/85 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/50"
+              className="flex flex-col justify-between p-3.5 min-w-0 border-b border-slate-100 dark:border-slate-800"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 font-mono text-[11px] font-bold ${ev.badgeCls}`}>
                     <span className={`h-2 w-2 rounded-full ${ev.dotCls}`} aria-hidden="true" />
-                    {ev.grade} · {ev.name}
+                    {ev.name}
                   </span>
                 </div>
                 <div className="mt-2 rounded-md bg-white px-2 py-1 font-mono text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200/75 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-800">
@@ -808,15 +746,15 @@ export function GovernancePage() {
 
         {/* 7-Gate TTL Auto-Expiration Table */}
         <h3 className="mt-5 text-[13.5px] font-bold text-slate-800 dark:text-slate-100">
-          7 关保鲜期 TTL 窗口与自动过期降级规则
+          7 关有效期 窗口与自动过期降级规则
         </h3>
-        <div className="mt-2.5 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-          <table className="w-full text-left text-xs">
+        <div className="mt-2.5 overflow-x-auto min-w-0 border-b border-slate-100 dark:border-slate-800">
+          <table className="w-full min-w-[540px] text-left text-xs">
             <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
               <tr>
                 <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">关卡</th>
                 <th className="px-3.5 py-2.5 font-semibold">核验对象</th>
-                <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">保鲜期 TTL</th>
+                <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">有效期</th>
                 <th className="px-3.5 py-2.5 font-semibold">过期自动降级</th>
                 <th className="px-3.5 py-2.5 font-semibold">前端硬性展示约束</th>
               </tr>
@@ -841,7 +779,7 @@ export function GovernancePage() {
       </section>
 
       {/* 5 Governance Redlines */}
-      <section className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -852,7 +790,7 @@ export function GovernancePage() {
           {GOVERNANCE_REDLINES.map((r) => (
             <div
               key={r.id}
-              className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-950/50"
+              className="p-4 min-w-0 border-b border-slate-100 dark:border-slate-800"
             >
               <span className="inline-flex rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
                 {r.id}
@@ -865,7 +803,7 @@ export function GovernancePage() {
       </section>
 
       {/* Section 1: Official Trial Channel Disclosure & Identity Visual Rules */}
-      <section className="rounded-xl border border-blue-200/80 bg-white p-6 dark:border-blue-900/50 dark:bg-slate-900">
+      <section className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Info className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
@@ -888,7 +826,7 @@ export function GovernancePage() {
           {SELF_OPERATED_PROFILES.map((profile) => (
             <div
               key={profile.canonicalDomain}
-              className="rounded-xl border border-slate-200/85 border-l-[3px] border-l-blue-500 bg-blue-50/45 p-4 dark:border-slate-800 dark:border-l-blue-500 dark:bg-blue-950/25"
+              className="p-4 min-w-0 border-b border-slate-100 dark:border-slate-800"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -928,17 +866,16 @@ export function GovernancePage() {
               身份视觉标识规则（排行榜 / 对比表统一适用）
             </h3>
             <span className="text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-400">
-              底色仅作身份标识，自然排序零加权（score / valueScore 不读取身份）
+              底色仅作身份标识，自然排序零加权（不按身份加分）
             </span>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-            为了让开发者一眼区分官方试运行、平台资质核验与商业合作关系，同时<strong>不污染自然排名公信力</strong>，排行榜与模型报价表统一采用「行底色 + 左侧 3px 色条 + 身份徽章」做纯视觉呈现；排序函数（<code className="font-mono">score</code> / <code className="font-mono">valueScore</code>）严格不读取身份枚举。
+            自营、认证及合作标识仅用于披露商业关系。信誉分和性价比评分均不按身份加分。
           </p>
 
           <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div className="rounded-xl border border-slate-200/85 border-l-[3px] border-l-blue-500 bg-blue-50/45 p-3.5 dark:border-slate-800 dark:border-l-blue-500 dark:bg-blue-950/25">
+            <div className="p-3.5 min-w-0 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between gap-2">
-                <code className="font-mono text-[11px] font-bold text-blue-800 dark:text-blue-300">self</code>
                 <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-800 ring-1 ring-blue-200/80 dark:bg-blue-950 dark:text-blue-200 dark:ring-blue-800">
                   官方试运行
                 </span>
@@ -948,9 +885,8 @@ export function GovernancePage() {
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-200/85 border-l-[3px] border-l-emerald-500 bg-emerald-50/45 p-3.5 dark:border-slate-800 dark:border-l-emerald-500 dark:bg-emerald-950/20">
+            <div className="p-3.5 min-w-0 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between gap-2">
-                <code className="font-mono text-[11px] font-bold text-emerald-800 dark:text-emerald-300">certified</code>
                 <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-800 ring-1 ring-emerald-200/80 dark:bg-emerald-950 dark:text-emerald-200 dark:ring-emerald-800">
                   平台认证
                 </span>
@@ -960,9 +896,8 @@ export function GovernancePage() {
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-200/85 border-l-[3px] border-l-amber-500 bg-amber-50/40 p-3.5 dark:border-slate-800 dark:border-l-amber-500 dark:bg-amber-950/20">
+            <div className="p-3.5 min-w-0 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between gap-2">
-                <code className="font-mono text-[11px] font-bold text-amber-800 dark:text-amber-300">affiliate</code>
                 <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-200/80 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-800">
                   合作伙伴
                 </span>
@@ -972,9 +907,8 @@ export function GovernancePage() {
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-200/85 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-950/45">
+            <div className="p-3.5 min-w-0 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between gap-2">
-                <code className="font-mono text-[11px] font-bold text-slate-600 dark:text-slate-300">standard</code>
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                   常规无底色
                 </span>
@@ -985,9 +919,9 @@ export function GovernancePage() {
             </div>
           </div>
 
-          <div className="mt-3 rounded-xl border border-slate-200/85 bg-slate-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300 tnum">
+          <div className="mt-3 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300 tnum min-w-0 border-b border-slate-100 dark:border-slate-800">
             <strong>透明留空说明：</strong>
-            {partnerStats && (partnerStats.certifiedCount > 0 || partnerStats.affiliateCount > 0)
+            {!partnerStats ? "合作登记数据暂不可用。" : (partnerStats.certifiedCount > 0 || partnerStats.affiliateCount > 0)
               ? `当前已登记平台认证 ${partnerStats.certifiedCount} 家、合作伙伴 ${partnerStats.affiliateCount} 家；未登记类别名单即如实留空。`
               : "当前暂无平台认证 / 合作伙伴站，名单为空即如实留空，绝不为了展示效果凑数挂牌。"}
           </div>
@@ -995,7 +929,7 @@ export function GovernancePage() {
       </section>
 
       {/* Section 2: 5 Site Tiers & 4 Price Zones */}
-      <section className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-center gap-2">
           <Layers className="h-4.5 w-4.5 text-indigo-600 dark:text-indigo-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -1003,7 +937,7 @@ export function GovernancePage() {
           </h2>
         </div>
 
-        <div className="mt-3 rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-4 py-3 text-xs leading-relaxed text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+        <div className="mt-3 px-4 py-3 text-xs leading-relaxed text-emerald-900 dark:text-emerald-200 min-w-0 border-b border-slate-100 dark:border-slate-800">
           <strong>核心声明：「竞争性低价本身不构成屏蔽理由」</strong>。RelayPrice
           仅对存在可核实跑路、模型造假、严重暗扣或安全风险的黑名单站点执行硬屏蔽；正常竞争性低价站点全部公开展示，并通过价格区间带、场景筛选和隐性成本指标帮助开发者自主判断。
         </div>
@@ -1012,8 +946,8 @@ export function GovernancePage() {
         <h3 className="mt-5 text-[13.5px] font-bold text-slate-800 dark:text-slate-100">
           2.1 五类站点分级标准
         </h3>
-        <div className="mt-2.5 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-          <table className="w-full text-left text-xs">
+        <div className="mt-2.5 overflow-x-auto min-w-0 border-b border-slate-100 dark:border-slate-800">
+          <table className="w-full min-w-[540px] text-left text-xs">
             <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
               <tr>
                 <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">站点类别</th>
@@ -1045,8 +979,8 @@ export function GovernancePage() {
         <h3 className="mt-5 text-[13.5px] font-bold text-slate-800 dark:text-slate-100">
           2.2 四档价格区间带（另设 0 元免费体验通道）
         </h3>
-        <div className="mt-2.5 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-          <table className="w-full text-left text-xs">
+        <div className="mt-2.5 overflow-x-auto min-w-0 border-b border-slate-100 dark:border-slate-800">
+          <table className="w-full min-w-[540px] text-left text-xs">
             <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
               <tr>
                 <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">价格带</th>
@@ -1082,7 +1016,7 @@ export function GovernancePage() {
       </section>
 
       {/* Section 3: Anti-Cheapest-Only Value Formula */}
-      <section className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-center gap-2">
           <Sliders className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -1091,21 +1025,21 @@ export function GovernancePage() {
         </div>
         <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           为避免无底线超低价通道刷屏首页、劣币驱逐良币，RelayPrice 的默认「综合性价比」排序将稳定性和延迟设为第一权重，并对低于市场中位价{" "}
-          <span className="font-mono font-semibold">{Math.round(extremeLowCap * 100)}%</span> 的极低价报价实施封顶（不再继续加分）与风险折损：
+          <span className="font-mono font-semibold">{percent(extremeLowCap)}</span> 的极低价报价实施封顶（不再继续加分）与风险折损：
         </p>
 
-        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4 font-mono text-xs leading-relaxed text-slate-800 dark:border-slate-800 dark:bg-slate-950/70 dark:text-slate-200">
+        <div className="mt-4 p-4 font-mono text-xs leading-relaxed text-slate-800 dark:text-slate-200 min-w-0 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <strong>ValueScore</strong> = (
-            稳定性 × <strong>{Math.round(weights.stability * 100)}%</strong> + 延迟 ×{" "}
-            <strong>{Math.round(weights.latency * 100)}%</strong> + 价格 ×{" "}
-            <strong>≤ {Math.round(weights.price * 100)}%</strong> + 信任资历 ×{" "}
-            <strong>{Math.round(weights.trust * 100)}%</strong> + 功能特性 ×{" "}
-            <strong>{Math.round(weights.feature * 100)}%</strong>
+            <strong>综合性价比分</strong> = (
+            稳定性 × <strong>{percent(weights?.stability)}</strong> + 延迟 ×{" "}
+            <strong>{percent(weights?.latency)}</strong> + 价格 ×{" "}
+            <strong>≤ {percent(weights?.price)}</strong> + 信任资历 ×{" "}
+            <strong>{percent(weights?.trust)}</strong> + 功能特性 ×{" "}
+            <strong>{percent(weights?.feature)}</strong>
             ) × <strong>风险折损乘数</strong>
           </div>
           <div className="mt-1.5 text-[11.5px] text-slate-500 dark:text-slate-400">
-            * 身份加分项 = 0（严格禁止引入域名或自营标记）；极低价 &lt; {extremeLowCap.toFixed(2)}x 时价格子分封顶 0.50，ratio &gt; 1.0x 时连续按 max(0, 0.50 × (2 − ratio)) 在 1.0x→2.0x 间从 0.50 降至 0
+            * 身份加分项 = 0（严格禁止引入域名或自营标记）；极低价 &lt; {extremeLowCap?.toFixed(2) ?? "—"}x 时价格子分封顶 0.50，ratio &gt; 1.0x 时连续按 max(0, 0.50 × (2 − ratio)) 在 1.0x→2.0x 间从 0.50 降至 0
           </div>
         </div>
 
@@ -1113,33 +1047,33 @@ export function GovernancePage() {
           {[
             {
               title: "稳定性",
-              pct: `${Math.round(weights.stability * 100)}%`,
+              pct: `${percent(weights?.stability)}`,
               desc: "近 30 天公开探活在线率（0–100% 线性映射）；无监控样本按保守值 0.50 计，防止新站越级压过 99% 老站。",
             },
             {
               title: "首字与响应延迟",
-              pct: `${Math.round(weights.latency * 100)}%`,
+              pct: `${percent(weights?.latency)}`,
               desc: "优先取实测 TTFT，否则取接口中位耗时；300ms 内满分 1.00，线性衰减至 3000ms 为 0。",
             },
             {
               title: "价格合理度",
-              pct: `≤ ${Math.round(weights.price * 100)}%`,
+              pct: `≤ ${percent(weights?.price)}`,
               desc: "0.15x–1.00x 线性得分 1.00→0.50；< 0.15x 封顶 0.50 不再加分；> 1.00x 按 max(0, 0.50×(2−ratio)) 连续由 0.50 降至 2.0x 时归 0。",
             },
             {
               title: "信任与资历",
-              pct: `${Math.round(weights.trust * 100)}%`,
+              pct: `${percent(weights?.trust)}`,
               desc: "60% 实测认证等级（L4+ 1.0 / L2+ 0.85 / L1 0.35 / L0 0.15 / L2! 0）+ 40% 主域名注册时长（3 年满分）。",
             },
             {
               title: "综合功能特性",
-              pct: `${Math.round(weights.feature * 100)}%`,
+              pct: `${percent(weights?.feature)}`,
               desc: "由七维站点基础信誉分（价稳、纯净、透明、协议支持与缓存覆盖等）归一化折算。",
             },
           ].map((dim) => (
             <div
               key={dim.title}
-              className="rounded-xl border border-slate-200/80 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-950/40"
+              className="p-3.5 min-w-0 border-b border-slate-100 dark:border-slate-800"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-900 dark:text-white">{dim.title}</span>
@@ -1154,16 +1088,16 @@ export function GovernancePage() {
 
         {/* Risk Multipliers */}
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-rose-200/80 bg-rose-50/50 p-3.5 dark:border-rose-900/60 dark:bg-rose-950/25">
+          <div className="p-3.5 min-w-0 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center justify-between text-xs font-bold text-rose-800 dark:text-rose-200">
-              <span>实测或治理预警（isFlagged）</span>
+              <span>实测或治理预警</span>
               <span className="font-mono">× 0.50</span>
             </div>
             <p className="mt-1 text-[11.5px] text-rose-700/90 dark:text-rose-300/90">
               存在降智、造假、暗扣或连续故障预警记录的站点直接腰斩排序分。
             </p>
           </div>
-          <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3.5 dark:border-amber-900/60 dark:bg-amber-950/25">
+          <div className="p-3.5 min-w-0 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center justify-between text-xs font-bold text-amber-900 dark:text-amber-200">
               <span>含陷阱 / 特殊限制分组</span>
               <span className="font-mono">× 0.80</span>
@@ -1172,20 +1106,20 @@ export function GovernancePage() {
               含逆向、限时、低价引流等特殊限制分组的未预警站点施加 ×0.80 折损。
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 dark:border-slate-800 dark:bg-slate-950/50">
+          <div className="p-3.5 min-w-0 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-100">
-              <span>极低价风险带（&lt; {extremeLowCap.toFixed(2)}x）</span>
-              <span className="font-mono">× {extremeLowMult.toFixed(2)}</span>
+              <span>极低价风险带（&lt; {extremeLowCap?.toFixed(2) ?? "—"}x）</span>
+              <span className="font-mono">× {extremeLowMult?.toFixed(2) ?? "—"}</span>
             </div>
             <p className="mt-1 text-[11.5px] text-slate-600 dark:text-slate-400">
-              在价格分封顶 0.50 的基础上，对非预警极低价风险通道再叠乘 ×{extremeLowMult.toFixed(2)}。
+              在价格分封顶 0.50 的基础上，对非预警极低价风险通道再叠乘 ×{extremeLowMult?.toFixed(2) ?? "—"}。
             </p>
           </div>
         </div>
       </section>
 
       {/* Section 4: Commercial Relationship Firewall */}
-      <section className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-center gap-2">
           <FileText className="h-4.5 w-4.5 text-amber-600 dark:text-amber-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -1193,7 +1127,7 @@ export function GovernancePage() {
           </h2>
         </div>
         <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+          <div className="p-4 min-w-0 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-2">
               <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
                 推广
@@ -1204,7 +1138,7 @@ export function GovernancePage() {
               首页顶部精选位、插屏赞助条与滚动高亮位永久标注「推广 / 赞助」角标，全部位于自然榜单排序体系之外；严禁以广告费换取自然排名或评分修改。
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+          <div className="p-4 min-w-0 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-2">
               <span className="rounded bg-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
                 合作
@@ -1215,7 +1149,7 @@ export function GovernancePage() {
               通过外跳链接产生推介返佣的第三方站点统一透明标注「合作」，返佣参数仅在站内安全白名单域名内拼接，绝不参与排序分计算或影响风险预警。
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+          <div className="p-4 min-w-0 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-2">
               <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                 可开票
@@ -1236,7 +1170,7 @@ export function GovernancePage() {
       {/* Section 5: Live Public Governance Log & 5-Business-Day Appeal */}
       <section
         id="audit-log"
-        className="rounded-xl border border-slate-200/85 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1255,7 +1189,7 @@ export function GovernancePage() {
         </div>
 
         {/* Live Audit Log Table */}
-        <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+        <div className="mt-4 overflow-hidden min-w-0 border-b border-slate-100 dark:border-slate-800">
           {govQ.isLoading ? (
             <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-400">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -1272,7 +1206,7 @@ export function GovernancePage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full min-w-[540px] text-left text-xs">
                 <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
                   <tr>
                     <th className="px-3.5 py-2.5 font-semibold whitespace-nowrap">时间</th>
@@ -1321,7 +1255,7 @@ export function GovernancePage() {
         </div>
 
         {/* Station Owner Appeal Process Box */}
-        <div className="mt-5 rounded-xl border border-amber-200/85 bg-amber-50/50 p-5 dark:border-amber-900/60 dark:bg-amber-950/25">
+        <div className="mt-5 p-5 min-w-0 border-b border-slate-100 dark:border-slate-800">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="max-w-2xl">
               <div className="text-sm font-bold text-slate-900 dark:text-white">
@@ -1358,6 +1292,6 @@ export function GovernancePage() {
           </div>
         </div>
       </section>
-    </div>
+    </V3WorkspaceFrame>
   );
 }

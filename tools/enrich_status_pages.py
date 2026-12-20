@@ -172,7 +172,7 @@ _API_PANEL_MARKERS = (
 )
 _SCRIPT_STYLE_COMMENT_RE = re.compile(r"<(?:script|style)\b[^>]*>.*?</(?:script|style)>|<!--.*?-->", re.I | re.S)
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
-_SAME_ORIGIN_PATHS: tuple[str, ...] = ("/status", "/status-page", "/.well-known/status-page", "/uptime")
+_SAME_ORIGIN_PATHS: tuple[str, ...] = ("/api/uptime/status", "/status", "/status-page", "/.well-known/status-page", "/uptime")
 
 
 def _visible_html_text(txt: str) -> str:
@@ -234,9 +234,11 @@ def _parse_new_api_uptime_json(url: str, payload: Any) -> dict[str, Any] | None:
         if (up_count == total_count) or (avg_up is not None and avg_up >= 98.0)
         else ("degraded" if (avg_up is not None and avg_up >= 80.0) else "observed")
     )
-    host = (urlparse(url).hostname or "").lower()
+    parsed_u = urlparse(url)
+    host = (parsed_u.hostname or "").lower()
+    display_url = f"https://{host}/uptime" if (parsed_u.path or "").rstrip("/").lower() == "/api/uptime/status" and host else url
     return {
-        "url": url,
+        "url": display_url,
         "engine": "new-api-uptime",
         "title": f"{host} Uptime"[:72],
         "status": st_lbl,
@@ -307,7 +309,11 @@ def _merge_status_result(station_results: dict[str, dict[str, Any]], dom: str, i
     cur = station_results.get(dom)
     score_new = _status_entry_score(info)
     score_old = _status_entry_score(cur)
-    if score_new > score_old or (cur is not None and score_new == score_old and info.get("engine") == cur.get("engine")):
+    if score_new > score_old or (
+        cur is not None
+        and score_new == score_old
+        and (info.get("engine") == cur.get("engine") or str(info.get("checkedAt") or "") > str(cur.get("checkedAt") or ""))
+    ):
         station_results[dom] = info
         return True
     return False
@@ -346,8 +352,15 @@ def integrate_built_in_uptime(
             if (up_cnt is not None and up_cnt == mon_count) or (avg_up is not None and avg_up >= 98.0)
             else ("degraded" if (avg_up is not None and avg_up >= 80.0) else "observed")
         )
+        raw_bu_url = str(bu.get("url") or "").strip()
+        if raw_bu_url.lower().startswith(("http://", "https://")):
+            bu_url = raw_bu_url
+        elif raw_bu_url.startswith("/"):
+            bu_url = f"https://{d}{raw_bu_url}"
+        else:
+            bu_url = f"https://{d}/uptime"
         entry = {
-            "url": str(bu.get("url") or f"https://{d}/uptime"),
+            "url": bu_url,
             "engine": "new-api-uptime",
             "title": f"{d} Uptime"[:72],
             "status": st_lbl,

@@ -673,28 +673,39 @@ export function matchesMarketScene(
 export function deriveStationPriceZone(
   flagshipQuotes: Array<{ modelSlug: string; monthlyCny: number | null; isFree?: boolean }>,
   medianBySlug: Map<string, number | null>,
-  fallback?: { hasFree?: boolean; callCny?: number | null; callIsFree?: boolean },
+  opts: {
+    hasFree?: boolean;
+    callCny?: number | null;
+    callIsFree?: boolean;
+    rateGrade: EvidenceGrade;
+    rateFlag?: RateEvidenceEval["rateFlag"] | null;
+    rateExtracted?: number | null;
+    topupPrice?: number | null;
+  },
 ): PriceZone {
+  const { hasFree, callCny, callIsFree, ...rate } = opts;
+  let firstMonthly: number | null = null;
   for (const q of flagshipQuotes) {
     if (q.monthlyCny == null) continue;
+    firstMonthly ??= q.monthlyCny;
     const med = medianBySlug.get(q.modelSlug.toLowerCase()) ?? null;
-    if (q.isFree || q.monthlyCny === 0 || (med != null && med > 0)) {
-      return classifyPriceZone(q.monthlyCny, med, { isFree: q.isFree || q.monthlyCny === 0, kind: "token" });
+    const isFree = q.isFree || q.monthlyCny === 0;
+    if (isFree || (med != null && med > 0)) {
+      return classifyGuardedPriceZone(q.monthlyCny, med, { ...rate, isFree, kind: "token" }).priceZone;
     }
   }
-  for (const q of flagshipQuotes) {
-    if (q.monthlyCny != null) {
-      return classifyPriceZone(q.monthlyCny, null, { isFree: q.isFree || q.monthlyCny === 0, kind: "token" });
-    }
+  if (firstMonthly != null) {
+    return classifyGuardedPriceZone(firstMonthly, null, { ...rate, kind: "token" }).priceZone;
   }
-  if (fallback?.callCny != null) {
-    return classifyPriceZone(null, null, {
+  if (callCny != null) {
+    return classifyGuardedPriceZone(null, null, {
+      ...rate,
       kind: "call",
-      callCny: fallback.callCny,
-      isFree: fallback.callIsFree || fallback.callCny === 0,
-    });
+      callCny,
+      isFree: callIsFree || callCny === 0,
+    }).priceZone;
   }
-  if (fallback?.hasFree) {
+  if (hasFree) {
     return "free";
   }
   return "mainstream";
@@ -3079,11 +3090,6 @@ export async function querySiteDetailFromSnapshot(
   }));
 
   const gov = resolveStationGovernanceMeta(st.domain, partnerMap);
-  const priceZone = deriveStationPriceZone(flagshipQuotes, medianBySlug, {
-    hasFree: st.hasFree,
-    callCny: fallbackCallCny,
-    callIsFree: fallbackCallIsFree,
-  });
   const primaryModelSlug = flagshipQuotes[0]?.modelSlug ?? null;
   const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), st.domain);
   const stationChannelTags = dossier?.channelTags ?? [];
@@ -3103,6 +3109,15 @@ export async function querySiteDetailFromSnapshot(
       evidenceStation: evSt,
     }),
   );
+  const priceZone = deriveStationPriceZone(flagshipQuotes, medianBySlug, {
+    hasFree: st.hasFree,
+    callCny: fallbackCallCny,
+    callIsFree: fallbackCallIsFree,
+    rateGrade: passport.rateGrade,
+    rateFlag: evSt?.rateFlag ?? null,
+    rateExtracted: evSt?.rateExtracted ?? null,
+    topupPrice: siteEffectiveTopup,
+  });
   const enrichedFlagshipQuotes = flagshipQuotes.map((fq) => ({
     ...fq,
     channelTags: extractChannelTagsFromText(

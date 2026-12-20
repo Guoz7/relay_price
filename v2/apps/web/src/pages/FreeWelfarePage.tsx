@@ -53,7 +53,8 @@ import {
   type FreePoolQuickAddSeed,
 } from "../components/FreePoolWorkbench";
 import { SmartGateActionButton } from "../components/SevenGateStrip";
-import { StabilityMeter } from "../components/StabilityMeter";
+import { LatencyBadge, ScoreRingGauge, OfficialPriceScaleBar, SevenDimSparkBars, SevenGateBar } from "../components/MarketDataVisuals";
+import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3KpiStrip, V3SegmentedControl, V3EmptyState, V3SectionHeader } from "../components/V3Primitives";
 import { usePageSeo } from "../lib/usePageSeo";
 
 type FreeSortKey = "recommend" | "speed" | "scale";
@@ -862,7 +863,7 @@ export function FreeWelfarePage() {
     const displayName = row.name || row.domainMasked || row.domain;
 
     return (
-      <div className="min-w-0 space-y-2.5 rounded-lg border border-slate-200/85 bg-white p-2.5 text-[11.5px] shadow-2xs dark:border-slate-700/80 dark:bg-slate-900/90 sm:p-3">
+      <div className="min-w-0 space-y-2.5 border-b border-slate-100 p-3 text-xs dark:border-slate-800">
         {/* Section 1: 领额度与注册要点 */}
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -880,7 +881,7 @@ export function FreeWelfarePage() {
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5"><SevenGateBar passport={row.passport} />
             {regState === "open" ? (
               <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/80">
                 <UserPlus className="h-3 w-3 shrink-0" />
@@ -1011,7 +1012,7 @@ export function FreeWelfarePage() {
               <span className="truncate">
                 {inPoolWithKey
                   ? "已接入聚合池 · 去多站轮换直调"
-                  : "点「+ 接入聚合池」多站轮换防 429"}
+                  : "接入聚合池，自动避开限流与波动"}
               </span>
             </button>
           </div>
@@ -1034,25 +1035,12 @@ export function FreeWelfarePage() {
   }, []);
 
   return (
-    <div className="min-w-0 space-y-2 pb-10">
-      {/* Row 1: Ultra-Compact 48px Command Bar */}
-      <header className="flex min-h-[44px] flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-          <h1 className="text-[20px] font-semibold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-[22px]">
-            免费 AI API 中转与公益免费专区
-          </h1>
-          <div className="rp-no-scrollbar flex max-w-full flex-nowrap items-center gap-x-1.5 overflow-x-auto text-[11.5px] text-slate-500 tnum sm:flex-wrap sm:overflow-visible dark:text-slate-400">
-            <span className="shrink-0 whitespace-nowrap font-medium text-slate-700 dark:text-slate-200">
-              {totalFree > 0 ? `${totalFree.toLocaleString("zh-CN")} 家免费站` : "实时收录"}
-            </span>
-            <span className="shrink-0 text-slate-300 dark:text-slate-700">·</span>
-            <span className="shrink-0 whitespace-nowrap">0元起步</span>
-            <span className="shrink-0 text-slate-300 dark:text-slate-700">·</span>
-            <span className="shrink-0 whitespace-nowrap">站内多站聚合直调</span>
-          </div>
-        </div>
-
-        <div className="rp-no-scrollbar flex min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto">
+    <V3WorkspaceFrame className="min-w-0 mb-10">
+      <V3PageHeader title="公益免费 API" meta={<>
+        <span>官方公益 · free.agentied.top</span><OfficialPriceScaleBar fold={null} isFree compact />
+        <a className="text-blue-600 dark:text-blue-400" href="https://free.agentied.top/" target="_blank" rel="noopener noreferrer">领 Key ↗</a>
+        <Link href={OFFICIAL_SETUP_HREF}>配客户端</Link><Link href="/verify">验真</Link>
+      </>} actions={<>
           <button
             type="button"
             onClick={() => setShowIdentityPanel((v) => !v)}
@@ -1086,16 +1074,19 @@ export function FreeWelfarePage() {
             className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2 text-[11.5px] font-medium text-slate-700 shadow-2xs transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:text-blue-400"
           >
             <KeyRound className="h-3 w-3 shrink-0 text-blue-600 dark:text-blue-400" />
-            <span>密码本 ({vault.length})</span>
+            <span>密码本{vault.length > 0 && ` (${vault.length})`}</span>
           </Link>
-        </div>
-      </header>
+      </>} />
+      <V3KpiStrip items={[
+        {label:"免费站", value:totalFree, hidden:!totalFree},
+        {label:"已存 Key 的站点", value:poolReadyCount, hidden:!poolReadyCount},
+      ]} />
 
       {/* Collapsible Compact Identity Popover (0px when closed) */}
       {showIdentityPanel && (
         <section
           aria-label="免插件快捷身份助手"
-          className="rounded-xl border border-blue-200/85 bg-white px-3 py-2 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-blue-900/70 dark:bg-slate-900"
+          className="border-b border-slate-100 px-3 py-2 dark:border-slate-800"
         >
           {hasUnifiedIdentity && !editingIdentity ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
@@ -1228,107 +1219,12 @@ export function FreeWelfarePage() {
         </section>
       )}
 
-      {/* Row 2: Single-Line Compact Official Welfare Strip (~44px height) */}
-      <section
-        aria-label="官方公益通道"
-        className="flex flex-col gap-1.5 rounded-xl border border-emerald-200/85 bg-white px-3 py-1.5 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:flex-row sm:items-center sm:justify-between dark:border-emerald-900/70 dark:bg-slate-900"
-      >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] sm:flex-nowrap">
-          <span className="inline-flex shrink-0 items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/65 dark:text-emerald-300 dark:ring-emerald-800/80">
-            <Sparkles className="h-2.5 w-2.5 shrink-0" />
-            官方公益
-          </span>
-          <span className="shrink-0 font-semibold text-slate-900 dark:text-white">
-            <span className="font-mono text-emerald-700 dark:text-emerald-400">
-              free.agentied.top
-            </span>{" "}
-            · 公益黑卡
-          </span>
-          <span className="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
-            0元试跑 · 测 Key 自动解锁 L2
-          </span>
-        </div>
-
-        <div className="rp-no-scrollbar flex shrink-0 flex-nowrap items-center gap-1 overflow-x-auto">
-          <a
-            href="https://free.agentied.top/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-emerald-600 px-2 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-700"
-          >
-            <span>领 Key</span>
-            <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-          </a>
-          <Link
-            href={OFFICIAL_SETUP_HREF}
-            className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-200/90 bg-emerald-50/60 px-2 text-[11px] font-medium text-emerald-800 transition-colors hover:bg-emerald-100/70 dark:border-emerald-800/80 dark:bg-emerald-950/50 dark:text-emerald-300"
-          >
-            <Terminal className="h-2.5 w-2.5 shrink-0" />
-            <span>配端</span>
-          </Link>
-          <Link
-            href="/verify"
-            className="inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-200/90 bg-white px-2 text-[11px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <ShieldCheck className="h-2.5 w-2.5 shrink-0 text-blue-600 dark:text-blue-400" />
-            <span>验真</span>
-          </Link>
-        </div>
-      </section>
-
-      {/* Row 3: ONE Unified Main White Surface */}
-      <div className="overflow-hidden rounded-xl border border-slate-200/85 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        {/* Top Integrated Segmented Switcher */}
-        <div className="rp-no-scrollbar flex flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-slate-100 bg-slate-50/75 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-950/50">
-          <div className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-200/70 p-0.5 dark:bg-slate-800">
-            <button
-              type="button"
-              onClick={() => switchTab("directory")}
-              className={`inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12px] font-semibold transition-colors ${
-                activeTab === "directory"
-                  ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-white"
-                  : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-              }`}
-            >
-              <span>公益站目录</span>
-              {totalFree > 0 && (
-                <span className="rounded bg-slate-100 px-1 py-px font-mono text-[10px] font-semibold text-slate-500 tnum dark:bg-slate-800 dark:text-slate-400">
-                  {totalFree.toLocaleString("zh-CN")}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => switchTab("invoke")}
-              className={`inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12px] font-semibold transition-colors ${
-                activeTab === "invoke"
-                  ? "bg-white text-blue-700 shadow-2xs dark:bg-slate-900 dark:text-blue-300"
-                  : "text-slate-600 hover:text-blue-700 dark:text-slate-300 dark:hover:text-blue-300"
-              }`}
-            >
-              <Zap className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-              <span>站内多站聚合直调</span>
-              <span
-                className={`rounded px-1.5 py-px font-mono text-[10px] font-semibold tnum ${
-                  poolReadyCount > 0
-                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                    : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
-                }`}
-              >
-                已接入 {poolReadyCount} 站
-              </span>
-            </button>
-          </div>
-
-          <span className="hidden shrink-0 text-[11px] text-slate-400 md:inline">
-            {activeTab === "directory"
-              ? "领 Key 后点「+ 接入聚合池」，多个公益站自动轮换切流"
-              : "支持 1–8 个公益站顺次故障切换 · 也可导出本地代理给外部客户端"}
-          </span>
-        </div>
+      <div>
+        <V3Toolbar><V3SegmentedControl<FreePageTab> ariaLabel="公益工作区" value={activeTab} onChange={switchTab}
+          options={[{value:"directory",label:"公益站目录"},{value:"invoke",label:"多站聚合直调"}]} /></V3Toolbar>
 
         {activeTab === "invoke" ? (
-          <div className="p-2.5 sm:p-3">
+          <div>
             <FreePoolWorkbench
               quickAddSeed={quickAddSeed}
               onConsumeSeed={handleConsumeSeed}
@@ -1337,8 +1233,9 @@ export function FreeWelfarePage() {
         ) : (
           <>
             {/* Integrated Filter + Sort + Search Bar inside SAME Card */}
-            <div className="flex flex-col gap-1.5 border-b border-slate-100 px-3 py-1.5 lg:flex-row lg:items-center lg:justify-between dark:border-slate-800">
-              <div className="rp-no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto sm:flex-wrap">
+            <V3Toolbar>
+              <details><summary className="cursor-pointer text-xs font-medium">筛选公益站</summary>
+              <div className="mt-2 flex flex-wrap gap-1">
                 <button
                   type="button"
                   onClick={resetToAllFilters}
@@ -1458,31 +1355,10 @@ export function FreeWelfarePage() {
                   <ShieldCheck className="h-3 w-3 shrink-0" />
                   <span>已实测</span>
                 </button>
-              </div>
+              </div></details>
 
               <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center lg:shrink-0">
-                <div className="rp-no-scrollbar flex flex-nowrap items-center gap-0.5 overflow-x-auto rounded-lg bg-slate-100/90 p-0.5 dark:bg-slate-800/80">
-                  {SORT_OPTIONS.map((opt) => {
-                    const active = sort === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setSort(opt.id);
-                          setPage(1);
-                        }}
-                        className={`h-6 shrink-0 whitespace-nowrap rounded-md px-2 text-[11px] font-medium transition-colors ${
-                          active
-                            ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-white"
-                            : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <V3SegmentedControl<FreeSortKey> ariaLabel="排序" value={sort} onChange={next=>{setSort(next);setPage(1);}} options={SORT_OPTIONS.map(o=>({value:o.id,label:o.label}))} />
 
                 <div className="relative min-w-0 sm:w-[190px]">
                   <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -1512,7 +1388,8 @@ export function FreeWelfarePage() {
                   )}
                 </div>
               </div>
-            </div>
+            </V3Toolbar>
+            <V3SectionHeader title="公益站目录" />
 
             {/* Directory Body: Auth Gate / Error / Loading / Empty / Table + Mobile Cards */}
             {isAuthBlocked ? (
@@ -1554,7 +1431,7 @@ export function FreeWelfarePage() {
                 {Array.from({ length: 6 }).map((_, idx) => (
                   <div
                     key={idx}
-                    className="flex animate-pulse items-center justify-between gap-3 px-2 py-2.5"
+                    className="flex animate-pulse motion-reduce:animate-none items-center justify-between gap-3 px-2 py-2.5"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-2">
                       <div className="h-7 w-7 shrink-0 rounded-lg bg-slate-200/80 dark:bg-slate-800" />
@@ -1568,22 +1445,7 @@ export function FreeWelfarePage() {
                 ))}
               </div>
             ) : rows.length === 0 ? (
-              <div className="px-4 py-10 text-center">
-                <p className="text-[13.5px] font-semibold text-slate-800 dark:text-slate-100">
-                  当前筛选条件下暂无匹配的公益免费站
-                </p>
-                <p className="mt-1 text-[12px] text-slate-500 dark:text-slate-400">
-                  可尝试放宽签到、快捷登录或实测筛选条件
-                </p>
-                <button
-                  type="button"
-                  onClick={resetAllWithSearch}
-                  className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-[12px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>重置全部筛选</span>
-                </button>
-              </div>
+              <V3EmptyState title="暂无匹配的公益站" description="可放宽签到、快捷登录或实测条件。" action={<button type="button" onClick={resetAllWithSearch}>重置全部筛选</button>} />
             ) : (
               <div className={`transition-opacity ${isFetching ? "opacity-80" : "opacity-100"}`}>
                 {/* Client-side page filter status hint */}
@@ -1649,7 +1511,7 @@ export function FreeWelfarePage() {
                 ) : (
                   <>
                     {/* Desktop Table (md+) — Free-user mental model: Site & Models | How to Claim & Threshold | Stability | Actions */}
-                    <div className="hidden overflow-x-auto md:block">
+                    <div className="hidden overflow-x-auto lg:block">
                       <table className="w-full border-collapse text-left">
                         <thead>
                           <tr className="border-b border-slate-200/80 bg-slate-50/75 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
@@ -1711,9 +1573,7 @@ export function FreeWelfarePage() {
                                           <span className="max-w-[125px] truncate font-mono text-[10.5px] text-slate-400">
                                             {cleanDom || displayDomain}
                                           </span>
-                                          <span className="shrink-0 rounded bg-slate-100 px-1 py-px font-mono text-[10px] font-semibold text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
-                                            {row.grade}·{Math.round(row.score)}
-                                          </span>
+                                      <ScoreRingGauge score={row.score} size={28} />
                                           {isVerified && (
                                             <span
                                               title={`已实测验证 (${row.verifLevel})`}
@@ -1738,15 +1598,11 @@ export function FreeWelfarePage() {
                                   </td>
 
                                   <td className="py-1.5 px-2 align-middle">
-                                    <StabilityMeter
-                                      uptime30d={row.uptime30d}
-                                      medianMs={row.medianMs}
-                                      hbStrip=""
-                                      verifLevel={row.verifLevel}
-                                      verifTps={row.verifTps}
-                                      verifTtftMs={row.verifTtftMs}
-                                      compact
-                                    />
+                                  <div className="flex flex-wrap items-center gap-1 text-[11px] tnum">
+                                    {row.uptime30d != null && <span>在线 {row.uptime30d}%</span>}
+                                    <LatencyBadge medianMs={row.medianMs} muted />
+                                    <SevenDimSparkBars dims={row.dims} compact />
+                                  </div>
                                   </td>
 
                                   <td className="py-1.5 pl-2 pr-3 align-middle text-right">
@@ -1855,7 +1711,7 @@ export function FreeWelfarePage() {
                     </div>
 
                     {/* Crisp Native Mobile Cards (< md) — zero horizontal overflow at 393px */}
-                    <div className="divide-y divide-slate-100 md:hidden dark:divide-slate-800/80">
+                    <div className="divide-y divide-slate-100 lg:hidden dark:divide-slate-800">
                       {displayedRows.map((row, idx) => {
                         const rankNum = (page - 1) * (pagination?.pageSize || 25) + idx + 1;
                         const siteId = row.siteToken || row.domain;
@@ -1903,9 +1759,7 @@ export function FreeWelfarePage() {
                                     >
                                       {row.name || displayDomain}
                                     </Link>
-                                    <span className="shrink-0 rounded bg-slate-100 px-1 py-px font-mono text-[10px] font-semibold text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
-                                      {row.grade}
-                                    </span>
+                                      <ScoreRingGauge score={row.score} size={28} />
                                     {isVerified && (
                                       <ShieldCheck
                                         aria-label="已实测"
@@ -1934,26 +1788,22 @@ export function FreeWelfarePage() {
                               </div>
 
                               <div className="shrink-0 text-right">
-                                <StabilityMeter
-                                  uptime30d={row.uptime30d}
-                                  medianMs={row.medianMs}
-                                  hbStrip=""
-                                  verifLevel={row.verifLevel}
-                                  verifTps={row.verifTps}
-                                  verifTtftMs={row.verifTtftMs}
-                                  compact
-                                />
+                                  <div className="flex flex-wrap items-center gap-1 text-[11px] tnum">
+                                    {row.uptime30d != null && <span>在线 {row.uptime30d}%</span>}
+                                    <LatencyBadge medianMs={row.medianMs} muted />
+                                    <SevenDimSparkBars dims={row.dims} compact />
+                                  </div>
                               </div>
                             </div>
 
                             {/* Row 2: Available models + How-to-claim pill strip (horizontally scrollable, 0 overflow) */}
                             <div className="space-y-1">
-                              {renderClaimPills(row, { scrollable: true })}
-                              {renderModelChips(row, true)}
+                              {renderClaimPills(row)}
+                              {renderModelChips(row)}
                             </div>
 
                             {/* Row 3: Compact single-row touch actions with L2 攻略 toggle */}
-                            <div className="flex min-w-0 items-center gap-1.5 pt-0.5">
+                            <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
                               <button
                                 type="button"
                                 onClick={() => void handleAddToPool(row)}
@@ -2102,7 +1952,7 @@ export function FreeWelfarePage() {
       </div>
 
       {/* Subtle Single-Line Bottom Upgrade Strip */}
-      <footer className="flex flex-col gap-1.5 rounded-xl border border-slate-200/85 bg-white px-3 py-2 text-[11.5px] shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900">
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-2 text-xs dark:border-slate-800">
         <p className="text-slate-600 dark:text-slate-300">
           免费站限速、掉线或额度用完？→ 一键切到自营 1:1 稳定通道（复用同一套客户端配置）
         </p>
@@ -2113,6 +1963,6 @@ export function FreeWelfarePage() {
           <span>查看自营 API →</span>
         </Link>
       </footer>
-    </div>
+    </V3WorkspaceFrame>
   );
 }

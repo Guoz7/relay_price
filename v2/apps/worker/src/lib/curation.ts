@@ -1367,7 +1367,7 @@ function evaluateModelVerif(
   const matchesTargetModel = (rec: CurationVerifRecord): boolean => {
     const recModel = normalizeModelId(rec.modelSlug);
     if (!recModel || recModel === "unknown") return false;
-    if (!normSlug && !normCanon) return true;
+    if (!normSlug && !normCanon) return false;
     if (recModel === normSlug || recModel === normCanon) return true;
     const recKey = normalizeModelCanonicalKey(rec.modelSlug);
     return recKey === canonKeySlug || recKey === canonKeyCanon;
@@ -1441,15 +1441,12 @@ function evaluateActivity24h(
   _verifLevel: string,
   nowMs: number = Date.now(),
 ): Activity24h {
-  if (modelVerif.uptime24h === 0) {
-    return "idle_24h";
-  }
   if (
     modelVerif.level === "model_verified" &&
-    (modelVerif.uptime24h == null || modelVerif.uptime24h > 0) &&
     !isTimestampExpired(modelVerif.verifiedAt, GATE4_ACTIVITY_TTL_HOURS, nowMs)
   ) {
-    return "active";
+    if (modelVerif.uptime24h === 0) return "idle_24h";
+    if (modelVerif.uptime24h == null || modelVerif.uptime24h > 0) return "active";
   }
   return "unknown";
 }
@@ -2297,7 +2294,12 @@ export function computeSevenGatePassport(input: SevenGatePassportInput): SevenGa
     const perfParts: string[] = [];
     if (modelVerif.ttftMs != null) perfParts.push(`TTFT ${Math.round(modelVerif.ttftMs)}ms`);
     if (modelVerif.tps != null) perfParts.push(`${Math.round(modelVerif.tps * 10) / 10} tok/s`);
-    if (verifCacheRate != null) perfParts.push(`缓存命中 ${Math.round(verifCacheRate * 100)}%`);
+    if (
+      modelVerif.level === "model_verified" && !g5Expired && verifCacheRate != null &&
+      (input.modelSlug?.trim() || input.canonical?.trim())
+    ) {
+      perfParts.push(`站级缓存命中 ${Math.round(verifCacheRate * 100)}%`);
+    }
     const perfDetail = perfParts.length > 0 ? perfParts.join(" · ") : null;
 
     gate5 = g5Expired
@@ -2307,7 +2309,7 @@ export function computeSevenGatePassport(input: SevenGatePassportInput): SevenGa
           label: "速度/缓存",
           grade: "L-D",
           status: "warn",
-          summary: "单模型延迟与缓存实测已过48h保鲜期，待复测",
+          summary: "单模型延迟/吞吐实测已过48h保鲜期，待复测",
           detail: perfDetail,
           probedAt: g5ProbedAt,
           ttlHours: GATE5_PERF_TTL_HOURS,
@@ -2635,8 +2637,8 @@ export function computeSevenGatePassport(input: SevenGatePassportInput): SevenGa
 
 /**
  * Computes a station-level 7-Gate Passport for `GET /api/v1/sites/:domain`.
- * Uses the freshest passing verification (if any) for Gates 2 & 5, otherwise falls back
- * to flagship model listings and station health telemetry. Strictly neutral.
+ * Only an explicit primary model can supply model-level verification. With no target,
+ * retain station-level listings and telemetry without borrowing a passing model.
  */
 export function evaluateStationPassport(input: {
   verifLevel: string;
@@ -2653,19 +2655,14 @@ export function evaluateStationPassport(input: {
   evidenceStation?: EvidenceStationRecord | null;
   nowMs?: number;
 }): SevenGatePassport {
-  const sortedVerifs =
-    input.verifications && input.verifications.length > 0
-      ? [...input.verifications].sort((a, b) => (b.verifiedAt || "").localeCompare(a.verifiedAt || ""))
-      : [];
-  const bestPassing = sortedVerifs.find((v) => !isDisqualifiedVerdict(v.verdict) && normalizeModelId(v.modelSlug) && normalizeModelId(v.modelSlug) !== "unknown");
-  const targetModelSlug = bestPassing?.modelSlug ?? input.primaryModelSlug ?? "";
+  const targetModelSlug = cleanString(input.primaryModelSlug);
 
   return computeSevenGatePassport({
     modelSlug: targetModelSlug,
     canonical: targetModelSlug,
     verifLevel: input.verifLevel,
-    verifications: sortedVerifs,
-    rawModelName: bestPassing?.modelSlug ?? null,
+    verifications: input.verifications,
+    rawModelName: targetModelSlug,
     hasModelListing: Boolean(input.hasModelListing),
     uptime30d: input.uptime30d,
     medianMs: input.medianMs,

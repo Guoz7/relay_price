@@ -1,3 +1,4 @@
+import { V3WorkspaceFrame, V3PageHeader, V3Toolbar } from "../components/V3Primitives";
 import { useState, type FormEvent } from "react";
 import { Link } from "wouter";
 import {
@@ -14,7 +15,6 @@ import {
   Mail,
   Megaphone,
   Send,
-  ShieldCheck,
 } from "lucide-react";
 
 const SUBMIT_EMAIL = "submit@agentied.work";
@@ -27,6 +27,7 @@ const PUBLIC_SCHEMA_EXAMPLE = JSON.stringify(
     success: true,
     data: {
       currency: "CNY",
+      // 每个金额以人民币 / 百万 Token 计价
       price_unit: "per_1m_tokens",
       updated_at: "2026-12-08T00:00:00+08:00",
       models: [
@@ -177,21 +178,9 @@ export function SubmitPage() {
   };
 
   return (
-    <div className="min-w-0 space-y-3 pb-10">
-      {/* Hero */}
-      <section className="rounded-xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-blue-600 dark:text-blue-400">
-          <ShieldCheck className="h-4 w-4" />
-          <span>公开收录 · 中立客观 · 零付费改分</span>
-        </div>
-        <h1 className="mt-1.5 text-[20px] font-semibold leading-tight text-slate-900 sm:text-[22px] dark:text-white">
-          提交收录 / 纠错 / 合作对接
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          收录完全免费，绝不接受付费改分或删差评。所有公开报价来自各站只读接口，A/S 级实测认证由独立探针跑通真实调用后自动授予。
-        </p>
-
-        <div className="mt-4 flex flex-wrap gap-2 text-xs">
+    <V3WorkspaceFrame className="min-w-0 tnum">
+      <V3PageHeader title="提交收录 / 纠错" subtitle="免费提交公开报价、纠错证据或合作申请。" />
+      <V3Toolbar><nav aria-label="提交指南" className="flex flex-wrap gap-2 text-xs">
           {[
             ["#criteria", "① 收录标准"],
             ["#schema", "② 价格格式"],
@@ -208,11 +197,10 @@ export function SubmitPage() {
               {label}
             </a>
           ))}
-        </div>
-      </section>
+      </nav></V3Toolbar>
 
       {/* Merchant Portal Callout */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200/80 bg-blue-50/70 px-5 py-4 dark:border-blue-900/60 dark:bg-blue-950/35">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 min-w-0 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-start gap-3">
           <Building2 className="mt-0.5 h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400" />
           <div className="text-sm text-slate-700 dark:text-slate-200">
@@ -235,25 +223,25 @@ export function SubmitPage() {
       {/* Section 1: Criteria */}
       <section
         id="criteria"
-        className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800"
       >
         <h2 className="text-base font-bold text-slate-900 dark:text-white">一、收录与分层标准</h2>
         <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+          <div className="p-4 min-w-0 border-b border-slate-100 dark:border-slate-800">
             <div className="text-xs font-bold text-slate-500">Stage 0 · 仅建档案</div>
             <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">不参与比价与打分</div>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
               返回 401/403（需登录或 WAF 拦截）的已知站点仅保留基础档案；站长放行只读接口后自动升级。
             </p>
           </div>
-          <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 p-4 dark:border-blue-900/50 dark:bg-blue-950/30">
+          <div className="p-4 min-w-0 border-b border-slate-100 dark:border-slate-800">
             <div className="text-xs font-bold text-blue-600 dark:text-blue-400">Stage 1 · 公开校验</div>
             <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">评级严格封顶 B 级</div>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
               价格接口无需登录即可只读 GET 访问，计价单位明确且至少含 3 个已定价型号；公益/福利分组与常规组默认隔离。
             </p>
           </div>
-          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+          <div className="p-4 min-w-0 border-b border-slate-100 dark:border-slate-800">
             <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400">Stage 2 · 实测认证</div>
             <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">解锁 A / S 级认证</div>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
@@ -272,14 +260,14 @@ export function SubmitPage() {
       {/* Section 2: Pricing Schemas */}
       <section
         id="schema"
-        className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800"
       >
         <div className="flex items-center gap-2">
           <FileCode2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">二、支持的公开价格格式</h2>
         </div>
-        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-          <table className="w-full text-left text-xs">
+        <div className="mt-3 overflow-x-auto min-w-0 border-b border-slate-100 dark:border-slate-800">
+          <table className="w-full min-w-[540px] text-left text-xs">
             <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
               <tr>
                 <th className="px-3.5 py-2.5 font-semibold">系统</th>
@@ -304,7 +292,7 @@ export function SubmitPage() {
                 <td className="px-3.5 py-2.5">支持 data.group_info 与 data.model_info[].price_info。</td>
               </tr>
               <tr>
-                <td className="px-3.5 py-2.5 font-semibold">自报 public-schema</td>
+                <td className="px-3.5 py-2.5 font-semibold">自报报价格式</td>
                 <td className="px-3.5 py-2.5 font-mono text-[11px]">/api/public/pricing</td>
                 <td className="px-3.5 py-2.5">适合自研系统，直接返回每百万 token 的 CNY 或 USD 价格。</td>
               </tr>
@@ -315,8 +303,7 @@ export function SubmitPage() {
         <div className="mt-4">
           <div className="mb-1.5 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>
-              <code className="font-mono">public-schema</code> 最小示例（<code className="font-mono">price_unit</code> 固定为{" "}
-              <code className="font-mono">per_1m_tokens</code>）
+              自报报价示例：价格单位为每百万 Token。
             </span>
             <button
               type="button"
@@ -336,7 +323,7 @@ export function SubmitPage() {
       {/* Section 3: WAF */}
       <section
         id="waf"
-        className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800"
       >
         <h2 className="text-base font-bold text-slate-900 dark:text-white">三、开了 Cloudflare / WAF 或关闭了匿名价格页？</h2>
         <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
@@ -346,7 +333,7 @@ export function SubmitPage() {
           <li>
             <strong>放行我们的只读 User-Agent</strong>：在 WAF 规则中仅对 <code className="font-mono">/api/status</code> 与{" "}
             <code className="font-mono">/api/pricing</code> 两个 GET 路径放行（每日 1–2 次刷新，单次 2–3 请求）：
-            <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200">
+            <div className="mt-1.5 flex items-center justify-between gap-2 px-3 py-2 font-mono text-[11px] text-slate-800 dark:text-slate-200 min-w-0 border-b border-slate-100 dark:border-slate-800">
               <span className="truncate">{BOT_UA}</span>
               <button
                 type="button"
@@ -371,7 +358,7 @@ export function SubmitPage() {
       {/* Section 4: Interactive Online + Dual-Channel Form */}
       <section
         id="sub-form"
-        className="rounded-xl border border-blue-200/80 bg-white p-6 shadow-xs dark:border-blue-900/50 dark:bg-slate-900"
+        className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-bold text-slate-900 dark:text-white">四、提交收录 / 纠错 / 合作工单</h2>
@@ -517,7 +504,7 @@ export function SubmitPage() {
           </div>
 
           {receipt && (
-            <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+            <div className="space-y-2 p-4 min-w-0 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
                 <span>{receipt.message}</span>
@@ -533,7 +520,7 @@ export function SubmitPage() {
       {/* Section 5: Sponsor */}
       <section
         id="sponsor"
-        className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800"
       >
         <div className="flex items-center gap-2">
           <Megaphone className="h-4 w-4 text-amber-500" />
@@ -553,7 +540,7 @@ export function SubmitPage() {
       {/* Section 6: Probe Key */}
       <section
         id="probe"
-        className="rounded-xl border border-slate-200/80 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+        className="p-6 min-w-0 border-b border-slate-100 dark:border-slate-800"
       >
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
@@ -573,6 +560,6 @@ export function SubmitPage() {
           </li>
         </ul>
       </section>
-    </div>
+    </V3WorkspaceFrame>
   );
 }

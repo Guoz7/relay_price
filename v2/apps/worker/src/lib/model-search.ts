@@ -5,9 +5,10 @@
  */
 
 const ALIAS_EXPANSIONS: ReadonlyArray<[RegExp, string]> = [
-  [/香蕉/g, " banana "],
   [/小香蕉/g, " nano banana "],
+  [/香蕉/g, " banana "],
   [/nanobanana/gi, " nano banana "],
+  [/(?<![a-z])ds(?![a-z])/gi, " deepseek "],
   [/deepseek/gi, " deepseek "],
 ];
 

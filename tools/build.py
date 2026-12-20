@@ -920,7 +920,7 @@ def build_station_index(
             oi = off_t[0] if off_t else None
             oo = off_t[1] if off_t and len(off_t) > 1 else None
             if isinstance(oi, (int, float)) and oi > 0:
-                official[canon] = [round(float(oi), 4), round(float(oo or oi * 4), 4)]
+                official[canon] = [round(float(oi), 4), round(float(oo), 4) if isinstance(oo, (int, float)) and oo >= 0 else round(float(oi), 4)]
     med7 = [int(round((market_dims or {}).get(k, 70))) for k in DIM_ORDER]
     return {"v": 1, "flagships": list(FLAGSHIP_MODELS), "official": official, "med7": med7, "rows": rows, "closed": closed}
 
@@ -2699,7 +2699,12 @@ def fact_sheet(dom: str, st: dict[str, Any], qs: list[P.Quote], *, contact: dict
         "paypal": "PayPal", "card_shop": "自助发卡", "epay": "易支付", "suixingpay": "随行付",
         "monero": "Monero", "bank_transfer": "对公转账", "online": "在线充值",
     }
-    pay_items = list(dict.fromkeys([*(st.get("payment_methods") or []), *(biz.get("pay_methods") or [])]))
+    stripe_ok = st.get("enable_stripe_topup") is True or st.get("stripe_enabled") is True
+    pay_items = list(dict.fromkeys([
+        s for x in [*(st.get("payment_methods") or []), *(biz.get("pay_methods") or [])]
+        for s in (str(x or "").strip(),)
+        if s and not s.startswith(("{", "[")) and (s.lower() != "stripe" or stripe_ok)
+    ]))
     if pay_items:
         b1.append(("支付方式", E("、".join(pay_map.get(str(x), str(x)) for x in pay_items[:8]))))
     pol_parts: list[str] = []
@@ -2961,21 +2966,22 @@ def _station_goods_shelf(
     rows_html = []
     for q in picked[:6]:
         pi = float(q.input_cny or 0.0)
-        po = float(q.output_cny if q.output_cny is not None else pi * 4.0)
+        po = float(q.output_cny) if q.output_cny is not None else None
         est_mon = PM.monthly_estimate_cny(pi, po, q.cache_cny) or 0.01
         off_rec = off_map.get(q.canonical)
         off_b = off_rec.get("chat") if isinstance(off_rec, dict) else off_rec
         blend = PM.blend_chat(pi, po)
-        sav = PM.savings_pct(blend, float(off_b)) if isinstance(off_b, (int, float)) and off_b > 0 else None
+        sav = PM.savings_pct(blend, float(off_b)) if isinstance(off_b, (int, float)) and off_b > 0 and po is not None else None
         if sav is not None:
             sav_h = f'<span class="vd-msav ok">↓省{sav}%</span>' if sav >= 0 else f'<span class="vd-msav bad">↑高{-sav}%</span>'
         else:
             sav_h = f'<span class="vd-msav mute">{E(str(q.group or "default")[:10])}</span>'
         slug = P.slugify(q.canonical)
+        po_txt = money(po) if po is not None else "—"
         rows_html.append(
             f'<tr><td class="vd-mn"><a href="/model/{E(slug)}/">{E(q.canonical)}</a></td>'
             f'<td class="vd-mp">≈{money(est_mon)}<small>/月</small></td>'
-            f'<td class="vd-mt">{money(pi)} / {money(po)}</td>'
+            f'<td class="vd-mt">{money(pi)} / {po_txt}</td>'
             f'<td class="vd-md">{sav_h}</td></tr>'
         )
     if not rows_html:
@@ -4376,7 +4382,7 @@ def render_market_workbench(
     off_t = MS.official_cny(specs.get(init_canon), rate)
     off_in = off_t[0] if off_t else None
     off_out = off_t[1] if off_t and len(off_t) > 1 else None
-    off_blend = PM.blend_chat(off_in, off_out or (off_in * 4 if isinstance(off_in, (int, float)) else None)) or 26.68
+    off_blend = PM.blend_chat(off_in, off_out if isinstance(off_out, (int, float)) else None) or 26.68
     free_tags = {"有免费模型", "支持每日签到", "有免费/体验分组", "注册送额度"}
     k_blends: list[tuple[float, float, float, float | None]] = []
     k_top_tr: tuple[int, str] | None = None
