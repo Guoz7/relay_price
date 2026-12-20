@@ -1148,11 +1148,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3149,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3149
+       "ttft_ms": 3149,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/20021004.xyz/",
@@ -1312,11 +1323,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3149,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3149
+      "ttft_ms": 3149,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/20021004.xyz/",
@@ -1684,11 +1706,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3481,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3481
+       "ttft_ms": 3481,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/51bestai.com/",
@@ -1737,11 +1770,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3481,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3481
+     "ttft_ms": 3481,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/51bestai.com/",
@@ -1821,11 +1865,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3481,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3481
+      "ttft_ms": 3481,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/51bestai.com/",
@@ -3050,11 +3105,22 @@
       "event_id": "9f38ab7405b69b18",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 7818,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 7818
+       "ttft_ms": 7818,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/8800808.xyz/",
@@ -3102,11 +3168,22 @@
     "event_id": "9f38ab7405b69b18",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 7818,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 7818
+     "ttft_ms": 7818,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/8800808.xyz/",
@@ -3185,11 +3262,22 @@
      "event_id": "9f38ab7405b69b18",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 7818,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 7818
+      "ttft_ms": 7818,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/8800808.xyz/",
@@ -8937,11 +9025,22 @@
       "event_id": "300ee984ebad4012",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 6438,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 6438
+       "ttft_ms": 6438,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/98742xx.online/",
@@ -9100,11 +9199,22 @@
      "event_id": "300ee984ebad4012",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 6438,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 6438
+      "ttft_ms": 6438,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/98742xx.online/",
@@ -10032,11 +10142,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3732,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3732
+       "ttft_ms": 3732,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/aaaapi.cc/",
@@ -10085,11 +10206,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3732,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3732
+     "ttft_ms": 3732,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/aaaapi.cc/",
@@ -10169,11 +10301,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3732,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3732
+      "ttft_ms": 3732,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/aaaapi.cc/",
@@ -10403,10 +10546,21 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "iq_pass_rate": 1.0,
+       "passed_stage2": false,
        "samples": 2,
        "success_rate": 1.0,
-       "tamper_accepted_count": 0
+       "tamper_accepted_count": 0,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/agentied.top/",
@@ -10587,10 +10741,21 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "iq_pass_rate": 1.0,
+      "passed_stage2": false,
       "samples": 2,
       "success_rate": 1.0,
-      "tamper_accepted_count": 0
+      "tamper_accepted_count": 0,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/agentied.top/",
@@ -11812,11 +11977,22 @@
       "event_id": "751daf0742a71a17",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 4211,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 4211
+       "ttft_ms": 4211,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/ai.962831.xyz/",
@@ -11863,11 +12039,22 @@
     "event_id": "751daf0742a71a17",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 4211,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 4211
+     "ttft_ms": 4211,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/ai.962831.xyz/",
@@ -11945,11 +12132,22 @@
      "event_id": "751daf0742a71a17",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 4211,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 4211
+      "ttft_ms": 4211,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/ai.962831.xyz/",
@@ -14829,11 +15027,22 @@
       "event_id": "ca6b4257614d509a",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 4100,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 4100
+       "ttft_ms": 4100,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/ai.image.mohuajz.eu.org/",
@@ -14881,11 +15090,22 @@
     "event_id": "ca6b4257614d509a",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 4100,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 4100
+     "ttft_ms": 4100,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/ai.image.mohuajz.eu.org/",
@@ -14964,11 +15184,22 @@
      "event_id": "ca6b4257614d509a",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 4100,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 4100
+      "ttft_ms": 4100,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/ai.image.mohuajz.eu.org/",
@@ -15023,11 +15254,22 @@
       "event_id": "980e8c419573a964",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3061,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3061
+       "ttft_ms": 3061,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/ai.jiegejd.eu.org/",
@@ -15074,11 +15316,22 @@
     "event_id": "980e8c419573a964",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3061,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3061
+     "ttft_ms": 3061,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/ai.jiegejd.eu.org/",
@@ -15156,11 +15409,22 @@
      "event_id": "980e8c419573a964",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3061,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3061
+      "ttft_ms": 3061,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/ai.jiegejd.eu.org/",
@@ -16116,11 +16380,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 8566,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 8566
+       "ttft_ms": 8566,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/ai.showkin.top/",
@@ -16280,11 +16555,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 8566,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 8566
+      "ttft_ms": 8566,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/ai.showkin.top/",
@@ -16316,11 +16602,28 @@
       "event_id": "570f9b38289b0155",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ],
+        [
+         "fail",
+         "2026-12-02",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 7736,
+       "passed_stage2": false,
        "samples": 3,
        "success_rate": 0.3333,
        "tamper_accepted_count": 0,
-       "ttft_ms": 7736
+       "ttft_ms": 7736,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/ai.soisp.xyz/",
@@ -16367,11 +16670,28 @@
     "event_id": "570f9b38289b0155",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ],
+      [
+       "fail",
+       "2026-12-02",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 7736,
+     "passed_stage2": false,
      "samples": 3,
      "success_rate": 0.3333,
      "tamper_accepted_count": 0,
-     "ttft_ms": 7736
+     "ttft_ms": 7736,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/ai.soisp.xyz/",
@@ -16463,11 +16783,28 @@
      "event_id": "570f9b38289b0155",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ],
+       [
+        "fail",
+        "2026-12-02",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 7736,
+      "passed_stage2": false,
       "samples": 3,
       "success_rate": 0.3333,
       "tamper_accepted_count": 0,
-      "ttft_ms": 7736
+      "ttft_ms": 7736,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/ai.soisp.xyz/",
@@ -16770,11 +17107,28 @@
       "event_id": "afdef16ae2ea2989",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ],
+        [
+         "fail",
+         "2026-12-02",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 11700,
+       "passed_stage2": false,
        "samples": 3,
        "success_rate": 0.3333,
        "tamper_accepted_count": 0,
-       "ttft_ms": 11700
+       "ttft_ms": 11700,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/ai.xingqingyi.cn/",
@@ -16821,11 +17175,28 @@
     "event_id": "afdef16ae2ea2989",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ],
+      [
+       "fail",
+       "2026-12-02",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 11700,
+     "passed_stage2": false,
      "samples": 3,
      "success_rate": 0.3333,
      "tamper_accepted_count": 0,
-     "ttft_ms": 11700
+     "ttft_ms": 11700,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/ai.xingqingyi.cn/",
@@ -16917,11 +17288,28 @@
      "event_id": "afdef16ae2ea2989",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ],
+       [
+        "fail",
+        "2026-12-02",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 11700,
+      "passed_stage2": false,
       "samples": 3,
       "success_rate": 0.3333,
       "tamper_accepted_count": 0,
-      "ttft_ms": 11700
+      "ttft_ms": 11700,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/ai.xingqingyi.cn/",
@@ -16977,11 +17365,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 10209,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 10209
+       "ttft_ms": 10209,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/ai.xxsc.xyz/",
@@ -17030,11 +17429,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 10209,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 10209
+     "ttft_ms": 10209,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/ai.xxsc.xyz/",
@@ -17114,11 +17524,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 10209,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 10209
+      "ttft_ms": 10209,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/ai.xxsc.xyz/",
@@ -18416,12 +18837,29 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ],
+        [
+         "ok",
+         "2026-12-02",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3749,
+       "passed_stage2": false,
        "samples": 2,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
        "tps": 84.7,
-       "ttft_ms": 3427
+       "ttft_ms": 3427,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/aiapi.live/",
@@ -18471,12 +18909,29 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ],
+      [
+       "ok",
+       "2026-12-02",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3749,
+     "passed_stage2": false,
      "samples": 2,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
      "tps": 84.7,
-     "ttft_ms": 3427
+     "ttft_ms": 3427,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/aiapi.live/",
@@ -18571,12 +19026,29 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ],
+       [
+        "ok",
+        "2026-12-02",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3749,
+      "passed_stage2": false,
       "samples": 2,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
       "tps": 84.7,
-      "ttft_ms": 3427
+      "ttft_ms": 3427,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/aiapi.live/",
@@ -18980,11 +19452,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3647,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3647
+       "ttft_ms": 3647,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/aibinghe.xyz/",
@@ -19033,11 +19516,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3647,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3647
+     "ttft_ms": 3647,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/aibinghe.xyz/",
@@ -19117,11 +19611,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3647,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3647
+      "ttft_ms": 3647,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/aibinghe.xyz/",
@@ -20731,11 +21236,22 @@
       "event_id": "c0b15d9914b02569",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 10627,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 10627
+       "ttft_ms": 10627,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/aifox.pro/",
@@ -20783,11 +21299,22 @@
     "event_id": "c0b15d9914b02569",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 10627,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 10627
+     "ttft_ms": 10627,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/aifox.pro/",
@@ -20866,11 +21393,22 @@
      "event_id": "c0b15d9914b02569",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 10627,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 10627
+      "ttft_ms": 10627,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/aifox.pro/",
@@ -21458,11 +21996,22 @@
       "event_id": "3f1af11d10b012b5",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-05",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3764,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3764
+       "ttft_ms": 3764,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/aigo0.com/",
@@ -21510,11 +22059,22 @@
     "event_id": "3f1af11d10b012b5",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-05",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3764,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3764
+     "ttft_ms": 3764,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/aigo0.com/",
@@ -21593,11 +22153,22 @@
      "event_id": "3f1af11d10b012b5",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-05",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3764,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3764
+      "ttft_ms": 3764,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/aigo0.com/",
@@ -25078,11 +25649,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 5558,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 5558
+       "ttft_ms": 5558,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/aisale.best/",
@@ -25242,11 +25824,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 5558,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 5558
+      "ttft_ms": 5558,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/aisale.best/",
@@ -25278,11 +25871,22 @@
       "event_id": "c554ae6c3e337bc1",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 4808,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 4808
+       "ttft_ms": 4808,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/aitkpro.online/",
@@ -25441,11 +26045,22 @@
      "event_id": "c554ae6c3e337bc1",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 4808,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 4808
+      "ttft_ms": 4808,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/aitkpro.online/",
@@ -25636,11 +26251,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 11717,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 11717
+       "ttft_ms": 11717,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/aiwahaha.shop/",
@@ -25800,11 +26426,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 11717,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 11717
+      "ttft_ms": 11717,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/aiwahaha.shop/",
@@ -25836,11 +26473,22 @@
       "event_id": "315dfcba117deaf9",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2779,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2779
+       "ttft_ms": 2779,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/aiwork.fans/",
@@ -25999,11 +26647,22 @@
      "event_id": "315dfcba117deaf9",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2779,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2779
+      "ttft_ms": 2779,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/aiwork.fans/",
@@ -27130,11 +27789,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2442,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2442
+       "ttft_ms": 2442,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/allapilink.com/",
@@ -27294,11 +27964,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2442,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2442
+      "ttft_ms": 2442,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/allapilink.com/",
@@ -27330,11 +28011,22 @@
       "event_id": "39a73d967a6a4a1a",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 17976,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 17976
+       "ttft_ms": 17976,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/alsai.xyz/",
@@ -27489,11 +28181,22 @@
      "event_id": "39a73d967a6a4a1a",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 17976,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 17976
+      "ttft_ms": 17976,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/alsai.xyz/",
@@ -27663,11 +28366,22 @@
       "event_id": "8831093b2399f915",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2513,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2513
+       "ttft_ms": 2513,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/anmoxuan.xyz/",
@@ -27715,11 +28429,22 @@
     "event_id": "8831093b2399f915",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 2513,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 2513
+     "ttft_ms": 2513,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/anmoxuan.xyz/",
@@ -27798,11 +28523,22 @@
      "event_id": "8831093b2399f915",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2513,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2513
+      "ttft_ms": 2513,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/anmoxuan.xyz/",
@@ -29713,11 +30449,22 @@
       "event_id": "5da2e1ac7212677d",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2966,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2966
+       "ttft_ms": 2966,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/api.259aitoken.com/",
@@ -29765,11 +30512,22 @@
     "event_id": "5da2e1ac7212677d",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 2966,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 2966
+     "ttft_ms": 2966,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/api.259aitoken.com/",
@@ -29848,11 +30606,22 @@
      "event_id": "5da2e1ac7212677d",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2966,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2966
+      "ttft_ms": 2966,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/api.259aitoken.com/",
@@ -44716,11 +45485,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 5280,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 5280
+       "ttft_ms": 5280,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/api.mziapi.com/",
@@ -44769,11 +45549,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 5280,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 5280
+     "ttft_ms": 5280,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/api.mziapi.com/",
@@ -44853,11 +45644,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 5280,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 5280
+      "ttft_ms": 5280,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/api.mziapi.com/",
@@ -45803,11 +46605,28 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ],
+        [
+         "fail",
+         "2026-12-02",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3018,
+       "passed_stage2": false,
        "samples": 4,
        "success_rate": 0.25,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3018
+       "ttft_ms": 3018,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/api.nyxos.shop/",
@@ -45856,11 +46675,28 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ],
+      [
+       "fail",
+       "2026-12-02",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3018,
+     "passed_stage2": false,
      "samples": 4,
      "success_rate": 0.25,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3018
+     "ttft_ms": 3018,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/api.nyxos.shop/",
@@ -45954,11 +46790,28 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ],
+       [
+        "fail",
+        "2026-12-02",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3018,
+      "passed_stage2": false,
       "samples": 4,
       "success_rate": 0.25,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3018
+      "ttft_ms": 3018,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/api.nyxos.shop/",
@@ -47145,11 +47998,22 @@
       "event_id": "8881846e45646de4",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 9528,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 9528
+       "ttft_ms": 9528,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/api.omnirouter.dpdns.org/",
@@ -47308,11 +48172,22 @@
      "event_id": "8881846e45646de4",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 9528,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 9528
+      "ttft_ms": 9528,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/api.omnirouter.dpdns.org/",
@@ -54386,11 +55261,22 @@
       "event_id": "092696fb1dc8a257",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2896,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2896
+       "ttft_ms": 2896,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/api.xnnapi.top/",
@@ -54545,11 +55431,22 @@
      "event_id": "092696fb1dc8a257",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2896,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2896
+      "ttft_ms": 2896,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/api.xnnapi.top/",
@@ -57745,11 +58642,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 10427,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 10427
+       "ttft_ms": 10427,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/api.zhangsan.shop/",
@@ -57798,11 +58706,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 10427,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 10427
+     "ttft_ms": 10427,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/api.zhangsan.shop/",
@@ -57882,11 +58801,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 10427,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 10427
+      "ttft_ms": 10427,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/api.zhangsan.shop/",
@@ -59586,11 +60516,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2600,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2600
+       "ttft_ms": 2600,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/apifuli.com/",
@@ -59845,11 +60786,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2600,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2600
+      "ttft_ms": 2600,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/apifuli.com/",
@@ -66361,11 +67313,22 @@
       "event_id": "e1c620f87999df02",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3191,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3191
+       "ttft_ms": 3191,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/buzzidoo.top/",
@@ -66413,11 +67376,22 @@
     "event_id": "e1c620f87999df02",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3191,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3191
+     "ttft_ms": 3191,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/buzzidoo.top/",
@@ -66496,11 +67470,22 @@
      "event_id": "e1c620f87999df02",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3191,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3191
+      "ttft_ms": 3191,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/buzzidoo.top/",
@@ -66555,11 +67540,22 @@
       "event_id": "584294fd4e6c8f13",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3270,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3270
+       "ttft_ms": 3270,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/buzzidoo2026.lol/",
@@ -66607,11 +67603,22 @@
     "event_id": "584294fd4e6c8f13",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3270,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3270
+     "ttft_ms": 3270,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/buzzidoo2026.lol/",
@@ -66690,11 +67697,22 @@
      "event_id": "584294fd4e6c8f13",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3270,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3270
+      "ttft_ms": 3270,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/buzzidoo2026.lol/",
@@ -67015,11 +68033,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 8956,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 8956
+       "ttft_ms": 8956,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/catbook.icu/",
@@ -67068,11 +68097,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 8956,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 8956
+     "ttft_ms": 8956,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/catbook.icu/",
@@ -67152,11 +68192,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 8956,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 8956
+      "ttft_ms": 8956,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/catbook.icu/",
@@ -67213,11 +68264,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 4762,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 4762
+       "ttft_ms": 4762,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/cbaapi.com/",
@@ -67377,11 +68439,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 4762,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 4762
+      "ttft_ms": 4762,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/cbaapi.com/",
@@ -74058,11 +75131,22 @@
       "event_id": "68c7034fbfc347d7",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2729,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2729
+       "ttft_ms": 2729,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/cingsi.xyz/",
@@ -74221,11 +75305,22 @@
      "event_id": "68c7034fbfc347d7",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2729,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2729
+      "ttft_ms": 2729,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/cingsi.xyz/",
@@ -76399,11 +77494,22 @@
       "event_id": "91ab28b5f1aa6d8a",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3152,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3152
+       "ttft_ms": 3152,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/cloud.hongqiye.com/",
@@ -76562,11 +77668,22 @@
      "event_id": "91ab28b5f1aa6d8a",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3152,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3152
+      "ttft_ms": 3152,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/cloud.hongqiye.com/",
@@ -76598,12 +77715,29 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 0.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ],
+        [
+         "ok",
+         "2026-12-02",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 7042,
+       "passed_stage2": false,
        "samples": 5,
        "success_rate": 1.0,
        "tamper_accepted_count": 1,
        "tps": 107.5,
-       "ttft_ms": 6642
+       "ttft_ms": 6642,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/cloud.yiyongai.cn/",
@@ -76653,12 +77787,29 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 0.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ],
+      [
+       "ok",
+       "2026-12-02",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 7042,
+     "passed_stage2": false,
      "samples": 5,
      "success_rate": 1.0,
      "tamper_accepted_count": 1,
      "tps": 107.5,
-     "ttft_ms": 6642
+     "ttft_ms": 6642,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/cloud.yiyongai.cn/",
@@ -76753,12 +77904,29 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 0.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ],
+       [
+        "ok",
+        "2026-12-02",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 7042,
+      "passed_stage2": false,
       "samples": 5,
       "success_rate": 1.0,
       "tamper_accepted_count": 1,
       "tps": 107.5,
-      "ttft_ms": 6642
+      "ttft_ms": 6642,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/cloud.yiyongai.cn/",
@@ -77285,11 +78453,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3598,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3598
+       "ttft_ms": 3598,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/cnhall.com/",
@@ -77449,11 +78628,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3598,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3598
+      "ttft_ms": 3598,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/cnhall.com/",
@@ -77764,11 +78954,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 4164,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 4164
+       "ttft_ms": 4164,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/code-us.urpg.net/",
@@ -77928,11 +79129,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 4164,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 4164
+      "ttft_ms": 4164,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/code-us.urpg.net/",
@@ -79284,11 +80496,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2514,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2514
+       "ttft_ms": 2514,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/codebestie.org/",
@@ -79337,11 +80560,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 2514,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 2514
+     "ttft_ms": 2514,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/codebestie.org/",
@@ -79421,11 +80655,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2514,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2514
+      "ttft_ms": 2514,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/codebestie.org/",
@@ -82152,11 +83397,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 8050,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 8050
+       "ttft_ms": 8050,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/codex.cooskin.cc/",
@@ -82205,11 +83461,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 8050,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 8050
+     "ttft_ms": 8050,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/codex.cooskin.cc/",
@@ -82289,11 +83556,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 8050,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 8050
+      "ttft_ms": 8050,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/codex.cooskin.cc/",
@@ -83275,11 +84553,22 @@
       "event_id": "7c39625158650f74",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 6487,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 6487
+       "ttft_ms": 6487,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/codexcn.ccwu.cc/",
@@ -83327,11 +84616,22 @@
     "event_id": "7c39625158650f74",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 6487,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 6487
+     "ttft_ms": 6487,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/codexcn.ccwu.cc/",
@@ -83410,11 +84710,22 @@
      "event_id": "7c39625158650f74",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 6487,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 6487
+      "ttft_ms": 6487,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/codexcn.ccwu.cc/",
@@ -85138,11 +86449,22 @@
       "event_id": "facfa708513a4224",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2726,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2726
+       "ttft_ms": 2726,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/darianai.top/",
@@ -85190,11 +86512,22 @@
     "event_id": "facfa708513a4224",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 2726,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 2726
+     "ttft_ms": 2726,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/darianai.top/",
@@ -85273,11 +86606,22 @@
      "event_id": "facfa708513a4224",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2726,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2726
+      "ttft_ms": 2726,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/darianai.top/",
@@ -87265,7 +88609,7 @@
     "verified_live",
     "authentic"
    ],
-   "verified_at": "2026-12-19T00:00:00+00:00"
+   "verified_at": "2026-12-20T00:00:00+00:00"
   },
   "dev.one-blog.top": {
    "domain": "dev.one-blog.top",
@@ -87277,11 +88621,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3724,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3724
+       "ttft_ms": 3724,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/dev.one-blog.top/",
@@ -87330,11 +88685,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3724,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3724
+     "ttft_ms": 3724,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/dev.one-blog.top/",
@@ -87414,11 +88780,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3724,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3724
+      "ttft_ms": 3724,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/dev.one-blog.top/",
@@ -89896,11 +91273,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 11879,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 11879
+      "ttft_ms": 11879,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/docode.cc/",
@@ -93145,11 +94533,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2727,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2727
+       "ttft_ms": 2727,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/fairapi.tw/",
@@ -93313,11 +94712,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2727,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2727
+      "ttft_ms": 2727,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/fairapi.tw/",
@@ -102915,11 +104325,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 4637,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 4637
+       "ttft_ms": 4637,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/gw.momoapi.top/",
@@ -103079,11 +104500,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 4637,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 4637
+      "ttft_ms": 4637,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/gw.momoapi.top/",
@@ -104534,11 +105966,22 @@
       "event_id": "2bb53a4fc6a8c47f",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 23261,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 23261
+       "ttft_ms": 23261,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/hiapi.me/",
@@ -104693,11 +106136,22 @@
      "event_id": "2bb53a4fc6a8c47f",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 23261,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 23261
+      "ttft_ms": 23261,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/hiapi.me/",
@@ -105220,11 +106674,22 @@
       "event_id": "cd4ee87aa8917e51",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 5643,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 5643
+       "ttft_ms": 5643,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/hub.tokenpanda.top/",
@@ -105271,11 +106736,22 @@
     "event_id": "cd4ee87aa8917e51",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 5643,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 5643
+     "ttft_ms": 5643,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/hub.tokenpanda.top/",
@@ -105353,11 +106829,22 @@
      "event_id": "cd4ee87aa8917e51",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 5643,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 5643
+      "ttft_ms": 5643,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/hub.tokenpanda.top/",
@@ -105566,12 +107053,29 @@
       "event_id": "4a7745f3984f7e7c",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ],
+        [
+         "warn",
+         "2026-12-02",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 15314,
+       "passed_stage2": false,
        "samples": 3,
        "success_rate": 0.6667,
        "tamper_accepted_count": 0,
        "tps": 833.3,
-       "ttft_ms": 11429
+       "ttft_ms": 11429,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/hxzdq.aiflow321.cn/",
@@ -105618,12 +107122,29 @@
     "event_id": "4a7745f3984f7e7c",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ],
+      [
+       "warn",
+       "2026-12-02",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 15314,
+     "passed_stage2": false,
      "samples": 3,
      "success_rate": 0.6667,
      "tamper_accepted_count": 0,
      "tps": 833.3,
-     "ttft_ms": 11429
+     "ttft_ms": 11429,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/hxzdq.aiflow321.cn/",
@@ -105715,12 +107236,29 @@
      "event_id": "4a7745f3984f7e7c",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ],
+       [
+        "warn",
+        "2026-12-02",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 15314,
+      "passed_stage2": false,
       "samples": 3,
       "success_rate": 0.6667,
       "tamper_accepted_count": 0,
       "tps": 833.3,
-      "ttft_ms": 11429
+      "ttft_ms": 11429,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/hxzdq.aiflow321.cn/",
@@ -110482,11 +112020,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 4936,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 4936
+       "ttft_ms": 4936,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/jmax.cc/",
@@ -110535,11 +112084,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 4936,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 4936
+     "ttft_ms": 4936,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/jmax.cc/",
@@ -110619,11 +112179,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 4936,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 4936
+      "ttft_ms": 4936,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/jmax.cc/",
@@ -113588,11 +115159,22 @@
       "event_id": "3e2a502e8e42e4ab",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 6744,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 6744
+       "ttft_ms": 6744,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/kukuluo.com/",
@@ -113751,11 +115333,22 @@
      "event_id": "3e2a502e8e42e4ab",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 6744,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 6744
+      "ttft_ms": 6744,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/kukuluo.com/",
@@ -115584,11 +117177,22 @@
       "event_id": "76395539b7e7efdb",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "warn",
+         "2026-12-02",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3386,
+       "passed_stage2": false,
        "samples": 5,
        "success_rate": 0.2,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3386
+       "ttft_ms": 3386,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/lbwcxknb.ccwu.cc/",
@@ -115610,11 +117214,22 @@
     "event_id": "76395539b7e7efdb",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "warn",
+       "2026-12-02",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3386,
+     "passed_stage2": false,
      "samples": 5,
      "success_rate": 0.2,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3386
+     "ttft_ms": 3386,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/lbwcxknb.ccwu.cc/",
@@ -115649,11 +117264,22 @@
      "event_id": "76395539b7e7efdb",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "warn",
+        "2026-12-02",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3386,
+      "passed_stage2": false,
       "samples": 5,
       "success_rate": 0.2,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3386
+      "ttft_ms": 3386,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/lbwcxknb.ccwu.cc/",
@@ -115824,11 +117450,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3900,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3900
+       "ttft_ms": 3900,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/likeopenai.cn/",
@@ -115988,11 +117625,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3900,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3900
+      "ttft_ms": 3900,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/likeopenai.cn/",
@@ -119808,11 +121456,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3055,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3055
+       "ttft_ms": 3055,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/linkai.pics/",
@@ -119861,11 +121520,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3055,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3055
+     "ttft_ms": 3055,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/linkai.pics/",
@@ -119945,11 +121615,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3055,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3055
+      "ttft_ms": 3055,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/linkai.pics/",
@@ -122601,11 +124282,22 @@
       "event_id": "49e46fc264cc4c18",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 13113,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 13113
+       "ttft_ms": 13113,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/llmapi.524228.xyz/",
@@ -122764,11 +124456,22 @@
      "event_id": "49e46fc264cc4c18",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 13113,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 13113
+      "ttft_ms": 13113,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/llmapi.524228.xyz/",
@@ -123718,11 +125421,22 @@
       "event_id": "dc582da7d80c5709",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 5954,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 5954
+       "ttft_ms": 5954,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/longyuan521.cn/",
@@ -123881,11 +125595,22 @@
      "event_id": "dc582da7d80c5709",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 5954,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 5954
+      "ttft_ms": 5954,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/longyuan521.cn/",
@@ -124677,11 +126402,22 @@
       "event_id": "402b90093470595d",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2177,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2177
+       "ttft_ms": 2177,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/m-c-api.com/",
@@ -124836,11 +126572,22 @@
      "event_id": "402b90093470595d",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2177,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2177
+      "ttft_ms": 2177,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/m-c-api.com/",
@@ -128315,11 +130062,22 @@
       "event_id": "7feb7309b7eae2a9",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3851,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3851
+       "ttft_ms": 3851,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/mlyapi.com/",
@@ -128478,11 +130236,22 @@
      "event_id": "7feb7309b7eae2a9",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3851,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3851
+      "ttft_ms": 3851,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/mlyapi.com/",
@@ -130166,11 +131935,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3146,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3146
+       "ttft_ms": 3146,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/momoapi.top/",
@@ -130219,11 +131999,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3146,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3146
+     "ttft_ms": 3146,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/momoapi.top/",
@@ -130303,11 +132094,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3146,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3146
+      "ttft_ms": 3146,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/momoapi.top/",
@@ -133167,11 +134969,22 @@
       "event_id": "a869371fb246a01e",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3857,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3857
+       "ttft_ms": 3857,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/myautoapi.com/",
@@ -133330,11 +135143,22 @@
      "event_id": "a869371fb246a01e",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3857,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3857
+      "ttft_ms": 3857,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/myautoapi.com/",
@@ -133892,11 +135716,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 6532,
+       "passed_stage2": false,
        "samples": 2,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 5088
+       "ttft_ms": 5088,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/mziapi.com/",
@@ -133945,11 +135780,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 6532,
+     "passed_stage2": false,
      "samples": 2,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 5088
+     "ttft_ms": 5088,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/mziapi.com/",
@@ -134050,11 +135896,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 6532,
+      "passed_stage2": false,
       "samples": 2,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 5088
+      "ttft_ms": 5088,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/mziapi.com/",
@@ -134111,11 +135968,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 5432,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 5432
+       "ttft_ms": 5432,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/mzunitst.top/",
@@ -134275,11 +136143,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 5432,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 5432
+      "ttft_ms": 5432,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/mzunitst.top/",
@@ -141939,11 +143818,22 @@
       "event_id": "c7452d49ca652bb6",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 18157,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 18157
+       "ttft_ms": 18157,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/oceanzoo.shop/",
@@ -141991,11 +143881,22 @@
     "event_id": "c7452d49ca652bb6",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 18157,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 18157
+     "ttft_ms": 18157,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/oceanzoo.shop/",
@@ -142074,11 +143975,22 @@
      "event_id": "c7452d49ca652bb6",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 18157,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 18157
+      "ttft_ms": 18157,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/oceanzoo.shop/",
@@ -142133,11 +144045,22 @@
       "event_id": "e9ed76a8f1e8d749",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 9446,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 9446
+       "ttft_ms": 9446,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/omaleai.qzz.io/",
@@ -142185,11 +144108,22 @@
     "event_id": "e9ed76a8f1e8d749",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 9446,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 9446
+     "ttft_ms": 9446,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/omaleai.qzz.io/",
@@ -142268,11 +144202,22 @@
      "event_id": "e9ed76a8f1e8d749",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 9446,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 9446
+      "ttft_ms": 9446,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/omaleai.qzz.io/",
@@ -146722,11 +148667,22 @@
       "event_id": "9a0d2ff76ef4f1c3",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 6071,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 6071
+       "ttft_ms": 6071,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/opengate.stream/",
@@ -146885,11 +148841,22 @@
      "event_id": "9a0d2ff76ef4f1c3",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 6071,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 6071
+      "ttft_ms": 6071,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/opengate.stream/",
@@ -147933,11 +149900,22 @@
       "event_id": "74949b2f20155fd9",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 18761,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 18761
+       "ttft_ms": 18761,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/openqi.sbs/",
@@ -148096,11 +150074,22 @@
      "event_id": "74949b2f20155fd9",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 18761,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 18761
+      "ttft_ms": 18761,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/openqi.sbs/",
@@ -152224,11 +154213,22 @@
       "event_id": "01bf25270147b10e",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2651,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2651
+       "ttft_ms": 2651,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/panda-api.cn/",
@@ -152387,11 +154387,22 @@
      "event_id": "01bf25270147b10e",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2651,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2651
+      "ttft_ms": 2651,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/panda-api.cn/",
@@ -152423,11 +154434,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 14810,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 14810
+       "ttft_ms": 14810,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/pandaproxy.top/",
@@ -152587,11 +154609,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 14810,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 14810
+      "ttft_ms": 14810,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/pandaproxy.top/",
@@ -153623,11 +155656,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 4843,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 4843
+       "ttft_ms": 4843,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/poolcode.top/",
@@ -153676,11 +155720,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 4843,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 4843
+     "ttft_ms": 4843,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/poolcode.top/",
@@ -153760,11 +155815,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 4843,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 4843
+      "ttft_ms": 4843,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/poolcode.top/",
@@ -158418,11 +160484,22 @@
       "event_id": "dbf9fd21a98a6d4d",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 18927,
+       "passed_stage2": false,
        "samples": 2,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 12506
+       "ttft_ms": 12506,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/ripp.best/",
@@ -158469,11 +160546,22 @@
     "event_id": "dbf9fd21a98a6d4d",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 18927,
+     "passed_stage2": false,
      "samples": 2,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 12506
+     "ttft_ms": 12506,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/ripp.best/",
@@ -158572,11 +160660,22 @@
      "event_id": "dbf9fd21a98a6d4d",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 18927,
+      "passed_stage2": false,
       "samples": 2,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 12506
+      "ttft_ms": 12506,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/ripp.best/",
@@ -159465,11 +161564,22 @@
       "event_id": "88cb123a196ec4ea",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3951,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3951
+       "ttft_ms": 3951,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/rkapi.com/",
@@ -159517,11 +161627,22 @@
     "event_id": "88cb123a196ec4ea",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3951,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3951
+     "ttft_ms": 3951,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/rkapi.com/",
@@ -159600,11 +161721,22 @@
      "event_id": "88cb123a196ec4ea",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3951,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3951
+      "ttft_ms": 3951,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/rkapi.com/",
@@ -162055,7 +164187,7 @@
       "group": "ChatGPT-ProMax【企业】",
       "metrics": {
        "billing_fraud_24h": 0,
-       "cache_hit_rate": 0.896,
+       "cache_hit_rate": 0.907,
        "canvas_6h": [
         [
          "ok",
@@ -162096,8 +164228,8 @@
        ],
        "clean_rate_24h": 83.3,
        "injection_tier": "zero",
-       "iq_passed": 2,
-       "iq_total": 2,
+       "iq_passed": 3,
+       "iq_total": 3,
        "peak_ttft_ms": 8057,
        "peak_uptime_7d": 100.0,
        "stream_truncated_24h": 1,
@@ -162118,7 +164250,7 @@
      },
      "gpt-6.3-astra": {
       "domain": "sendapi.top",
-      "event_id": "0ec287256f69ca8b",
+      "event_id": "e76cc16f32f2fda9",
       "group": "ChatGPT-ProMax【企业】",
       "metrics": {
        "billing_fraud_24h": 0,
@@ -162161,7 +164293,7 @@
          60.3
         ]
        ],
-       "clean_rate_24h": 60.0,
+       "clean_rate_24h": 85.7,
        "injection_tier": "zero",
        "iq_passed": 3,
        "iq_total": 3,
@@ -162169,9 +164301,9 @@
        "peak_uptime_7d": 100.0,
        "stream_truncated_24h": 1,
        "tools_status": "ok",
-       "tps": 48.6,
-       "ttft_ms": 5148,
-       "uptime_24h": 60.0,
+       "tps": 54.8,
+       "ttft_ms": 4755,
+       "uptime_24h": 85.7,
        "uptime_6h": 100.0
       },
       "model": "gpt-6.3-astra",
@@ -162180,22 +164312,22 @@
       "source_type": "external_attestation",
       "summary": "AIAPIPK 盲测（gpt-6.3-astra）：24h 可用率观测中（偶发波动） · 24h 可用率 83.3% · 首字 4.6s · 60 tok/s · 7d 智商 3/3 · 真缓存命中 64%",
       "tier": "external_codex",
-      "verdict": "suspect",
+      "verdict": "verified_live",
       "verified_at": "2026-12-19T16:01:18+00:00"
      }
     }
    },
-   "has_active_flag": true,
+   "has_active_flag": false,
    "has_self_probe": false,
    "history_count": 3,
    "latest_external": [
     {
      "domain": "sendapi.top",
-     "event_id": "0ec287256f69ca8b",
+     "event_id": "781ba2b645cd8683",
      "group": "ChatGPT-ProMax【企业】",
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.643,
+      "cache_hit_rate": 0.907,
       "canvas_6h": [
        [
         "ok",
@@ -162320,8 +164452,8 @@
       ],
       "clean_rate_24h": 83.3,
       "injection_tier": "zero",
-      "iq_passed": 2,
-      "iq_total": 2,
+      "iq_passed": 3,
+      "iq_total": 3,
       "peak_ttft_ms": 8057,
       "peak_uptime_7d": 100.0,
       "stream_truncated_24h": 1,
@@ -162347,6 +164479,13 @@
        "aiapipk",
        5148,
        48.6
+      ],
+      [
+       "verified_live",
+       "2026-12-19",
+       "aiapipk",
+       4755,
+       54.8
       ]
      ],
      "metrics": {
@@ -162390,7 +164529,7 @@
         60.3
        ]
       ],
-      "clean_rate_24h": 60.0,
+      "clean_rate_24h": 85.7,
       "injection_tier": "zero",
       "iq_passed": 3,
       "iq_total": 3,
@@ -162398,9 +164537,9 @@
       "peak_uptime_7d": 100.0,
       "stream_truncated_24h": 1,
       "tools_status": "ok",
-      "tps": 48.6,
-      "ttft_ms": 5148,
-      "uptime_24h": 60.0,
+      "tps": 54.8,
+      "ttft_ms": 4755,
+      "uptime_24h": 85.7,
       "uptime_6h": 100.0
      },
      "proof_url": "https://aiapipk.com/",
@@ -162413,6 +164552,34 @@
    },
    "proof_url": "https://aiapipk.com/",
    "recent_events": [
+    {
+     "cache_hit_rate": 0.907,
+     "group": "ChatGPT-ProMax【企业】",
+     "model": "gpt-6.2-sol",
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 85.7% · 首字 2.0s · 67 tok/s · 7d 智商 3/3 · 真缓存命中 91%",
+     "tps": 67.2,
+     "ttft_ms": 2041,
+     "uptime_24h": 85.7,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-20T07:33:56+00:00"
+    },
+    {
+     "cache_hit_rate": 0.643,
+     "group": "ChatGPT-ProMax【企业】",
+     "model": "gpt-6.3-astra",
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（gpt-6.3-astra）：24h 可用率观测中（偶发波动） · 24h 可用率 85.7% · 首字 4.8s · 55 tok/s · 7d 智商 3/3 · 真缓存命中 64%",
+     "tps": 54.8,
+     "ttft_ms": 4755,
+     "uptime_24h": 85.7,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-19T16:01:18+00:00"
+    },
     {
      "cache_hit_rate": 0.643,
      "group": "ChatGPT-ProMax【企业】",
@@ -162464,9 +164631,10 @@
    "verdict_flipped": true,
    "verdict_timeline": [
     "authentic",
-    "suspect"
+    "suspect",
+    "verified_live"
    ],
-   "verified_at": "2026-12-19T16:01:18+00:00"
+   "verified_at": "2026-12-20T07:33:56+00:00"
   },
   "sevnx.lol": {
    "domain": "sevnx.lol",
@@ -165218,11 +167386,22 @@
       "event_id": "cf7cbf78d8b67c61",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-05",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 6468,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 6468
+       "ttft_ms": 6468,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/solov.cc/",
@@ -165270,11 +167449,22 @@
     "event_id": "cf7cbf78d8b67c61",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-05",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 6468,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 6468
+     "ttft_ms": 6468,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/solov.cc/",
@@ -165353,11 +167543,22 @@
      "event_id": "cf7cbf78d8b67c61",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-05",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 6468,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 6468
+      "ttft_ms": 6468,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/solov.cc/",
@@ -167229,11 +169430,22 @@
       "event_id": "b4d1e090b519a100",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2792,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2792
+       "ttft_ms": 2792,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/starport.openainotopen.com/",
@@ -167280,11 +169492,22 @@
     "event_id": "b4d1e090b519a100",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 2792,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 2792
+     "ttft_ms": 2792,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/starport.openainotopen.com/",
@@ -167362,11 +169585,22 @@
      "event_id": "b4d1e090b519a100",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2792,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2792
+      "ttft_ms": 2792,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/starport.openainotopen.com/",
@@ -167633,11 +169867,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3710,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3710
+       "ttft_ms": 3710,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/sub.aiuapi.com/",
@@ -167686,11 +169931,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3710,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3710
+     "ttft_ms": 3710,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/sub.aiuapi.com/",
@@ -167770,11 +170026,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3710,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3710
+      "ttft_ms": 3710,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/sub.aiuapi.com/",
@@ -167831,11 +170098,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 2983,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 2983
+       "ttft_ms": 2983,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/sub.cilicili.club/",
@@ -167995,11 +170273,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 2983,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 2983
+      "ttft_ms": 2983,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/sub.cilicili.club/",
@@ -168915,11 +171204,22 @@
       "event_id": "db8ef80985586fba",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 5216,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 5216
+       "ttft_ms": 5216,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/subtoken.3esmart.org/",
@@ -168966,11 +171266,22 @@
     "event_id": "db8ef80985586fba",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 5216,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 5216
+     "ttft_ms": 5216,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/subtoken.3esmart.org/",
@@ -169048,11 +171359,22 @@
      "event_id": "db8ef80985586fba",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 5216,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 5216
+      "ttft_ms": 5216,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/subtoken.3esmart.org/",
@@ -169106,11 +171428,22 @@
       "event_id": "3d157025dbc35849",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 5787,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 5787
+       "ttft_ms": 5787,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/subtoken.shop/",
@@ -169265,11 +171598,22 @@
      "event_id": "3d157025dbc35849",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 5787,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 5787
+      "ttft_ms": 5787,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/subtoken.shop/",
@@ -169806,6 +172150,20 @@
      "uptime_24h": 100.0,
      "verdict": "authentic",
      "verified_at": "2026-12-20T06:42:45+00:00"
+    },
+    {
+     "cache_hit_rate": null,
+     "group": "",
+     "model": "gpt-6.1-sol",
+     "proof_url": "https://aisuce.cc/",
+     "source_name": "aisuce",
+     "source_type": "external_attestation",
+     "summary": "Ai速测综合 75.6 分（有风险提示，最快首字 1.10s，均延迟 8.28s）",
+     "tps": null,
+     "ttft_ms": 1100,
+     "uptime_24h": null,
+     "verdict": "suspect",
+     "verified_at": "2026-12-20T00:00:00+00:00"
     },
     {
      "cache_hit_rate": null,
@@ -171578,11 +173936,22 @@
       "event_id": "2df90b9e657e77e2",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3075,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3075
+       "ttft_ms": 3075,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/superapi.store/",
@@ -171741,11 +174110,22 @@
      "event_id": "2df90b9e657e77e2",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3075,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3075
+      "ttft_ms": 3075,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/superapi.store/",
@@ -178712,11 +181092,28 @@
       "event_id": "36103ab3dee82eaf",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "fail",
+         "2026-12-02",
+         null,
+         null
+        ],
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3182,
+       "passed_stage2": false,
        "samples": 3,
        "success_rate": 0.3333,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3182
+       "ttft_ms": 3182,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/token.nbaky.cn/",
@@ -178875,11 +181272,28 @@
      "event_id": "36103ab3dee82eaf",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "fail",
+        "2026-12-02",
+        null,
+        null
+       ],
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3182,
+      "passed_stage2": false,
       "samples": 3,
       "success_rate": 0.3333,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3182
+      "ttft_ms": 3182,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/token.nbaky.cn/",
@@ -179196,11 +181610,22 @@
       "event_id": "3fe9ffdaa4111826",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 8952,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 8952
+       "ttft_ms": 8952,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/tokenclub.hk/",
@@ -179359,11 +181784,22 @@
      "event_id": "3fe9ffdaa4111826",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 8952,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 8952
+      "ttft_ms": 8952,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/tokenclub.hk/",
@@ -185763,11 +188199,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 4744,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 4744
+       "ttft_ms": 4744,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/tyas.cc/",
@@ -185816,11 +188263,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 4744,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 4744
+     "ttft_ms": 4744,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/tyas.cc/",
@@ -185900,11 +188358,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 4744,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 4744
+      "ttft_ms": 4744,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/tyas.cc/",
@@ -187973,11 +190442,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 6131,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 6131
+       "ttft_ms": 6131,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/vigocode.cn/",
@@ -188026,11 +190506,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 6131,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 6131
+     "ttft_ms": 6131,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/vigocode.cn/",
@@ -188110,11 +190601,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 6131,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 6131
+      "ttft_ms": 6131,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/vigocode.cn/",
@@ -188648,11 +191150,22 @@
       "event_id": "02b7f106a15f64c3",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 18581,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 18581
+       "ttft_ms": 18581,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/visgen.xyz/",
@@ -188811,11 +191324,22 @@
      "event_id": "02b7f106a15f64c3",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 18581,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 18581
+      "ttft_ms": 18581,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/visgen.xyz/",
@@ -190988,11 +193512,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 6718,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 6718
+       "ttft_ms": 6718,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/wdlink.xyz/",
@@ -191041,11 +193576,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 6718,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 6718
+     "ttft_ms": 6718,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/wdlink.xyz/",
@@ -191125,11 +193671,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 6718,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 6718
+      "ttft_ms": 6718,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/wdlink.xyz/",
@@ -191314,11 +193871,11 @@
     "chatgpt 特惠组": {
      "gpt-6.2-sol": {
       "domain": "weifengyun.xyz",
-      "event_id": "5b96cf60cb08e30d",
+      "event_id": "f3fd3dc429968e5d",
       "group": "chatgpt 特惠组",
       "metrics": {
        "billing_fraud_24h": 0,
-       "cache_hit_rate": 0.644,
+       "cache_hit_rate": 0.967,
        "canvas_6h": [
         [
          "ok",
@@ -191357,41 +193914,41 @@
          49.9
         ]
        ],
-       "clean_rate_24h": 80.0,
+       "clean_rate_24h": 66.7,
        "injection_tier": "zero",
-       "iq_passed": 3,
-       "iq_total": 3,
+       "iq_passed": 4,
+       "iq_total": 4,
        "peak_ttft_ms": 6482,
        "peak_uptime_7d": 100.0,
-       "stream_truncated_24h": 1,
+       "stream_truncated_24h": 2,
        "tools_status": "ok",
-       "tps": 48.6,
-       "ttft_ms": 8984,
-       "uptime_24h": 80.0,
+       "tps": 49.1,
+       "ttft_ms": 6228,
+       "uptime_24h": 66.7,
        "uptime_6h": 100.0
       },
       "model": "gpt-6.2-sol",
       "proof_url": "https://aiapipk.com/",
       "source_name": "aiapipk",
       "source_type": "external_attestation",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 80.0% · 首字 9.0s · 49 tok/s · 7d 智商 3/3 · 真缓存命中 64%",
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率偏低或服务异常 · 24h 可用率 66.7% · 首字 6.2s · 49 tok/s · 7d 智商 4/4 · 真缓存命中 97%",
       "tier": "external_codex",
       "verdict": "suspect",
-      "verified_at": "2026-12-19T03:37:15+00:00"
+      "verified_at": "2026-12-20T07:25:34+00:00"
      }
     }
    },
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 16,
+   "history_count": 17,
    "latest_external": [
     {
      "domain": "weifengyun.xyz",
-     "event_id": "5b96cf60cb08e30d",
+     "event_id": "f3fd3dc429968e5d",
      "group": "chatgpt 特惠组",
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.644,
+      "cache_hit_rate": 0.967,
       "canvas_6h": [
        [
         "ok",
@@ -191430,27 +193987,27 @@
         49.9
        ]
       ],
-      "clean_rate_24h": 80.0,
+      "clean_rate_24h": 66.7,
       "injection_tier": "zero",
-      "iq_passed": 3,
-      "iq_total": 3,
+      "iq_passed": 4,
+      "iq_total": 4,
       "peak_ttft_ms": 6482,
       "peak_uptime_7d": 100.0,
-      "stream_truncated_24h": 1,
+      "stream_truncated_24h": 2,
       "tools_status": "ok",
-      "tps": 48.6,
-      "ttft_ms": 8984,
-      "uptime_24h": 80.0,
+      "tps": 49.1,
+      "ttft_ms": 6228,
+      "uptime_24h": 66.7,
       "uptime_6h": 100.0
      },
      "model": "gpt-6.2-sol",
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 80.0% · 首字 9.0s · 49 tok/s · 7d 智商 3/3 · 真缓存命中 64%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率偏低或服务异常 · 24h 可用率 66.7% · 首字 6.2s · 49 tok/s · 7d 智商 4/4 · 真缓存命中 97%",
      "tier": "external_codex",
      "verdict": "suspect",
-     "verified_at": "2026-12-19T03:37:15+00:00"
+     "verified_at": "2026-12-20T07:25:34+00:00"
     }
    ],
    "latest_self": null,
@@ -191607,11 +194164,18 @@
        "aiapipk",
        8984,
        48.6
+      ],
+      [
+       "suspect",
+       "2026-12-20",
+       "aiapipk",
+       6228,
+       49.1
       ]
      ],
      "metrics": {
       "billing_fraud_24h": 0,
-      "cache_hit_rate": 0.644,
+      "cache_hit_rate": 0.967,
       "canvas_6h": [
        [
         "ok",
@@ -191650,29 +194214,43 @@
         49.9
        ]
       ],
-      "clean_rate_24h": 80.0,
+      "clean_rate_24h": 66.7,
       "injection_tier": "zero",
-      "iq_passed": 3,
-      "iq_total": 3,
+      "iq_passed": 4,
+      "iq_total": 4,
       "peak_ttft_ms": 6482,
       "peak_uptime_7d": 100.0,
-      "stream_truncated_24h": 1,
+      "stream_truncated_24h": 2,
       "tools_status": "ok",
-      "tps": 48.6,
-      "ttft_ms": 8984,
-      "uptime_24h": 80.0,
+      "tps": 49.1,
+      "ttft_ms": 6228,
+      "uptime_24h": 66.7,
       "uptime_6h": 100.0
      },
      "proof_url": "https://aiapipk.com/",
      "source_name": "aiapipk",
      "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 80.0% · 首字 9.0s · 49 tok/s · 7d 智商 3/3 · 真缓存命中 64%",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率偏低或服务异常 · 24h 可用率 66.7% · 首字 6.2s · 49 tok/s · 7d 智商 4/4 · 真缓存命中 97%",
      "verdict": "suspect",
-     "verified_at": "2026-12-19T03:37:15+00:00"
+     "verified_at": "2026-12-20T07:25:34+00:00"
     }
    },
    "proof_url": "https://aiapipk.com/",
    "recent_events": [
+    {
+     "cache_hit_rate": 0.967,
+     "group": "chatgpt 特惠组",
+     "model": "gpt-6.2-sol",
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：24h 可用率偏低或服务异常 · 24h 可用率 66.7% · 首字 6.2s · 49 tok/s · 7d 智商 4/4 · 真缓存命中 97%",
+     "tps": 49.1,
+     "ttft_ms": 6228,
+     "uptime_24h": 66.7,
+     "verdict": "suspect",
+     "verified_at": "2026-12-20T07:25:34+00:00"
+    },
     {
      "cache_hit_rate": 0.644,
      "group": "chatgpt 特惠组",
@@ -191770,20 +194348,6 @@
      "uptime_24h": 88.2,
      "verdict": "verified_live",
      "verified_at": "2026-12-10T12:41:42+00:00"
-    },
-    {
-     "cache_hit_rate": 0.804,
-     "group": "GPT特惠0.06x",
-     "model": "gpt-6.1-sol",
-     "proof_url": "https://aiapipk.com/",
-     "source_name": "aiapipk",
-     "source_type": "external_attestation",
-     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：24h 可用率观测中（偶发波动） · 24h 可用率 87.0% · 7d 智商 7/7 · 真缓存命中 80%",
-     "tps": null,
-     "ttft_ms": null,
-     "uptime_24h": 87.0,
-     "verdict": "verified_live",
-     "verified_at": "2026-12-09T14:28:25+00:00"
     }
    ],
    "self_routes": [],
@@ -197954,11 +200518,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 4539,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 4539
+       "ttft_ms": 4539,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/xiaomaiapi.cn/",
@@ -198118,11 +200693,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 4539,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 4539
+      "ttft_ms": 4539,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/xiaomaiapi.cn/",
@@ -199137,11 +201723,22 @@
       "event_id": "c55dfec8c80dc0ad",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3646,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3646
+       "ttft_ms": 3646,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/xinyuapi.cc.cd/",
@@ -199188,11 +201785,22 @@
     "event_id": "c55dfec8c80dc0ad",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3646,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3646
+     "ttft_ms": 3646,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/xinyuapi.cc.cd/",
@@ -199270,11 +201878,22 @@
      "event_id": "c55dfec8c80dc0ad",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3646,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3646
+      "ttft_ms": 3646,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/xinyuapi.cc.cd/",
@@ -200245,11 +202864,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 13600,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 13600
+       "ttft_ms": 13600,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/xyleisure.site/",
@@ -200298,11 +202928,22 @@
     "group": "",
     "metrics": {
      "auth_pass_rate": 1.0,
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 13600,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 13600
+     "ttft_ms": 13600,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/xyleisure.site/",
@@ -200382,11 +203023,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 13600,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 13600
+      "ttft_ms": 13600,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/xyleisure.site/",
@@ -200691,11 +203343,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 4222,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 4222
+       "ttft_ms": 4222,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/yangyue99.store/",
@@ -200855,11 +203518,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 4222,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 4222
+      "ttft_ms": 4222,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/yangyue99.store/",
@@ -201031,11 +203705,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3716,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3716
+       "ttft_ms": 3716,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/ydw.cool/",
@@ -201195,11 +203880,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3716,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3716
+      "ttft_ms": 3716,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/ydw.cool/",
@@ -202007,11 +204703,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 4750,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 4750
+       "ttft_ms": 4750,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/yixo.com/",
@@ -202171,11 +204878,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 4750,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 4750
+      "ttft_ms": 4750,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/yixo.com/",
@@ -203100,11 +205818,22 @@
       "event_id": "938d0546fdf1307e",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3300,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3300
+       "ttft_ms": 3300,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/yt.19851117.xyz/",
@@ -203151,11 +205880,22 @@
     "event_id": "938d0546fdf1307e",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-12-04",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3300,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3300
+     "ttft_ms": 3300,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/yt.19851117.xyz/",
@@ -203233,11 +205973,22 @@
      "event_id": "938d0546fdf1307e",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3300,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3300
+      "ttft_ms": 3300,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/yt.19851117.xyz/",
@@ -204486,11 +207237,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 6933,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 6933
+       "ttft_ms": 6933,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/yuanyuanwithli.top/",
@@ -204650,11 +207412,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 6933,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 6933
+      "ttft_ms": 6933,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/yuanyuanwithli.top/",
@@ -204687,11 +207460,22 @@
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-12-04",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 13446,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 13446
+       "ttft_ms": 13446,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/yunbay.xyz/",
@@ -204851,11 +207635,22 @@
      "group": "",
      "metrics": {
       "auth_pass_rate": 1.0,
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-12-04",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 13446,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 13446
+      "ttft_ms": 13446,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/yunbay.xyz/",
@@ -209524,11 +212319,22 @@
       "event_id": "b37ae108389eb2b9",
       "group": "",
       "metrics": {
+       "billing_samples": 0,
+       "canvas_12": [
+        [
+         "ok",
+         "2026-11-30",
+         null,
+         null
+        ]
+       ],
        "p95_ttft_ms": 3472,
+       "passed_stage2": false,
        "samples": 1,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
-       "ttft_ms": 3472
+       "ttft_ms": 3472,
+       "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/zjapi.com/",
@@ -209575,11 +212381,22 @@
     "event_id": "b37ae108389eb2b9",
     "group": "",
     "metrics": {
+     "billing_samples": 0,
+     "canvas_12": [
+      [
+       "ok",
+       "2026-11-30",
+       null,
+       null
+      ]
+     ],
      "p95_ttft_ms": 3472,
+     "passed_stage2": false,
      "samples": 1,
      "success_rate": 1.0,
      "tamper_accepted_count": 0,
-     "ttft_ms": 3472
+     "ttft_ms": 3472,
+     "window_days": 7
     },
     "model": "",
     "proof_url": "https://agentied.work/site/zjapi.com/",
@@ -209657,11 +212474,22 @@
      "event_id": "b37ae108389eb2b9",
      "group": "",
      "metrics": {
+      "billing_samples": 0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ]
+      ],
       "p95_ttft_ms": 3472,
+      "passed_stage2": false,
       "samples": 1,
       "success_rate": 1.0,
       "tamper_accepted_count": 0,
-      "ttft_ms": 3472
+      "ttft_ms": 3472,
+      "window_days": 7
      },
      "model": "",
      "proof_url": "https://agentied.work/site/zjapi.com/",
