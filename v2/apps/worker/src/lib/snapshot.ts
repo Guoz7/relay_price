@@ -635,7 +635,7 @@ export function isCapAnyRisk(cap: StationCapabilityIntel | null | undefined): bo
 export function isCapVerifiedPass(cap: StationCapabilityIntel | null | undefined): boolean {
   if (!cap) return false;
   return (
-    !isCapSevereFail(cap) &&
+    !isCapAnyRisk(cap) &&
     (cap.billingConsistent === true ||
       cap.toolCallOk === true ||
       cap.concurrencyOk === true ||

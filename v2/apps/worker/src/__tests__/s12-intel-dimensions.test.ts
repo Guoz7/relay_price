@@ -1101,6 +1101,8 @@ describe("S14 capability proofs in /api/v1/market and /api/v1/trust", () => {
         capability: {
           probedAt: "2026-12-20T18:30:00Z",
           model: "claude-sonnet-5-5",
+          billingConsistent: true,
+          context16kOk: true,
           toolCallOk: false,
           source: "radar_cap_probe",
         },
@@ -1109,6 +1111,8 @@ describe("S14 capability proofs in /api/v1/market and /api/v1/trust", () => {
         capability: {
           probedAt: "2026-12-20T18:35:00Z",
           model: "claude-sonnet-5-5",
+          billingConsistent: true,
+          toolCallOk: true,
           concurrencyOk: false,
           rateLimited429: true,
           source: "radar_cap_probe",
@@ -1118,6 +1122,9 @@ describe("S14 capability proofs in /api/v1/market and /api/v1/trust", () => {
         capability: {
           probedAt: "2026-12-20T18:40:00Z",
           model: "claude-sonnet-5-5",
+          billingConsistent: true,
+          toolCallOk: true,
+          concurrencyOk: true,
           context16kOk: false,
           source: "radar_cap_probe",
         },
@@ -1236,6 +1243,10 @@ describe("S14 capability proofs in /api/v1/market and /api/v1/trust", () => {
 
     expect(isCapVerifiedPass({ probedAt: "t", model: "m", billingConsistent: true, errorStillCharged: true })).toBe(false);
     expect(isCapVerifiedPass({ probedAt: "t", model: "m", imageActualPx: "1024x1024", billingConsistent: false })).toBe(false);
+    expect(isCapVerifiedPass({ probedAt: "t", model: "m", billingConsistent: true, context16kOk: false })).toBe(false);
+    expect(isCapVerifiedPass({ probedAt: "t", model: "m", billingConsistent: true, toolCallOk: false })).toBe(false);
+    expect(isCapVerifiedPass({ probedAt: "t", model: "m", billingConsistent: true, rateLimited429: true })).toBe(false);
+    expect(isCapVerifiedPass({ probedAt: "t", model: "m", imageActualPx: "1024x1024", context16kOk: false })).toBe(false);
     expect(isCapVerifiedPass({ probedAt: "t", model: "m", imageActualPx: "1024x1024" })).toBe(true);
 
     const cleaned = sanitizePublicCapability({
@@ -1280,12 +1291,14 @@ describe("S14 capability proofs in /api/v1/market and /api/v1/trust", () => {
     expect(snapNames).not.toContain("RiskErrCharge");
     expect(snapNames).not.toContain("RiskOverbill");
     expect(snapNames).not.toContain("RiskTool");
+    expect(snapNames).not.toContain("Risk429");
+    expect(snapNames).not.toContain("RiskCtx16k");
     expect(snapNames).not.toContain("Unprobed");
 
     expect(snapRes!.probeHighlights).toEqual({
       modelCapVerified: 3,
       globalProbed: 9,
-      globalBillingPass: 3,
+      globalBillingPass: 6,
       globalImagePx: 3,
       globalPitfalls: 6,
     });
@@ -1303,11 +1316,15 @@ describe("S14 capability proofs in /api/v1/market and /api/v1/trust", () => {
     }>(env, "market?model=claude-sonnet-5-5&onlyCapVerified=1", false);
     expect(httpRes.status).toBe(200);
     expect(() => MarketResponseSchema.parse(httpRes.json)).not.toThrow();
-    expect(httpRes.json.rows.map((r) => r.name).sort()).toEqual(["PassBilling", "PassImage", "PassRich"]);
+    const httpNames = httpRes.json.rows.map((r) => r.name).sort();
+    expect(httpNames).toEqual(["PassBilling", "PassImage", "PassRich"]);
+    expect(httpNames).not.toContain("RiskTool");
+    expect(httpNames).not.toContain("Risk429");
+    expect(httpNames).not.toContain("RiskCtx16k");
     expect(httpRes.json.probeHighlights).toEqual({
       modelCapVerified: 3,
       globalProbed: 9,
-      globalBillingPass: 3,
+      globalBillingPass: 6,
       globalImagePx: 3,
       globalPitfalls: 6,
     });
@@ -1410,9 +1427,12 @@ describe("S14 capability proofs in /api/v1/market and /api/v1/trust", () => {
     }>;
     // Proof richness DESC: PassRich(9) > PassBilling(3) > PassImage(2, despite highest score 95)
     expect(passRows.map((r) => r.name)).toEqual(["PassRich", "PassBilling", "PassImage"]);
-    // Severe-fail stations MUST be excluded even though they have billingConsistent=true or imageActualPx
+    // Any caught risk (including toolCallOk=false, rateLimited429=true, context16kOk=false) MUST be excluded from probe_pass even if billingConsistent=true
     expect(passRows.map((r) => r.name)).not.toContain("RiskErrCharge");
     expect(passRows.map((r) => r.name)).not.toContain("RiskOverbill");
+    expect(passRows.map((r) => r.name)).not.toContain("RiskTool");
+    expect(passRows.map((r) => r.name)).not.toContain("Risk429");
+    expect(passRows.map((r) => r.name)).not.toContain("RiskCtx16k");
 
     // Null keys omitted from sanitized capability
     const imageRow = passRows.find((r) => r.name === "PassImage");

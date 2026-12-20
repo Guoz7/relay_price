@@ -229,12 +229,6 @@ const INTEL_REDLINE_SHORT: Record<string, { label: string; title: string }> = {
   long_context_surcharge: { label: "长文阶梯加价", title: "站方明示长上下文阶梯加价" },
 };
 
-function fmtImagePxShort(raw: string): string {
-  const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(raw);
-  if (!m) return raw;
-  return m[1] === m[2] ? `${m[1]}px` : `${m[1]}×${m[2]}`;
-}
-
 function ReportRowCompact({ item }: { item: VerifReportItem }) {
   const verdict = modelKey(item.verdict);
   const isAlert = ALERT_VERDICT_RE.test(verdict);
@@ -507,7 +501,7 @@ export function MarketStationDetails({
     ...(weekTokInfo
       ? [
           {
-            text: weekTokInfo.outlier ? "自报周量异常(未采信)" : `自报周量 ${weekTokInfo.text} Token`,
+            text: weekTokInfo.outlier ? "站方自报周量异常（未采信）" : `站称周用 ${weekTokInfo.text} Token`,
             muted: weekTokInfo.outlier,
           },
         ]
@@ -616,132 +610,142 @@ export function MarketStationDetails({
 
       const ratioTxt =
         cap.billingRatio != null && Number.isFinite(cap.billingRatio) && cap.billingRatio > 0
-          ? Number(cap.billingRatio.toFixed(2)).toString()
+          ? Number(cap.billingRatio.toFixed(1)).toString()
           : "";
-      if (cap.billingConsistent === false) {
-        pills.push({
-          key: "cap-billing",
-          label: ratioTxt ? `⚠ 实扣偏高 ${ratioTxt}×` : "⚠ 实扣偏高",
-          title: ratioTxt ? `实测扣费约为公开标价的 ${ratioTxt} 倍` : "实测扣费高于公开标价",
-          cls: rosePill,
-        });
-      } else if (cap.billingConsistent === true) {
-        pills.push({
-          key: "cap-billing",
-          label: "实扣一致 ✓",
-          title: "实测扣费与公开标价一致",
-          cls: emeraldPill,
-        });
-      }
+      // Fail pills first
       if (cap.errorStillCharged === true) {
         pills.push({
           key: "cap-error-charge",
-          label: "⚠ 报错扣费",
-          title: "实测请求报错时仍扣除余额",
+          label: "⚠ 失败也扣钱",
+          title: "实测请求失败时账户余额仍被扣减",
           cls: rosePill,
         });
       }
-      if (cap.toolCallOk === true) {
+      if (cap.billingConsistent === false) {
         pills.push({
-          key: "cap-tool",
-          label: "工具调用 ✓",
-          title: cap.model ? `实测模型：${cap.model}` : "实测支持工具调用",
-          cls: emeraldPill,
-        });
-      } else if (cap.toolCallOk === false) {
-        pills.push({
-          key: "cap-tool",
-          label: "⚠ 工具调用异常",
-          title: cap.model ? `实测模型 ${cap.model} 工具调用异常` : "实测工具调用异常",
-          cls: rosePill,
-        });
-      }
-      if (cap.promptCacheHit === true) {
-        pills.push({
-          key: "cap-cache",
-          label: "缓存命中 ✓",
-          title: "Prompt 缓存已实测命中",
-          cls: emeraldPill,
-        });
-      } else if (cap.promptCacheHit === false) {
-        pills.push({
-          key: "cap-cache",
-          label: "缓存未命中",
-          title: "实测 Prompt 缓存未命中",
-          cls: amberPill,
-        });
-      }
-      if (cap.rateLimited429 === true) {
-        pills.push({
-          key: "cap-concurrency",
-          label: "⚠ 3路429",
-          title: "3 路并发实测触发 429 限流",
-          cls: amberPill,
-        });
-      } else if (cap.concurrencyOk === true) {
-        pills.push({
-          key: "cap-concurrency",
-          label: "3路并发 ✓",
-          title: "3 路并发实测通过",
-          cls: emeraldPill,
-        });
-      }
-      if (cap.context16kOk === true) {
-        pills.push({
-          key: "cap-ctx16k",
-          label: "16K长文 ✓",
-          title: "16K 长上下文实测通过",
-          cls: emeraldPill,
-        });
-      } else if (cap.context16kOk === false) {
-        pills.push({
-          key: "cap-ctx16k",
-          label: "⚠ 16K长文异常",
-          title: "16K 长上下文实测异常或截断",
+          key: "cap-billing",
+          label: ratioTxt ? `⚠ 多扣 ${ratioTxt} 倍` : "⚠ 多扣钱",
+          title: ratioTxt ? `实测扣费约为公开标价的 ${ratioTxt} 倍` : "实测扣费高于公开标价",
           cls: rosePill,
         });
       }
       if (cap.modelMatch === false) {
         pills.push({
           key: "cap-model",
-          label: "⚠ 模型名异常",
-          title: "实测返回模型名与标称不一致",
+          label: "⚠ 疑似换模型",
+          title: "实测返回模型与标称不一致",
           cls: rosePill,
         });
-      } else if (cap.modelMatch === true) {
+      }
+      if (cap.toolCallOk === false) {
+        pills.push({
+          key: "cap-tool",
+          label: "⚠ 调工具失败",
+          title: cap.model ? `实测模型 ${cap.model} 工具调用失败` : "实测工具调用未正常返回",
+          cls: rosePill,
+        });
+      }
+      if (cap.rateLimited429 === true) {
+        pills.push({
+          key: "cap-concurrency",
+          label: "⚠ 并发易限流",
+          title: "实测同时发起多路请求时触发限流",
+          cls: rosePill,
+        });
+      }
+      if (cap.context16kOk === false) {
+        pills.push({
+          key: "cap-ctx16k",
+          label: "⚠ 长文会截断",
+          title: "实测长对话内容发生截断或异常",
+          cls: rosePill,
+        });
+      }
+
+      // Pass pills
+      if (cap.billingConsistent === true) {
+        pills.push({
+          key: "cap-billing",
+          label: "扣费准确 ✓",
+          title: "实测扣费与公开标价一致",
+          cls: emeraldPill,
+        });
+      }
+      if (cap.modelMatch === true) {
         pills.push({
           key: "cap-model",
-          label: "模型名一致 ✓",
-          title: "实测返回模型名一致",
+          label: "模型对版 ✓",
+          title: "实测返回模型与标称一致",
+          cls: emeraldPill,
+        });
+      }
+      if (cap.toolCallOk === true) {
+        pills.push({
+          key: "cap-tool",
+          label: "工具可用 ✓",
+          title: cap.model ? `实测模型：${cap.model}` : "实测工具调用正常",
+          cls: emeraldPill,
+        });
+      }
+      if (cap.promptCacheHit === true) {
+        pills.push({
+          key: "cap-cache",
+          label: "有缓存 ✓",
+          title: "实测重复对话可命中缓存省钱",
+          cls: emeraldPill,
+        });
+      }
+      if (cap.concurrencyOk === true && cap.rateLimited429 !== true) {
+        pills.push({
+          key: "cap-concurrency",
+          label: "并发稳 ✓",
+          title: "实测多路并发稳定通过",
+          cls: emeraldPill,
+        });
+      }
+      if (cap.context16kOk === true) {
+        pills.push({
+          key: "cap-ctx16k",
+          label: "长文可用 ✓",
+          title: "实测长对话内容完整通过",
           cls: emeraldPill,
         });
       }
       if (cap.thinkingOk === true) {
         pills.push({
           key: "cap-thinking",
-          label: "思考链 ✓",
-          title: "实测支持思考链输出",
+          label: "支持思考 ✓",
+          title: "实测支持深度思考输出",
           cls: bluePill,
         });
       }
       const imgPx = (cap.imageActualPx || "").trim();
       if (imgPx) {
+        const imgPxDisp = imgPx.replace(/\s*x\s*/gi, "×");
         const imgModel = (cap.imageModel || "").trim();
-        const imgLatTxt =
+        const imgSec =
           cap.imageLatencyMs != null && Number.isFinite(cap.imageLatencyMs) && cap.imageLatencyMs > 0
-            ? `耗时 ${(cap.imageLatencyMs / 1000).toFixed(1)}s`
+            ? (cap.imageLatencyMs / 1000).toFixed(1)
             : "";
         pills.push({
           key: "cap-image",
-          label: `生图实测 ${fmtImagePxShort(imgPx)}`,
+          label: `出图 ${imgPxDisp}${imgSec ? ` · ${imgSec}秒` : ""}`,
           title: [
             imgModel ? `实测生图模型：${imgModel}` : "",
-            `输出像素：${imgPx}`,
-            imgLatTxt,
+            `输出尺寸：${imgPxDisp}`,
+            imgSec ? `耗时 ${imgSec}秒` : "",
           ]
             .filter(Boolean)
             .join(" · "),
           cls: bluePill,
+        });
+      }
+      if (cap.promptCacheHit === false) {
+        pills.push({
+          key: "cap-cache",
+          label: "无缓存",
+          title: "实测重复对话未触发缓存省钱",
+          cls: amberPill,
         });
       }
     }
@@ -1215,7 +1219,7 @@ export function MarketStationDetails({
       {intelQuickPills.length > 0 && (
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-200/80 pt-2.5 text-[11px] dark:border-slate-800">
           <span className="shrink-0 font-medium text-slate-400 dark:text-slate-500">
-            避坑与实测速览
+            平台实测速览
           </span>
           {intelQuickPills.map((pill) => (
             <span

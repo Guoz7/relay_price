@@ -203,31 +203,32 @@ function buildCapabilityProofPills(
     if (cap.errorStillCharged === true) {
       pills.push({
         key: "err-charge",
-        label: "⚠ 报错仍扣费",
+        label: "⚠ 失败也扣钱",
         tone: "rose",
-        title: "实测上游报错时账户余额仍被扣减",
+        title: "实测请求失败时账户余额仍被扣减",
       });
     }
     if (cap.billingConsistent === false) {
+      const ratioStr = validRatio ? Number(validRatio.toFixed(1)).toString() : "";
       pills.push({
         key: "overbill",
-        label: `⚠ 实扣偏高${validRatio ? ` ${Number(validRatio.toFixed(1))}×` : ""}`,
+        label: ratioStr ? `⚠ 多扣 ${ratioStr} 倍` : "⚠ 多扣钱",
         tone: "rose",
-        title: validRatio ? `实扣/标价 ≈ ${validRatio.toFixed(1)}×` : "实测真实扣费高于公开标价",
+        title: ratioStr ? `实测扣费约为公开标价的 ${ratioStr} 倍` : "实测扣费高于公开标价",
       });
     }
     if (cap.modelMatch === false) {
       pills.push({
         key: "mismatch",
-        label: "⚠ 模型名不一致",
+        label: "⚠ 疑似换模型",
         tone: "rose",
-        title: "实测返回模型名称与请求模型不一致",
+        title: "实测返回模型与请求模型不一致",
       });
     }
     if (cap.toolCallOk === false) {
       pills.push({
         key: "tool-fail",
-        label: "⚠ 吞工具调用",
+        label: "⚠ 调工具失败",
         tone: "rose",
         title: "实测工具调用未正常返回",
       });
@@ -235,82 +236,92 @@ function buildCapabilityProofPills(
     if (cap.rateLimited429 === true) {
       pills.push({
         key: "rate-429",
-        label: "⚠ 3路并发429",
+        label: "⚠ 并发易限流",
         tone: "rose",
-        title: "实测 3 路并发触发限流报错",
+        title: "实测同时发起多路请求时触发限流",
       });
     }
     if (cap.context16kOk === false) {
       pills.push({
         key: "ctx16k-fail",
-        label: "⚠ 16K长文截断",
+        label: "⚠ 长文会截断",
         tone: "rose",
-        title: "实测 16K 长上下文发生截断或异常",
+        title: "实测长对话内容发生截断或异常",
       });
     }
 
     // Emerald (pass) pills
     if (cap.billingConsistent === true) {
+      const ratioStr = validRatio ? Number(validRatio.toFixed(1)).toString() : "";
       pills.push({
         key: "billing-ok",
-        label: "实扣一致 ✓",
+        label: "扣费准确 ✓",
         tone: "emerald",
-        title: validRatio ? `实扣/标价 ≈ ${validRatio.toFixed(1)}×` : "实测真实扣费与公开标价一致",
+        title: ratioStr ? `实测扣费约为公开标价的 ${ratioStr} 倍` : "实测扣费与公开标价一致",
+      });
+    }
+    if (cap.modelMatch === true) {
+      pills.push({
+        key: "model-match",
+        label: "模型对版 ✓",
+        tone: "emerald",
+        title: "实测返回模型与标称一致",
       });
     }
     if (cap.toolCallOk === true) {
       pills.push({
         key: "tool-ok",
-        label: "工具调用 ✓",
+        label: "工具可用 ✓",
         tone: "emerald",
-        title: "实测工具调用返回正常",
+        title: "实测工具调用正常",
       });
     }
     if (cap.promptCacheHit === true) {
       pills.push({
         key: "cache-hit",
-        label: "缓存命中 ✓",
+        label: "有缓存 ✓",
         tone: "emerald",
-        title: "实测多轮重复前缀命中缓存",
+        title: "实测重复对话可命中缓存省钱",
       });
     }
-    if (cap.concurrencyOk === true) {
+    if (cap.concurrencyOk === true && cap.rateLimited429 !== true) {
       pills.push({
         key: "conc-ok",
-        label: "3路并发 ✓",
+        label: "并发稳 ✓",
         tone: "emerald",
-        title: "实测 3 路并发稳定通过",
+        title: "实测多路并发稳定通过",
       });
     }
     if (cap.context16kOk === true) {
       pills.push({
         key: "ctx16k-ok",
-        label: "16K长文 ✓",
+        label: "长文可用 ✓",
         tone: "emerald",
-        title: "实测 16K 长上下文完整通过",
+        title: "实测长对话内容完整通过",
       });
     }
     if (cap.thinkingOk === true) {
       pills.push({
         key: "thinking-ok",
-        label: "思考链 ✓",
+        label: "支持思考 ✓",
         tone: "emerald",
-        title: "实测思考链正常返回",
+        title: "实测支持深度思考输出",
       });
     }
 
     // Blue (real image pixel proof) pill
     const cleanPx = cap.imageActualPx?.trim();
     if (cleanPx) {
-      const validImgLatency =
+      const pxDisp = cleanPx.replace(/\s*x\s*/gi, "×");
+      const sec =
         typeof cap.imageLatencyMs === "number" && Number.isFinite(cap.imageLatencyMs) && cap.imageLatencyMs > 0
-          ? cap.imageLatencyMs
-          : null;
+          ? (cap.imageLatencyMs / 1000).toFixed(1)
+          : "";
       pills.push({
         key: "image-px",
-        label: `生图 ${cleanPx.replace(/\s*x\s*/i, "×")}${validImgLatency ? ` · ${(validImgLatency / 1000).toFixed(1)}s` : ""}`,
+        label: `出图 ${pxDisp}${sec ? ` · ${sec}秒` : ""}`,
         tone: "blue",
-        title: cap.imageModel ? `实测生图模型：${cap.imageModel}` : "实测生图实际输出像素",
+        title: cap.imageModel ? `实测生图模型：${cap.imageModel}` : "实测生图实际输出尺寸",
       });
     }
 
@@ -318,9 +329,9 @@ function buildCapabilityProofPills(
     if (tab === "probe_pass" && cap.promptCacheHit === false) {
       pills.push({
         key: "cache-miss",
-        label: "缓存未命中",
+        label: "无缓存",
         tone: "amber",
-        title: "实测重复前缀未触发缓存命中",
+        title: "实测重复对话未触发缓存省钱",
       });
     }
   }
@@ -597,19 +608,19 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
   const probeSubFilterChips: Array<{ value: TrustKind; label: string; count: number }> =
     trustTab === "probe_risk"
       ? [
-          { value: "overbill" as const, label: "虚标多扣", count: trustCounts?.probeRiskBreakdown?.overbill ?? 0 },
-          { value: "errcharge" as const, label: "报错仍扣费", count: trustCounts?.probeRiskBreakdown?.errcharge ?? 0 },
-          { value: "rate429" as const, label: "3路并发429", count: trustCounts?.probeRiskBreakdown?.rate429 ?? 0 },
-          { value: "ctx16k" as const, label: "16K长文截断", count: trustCounts?.probeRiskBreakdown?.ctx16k ?? 0 },
-          { value: "tool" as const, label: "吞工具调用", count: trustCounts?.probeRiskBreakdown?.tool ?? 0 },
-          { value: "mismatch" as const, label: "模型名不一致", count: trustCounts?.probeRiskBreakdown?.mismatch ?? 0 },
+          { value: "overbill" as const, label: "多扣钱", count: trustCounts?.probeRiskBreakdown?.overbill ?? 0 },
+          { value: "errcharge" as const, label: "失败也扣钱", count: trustCounts?.probeRiskBreakdown?.errcharge ?? 0 },
+          { value: "rate429" as const, label: "并发易限流", count: trustCounts?.probeRiskBreakdown?.rate429 ?? 0 },
+          { value: "ctx16k" as const, label: "长文会截断", count: trustCounts?.probeRiskBreakdown?.ctx16k ?? 0 },
+          { value: "tool" as const, label: "调工具失败", count: trustCounts?.probeRiskBreakdown?.tool ?? 0 },
+          { value: "mismatch" as const, label: "疑似换模型", count: trustCounts?.probeRiskBreakdown?.mismatch ?? 0 },
         ].filter((c) => c.count > 0)
       : trustTab === "probe_pass"
         ? [
-            { value: "billing" as const, label: "真扣费一致", count: trustCounts?.probePassBreakdown?.billing ?? 0 },
-            { value: "cache" as const, label: "缓存实测命中", count: trustCounts?.probePassBreakdown?.cache ?? 0 },
-            { value: "ctx16k" as const, label: "16K长文通过", count: trustCounts?.probePassBreakdown?.ctx16k ?? 0 },
-            { value: "image" as const, label: "生图真像素", count: trustCounts?.probePassBreakdown?.image ?? 0 },
+            { value: "billing" as const, label: "扣费准确", count: trustCounts?.probePassBreakdown?.billing ?? 0 },
+            { value: "cache" as const, label: "有省钱缓存", count: trustCounts?.probePassBreakdown?.cache ?? 0 },
+            { value: "ctx16k" as const, label: "长文可用", count: trustCounts?.probePassBreakdown?.ctx16k ?? 0 },
+            { value: "image" as const, label: "生图达标", count: trustCounts?.probePassBreakdown?.image ?? 0 },
           ].filter((c) => c.count > 0)
         : [];
 
@@ -873,13 +884,13 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
           <V3KpiStrip
             items={[
               {
-                label: "实测抓坑",
+                label: "测出问题",
                 value: trustCounts?.probeRisk?.toLocaleString(),
                 tone: "rose",
                 hidden: !trustCounts?.probeRisk,
               },
               {
-                label: "全维实测通过",
+                label: "实测靠谱",
                 value: trustCounts?.probePass?.toLocaleString(),
                 tone: "emerald",
                 hidden: !trustCounts?.probePass,
@@ -902,8 +913,8 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
             <V3SegmentedControl<TrustTab>
               ariaLabel="站点分类"
               options={[
-                { value: "probe_risk", label: "实测抓坑", count: trustCounts?.probeRisk },
-                { value: "probe_pass", label: "全维实测通过", count: trustCounts?.probePass },
+                { value: "probe_risk", label: "测出问题", count: trustCounts?.probeRisk },
+                { value: "probe_pass", label: "实测靠谱", count: trustCounts?.probePass },
                 { value: "verified", label: "全库验真" },
                 { value: "flagged", label: "风险预警" },
                 { value: "free", label: "免费体验" },
@@ -917,7 +928,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
             <div className="border-b border-slate-100 bg-white px-3 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-900">
               <div
                 role="group"
-                aria-label={activeProbeTab === "probe_risk" ? "实测抓坑细分筛选" : "全维实测细分筛选"}
+                aria-label={activeProbeTab === "probe_risk" ? "问题类型筛选" : "实测项目筛选"}
                 className="rp-no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap"
               >
                 <button
@@ -967,8 +978,8 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
             <div>
               <div className="hidden border-b border-slate-200 bg-slate-50/50 px-4 py-2.5 text-[11.5px] font-bold text-slate-500 md:grid md:grid-cols-[minmax(220px,260px)_minmax(0,1fr)_auto] md:items-center md:gap-4 dark:border-slate-800 dark:bg-slate-950/30">
                 <span>站点</span>
-                <span>{activeProbeTab === "probe_risk" ? "实测抓坑证据" : "全维实测凭证"}</span>
-                <span className="text-right">实测档案</span>
+                <span>{activeProbeTab === "probe_risk" ? "测出的问题" : "实测通过项目"}</span>
+                <span className="text-right">详情</span>
               </div>
 
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1117,7 +1128,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                             href={detailHref}
                             className="inline-flex min-h-[32px] items-center whitespace-nowrap text-xs font-semibold text-blue-600 transition-colors hover:text-blue-700 md:min-h-0 dark:text-blue-400 dark:hover:text-blue-300"
                           >
-                            查看实测档案 →
+                            查看详情 →
                           </Link>
                         </div>
                       </article>
@@ -1129,8 +1140,8 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
                     <V3EmptyState
                       title={
                         activeProbeTab === "probe_risk"
-                          ? "该筛选下暂无实测抓坑记录"
-                          : "该筛选下暂无全维实测通过站点"
+                          ? "该筛选下暂无问题记录"
+                          : "该筛选下暂无实测站点"
                       }
                       action={
                         trustKind !== "all" ? (

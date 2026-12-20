@@ -441,18 +441,20 @@ function ScaleRankCell({ row, compact = true }: { row: LeaderboardRow; compact?:
   const rank = row.trafficRank;
   const weekTokInfo = fmtSiteWeekTokens(row.weekTokens);
   const weekly = weekTokInfo && !weekTokInfo.outlier ? weekTokInfo.text : null;
-  const usage = weekly && (
-    <span className="whitespace-nowrap text-[11px] text-slate-500 tnum dark:text-slate-400" title={`${SITE_WEEK_TOKENS_TIP}，不参与人气排序`}>
-      自报 {weekly}tok
-    </span>
-  );
+  const weeklyTip = weekly ? `站称周用 ${weekly}（${SITE_WEEK_TOKENS_TIP}，不参与人气排序）` : "";
+  const usage =
+    !compact && weekly ? (
+      <span className="whitespace-nowrap text-[11px] text-slate-500 tnum dark:text-slate-400" title={weeklyTip}>
+        站称周用 {weekly}
+      </span>
+    ) : null;
   if (rank != null && rank > 0) {
     const isHot = rank <= 200_000;
     const label = rank <= 50_000 ? "超热门大站" : rank <= 200_000 ? "热门大站" : "常用人气站";
     return (
       <div
         className="tnum"
-        title={`全球独立访问热度排名 #${rank.toLocaleString()}（${fmtRank(rank)}），不代表站内调用量`}
+        title={`全球独立访问热度排名 #${rank.toLocaleString()}（${fmtRank(rank)}），不代表站内调用量${weeklyTip ? `；${weeklyTip}` : ""}`}
       >
         <div
           className={`inline-flex items-center gap-1 font-semibold ${
@@ -468,7 +470,11 @@ function ScaleRankCell({ row, compact = true }: { row: LeaderboardRow; compact?:
       </div>
     );
   }
-  return usage;
+  return usage ?? (
+    <span className="text-[11px] text-slate-400" title={weeklyTip || undefined}>
+      —
+    </span>
+  );
 }
 function isPageRestricted(error: unknown): boolean {
   return error instanceof ApiError &&
@@ -1151,8 +1157,6 @@ export function LeaderboardPage() {
                     (row.modelGroups && row.modelGroups.length > 0),
                 );
                 const tp = row.topupPrice;
-                const weekTokInfo = fmtSiteWeekTokens(row.weekTokens);
-                const weekly = weekTokInfo && !weekTokInfo.outlier ? weekTokInfo.text : null;
 
                 const isUltraLow =
                   (row.claude != null && row.claude.mon < 8) || (row.gpt != null && row.gpt.mon < 5);
@@ -1216,14 +1220,6 @@ export function LeaderboardPage() {
                               </>
                             )}
                             <span className="text-slate-300">·</span>
-                            {weekly && (
-                              <span
-                                className="whitespace-nowrap tnum text-slate-500 dark:text-slate-400"
-                                title={SITE_WEEK_TOKENS_TIP}
-                              >
-                                自报 {weekly}tok ·
-                              </span>
-                            )}
                             <button
                               type="button"
                               onClick={() => setReviewTarget({ domain: siteId, name: row.name || displayDomain })}

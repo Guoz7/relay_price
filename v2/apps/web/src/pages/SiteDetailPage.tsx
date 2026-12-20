@@ -1173,7 +1173,7 @@ export function SiteDetailPage() {
   const capFp = dossierExtra?.capability ?? null;
   const billingRatioTxt =
     capFp?.billingRatio != null && Number.isFinite(capFp.billingRatio) && capFp.billingRatio > 0
-      ? Number(capFp.billingRatio.toFixed(2)).toString()
+      ? Number(capFp.billingRatio.toFixed(1)).toString()
       : "";
   const radarCapBadges: Array<{ key: string; label: string; cls: string; title?: string }> = [];
   if (capFp) {
@@ -1186,116 +1186,134 @@ export function SiteDetailPage() {
     const blueBadgeCls =
       "border-blue-200/85 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300";
 
-    if (capFp.billingConsistent === true) {
+    // Fail pills first
+    if (capFp.errorStillCharged === true) {
       radarCapBadges.push({
-        key: "billing",
-        label: "实扣与标价一致 ✓",
-        cls: emeraldBadgeCls,
+        key: "error-charge",
+        label: "⚠ 失败也扣钱",
+        cls: roseBadgeCls,
+        title: "实测请求失败时账户余额仍被扣减",
       });
-    } else if (capFp.billingConsistent === false) {
+    }
+    if (capFp.billingConsistent === false) {
       radarCapBadges.push({
         key: "billing",
-        label: `⚠ 实扣偏高${billingRatioTxt ? ` ${billingRatioTxt}×` : ""}`,
+        label: billingRatioTxt ? `⚠ 多扣 ${billingRatioTxt} 倍` : "⚠ 多扣钱",
         cls: roseBadgeCls,
         title: billingRatioTxt ? `实测扣费约为公开标价的 ${billingRatioTxt} 倍` : "实测扣费高于公开标价",
       });
     }
-    if (capFp.errorStillCharged === true) {
+    if (capFp.modelMatch === false) {
       radarCapBadges.push({
-        key: "error-charge",
-        label: "⚠ 报错仍扣费",
+        key: "model",
+        label: "⚠ 疑似换模型",
         cls: roseBadgeCls,
-        title: "实测请求报错时仍扣除余额",
+        title: "实测返回模型与请求模型不一致",
       });
     }
-    if (capFp.toolCallOk === true) {
+    if (capFp.toolCallOk === false) {
       radarCapBadges.push({
         key: "tool",
-        label: "工具调用 ✓",
-        cls: emeraldBadgeCls,
-      });
-    } else if (capFp.toolCallOk === false) {
-      radarCapBadges.push({
-        key: "tool",
-        label: "⚠ 工具调用异常",
+        label: "⚠ 调工具失败",
         cls: roseBadgeCls,
-      });
-    }
-    if (capFp.promptCacheHit === true) {
-      radarCapBadges.push({
-        key: "cache",
-        label: "Prompt 缓存实测命中 ✓",
-        cls: emeraldBadgeCls,
-      });
-    } else if (capFp.promptCacheHit === false) {
-      radarCapBadges.push({
-        key: "cache",
-        label: "缓存未命中",
-        cls: amberBadgeCls,
+        title: "实测工具调用未正常返回",
       });
     }
     if (capFp.rateLimited429 === true) {
       radarCapBadges.push({
         key: "concurrency",
-        label: "⚠ 3路触发429",
-        cls: amberBadgeCls,
-        title: "3 路并发实测触发 429 限流",
-      });
-    } else if (capFp.concurrencyOk === true) {
-      radarCapBadges.push({
-        key: "concurrency",
-        label: "3路并发 ✓",
-        cls: emeraldBadgeCls,
-        title: "3 路并发实测通过",
+        label: "⚠ 并发易限流",
+        cls: roseBadgeCls,
+        title: "实测同时发起多路请求时触发限流",
       });
     }
-    if (capFp.context16kOk === true) {
+    if (capFp.context16kOk === false) {
       radarCapBadges.push({
         key: "context16k",
-        label: "16K长文 ✓",
-        cls: emeraldBadgeCls,
-        title: "16K 长上下文实测通过",
-      });
-    } else if (capFp.context16kOk === false) {
-      radarCapBadges.push({
-        key: "context16k",
-        label: "⚠ 16K长文异常",
+        label: "⚠ 长文会截断",
         cls: roseBadgeCls,
-        title: "16K 长上下文实测异常或截断",
+        title: "实测长对话内容发生截断或异常",
+      });
+    }
+
+    // Pass pills
+    if (capFp.billingConsistent === true) {
+      radarCapBadges.push({
+        key: "billing",
+        label: "扣费准确 ✓",
+        cls: emeraldBadgeCls,
+        title: "实测扣费与公开标价一致",
       });
     }
     if (capFp.modelMatch === true) {
       radarCapBadges.push({
         key: "model",
-        label: "模型名一致 ✓",
+        label: "模型对版 ✓",
         cls: emeraldBadgeCls,
+        title: "实测返回模型与标称一致",
       });
-    } else if (capFp.modelMatch === false) {
+    }
+    if (capFp.toolCallOk === true) {
       radarCapBadges.push({
-        key: "model",
-        label: "⚠ 模型名不一致",
-        cls: roseBadgeCls,
+        key: "tool",
+        label: "工具可用 ✓",
+        cls: emeraldBadgeCls,
+        title: "实测工具调用正常",
+      });
+    }
+    if (capFp.promptCacheHit === true) {
+      radarCapBadges.push({
+        key: "cache",
+        label: "有缓存 ✓",
+        cls: emeraldBadgeCls,
+        title: "实测重复对话可命中缓存省钱",
+      });
+    }
+    if (capFp.concurrencyOk === true && capFp.rateLimited429 !== true) {
+      radarCapBadges.push({
+        key: "concurrency",
+        label: "并发稳 ✓",
+        cls: emeraldBadgeCls,
+        title: "实测多路并发稳定通过",
+      });
+    }
+    if (capFp.context16kOk === true) {
+      radarCapBadges.push({
+        key: "context16k",
+        label: "长文可用 ✓",
+        cls: emeraldBadgeCls,
+        title: "实测长对话内容完整通过",
       });
     }
     if (capFp.thinkingOk === true) {
       radarCapBadges.push({
         key: "thinking",
-        label: "思考链 ✓",
+        label: "支持思考 ✓",
         cls: blueBadgeCls,
+        title: "实测支持深度思考输出",
       });
     }
     const imgPx = (capFp.imageActualPx || "").trim();
     if (imgPx) {
-      const imgLatencyTxt =
+      const imgPxDisp = imgPx.replace(/\s*x\s*/gi, "×");
+      const imgSec =
         capFp.imageLatencyMs != null && Number.isFinite(capFp.imageLatencyMs) && capFp.imageLatencyMs > 0
-          ? ` · ${(capFp.imageLatencyMs / 1000).toFixed(1)}s`
+          ? (capFp.imageLatencyMs / 1000).toFixed(1)
           : "";
       const imgModelTxt = (capFp.imageModel || "").trim();
       radarCapBadges.push({
         key: "image",
-        label: `生图实测 ${imgPx}${imgLatencyTxt}`,
+        label: `出图 ${imgPxDisp}${imgSec ? ` · ${imgSec}秒` : ""}`,
         cls: blueBadgeCls,
-        title: imgModelTxt ? `实测生图模型：${imgModelTxt}` : "实测生图真实输出像素",
+        title: imgModelTxt ? `实测生图模型：${imgModelTxt}` : "实测生图实际输出尺寸",
+      });
+    }
+    if (capFp.promptCacheHit === false) {
+      radarCapBadges.push({
+        key: "cache",
+        label: "无缓存",
+        cls: amberBadgeCls,
+        title: "实测重复对话未触发缓存省钱",
       });
     }
   }
@@ -1476,62 +1494,37 @@ export function SiteDetailPage() {
   }
 
   const scenarioNotes: Array<{ key: string; text: string; tone: "emerald" | "amber" | "rose" | "blue" }> = [];
-  const hasCriticalProbeAlert = Boolean(
-    capFp?.errorStillCharged === true ||
-      capFp?.billingConsistent === false ||
-      capFp?.modelMatch === false,
-  );
-  if (hasCriticalProbeAlert) {
-    const issues = [
-      capFp?.errorStillCharged === true ? "报错仍扣费" : "",
-      capFp?.billingConsistent === false
-        ? `实扣偏高${billingRatioTxt ? `（${billingRatioTxt}×）` : ""}`
-        : "",
-      capFp?.modelMatch === false ? "模型名不一致" : "",
-    ].filter(Boolean);
+  const probeFails = [
+    capFp?.errorStillCharged === true ? "失败也扣钱" : "",
+    capFp?.billingConsistent === false
+      ? billingRatioTxt
+        ? `多扣了 ${billingRatioTxt} 倍`
+        : "多扣钱"
+      : "",
+    capFp?.modelMatch === false ? "疑似换模型" : "",
+    capFp?.toolCallOk === false ? "调工具失败" : "",
+    capFp?.context16kOk === false ? "长文会截断" : "",
+    capFp?.rateLimited429 === true ? "并发易限流" : "",
+  ].filter(Boolean);
+  const hasAnyProbeFail = probeFails.length > 0;
+  if (hasAnyProbeFail) {
     scenarioNotes.push({
       key: "probe-alert",
-      text: `实测提醒：${issues.join("、")}，大额充值前请先小额核对`,
+      text: `实测提醒：${probeFails.join("、")}，大额充值前请先小额试跑`,
       tone: "rose",
     });
-  }
-  if (capFp?.toolCallOk === false || capFp?.context16kOk === false) {
-    const workIssues = [
-      capFp.toolCallOk === false ? "工具调用异常" : "",
-      capFp.context16kOk === false ? "16K长文异常" : "",
-    ].filter(Boolean);
-    scenarioNotes.push({
-      key: "work-fail",
-      text: `编程提醒：${workIssues.join("且")}，暂不建议直接用于长上下文或编程工具`,
-      tone: "rose",
-    });
-  } else if (capFp?.rateLimited429 === true) {
-    scenarioNotes.push({
-      key: "concurrency-429",
-      text: "并发提醒：3路触发429，高并发或自动化任务建议控制频率",
-      tone: "amber",
-    });
-  } else if (!hasCriticalProbeAlert) {
-    if (capFp?.toolCallOk === true && capFp?.promptCacheHit === true) {
+  } else {
+    if (capFp?.toolCallOk === true) {
       scenarioNotes.push({
         key: "coding-pass",
-        text: "编程适配：工具调用与缓存已实测通过",
-        tone: "emerald",
-      });
-    } else if (capFp?.toolCallOk === true) {
-      scenarioNotes.push({
-        key: "tool-pass",
-        text:
-          capFp.thinkingOk === true
-            ? "编程适配：工具调用与思考链已实测通过"
-            : "编程适配：工具调用已实测通过",
+        text: "写代码可用：工具调用实测正常",
         tone: "emerald",
       });
     }
     if (capFp?.context16kOk === true && capFp?.concurrencyOk === true) {
       scenarioNotes.push({
         key: "ctx-concurrency-pass",
-        text: "并发长文适配：16K长文与3路并发已通过",
+        text: "长文与并发：长对话和多路并发都正常",
         tone: "emerald",
       });
     }
@@ -1562,31 +1555,32 @@ export function SiteDetailPage() {
       tone: "amber",
     });
   } else if (
-    scenarioNotes.length === 0 &&
+    scenarioNotes.length < 2 &&
+    !hasAnyProbeFail &&
     peakValid &&
     tod!.peakRate! >= 98 &&
     capFp?.billingConsistent === true
   ) {
     scenarioNotes.push({
       key: "peak-solid",
-      text: "主力适配：晚高峰稳定且实扣对账一致",
+      text: "主力可用：晚高峰稳定且扣费准确",
       tone: "emerald",
     });
-  } else if (scenarioNotes.length === 0 && !hasCriticalProbeAlert && capFp?.context16kOk === true) {
+  } else if (scenarioNotes.length === 0 && !hasAnyProbeFail && capFp?.context16kOk === true) {
     scenarioNotes.push({
       key: "ctx16k-pass",
-      text: "长文适配：16K长文实测已通过",
+      text: "长文可用：长对话实测通过",
       tone: "emerald",
     });
   } else if (
     scenarioNotes.length === 0 &&
-    !hasCriticalProbeAlert &&
+    !hasAnyProbeFail &&
     capFp?.concurrencyOk === true &&
     capFp.rateLimited429 !== true
   ) {
     scenarioNotes.push({
       key: "concurrency-pass",
-      text: "并发适配：3路并发实测已通过",
+      text: "并发可用：多路并发实测通过",
       tone: "emerald",
     });
   } else if (scenarioNotes.length === 0 && policyPerkSet.has("invoice_ready")) {
@@ -1678,7 +1672,6 @@ export function SiteDetailPage() {
   const verifList = (verifications || (latestVerification ? [latestVerification] : [])) as SiteVerifItem[];
   const observations = (detailQ.data as { observations?: Evidence } | undefined)?.observations ?? null;
   const weekTokInfo = fmtSiteWeekTokens(observations?.publicTelemetry?.weekTokens);
-  const weekTokens = weekTokInfo && !weekTokInfo.outlier ? weekTokInfo.text : null;
   const unifiedRating = getUnifiedRating(station.score, station.verifLevel, station.grade);
   const resolvedShield = resolveAuthenticityShield({
     verifLevel: station.verifLevel,
@@ -2041,7 +2034,15 @@ export function SiteDetailPage() {
             更新 {formatRelativeTime(station.fetchedAt)}
             {loginGroupsCount > 0 && ` · 登录可选 ${loginGroupsCount} 组`}
             {verifiedCount > 0 && ` · Key 实测可调 ${verifiedCount} 款`}
-            {weekTokens && <span className="whitespace-nowrap" title={SITE_WEEK_TOKENS_TIP}> · 自报周量 {weekTokens} Token</span>}
+            {weekTokInfo && (
+              <span
+                className={`whitespace-nowrap ${weekTokInfo.outlier ? "text-slate-400 dark:text-slate-500" : ""}`}
+                title={SITE_WEEK_TOKENS_TIP}
+              >
+                {" · "}
+                {weekTokInfo.outlier ? "站方自报周量异常（未采信）" : `站称周用 ${weekTokInfo.text} Token`}
+              </span>
+            )}
           </span>
         } meta={<>
             <PartnerTierBadge tier={stationPartnerTier} />
@@ -2496,12 +2497,12 @@ export function SiteDetailPage() {
       {/* Four-Dimensional Pitfall Radar & Verified Capabilities (single-layer hairline panel; hidden when empty) */}
       {hasRadarSection && (
         <section
-          aria-label="避坑雷达与实测能力"
+          aria-label="实测避坑报告"
           className="min-w-0 rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/55 px-3.5 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
             <h2 className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
-              避坑雷达与实测能力
+              实测避坑报告
             </h2>
             {capProbeMeta && radarCapBadges.length > 0 && (
               <span className="max-w-full truncate font-mono text-[11px] text-slate-400 tnum dark:text-slate-500">
@@ -2514,7 +2515,7 @@ export function SiteDetailPage() {
             {radarCapBadges.length > 0 && (
               <div className="space-y-1.5 px-3.5 py-2.5 sm:px-4">
                 <div className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
-                  真实能力实测
+                  平台真号实测
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {radarCapBadges.map((item) => (

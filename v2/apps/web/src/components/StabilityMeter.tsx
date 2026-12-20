@@ -232,6 +232,19 @@ export function AuthenticityShieldPill({
   );
 }
 
+export interface StabilityPeakHint {
+  label: string;
+  tone: "rose" | "amber" | "emerald" | "neutral";
+  title: string;
+}
+
+const PEAK_HINT_TONE_CLS: Record<StabilityPeakHint["tone"], string> = {
+  rose: "bg-rose-50 text-rose-700 ring-1 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/75",
+  amber: "bg-amber-50 text-amber-800 ring-1 ring-amber-200/85 dark:bg-amber-950/55 dark:text-amber-300 dark:ring-amber-800/75",
+  emerald: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/70",
+  neutral: "bg-slate-100 text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
+};
+
 interface Props {
   uptime30d: number | null;
   uptime7d?: number | null;
@@ -294,6 +307,8 @@ interface Props {
   activity24h?: string | null;
   /** Quote scrape freshness timestamp (ISO string). */
   fetchedAt?: string | null;
+  /** Optional concise evening-peak / concurrency conclusion rendered right next to the heartbeat bar. */
+  peakHint?: StabilityPeakHint | null;
   /** Model-level probe facts and honest sample counts (all optional; absent means "not measured"). */
   truth?: Pick<
     RowTruth,
@@ -701,6 +716,7 @@ export function StabilityMeter({
   cacheCoverage,
   activity24h,
   fetchedAt,
+  peakHint,
   truth,
 }: Props) {
   const clickCls = onClick ? "cursor-pointer group" : "";
@@ -786,6 +802,7 @@ export function StabilityMeter({
         stationTrend,
         medianMs != null ? `${SCRAPE_LATENCY_NOTE}：中位 ${medianMs} ms${p90Text ? ` / P90 ${p90Text}` : ""}` : "",
         ttftMs != null ? `本模型真实首字 ${ttftMs} ms（${truth?.modelProbeSource || "来源未记录"}）` : "",
+        peakHint ? peakHint.title : "",
         extProof
           ? `外部监测（${extProof.source}）：通过率 ${extProof.pctText}${extProof.samplesText ? ` · ${extProof.samplesText}` : ""}${extProof.verifiedAt ? ` · ${formatRelativeTime(extProof.verifiedAt)}` : ""}`
           : "",
@@ -798,6 +815,14 @@ export function StabilityMeter({
         .join("；");
 
       const hasPrimaryProof = Boolean(extProof || ptSr != null || ptReqsText || hasStatus || p90Text);
+      const peakHintPill = peakHint ? (
+        <span
+          className={`inline-flex shrink-0 items-center rounded px-1.5 py-[0.5px] text-[9.5px] font-semibold leading-tight ${PEAK_HINT_TONE_CLS[peakHint.tone]}`}
+          title={peakHint.title}
+        >
+          {peakHint.label}
+        </span>
+      ) : null;
 
       return (
         <div className="min-w-0 space-y-1.5 text-[11px] leading-tight text-slate-500 tnum dark:text-slate-400" title={tip}>
@@ -832,7 +857,7 @@ export function StabilityMeter({
             )}
           </div>
 
-          {/* Line 2: 12-Bar Heartbeat Sparkchart + Multi-Source Stability Proof (External Monitor / Public Telemetry / Status Page / P90 Tail) */}
+          {/* Line 2: 12-Bar Heartbeat Sparkchart + Multi-Source Stability Proof + Peak/Concurrency Hint */}
           <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
             <HeartbeatBarChart hbStrip={strip} muted={isFreshMuted} size="sm" />
             {extProof ? (
@@ -856,10 +881,12 @@ export function StabilityMeter({
               </button>
             ) : ptSr != null || ptReqsText ? (
               <span
-                className="inline-flex shrink-0 items-center rounded bg-sky-50/90 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-sky-700 ring-1 ring-sky-200/75 dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-800/70"
+                className="inline-flex min-w-0 truncate items-center rounded bg-sky-50/90 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-sky-700 ring-1 ring-sky-200/75 dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-800/70"
                 title={`${ptScope}公开运行遥测：${telemetryTip}`}
               >
-                {ptScope} 24h {ptSr != null ? `${Number(ptSr.toFixed(1))}%` : `${ptReqsText}次`}
+                {peakHintPill
+                  ? `24h ${ptSr != null ? `${Number(ptSr.toFixed(1))}%` : `${ptReqsText}次`}`
+                  : `${ptScope} 24h ${ptSr != null ? `${Number(ptSr.toFixed(1))}%` : `${ptReqsText}次`}`}
               </span>
             ) : spUptime != null ? (
               <span
@@ -875,7 +902,7 @@ export function StabilityMeter({
               >
                 状态页
               </span>
-            ) : p90Text ? (
+            ) : peakHintPill ? null : p90Text ? (
               <span
                 className="inline-flex shrink-0 items-center rounded bg-slate-100/90 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                 title={`P90 慢请求响应 ${p90Text}（衡量尾延迟波动）`}
@@ -898,22 +925,28 @@ export function StabilityMeter({
                 <span>{obsFresh.shortLabel}</span>
               </span>
             )}
-            {!isFreshMuted && streak && (
-              <span className="truncate text-[9.5px] text-slate-400 dark:text-slate-500">· 稳 {streak} 天</span>
-            )}
-            {hasPrimaryProof && (
-              <span
-                className={`truncate text-[9.5px] ${
-                  obsFresh.state === "future"
-                    ? "text-rose-500"
-                    : obsFresh.state === "stale"
-                      ? "text-amber-600 dark:text-amber-400"
-                      : "text-slate-400 dark:text-slate-500"
-                }`}
-                title={`报价抓取：${obsFresh.label}${absUtc ? `（${absUtc}）` : ""}`}
-              >
-                {extProof && hasStatus ? "·状态页" : obsFresh.shortLabel}
-              </span>
+            {peakHintPill ? (
+              peakHintPill
+            ) : (
+              <>
+                {!isFreshMuted && streak && (
+                  <span className="truncate text-[9.5px] text-slate-400 dark:text-slate-500">· 稳 {streak} 天</span>
+                )}
+                {hasPrimaryProof && (
+                  <span
+                    className={`truncate text-[9.5px] ${
+                      obsFresh.state === "future"
+                        ? "text-rose-500"
+                        : obsFresh.state === "stale"
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-slate-400 dark:text-slate-500"
+                    }`}
+                    title={`报价抓取：${obsFresh.label}${absUtc ? `（${absUtc}）` : ""}`}
+                  >
+                    {extProof && hasStatus ? "·状态页" : obsFresh.shortLabel}
+                  </span>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -1150,11 +1183,20 @@ export function StabilityMeter({
           ) : hasHbTicks ? (
             <span className="shrink-0 text-slate-400 dark:text-slate-500">近12次</span>
           ) : null}
-          {line2Extra.slice(0, 1).map((part, idx) => (
-            <span key={idx} className={`truncate text-[10.5px] ${part.cls || "text-slate-400 dark:text-slate-500"}`}>
-              · {part.text}
+          {peakHint ? (
+            <span
+              className={`inline-flex shrink-0 items-center rounded px-1.5 py-[0.5px] text-[9.5px] font-semibold leading-tight ${PEAK_HINT_TONE_CLS[peakHint.tone]}`}
+              title={peakHint.title}
+            >
+              {peakHint.label}
             </span>
-          ))}
+          ) : (
+            line2Extra.slice(0, 1).map((part, idx) => (
+              <span key={idx} className={`truncate text-[10.5px] ${part.cls || "text-slate-400 dark:text-slate-500"}`}>
+                · {part.text}
+              </span>
+            ))
+          )}
         </div>
       </div>
     );
@@ -1210,9 +1252,19 @@ export function StabilityMeter({
 
   if (compact) {
     return (
-      <div onClick={onClick} className={`tnum ${clickCls}`} title={tipParts.join("；")}>
-        <div className={`whitespace-nowrap text-[13px] font-semibold leading-[18px] ${uptimeTone(uptime30d, stationCanGreen)}`}>
-          {sampleInfo.isZero ? "0 次 · 未测" : reachPct != null ? `${reachPct}%` : "—"}
+      <div onClick={onClick} className={`tnum ${clickCls}`} title={[...tipParts, peakHint?.title].filter(Boolean).join("；")}>
+        <div className="flex items-center gap-1.5 whitespace-nowrap">
+          <span className={`text-[13px] font-semibold leading-[18px] ${uptimeTone(uptime30d, stationCanGreen)}`}>
+            {sampleInfo.isZero ? "0 次 · 未测" : reachPct != null ? `${reachPct}%` : "—"}
+          </span>
+          {peakHint && (
+            <span
+              className={`inline-flex shrink-0 items-center rounded px-1.5 py-[0.5px] text-[9.5px] font-semibold leading-tight ${PEAK_HINT_TONE_CLS[peakHint.tone]}`}
+              title={peakHint.title}
+            >
+              {peakHint.label}
+            </span>
+          )}
         </div>
         <div className={`mt-0.5 whitespace-nowrap text-[11px] leading-[15px] ${subCls}`}>{subTxt}</div>
       </div>
