@@ -19,7 +19,12 @@ import {
 import { fmtSecZh, formatRelativeTime } from "@relay/shared";
 import { useAppStore } from "../lib/store";
 import { ApiError, fetchSiteDetail, fetchSiteTelemetry, type SiteTelemetryResponse } from "../lib/api";
-import { fmtTokenShort } from "./StationZeroOpenDossier";
+import {
+  fmtSiteWeekTokens,
+  fmtTokenShort,
+  MAX_CREDIBLE_SITE_WEEK_TOKENS,
+  SITE_WEEK_TOKENS_TIP,
+} from "./StationZeroOpenDossier";
 
 export interface SiteCommunityTelemetryCardProps {
   domainParam: string;
@@ -178,14 +183,25 @@ export function SiteLoginStabilityBanner({
   const tele = data?.publicTelemetry ?? null;
   const channels = l1?.channels ?? [];
   const perfModels = tele?.perfByModel ?? [];
-  const weekly = fmtTokenShort(tele?.weekTokens);
-  const daily = fmtTokenShort(tele?.dailyAvgTokens);
-  const usage = [weekly && `周耗 ${weekly}`, daily && `日均 ${daily}`].filter(Boolean).join(" · ");
+  const weekTokInfo = fmtSiteWeekTokens(tele?.weekTokens);
+  const dailyRaw = tele?.dailyAvgTokens;
+  const daily =
+    !weekTokInfo?.outlier &&
+    dailyRaw != null &&
+    Number.isFinite(dailyRaw) &&
+    dailyRaw <= MAX_CREDIBLE_SITE_WEEK_TOKENS / 7
+      ? fmtTokenShort(dailyRaw)
+      : null;
+  const usage = weekTokInfo?.outlier
+    ? "站方自报周量异常偏高（未采信）"
+    : [weekTokInfo && `自报周量 ${weekTokInfo.text} Token`, daily && `日均 ${daily} Token`]
+        .filter(Boolean)
+        .join(" · ");
   const summary = [
-    daily ? `日均 ${daily} Token` : weekly && `周耗 ${weekly} Token`,
+    !weekTokInfo?.outlier && (daily ? `自报日均 ${daily} Token` : weekTokInfo && `自报周量 ${weekTokInfo.text} Token`),
     tele?.perf24hSr != null && tele.perf24hSr > 0 && `24h 成功率 ${fmtPct(tele.perf24hSr)}`,
     tele?.perf24hReqs != null && tele.perf24hReqs > 0 && `${tele.perf24hReqs} 次请求`,
-    !daily && l1?.concurrency != null && l1.concurrency > 0 && `并发 ${l1.concurrency}`,
+    !daily && !weekTokInfo && l1?.concurrency != null && l1.concurrency > 0 && `并发 ${l1.concurrency}`,
   ].filter(Boolean).join(" · ");
 
   const avg24 = data?.summary?.avgAvail24h ?? computeAvg(channels.map((c) => c.availability_24h));
@@ -313,9 +329,23 @@ export function SiteLoginStabilityBanner({
                 setActiveTab("tokens");
                 setExpanded(true);
               }}
+              title={weekTokInfo && !weekTokInfo.outlier ? SITE_WEEK_TOKENS_TIP : undefined}
               className="inline-flex items-center gap-1 rounded-md border border-teal-200/80 bg-teal-50/75 px-2 py-0.5 text-[11px] font-semibold text-teal-700 hover:bg-teal-100/80 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-300"
             >
               <span>{summary}</span>
+            </button>
+          )}
+          {weekTokInfo?.outlier && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("tokens");
+                setExpanded(true);
+              }}
+              title={SITE_WEEK_TOKENS_TIP}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200/85 bg-slate-100/80 px-2 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-400"
+            >
+              <span>站方自报周量异常偏高（未采信）</span>
             </button>
           )}
           {procurement.length > 0 && (
@@ -564,8 +594,15 @@ export function SiteLoginStabilityBanner({
                       🪙 站内公开用量与近 24 小时模型稳定性
                     </h3>
                     {usage && (
-                      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 tnum">
-                        {usage} Token
+                      <span
+                        title={weekTokInfo ? SITE_WEEK_TOKENS_TIP : undefined}
+                        className={`text-[11px] font-semibold tnum ${
+                          weekTokInfo?.outlier
+                            ? "text-slate-400 dark:text-slate-500"
+                            : "text-slate-600 dark:text-slate-300"
+                        }`}
+                      >
+                        {usage}
                       </span>
                     )}
                   </div>

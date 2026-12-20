@@ -60,7 +60,7 @@ export function ModelTrafficSummary({ traffic, inline = false }: { traffic?: Mod
   const delay = !inline && latency != null && Number.isFinite(latency) && latency > 0 ? `${latency}ms` : null;
   const daily = [success, delay].filter(Boolean).join(" · ");
   if (!daily && !weekly) return null;
-  const text = [daily && `全网 24h ${daily}`, weekly && `周耗 ${weekly}`].filter(Boolean).join(" · ");
+  const text = [daily && `全网 24h ${daily}`, weekly && `周 ${weekly} Token`].filter(Boolean).join(" · ");
   return (
     <span
       className={`tnum text-slate-500 dark:text-slate-400 ${inline

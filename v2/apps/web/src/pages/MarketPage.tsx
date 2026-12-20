@@ -95,7 +95,13 @@ import { PartnerTierBadge } from "../components/PartnerTierBadge";
 import { MarketStationDetails, type MarketDetailFocus } from "../components/MarketStationDetails";
 import { SmartGateActionButton } from "../components/SevenGateStrip";
 import { resolveAuthenticityShield, StabilityMeter, type AuthenticityShieldState } from "../components/StabilityMeter";
-import { CHECKIN_TIP, fmtTokenShort, formatPayMethods, hasDailyCheckin, signupBonusFacts } from "../components/StationZeroOpenDossier";
+import {
+  CHECKIN_TIP,
+  fmtSiteWeekTokens,
+  formatPayMethods,
+  hasDailyCheckin,
+  signupBonusFacts,
+} from "../components/StationZeroOpenDossier";
 import { SelectionSubNav } from "../components/SelectionSubNav";
 import { getUnifiedRating, StationIdentity } from "../components/StationIdentity";
 import { ModelSelectorBar } from "../components/ModelSelectorBar";
@@ -356,16 +362,26 @@ function supportLabel(row: MarketRow): string {
 }
 
 interface MarketIntelMicroBadge {
+  key: string;
   label: string;
   title: string;
   cls: string;
 }
 
-/** P0 restrained micro-badge: strictly at most 1 highest-signal item (0-value / unprobed renders nothing). */
-function resolveMarketIntelMicroBadge(
+function fmtMarketImagePx(raw: string): string {
+  const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(raw.trim());
+  if (!m) return raw.trim();
+  return m[1] === m[2] ? `${m[1]}px` : `${m[1]}×${m[2]}`;
+}
+
+/**
+ * Capability-proof micro-badges for probed rows (up to 2 ultra-compact chips, red failures FIRST),
+ * falling back to at most 1 high-signal policy/peak/cluster chip when unprobed.
+ */
+function resolveMarketIntelMicroBadges(
   sig: MarketRow["intelSignals"],
-): MarketIntelMicroBadge | null {
-  if (!sig) return null;
+): MarketIntelMicroBadge[] {
+  if (!sig) return [];
   const cap = sig.capability ?? null;
   const redlines = new Set((sig.redlines ?? []).map((r) => r.trim().toLowerCase()));
   const roseCls =
@@ -377,78 +393,168 @@ function resolveMarketIntelMicroBadge(
   const blueCls =
     "bg-blue-50 text-blue-700 ring-blue-200/85 dark:bg-blue-950/55 dark:text-blue-300 dark:ring-blue-800/75";
 
-  // 1. Critical live-probe pitfalls (highest priority)
-  if (cap?.errorStillCharged === true) {
-    return {
-      label: "⚠ 报错扣费",
-      title: "实测请求报错时仍扣除余额，展开详情查看避坑与实测速览",
-      cls: roseCls,
+  if (cap) {
+    const chips: MarketIntelMicroBadge[] = [];
+    const pushChip = (chip: MarketIntelMicroBadge) => {
+      if (chips.length < 2) chips.push(chip);
     };
-  }
-  if (cap?.billingConsistent === false) {
-    const ratioTxt =
-      cap.billingRatio != null && Number.isFinite(cap.billingRatio) && cap.billingRatio > 0
-        ? `（实扣约 ${Number(cap.billingRatio.toFixed(2))}×）`
-        : "";
-    return {
-      label: "⚠ 实扣偏高",
-      title: `实测扣费高于公开标价${ratioTxt}，展开详情查看避坑与实测速览`,
-      cls: roseCls,
-    };
-  }
-  if (cap?.toolCallOk === false) {
-    return {
-      label: "⚠ 工具异常",
-      title: "实测工具调用异常，展开详情查看避坑与实测速览",
-      cls: roseCls,
-    };
-  }
-  if (cap?.modelMatch === false) {
-    return {
-      label: "⚠ 模型异常",
-      title: "实测返回模型名与标称不一致，展开详情查看避坑与实测速览",
-      cls: roseCls,
-    };
-  }
-  if (cap?.context16kOk === false) {
-    return {
-      label: "⚠ 长文截断",
-      title: "实测 16K 长上下文异常或截断，展开详情查看避坑与实测速览",
-      cls: roseCls,
-    };
-  }
-  if (cap?.rateLimited429 === true) {
-    return {
-      label: "⚠ 并发429",
-      title: "实测 3 路并发触发 429 限流，展开详情查看避坑与实测速览",
-      cls: amberCls,
-    };
+
+    // 1. Critical live-probe pitfalls FIRST (always red)
+    if (cap.errorStillCharged === true) {
+      pushChip({
+        key: "errcharge",
+        label: "⚠报错扣费",
+        title: "实测请求报错时仍扣除余额，展开详情查看避坑与实测速览",
+        cls: roseCls,
+      });
+    }
+    if (cap.billingConsistent === false) {
+      const ratioTxt =
+        cap.billingRatio != null && Number.isFinite(cap.billingRatio) && cap.billingRatio > 0
+          ? `（实扣约 ${Number(cap.billingRatio.toFixed(2))}×）`
+          : "";
+      pushChip({
+        key: "overbill",
+        label: "⚠实扣偏高",
+        title: `实测扣费高于公开标价${ratioTxt}，展开详情查看避坑与实测速览`,
+        cls: roseCls,
+      });
+    }
+    if (cap.modelMatch === false) {
+      pushChip({
+        key: "mismatch",
+        label: "⚠模型异常",
+        title: "实测返回模型名与标称不一致，展开详情查看避坑与实测速览",
+        cls: roseCls,
+      });
+    }
+    if (cap.toolCallOk === false) {
+      pushChip({
+        key: "tool-fail",
+        label: "⚠工具异常",
+        title: "实测工具调用异常，展开详情查看避坑与实测速览",
+        cls: roseCls,
+      });
+    }
+    if (cap.context16kOk === false) {
+      pushChip({
+        key: "ctx16k-fail",
+        label: "⚠16K截断",
+        title: "实测 16K 长上下文异常或截断，展开详情查看避坑与实测速览",
+        cls: roseCls,
+      });
+    }
+    if (cap.rateLimited429 === true) {
+      pushChip({
+        key: "rate429",
+        label: "⚠并发429",
+        title: "实测 3 路并发触发 429 限流，展开详情查看避坑与实测速览",
+        cls: roseCls,
+      });
+    }
+
+    // 2. Verified positive capability proof (fills up to 2 chips)
+    if (cap.billingConsistent === true && cap.promptCacheHit === true) {
+      pushChip({
+        key: "bill-cache",
+        label: "实扣+缓存✓",
+        title: "实扣对账一致且 Prompt 缓存已实测命中",
+        cls: emeraldCls,
+      });
+    } else if (cap.billingConsistent === true) {
+      pushChip({
+        key: "bill-ok",
+        label: "实扣一致✓",
+        title: "实测扣费与公开标价一致",
+        cls: emeraldCls,
+      });
+    } else if (cap.promptCacheHit === true) {
+      pushChip({
+        key: "cache-ok",
+        label: "缓存命中✓",
+        title: "Prompt 缓存已实测命中",
+        cls: emeraldCls,
+      });
+    }
+
+    const imgPx = (cap.imageActualPx || "").trim();
+    if (imgPx) {
+      const imgModel = (cap.imageModel || "").trim();
+      pushChip({
+        key: "image-px",
+        label: `生图${fmtMarketImagePx(imgPx)}`,
+        title: imgModel
+          ? `实测生图模型 ${imgModel}，真实输出像素 ${imgPx}`
+          : `生图实测真实输出像素 ${imgPx}`,
+        cls: blueCls,
+      });
+    }
+
+    if (cap.context16kOk === true) {
+      pushChip({
+        key: "ctx16k-ok",
+        label: "16K长文✓",
+        title: "16K 长上下文实测通过",
+        cls: emeraldCls,
+      });
+    }
+
+    if (cap.concurrencyOk === true && cap.rateLimited429 !== true) {
+      pushChip({
+        key: "conc-ok",
+        label: "3路并发✓",
+        title: "3 路并发实测通过",
+        cls: emeraldCls,
+      });
+    }
+
+    if (cap.toolCallOk === true) {
+      pushChip({
+        key: "tool-ok",
+        label: "工具通✓",
+        title: "工具调用已实测通过",
+        cls: emeraldCls,
+      });
+    }
+
+    if (cap.thinkingOk === true) {
+      pushChip({
+        key: "think-ok",
+        label: "思考链✓",
+        title: "实测支持思考链输出",
+        cls: blueCls,
+      });
+    }
+
+    if (chips.length > 0) return chips;
   }
 
-  // 2. High-impact explicit policy redlines
+  // Fallback for rows without capability probe: at most 1 high-impact policy/peak/cluster signal
   if (redlines.has("ban_jailbreak")) {
-    return {
+    return [{
+      key: "ban_jailbreak",
       label: "禁破甲",
       title: "站方明示红线：禁破甲/越狱（违规封号）",
       cls: amberCls,
-    };
+    }];
   }
   if (redlines.has("no_refund")) {
-    return {
+    return [{
+      key: "no_refund",
       label: "不退款",
       title: "站方明示红线：充值或封号不退款",
       cls: amberCls,
-    };
+    }];
   }
   if (redlines.has("long_context_surcharge")) {
-    return {
+    return [{
+      key: "long_context_surcharge",
       label: "长文加价",
       title: "站方明示红线：长上下文阶梯加价",
       cls: amberCls,
-    };
+    }];
   }
 
-  // 3. Evening peak drop (>= 12% lower than off-peak)
   const validPeakSamples = sig.peakSamples == null || sig.peakSamples >= 3;
   if (
     validPeakSamples &&
@@ -459,65 +565,25 @@ function resolveMarketIntelMicroBadge(
     Number.isFinite(sig.peakRate)
   ) {
     const roundedPeak = Math.round(sig.peakRate);
-    return {
+    return [{
+      key: "peak-drop",
       label: `晚高峰 ${roundedPeak}%`,
       title: `北京时间晚高峰（20–24点）成功率 ${roundedPeak}%，较凌晨下降 ${Math.round(sig.peakDropPct)}%`,
       cls: amberCls,
-    };
+    }];
   }
 
-  // 4. Verified high-value positive capabilities
-  if (cap?.billingConsistent === true && cap?.promptCacheHit === true) {
-    return {
-      label: "实扣+缓存✓",
-      title: "实扣对账一致且 Prompt 缓存已实测命中",
-      cls: emeraldCls,
-    };
-  }
-  if (cap?.promptCacheHit === true) {
-    return {
-      label: "缓存命中",
-      title: "Prompt 缓存已实测命中",
-      cls: emeraldCls,
-    };
-  }
-  if (cap?.concurrencyOk === true && cap?.toolCallOk === true) {
-    return {
-      label: "并发+工具✓",
-      title: "3 路并发与工具调用均已实测通过",
-      cls: emeraldCls,
-    };
-  }
-  if (cap?.toolCallOk === true) {
-    return {
-      label: "工具通",
-      title: "工具调用已实测通过",
-      cls: emeraldCls,
-    };
-  }
-  const imgPx = (cap?.imageActualPx || "").trim();
-  if (imgPx) {
-    const imgModel = (cap?.imageModel || "").trim();
-    return {
-      label: `生图${imgPx}`,
-      title: imgModel
-        ? `实测生图模型 ${imgModel}，真实输出像素 ${imgPx}`
-        : `生图实测真实输出像素 ${imgPx}`,
-      cls: blueCls,
-    };
-  }
-
-  // 5. Same-owner cluster (>= 2 domains)
   if (sig.clusterSize != null && Number.isFinite(sig.clusterSize) && sig.clusterSize >= 2) {
     const count = Math.round(sig.clusterSize);
-    return {
+    return [{
+      key: "cluster",
       label: `同主 ${count} 站`,
       title: `检测到同源关联共 ${count} 个域名，展开或进入档案查看同主图谱`,
       cls: "bg-slate-100 text-slate-600 ring-slate-200/85 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
-    };
+    }];
   }
 
-  return null;
+  return [];
 }
 
 /** Column 5 · 实力 · 验真: Station age/traffic/scale + 7-dim mini sparkbar + real verification proof (zero protocol jargon). */
@@ -548,9 +614,10 @@ function StationStrengthCell({
       ? `Top ${fmtTrafficRank(row.trafficRank).replace(/名$/, "")}`
       : null;
   const isHotTraffic = row.trafficRank != null && row.trafficRank > 0 && row.trafficRank <= 100_000;
-  const weekTokens = fmtTokenShort(row.publicTelemetry?.weekTokens);
+  const weekTokInfo = fmtSiteWeekTokens(row.publicTelemetry?.weekTokens);
+  const weekTokens = weekTokInfo && !weekTokInfo.outlier ? weekTokInfo.text : null;
   const reportCount = row.verifReports?.length ?? 0;
-  const intelBadge = resolveMarketIntelMicroBadge(row.intelSignals);
+  const intelBadges = resolveMarketIntelMicroBadges(row.intelSignals);
   const infra = row.dossier?.infra;
   const infraShort = (() => {
     if (!infra) return null;
@@ -567,14 +634,14 @@ function StationStrengthCell({
   const mainTip = [
     hasAge ? `域名资历：${fmtAgeShort(days)}` : "",
     trafficTxt ? `全球访问热度 ${fmtRank(row.trafficRank!)}` : "",
-    weekTokens ? `站内公开周耗 ${weekTokens} Token` : "",
+    weekTokens ? `站方自报近7天 ${weekTokens} Token（未审计）` : "",
     trafficTxt || weekTokens ? "访问热度 ≠ 站内调用量" : "",
     row.modelCount > 0 ? `全站收录 ${row.modelCount} 款模型 · ${row.groupCount} 个分组` : "",
     infra
       ? `基础设施：${[infra.country, infra.cdn, infra.tlsValid === true ? "TLS有效" : infra.tlsValid === false ? "TLS异常" : null].filter(Boolean).join(" / ")}`
       : "",
     reportCount > 0 ? `已收录 ${reportCount} 条外部/人工实测记录（点击查看）` : "",
-    intelBadge?.title || "",
+    ...intelBadges.map((b) => b.title),
     row.reviewCount > 0 && row.reviewAvg != null ? `社区口碑 ★${row.reviewAvg}（${row.reviewCount} 条评价）` : "",
   ]
     .filter(Boolean)
@@ -631,7 +698,12 @@ function StationStrengthCell({
         )}
 
         {weekTokens ? (
-          <span className="truncate text-[10.5px] font-medium text-slate-600 tnum dark:text-slate-300">周耗 {weekTokens}</span>
+          <span
+            className="truncate text-[10.5px] font-medium text-slate-600 tnum dark:text-slate-300"
+            title={`站方自报近7天 ${weekTokens} Token（未审计）`}
+          >
+            自报 {weekTokens}tok
+          </span>
         ) : trafficTxt ? (
           <span
             className={`truncate text-[10.5px] ${
@@ -649,16 +721,19 @@ function StationStrengthCell({
         ) : null}
       </div>
 
-      {/* Line 2: 7-Dim Visual Capability Sparkbars + High-Signal Intel Micro-Badge OR Clickable Evidence / Scale Chip */}
-      <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+      {/* Line 2: 7-Dim Visual Capability Sparkbars + Real Capability Proof Chips (up to 2) OR Clickable Evidence / Scale Chip */}
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
         {row.dims && row.dims.length > 0 && <SevenDimSparkBars dims={row.dims} compact />}
-        {intelBadge ? (
-          <span
-            className={`inline-flex max-w-[104px] shrink-0 items-center truncate rounded px-1.5 py-[0.5px] text-[10px] font-semibold leading-tight ring-1 tnum ${intelBadge.cls}`}
-            title={intelBadge.title}
-          >
-            {intelBadge.label}
-          </span>
+        {intelBadges.length > 0 ? (
+          intelBadges.map((badge) => (
+            <span
+              key={badge.key}
+              className={`inline-flex max-w-[116px] shrink-0 items-center truncate rounded px-1.5 py-[0.5px] text-[10px] font-semibold leading-tight ring-1 tnum ${badge.cls}`}
+              title={badge.title}
+            >
+              {badge.label}
+            </span>
+          ))
         ) : reportCount > 0 && !shield.isAlert && shield.tone !== "model_verified" ? (
           <button
             type="button"
@@ -1542,6 +1617,14 @@ export function MarketPage({
     () => parseTierParam(new URLSearchParams(searchStr || (typeof window !== "undefined" ? window.location.search : "")).get("tier")),
     [searchStr],
   );
+  const urlCapVerified = useMemo(() => {
+    const raw = (
+      new URLSearchParams(searchStr || (typeof window !== "undefined" ? window.location.search : "")).get("cap") || ""
+    )
+      .trim()
+      .toLowerCase();
+    return raw === "1" || raw === "true";
+  }, [searchStr]);
   const urlIncludeChannels = useMemo(
     () =>
       parseChannelTagCsv(
@@ -1591,6 +1674,7 @@ export function MarketPage({
   const [highlightZone, setHighlightZone] = useState<PriceZone | null>(restoredNav?.highlightZone ?? null);
   const lastUrlSceneRef = useRef<SceneId>(urlSceneId);
   const lastUrlTierRef = useRef<CurationTierFilter>(urlTier);
+  const lastUrlCapVerifiedRef = useRef<boolean>(urlCapVerified);
   const lastUrlModelRef = useRef<string | null>(effectiveUrlModel);
   const lastUrlIncludeChannelsRef = useRef<string>(urlIncludeChannelsKey);
   const lastUrlExcludeChannelsRef = useRef<string>(urlExcludeChannelsKey);
@@ -1618,6 +1702,15 @@ export function MarketPage({
       setExpandedRow(null);
     }
   }, [urlTier]);
+
+  useEffect(() => {
+    if (urlCapVerified !== lastUrlCapVerifiedRef.current) {
+      lastUrlCapVerifiedRef.current = urlCapVerified;
+      setOnlyCapVerified(urlCapVerified);
+      setPage(1);
+      setExpandedRow(null);
+    }
+  }, [urlCapVerified]);
 
   useEffect(() => {
     if (urlIncludeChannelsKey !== lastUrlIncludeChannelsRef.current) {
@@ -1682,6 +1775,9 @@ export function MarketPage({
   const [onlyHasSupport, setOnlyHasSupport] = useState(restoredNav?.flag("onlyHasSupport") ?? false);
   const [onlyLowTrial, setOnlyLowTrial] = useState(restoredNav?.flag("onlyLowTrial") ?? false);
   const [onlyModelVerified, setOnlyModelVerified] = useState(restoredNav?.flag("onlyModelVerified") ?? false);
+  const [onlyCapVerified, setOnlyCapVerified] = useState(
+    urlCapVerified || (restoredNav?.flag("onlyCapVerified") ?? false),
+  );
   const [includeChannels, setIncludeChannels] = useState<ChannelTagId[]>(restoredNav?.includeChannels ?? urlIncludeChannels);
   const [excludeChannels, setExcludeChannels] = useState<ChannelTagId[]>(restoredNav?.excludeChannels ?? urlExcludeChannels);
   const [onlyCheckin, setOnlyCheckin] = useState(restoredNav?.flag("onlyCheckin") ?? false);
@@ -1741,6 +1837,7 @@ export function MarketPage({
       onlyHasSupport,
       onlyLowTrial,
       onlyModelVerified,
+      onlyCapVerified,
       includeChannels,
       excludeChannels,
       onlyCheckin,
@@ -1779,6 +1876,7 @@ export function MarketPage({
         onlyHasSupport,
         onlyLowTrial,
         onlyModelVerified,
+        onlyCapVerified,
         channel: includeChannels.length > 0 ? includeChannels : undefined,
         excludeChannel: excludeChannels.length > 0 ? excludeChannels : undefined,
         onlyCheckin,
@@ -1802,7 +1900,7 @@ export function MarketPage({
     key: marketPath, model, tier, toolIntent, goalMode, quickTask, sort, dir, budget, lane, kind, page, q,
     minPrice, maxPrice, maxInput, maxOutput, maxCache, maxTopup,
     onlyVerified, onlyPartner, onlyFree, onlyBonus, onlyStable99, onlyClean, onlyCache, onlyClaudeCode, onlyVerifiedRate,
-    onlyHasSupport, onlyLowTrial, onlyModelVerified, onlyCheckin, onlyOauth, dedup,
+    onlyHasSupport, onlyLowTrial, onlyModelVerified, onlyCapVerified, onlyCheckin, onlyOauth, dedup,
     includeChannels: includeChannels.join(","), excludeChannels: excludeChannels.join(","),
     showHiddenCosts, highlightZone, showLegend, corpusOpen, usageOpen, showAdvanced, watchOpen,
     comfortable: density === "comfortable", cards: viewMode === "cards",
@@ -1898,6 +1996,28 @@ export function MarketPage({
   const resetPage = () => {
     setPage(1);
     setExpandedRow(null);
+  };
+
+  const updateCapVerified = (next: boolean) => {
+    lastUrlCapVerifiedRef.current = next;
+    setOnlyCapVerified(next);
+    resetPage();
+    const sp = new URLSearchParams(
+      typeof window !== "undefined" ? window.location.search : searchStr,
+    );
+    if (next) {
+      sp.set("cap", "1");
+    } else {
+      sp.delete("cap");
+    }
+    if (fromModelsCatalog) {
+      sp.delete("model");
+      const mqs = sp.toString();
+      setLocation(`/model/${encodeURIComponent(model)}${mqs ? `?${mqs}` : ""}`, { replace: true });
+    } else {
+      const qs = sp.toString();
+      setLocation(qs ? `/?${qs}` : "/", { replace: true });
+    }
   };
 
   const selectModelSlug = (nextSlug: string) => {
@@ -2049,6 +2169,24 @@ export function MarketPage({
     setOnlyHasSupport(false);
     setOnlyLowTrial(false);
     setOnlyModelVerified(false);
+    if (onlyCapVerified || urlCapVerified) {
+      lastUrlCapVerifiedRef.current = false;
+      setOnlyCapVerified(false);
+      const sp = new URLSearchParams(
+        searchStr || (typeof window !== "undefined" ? window.location.search : ""),
+      );
+      if (sp.has("cap")) {
+        sp.delete("cap");
+        if (fromModelsCatalog) {
+          sp.delete("model");
+          const mqs = sp.toString();
+          setLocation(`/model/${encodeURIComponent(model)}${mqs ? `?${mqs}` : ""}`, { replace: true });
+        } else {
+          const qs = sp.toString();
+          setLocation(qs ? `/?${qs}` : "/", { replace: true });
+        }
+      }
+    }
     setOnlyPartner(false);
     setIncludeChannels([]);
     setExcludeChannels([]);
@@ -2336,7 +2474,8 @@ export function MarketPage({
     (onlyVerifiedRate ? 1 : 0) +
     (onlyHasSupport ? 1 : 0) +
     (onlyLowTrial ? 1 : 0) +
-    (onlyModelVerified ? 1 : 0);
+    (onlyModelVerified ? 1 : 0) +
+    (onlyCapVerified ? 1 : 0);
   const activeChannelFilterCount =
     includeChannels.length + excludeChannels.length + (onlyCheckin ? 1 : 0) + (onlyOauth ? 1 : 0);
 
@@ -2428,6 +2567,15 @@ export function MarketPage({
         },
       });
     }
+    if (onlyCapVerified) {
+      chips.push({
+        key: "onlyCapVerified",
+        label: "实测真扣费",
+        clear: () => {
+          updateCapVerified(false);
+        },
+      });
+    }
     for (const id of includeChannels) {
       chips.push({
         key: `inc-${id}`,
@@ -2481,6 +2629,9 @@ export function MarketPage({
     onlyHasSupport,
     onlyLowTrial,
     onlyModelVerified,
+    onlyCapVerified,
+    fromModelsCatalog,
+    model,
     includeChannels,
     excludeChannels,
     onlyCheckin,
@@ -2762,6 +2913,44 @@ export function MarketPage({
               比较公开报价、历史稳定性与验证证据
               {data?.updatedAt ? ` · 报价快照入库 ${formatRelativeTime(data.updatedAt)}` : ""}
             </span>
+          )}
+
+          {data?.probeHighlights && data.probeHighlights.globalProbed > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if ((data.probeHighlights?.modelCapVerified ?? 0) > 0) {
+                  updateCapVerified(!onlyCapVerified);
+                } else {
+                  setLocation("/trust?tab=probe_pass");
+                }
+              }}
+              aria-pressed={(data.probeHighlights.modelCapVerified ?? 0) > 0 ? onlyCapVerified : undefined}
+              title={
+                (data.probeHighlights.modelCapVerified ?? 0) > 0
+                  ? `点击筛选当前模型已完成真扣费/并发实测的 ${data.probeHighlights.modelCapVerified} 家站点`
+                  : "查看全站已完成真扣费、缓存、长文与并发实测的站点"
+              }
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium leading-tight transition-colors tnum ${
+                onlyCapVerified && (data.probeHighlights.modelCapVerified ?? 0) > 0
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  : "border-emerald-200/85 bg-emerald-50/55 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-800/75 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70"
+              }`}
+            >
+              <CheckCircle2 className="h-3 w-3 shrink-0" />
+              <span>{data.probeHighlights.globalProbed} 家真扣费/并发实测</span>
+            </button>
+          )}
+
+          {data?.probeHighlights && data.probeHighlights.globalPitfalls > 0 && (
+            <Link
+              href="/trust?tab=probe_risk"
+              title="现场实测抓出虚标多扣、报错仍扣费、并发429、16K截断与吞工具站点"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-rose-200/85 bg-rose-50/70 px-2.5 py-0.5 text-[11.5px] font-medium leading-tight text-rose-700 transition-colors hover:border-rose-300 hover:bg-rose-100/80 tnum dark:border-rose-800/75 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-950/80"
+            >
+              <ShieldAlert className="h-3 w-3 shrink-0" />
+              <span>实测抓坑 {data.probeHighlights.globalPitfalls} 家 ↗</span>
+            </Link>
           )}
         </div>
 
@@ -3054,6 +3243,36 @@ export function MarketPage({
                 3窗试水
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => updateCapVerified(!onlyCapVerified)}
+              aria-pressed={onlyCapVerified}
+              title="仅看已完成真扣费对账、并发、长文或生图像素实测的站点"
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-colors tnum ${
+                onlyCapVerified
+                  ? "border-emerald-300 bg-emerald-50 font-semibold text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  : "border-slate-200/90 bg-white text-slate-600 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-emerald-700 dark:hover:text-emerald-300"
+              }`}
+            >
+              <CheckCircle2
+                className={`h-3 w-3 shrink-0 ${
+                  onlyCapVerified ? "text-emerald-600 dark:text-emerald-400" : "text-emerald-500"
+                }`}
+              />
+              <span>真扣费实测</span>
+              {(data?.probeHighlights?.modelCapVerified ?? 0) > 0 && (
+                <span
+                  className={`text-[10.5px] ${
+                    onlyCapVerified
+                      ? "text-emerald-600/85 dark:text-emerald-300/85"
+                      : "text-slate-400 dark:text-slate-500"
+                  }`}
+                >
+                  ({data!.probeHighlights!.modelCapVerified})
+                </span>
+              )}
+            </button>
 
             {tier !== "all" && (
               <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800">
@@ -3668,6 +3887,24 @@ export function MarketPage({
 
                 <button
                   type="button"
+                  aria-pressed={onlyCapVerified}
+                  onClick={() => updateCapVerified(!onlyCapVerified)}
+                  title="仅看已完成真扣费对账、并发、长文或生图像素实测的站点"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors tnum ${
+                    onlyCapVerified
+                      ? "border-emerald-500 bg-emerald-600 text-white shadow-2xs"
+                      : "border-slate-200/90 bg-white text-slate-600 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-300"
+                  }`}
+                >
+                  {onlyCapVerified ? <Check className="h-2.5 w-2.5 shrink-0" /> : <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/75" />}
+                  <span>实测真扣费</span>
+                  {(data?.probeHighlights?.modelCapVerified ?? 0) > 0 && (
+                    <span className="text-[10px] opacity-80">({data!.probeHighlights!.modelCapVerified})</span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
                   aria-pressed={onlyLowTrial}
                   onClick={() => {
                     setOnlyLowTrial((v) => !v);
@@ -3743,7 +3980,11 @@ export function MarketPage({
                       setOnlyHasSupport(false);
                       setOnlyLowTrial(false);
                       setOnlyModelVerified(false);
-                      resetPage();
+                      if (onlyCapVerified || urlCapVerified) {
+                        updateCapVerified(false);
+                      } else {
+                        resetPage();
+                      }
                     }}
                     className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-200/70 hover:text-rose-600 dark:text-slate-400"
                   >
@@ -4281,14 +4522,14 @@ export function MarketPage({
                     </th>
                     <th
                       aria-sort={["traffic", "models"].includes(sort) ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className="w-[168px] py-2.5 px-2.5"
+                      className="w-[184px] py-2.5 px-2.5"
                     >
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-0.5 mr-0.5">
                           实力 · 验真
                           <span
                             className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
-                            title="域名资历、站内周耗或全球访问热度、七维能力柱图及实测/预警记录"
+                            title="域名资历、站方自报周量或全球访问热度、七维能力柱图及实测/预警记录"
                           >
                             <HelpCircle className="h-3 w-3" />
                           </span>
@@ -4299,7 +4540,7 @@ export function MarketPage({
                           activeSort={sort}
                           activeDir={dir}
                           onSelect={handleSort}
-                          title="按全球访问热度名次排序，不按站内周耗排序"
+                          title="按全球访问热度名次排序，不按站方自报周量排序"
                         />
                       </div>
                     </th>
@@ -4642,7 +4883,7 @@ export function MarketPage({
                           <td className={`${cellPy} px-2.5 align-middle`}>{disclosure.stability}</td>
 
                           {/* Col 5: Station Strength + 7-Dim Sparkbar + Verification */}
-                          <td className={`${cellPy} max-w-[176px] px-2.5 align-middle overflow-hidden`}>{disclosure.evidence}</td>
+                          <td className={`${cellPy} max-w-[192px] px-2.5 align-middle overflow-hidden`}>{disclosure.evidence}</td>
 
                           {/* Col 6: Trial Barrier + FX Verification + Support & Pay */}
                           <td

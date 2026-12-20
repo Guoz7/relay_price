@@ -78,7 +78,14 @@ import { SiteShotArchiveCard } from "../components/SiteShotArchiveCard";
 import { SiteModelShowcaseGrid } from "../components/SiteModelShowcaseGrid";
 import { AuthenticityShieldPill, resolveAuthenticityShield } from "../components/StabilityMeter";
 import { getUnifiedRating } from "../components/StationIdentity";
-import { CHECKIN_TIP, fmtTokenShort, hasDailyCheckin, signupBonusFacts, StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
+import {
+  CHECKIN_TIP,
+  fmtSiteWeekTokens,
+  hasDailyCheckin,
+  signupBonusFacts,
+  SITE_WEEK_TOKENS_TIP,
+  StationZeroOpenDossier,
+} from "../components/StationZeroOpenDossier";
 import { V3PageHeader, V3KpiStrip, V3WorkspaceFrame, V3Toolbar, V3SectionHeader, V3SegmentedControl, V3EmptyState } from "../components/V3Primitives";
 import { ScoreRingGauge, SevenGateBar, SevenDimSparkBars, LatencyBadge, OfficialPriceScaleBar, HeartbeatBarChart } from "../components/MarketDataVisuals";
 import { isRateGuarded } from "../components/PriceDisplay";
@@ -1670,7 +1677,8 @@ export function SiteDetailPage() {
     | undefined;
   const verifList = (verifications || (latestVerification ? [latestVerification] : [])) as SiteVerifItem[];
   const observations = (detailQ.data as { observations?: Evidence } | undefined)?.observations ?? null;
-  const weekTokens = fmtTokenShort(observations?.publicTelemetry?.weekTokens);
+  const weekTokInfo = fmtSiteWeekTokens(observations?.publicTelemetry?.weekTokens);
+  const weekTokens = weekTokInfo && !weekTokInfo.outlier ? weekTokInfo.text : null;
   const unifiedRating = getUnifiedRating(station.score, station.verifLevel, station.grade);
   const resolvedShield = resolveAuthenticityShield({
     verifLevel: station.verifLevel,
@@ -2033,7 +2041,7 @@ export function SiteDetailPage() {
             更新 {formatRelativeTime(station.fetchedAt)}
             {loginGroupsCount > 0 && ` · 登录可选 ${loginGroupsCount} 组`}
             {verifiedCount > 0 && ` · Key 实测可调 ${verifiedCount} 款`}
-            {weekTokens && <span className="whitespace-nowrap" title="该站公开的一周 Token 消耗量，非网站访问热度"> · 周耗 {weekTokens}</span>}
+            {weekTokens && <span className="whitespace-nowrap" title={SITE_WEEK_TOKENS_TIP}> · 自报周量 {weekTokens} Token</span>}
           </span>
         } meta={<>
             <PartnerTierBadge tier={stationPartnerTier} />

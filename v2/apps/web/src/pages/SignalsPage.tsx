@@ -12,7 +12,6 @@ import {
   Scale,
   Search,
   ShieldAlert,
-  ShieldCheck,
   Sparkles,
   TrendingDown,
   TrendingUp,
@@ -25,6 +24,7 @@ import {
   fetchTrust,
   type CommunityFeedEvent,
   type CommunityFeedType,
+  type TrustResponse,
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 import { SelectionSubNav } from "../components/SelectionSubNav";
@@ -100,6 +100,241 @@ function SignalsPaginationLimitCard({ onResetPage }: { onResetPage: () => void }
 }
 
 type SignalsMode = "feed" | "changes" | "trust";
+
+type TrustTab = "probe_risk" | "probe_pass" | "verified" | "flagged" | "free";
+type ProbeRiskKind = "all" | "overbill" | "errcharge" | "rate429" | "ctx16k" | "tool" | "mismatch";
+type ProbePassKind = "all" | "billing" | "cache" | "ctx16k" | "image";
+type TrustKind = ProbeRiskKind | ProbePassKind;
+
+interface TrustCapabilitySummary {
+  probedAt?: string | null;
+  model?: string | null;
+  modelMatch?: boolean | null;
+  toolCallOk?: boolean | null;
+  promptCacheHit?: boolean | null;
+  thinkingOk?: boolean | null;
+  billingConsistent?: boolean | null;
+  billingRatio?: number | null;
+  errorStillCharged?: boolean | null;
+  concurrencyOk?: boolean | null;
+  rateLimited429?: boolean | null;
+  context16kOk?: boolean | null;
+  imageModel?: string | null;
+  imageActualPx?: string | null;
+  imageLatencyMs?: number | null;
+  ttftMs?: number | null;
+  tps?: number | null;
+  source?: string | null;
+}
+
+type ProofPillTone = "rose" | "emerald" | "blue" | "amber";
+
+interface ProofPill {
+  key: string;
+  label: string;
+  tone: ProofPillTone;
+  title?: string;
+}
+
+const TRUST_TABS = new Set<string>(["probe_risk", "probe_pass", "verified", "flagged", "free"]);
+const PROBE_RISK_KINDS = new Set<string>(["all", "overbill", "errcharge", "rate429", "ctx16k", "tool", "mismatch"]);
+const PROBE_PASS_KINDS = new Set<string>(["all", "billing", "cache", "ctx16k", "image"]);
+
+function parseTrustTab(qs: string): TrustTab {
+  const raw = new URLSearchParams(qs).get("tab");
+  if (raw && TRUST_TABS.has(raw)) return raw as TrustTab;
+  return "probe_risk";
+}
+
+function parseTrustKind(qs: string, tab: TrustTab): TrustKind {
+  const raw = new URLSearchParams(qs).get("kind");
+  if (tab === "probe_risk") {
+    return raw && PROBE_RISK_KINDS.has(raw) ? (raw as ProbeRiskKind) : "all";
+  }
+  if (tab === "probe_pass") {
+    return raw && PROBE_PASS_KINDS.has(raw) ? (raw as ProbePassKind) : "all";
+  }
+  return "all";
+}
+
+function formatProbeMonthDay(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    if (/[T ]\d{2}:\d{2}/.test(trimmed)) {
+      const parsed = new Date(trimmed);
+      if (!Number.isNaN(parsed.getTime())) {
+        return `${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(parsed.getDate()).padStart(2, "0")}`;
+      }
+    }
+    return `${isoMatch[2]}-${isoMatch[3]}`;
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return `${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(parsed.getDate()).padStart(2, "0")}`;
+}
+
+const PROOF_PILL_STYLE: Record<ProofPillTone, string> = {
+  rose: "bg-rose-50 text-rose-700 font-semibold ring-1 ring-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/70",
+  emerald:
+    "bg-emerald-50 text-emerald-700 font-semibold ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/70",
+  blue: "bg-blue-50 text-blue-700 font-semibold ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/70",
+  amber:
+    "bg-amber-50/75 text-amber-700/90 font-medium ring-1 ring-amber-200/70 dark:bg-amber-950/40 dark:text-amber-300/90 dark:ring-amber-800/60",
+};
+
+function buildCapabilityProofPills(
+  cap: TrustCapabilitySummary | null | undefined,
+  tab: "probe_risk" | "probe_pass",
+  fallbackFlagReason?: string | null,
+  fallbackStatus?: string,
+): ProofPill[] {
+  const pills: ProofPill[] = [];
+
+  if (cap) {
+    const validRatio =
+      typeof cap.billingRatio === "number" && Number.isFinite(cap.billingRatio) && cap.billingRatio > 0
+        ? cap.billingRatio
+        : null;
+
+    // Rose (fail) pills ALWAYS first
+    if (cap.errorStillCharged === true) {
+      pills.push({
+        key: "err-charge",
+        label: "⚠ 报错仍扣费",
+        tone: "rose",
+        title: "实测上游报错时账户余额仍被扣减",
+      });
+    }
+    if (cap.billingConsistent === false) {
+      pills.push({
+        key: "overbill",
+        label: `⚠ 实扣偏高${validRatio ? ` ${Number(validRatio.toFixed(1))}×` : ""}`,
+        tone: "rose",
+        title: validRatio ? `实扣/标价 ≈ ${validRatio.toFixed(1)}×` : "实测真实扣费高于公开标价",
+      });
+    }
+    if (cap.modelMatch === false) {
+      pills.push({
+        key: "mismatch",
+        label: "⚠ 模型名不一致",
+        tone: "rose",
+        title: "实测返回模型名称与请求模型不一致",
+      });
+    }
+    if (cap.toolCallOk === false) {
+      pills.push({
+        key: "tool-fail",
+        label: "⚠ 吞工具调用",
+        tone: "rose",
+        title: "实测工具调用未正常返回",
+      });
+    }
+    if (cap.rateLimited429 === true) {
+      pills.push({
+        key: "rate-429",
+        label: "⚠ 3路并发429",
+        tone: "rose",
+        title: "实测 3 路并发触发限流报错",
+      });
+    }
+    if (cap.context16kOk === false) {
+      pills.push({
+        key: "ctx16k-fail",
+        label: "⚠ 16K长文截断",
+        tone: "rose",
+        title: "实测 16K 长上下文发生截断或异常",
+      });
+    }
+
+    // Emerald (pass) pills
+    if (cap.billingConsistent === true) {
+      pills.push({
+        key: "billing-ok",
+        label: "实扣一致 ✓",
+        tone: "emerald",
+        title: validRatio ? `实扣/标价 ≈ ${validRatio.toFixed(1)}×` : "实测真实扣费与公开标价一致",
+      });
+    }
+    if (cap.toolCallOk === true) {
+      pills.push({
+        key: "tool-ok",
+        label: "工具调用 ✓",
+        tone: "emerald",
+        title: "实测工具调用返回正常",
+      });
+    }
+    if (cap.promptCacheHit === true) {
+      pills.push({
+        key: "cache-hit",
+        label: "缓存命中 ✓",
+        tone: "emerald",
+        title: "实测多轮重复前缀命中缓存",
+      });
+    }
+    if (cap.concurrencyOk === true) {
+      pills.push({
+        key: "conc-ok",
+        label: "3路并发 ✓",
+        tone: "emerald",
+        title: "实测 3 路并发稳定通过",
+      });
+    }
+    if (cap.context16kOk === true) {
+      pills.push({
+        key: "ctx16k-ok",
+        label: "16K长文 ✓",
+        tone: "emerald",
+        title: "实测 16K 长上下文完整通过",
+      });
+    }
+    if (cap.thinkingOk === true) {
+      pills.push({
+        key: "thinking-ok",
+        label: "思考链 ✓",
+        tone: "emerald",
+        title: "实测思考链正常返回",
+      });
+    }
+
+    // Blue (real image pixel proof) pill
+    const cleanPx = cap.imageActualPx?.trim();
+    if (cleanPx) {
+      const validImgLatency =
+        typeof cap.imageLatencyMs === "number" && Number.isFinite(cap.imageLatencyMs) && cap.imageLatencyMs > 0
+          ? cap.imageLatencyMs
+          : null;
+      pills.push({
+        key: "image-px",
+        label: `生图 ${cleanPx.replace(/\s*x\s*/i, "×")}${validImgLatency ? ` · ${(validImgLatency / 1000).toFixed(1)}s` : ""}`,
+        tone: "blue",
+        title: cap.imageModel ? `实测生图模型：${cap.imageModel}` : "实测生图实际输出像素",
+      });
+    }
+
+    // Muted amber pill (only on probe_pass when cache missed)
+    if (tab === "probe_pass" && cap.promptCacheHit === false) {
+      pills.push({
+        key: "cache-miss",
+        label: "缓存未命中",
+        tone: "amber",
+        title: "实测重复前缀未触发缓存命中",
+      });
+    }
+  }
+
+  if (pills.length === 0 && tab === "probe_risk" && fallbackFlagReason) {
+    pills.push({
+      key: "flag-fallback",
+      label: `⚠ ${formatFlagReasonZh(fallbackFlagReason, fallbackStatus)}`,
+      tone: "rose",
+    });
+  }
+
+  return pills;
+}
 
 
 type FeedFilter = "all" | CommunityFeedType;
@@ -283,22 +518,37 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
   const [chgQ, setChgQ] = useState("");
   const [chgPage, setChgPage] = useState(1);
 
-  // Trust state (URL-driven so reload preserves the active tab)
-  const parseTrustTab = (qs: string): "verified" | "flagged" | "free" => {
-    const raw = new URLSearchParams(qs).get("tab");
-    return raw === "flagged" || raw === "free" ? raw : "verified";
-  };
-  const [trustTab, setTrustTab] = useState<string>(() =>
+  // Trust state (URL-driven so reload preserves the active tab and sub-filter kind)
+  const [trustTab, setTrustTab] = useState<TrustTab>(() =>
     parseTrustTab(searchStr || (typeof window !== "undefined" ? window.location.search : "")),
   );
+  const [trustKind, setTrustKind] = useState<TrustKind>(() => {
+    const qs = searchStr || (typeof window !== "undefined" ? window.location.search : "");
+    return parseTrustKind(qs, parseTrustTab(qs));
+  });
   const [trustPage, setTrustPage] = useState(1);
 
   useEffect(() => {
     if (mode !== "trust") return;
     const nextTab = parseTrustTab(searchStr);
+    const nextKind = parseTrustKind(searchStr, nextTab);
     setTrustTab((prev) => (prev === nextTab ? prev : nextTab));
+    setTrustKind((prev) => (prev === nextKind ? prev : nextKind));
     setTrustPage(1);
   }, [mode, searchStr]);
+
+  const handleTrustTabChange = (nextTab: TrustTab) => {
+    setTrustTab(nextTab);
+    setTrustKind("all");
+    setTrustPage(1);
+    setLocation(`/trust?tab=${nextTab}`);
+  };
+
+  const handleTrustKindChange = (nextKind: TrustKind) => {
+    setTrustKind(nextKind);
+    setTrustPage(1);
+    setLocation(nextKind === "all" ? `/trust?tab=${trustTab}` : `/trust?tab=${trustTab}&kind=${nextKind}`);
+  };
 
   const changesQ = useQuery({
     queryKey: ["changes", chgType, chgQ.trim(), chgPage, Boolean(authToken)],
@@ -309,8 +559,9 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
 
   // P0 fix: NEVER use keepPreviousData on trustQ so whitelist stations never flash red when switching tabs
   const trustQ = useQuery({
-    queryKey: ["trust", trustTab, trustPage, Boolean(authToken)],
-    queryFn: () => fetchTrust(trustTab, trustPage),
+    queryKey: ["trust", trustTab, trustKind, trustPage, Boolean(authToken)],
+    queryFn: () =>
+      fetchTrust(trustTab, trustPage, trustTab === "probe_risk" || trustTab === "probe_pass" ? trustKind : undefined),
     enabled: mode === "trust",
     retry: retrySignalsPage,
   });
@@ -318,7 +569,7 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
   const isChangesPaginationLimit = changesQ.isError && isPageRestricted(changesQ.error);
   const isTrustPaginationLimit = trustQ.isError && isPageRestricted(trustQ.error);
 
-  const lastTrustCountsRef = useRef<{ verified: number; flagged: number; free: number } | null>(null);
+  const lastTrustCountsRef = useRef<TrustResponse["counts"] | null>(null);
   if (trustQ.data?.counts) {
     lastTrustCountsRef.current = trustQ.data.counts;
   }
@@ -337,9 +588,30 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
     return hasOld || hasNew;
   });
 
+  const activeProbeTab: "probe_risk" | "probe_pass" | null =
+    trustTab === "probe_risk" || trustTab === "probe_pass" ? trustTab : null;
   const isTrustBusy =
     trustQ.isLoading || trustQ.isFetching || (trustQ.data != null && trustQ.data.tab !== trustTab);
   const isFlaggedTabReady = !isTrustBusy && trustTab === "flagged" && trustQ.data?.tab === "flagged";
+
+  const probeSubFilterChips: Array<{ value: TrustKind; label: string; count: number }> =
+    trustTab === "probe_risk"
+      ? [
+          { value: "overbill" as const, label: "虚标多扣", count: trustCounts?.probeRiskBreakdown?.overbill ?? 0 },
+          { value: "errcharge" as const, label: "报错仍扣费", count: trustCounts?.probeRiskBreakdown?.errcharge ?? 0 },
+          { value: "rate429" as const, label: "3路并发429", count: trustCounts?.probeRiskBreakdown?.rate429 ?? 0 },
+          { value: "ctx16k" as const, label: "16K长文截断", count: trustCounts?.probeRiskBreakdown?.ctx16k ?? 0 },
+          { value: "tool" as const, label: "吞工具调用", count: trustCounts?.probeRiskBreakdown?.tool ?? 0 },
+          { value: "mismatch" as const, label: "模型名不一致", count: trustCounts?.probeRiskBreakdown?.mismatch ?? 0 },
+        ].filter((c) => c.count > 0)
+      : trustTab === "probe_pass"
+        ? [
+            { value: "billing" as const, label: "真扣费一致", count: trustCounts?.probePassBreakdown?.billing ?? 0 },
+            { value: "cache" as const, label: "缓存实测命中", count: trustCounts?.probePassBreakdown?.cache ?? 0 },
+            { value: "ctx16k" as const, label: "16K长文通过", count: trustCounts?.probePassBreakdown?.ctx16k ?? 0 },
+            { value: "image" as const, label: "生图真像素", count: trustCounts?.probePassBreakdown?.image ?? 0 },
+          ].filter((c) => c.count > 0)
+        : [];
 
   return (
     <V3WorkspaceFrame className="min-w-0 tnum">
@@ -597,9 +869,287 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
       )}
 
       {mode === "trust" && (
-        <div><V3KpiStrip items={[{label:"实测通过",value:trustCounts?.verified,hidden:!trustCounts?.verified},{label:"风险隔离",value:trustCounts?.flagged,hidden:!trustCounts?.flagged},{label:"免费试水",value:trustCounts?.free,hidden:!trustCounts?.free}]} />
-        <V3Toolbar><V3SegmentedControl ariaLabel="站点分类" options={[{value:"verified",label:"实测通过"},{value:"flagged",label:"风险隔离"},{value:"free",label:"免费试水"}]} value={trustTab} onChange={nextTab=>{setTrustTab(nextTab);setTrustPage(1);setLocation(nextTab==="verified"?"/trust":`/trust?tab=${nextTab}`)}} /></V3Toolbar>
+        <div>
+          <V3KpiStrip
+            items={[
+              {
+                label: "实测抓坑",
+                value: trustCounts?.probeRisk?.toLocaleString(),
+                tone: "rose",
+                hidden: !trustCounts?.probeRisk,
+              },
+              {
+                label: "全维实测通过",
+                value: trustCounts?.probePass?.toLocaleString(),
+                tone: "emerald",
+                hidden: !trustCounts?.probePass,
+              },
+              {
+                label: "全库验真",
+                value: trustCounts?.verified?.toLocaleString(),
+                tone: "neutral",
+                hidden: !trustCounts?.verified,
+              },
+              {
+                label: "风险预警",
+                value: trustCounts?.flagged?.toLocaleString(),
+                tone: "rose",
+                hidden: !trustCounts?.flagged,
+              },
+            ]}
+          />
+          <V3Toolbar>
+            <V3SegmentedControl<TrustTab>
+              ariaLabel="站点分类"
+              options={[
+                { value: "probe_risk", label: "实测抓坑", count: trustCounts?.probeRisk },
+                { value: "probe_pass", label: "全维实测通过", count: trustCounts?.probePass },
+                { value: "verified", label: "全库验真" },
+                { value: "flagged", label: "风险预警" },
+                { value: "free", label: "免费体验" },
+              ]}
+              value={trustTab}
+              onChange={handleTrustTabChange}
+            />
+          </V3Toolbar>
 
+          {activeProbeTab && (probeSubFilterChips.length > 0 || trustKind !== "all") && (
+            <div className="border-b border-slate-100 bg-white px-3 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-900">
+              <div
+                role="group"
+                aria-label={activeProbeTab === "probe_risk" ? "实测抓坑细分筛选" : "全维实测细分筛选"}
+                className="rp-no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap"
+              >
+                <button
+                  type="button"
+                  aria-pressed={trustKind === "all"}
+                  onClick={() => handleTrustKindChange("all")}
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] transition-colors tnum ${
+                    trustKind === "all"
+                      ? activeProbeTab === "probe_risk"
+                        ? "bg-rose-50 font-semibold text-rose-700 ring-1 ring-rose-200/90 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/80"
+                        : "bg-emerald-50 font-semibold text-emerald-700 ring-1 ring-emerald-200/90 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/80"
+                      : "bg-slate-50/80 font-medium text-slate-600 ring-1 ring-slate-200/70 hover:bg-slate-100 hover:text-slate-900 dark:bg-slate-800/60 dark:text-slate-300 dark:ring-slate-700/80 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  全部
+                </button>
+                {probeSubFilterChips.map((chip) => {
+                  const active = trustKind === chip.value;
+                  const activeCls =
+                    activeProbeTab === "probe_risk"
+                      ? "bg-rose-50 font-semibold text-rose-700 ring-1 ring-rose-200/90 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/80"
+                      : chip.value === "image"
+                        ? "bg-blue-50 font-semibold text-blue-700 ring-1 ring-blue-200/90 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/80"
+                        : "bg-emerald-50 font-semibold text-emerald-700 ring-1 ring-emerald-200/90 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/80";
+                  return (
+                    <button
+                      key={chip.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleTrustKindChange(chip.value)}
+                      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] transition-colors tnum ${
+                        active
+                          ? activeCls
+                          : "bg-slate-50/80 font-medium text-slate-600 ring-1 ring-slate-200/70 hover:bg-slate-100 hover:text-slate-900 dark:bg-slate-800/60 dark:text-slate-300 dark:ring-slate-700/80 dark:hover:bg-slate-800"
+                      }`}
+                    >
+                      <span>{chip.label}</span>
+                      <span className="font-mono text-[10.5px] opacity-75">{chip.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {activeProbeTab ? (
+            <div>
+              <div className="hidden border-b border-slate-200 bg-slate-50/50 px-4 py-2.5 text-[11.5px] font-bold text-slate-500 md:grid md:grid-cols-[minmax(220px,260px)_minmax(0,1fr)_auto] md:items-center md:gap-4 dark:border-slate-800 dark:bg-slate-950/30">
+                <span>站点</span>
+                <span>{activeProbeTab === "probe_risk" ? "实测抓坑证据" : "全维实测凭证"}</span>
+                <span className="text-right">实测档案</span>
+              </div>
+
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {isTrustBusy &&
+                  Array.from({ length: 5 }).map((_, idx) => (
+                    <div
+                      key={`probe-skel-${idx}`}
+                      className="flex animate-pulse flex-col gap-2.5 px-3.5 py-3.5 motion-reduce:animate-none md:grid md:grid-cols-[minmax(220px,260px)_minmax(0,1fr)_auto] md:items-center md:gap-4 md:px-4"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div className="h-8 w-8 shrink-0 rounded-full bg-slate-200 dark:bg-slate-800" />
+                        <div className="flex-1 space-y-1.5">
+                          <div className="h-4 w-32 rounded bg-slate-200 dark:bg-slate-800" />
+                          <div className="h-3 w-24 rounded bg-slate-100 dark:bg-slate-800/70" />
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <div className="h-3.5 w-44 rounded bg-slate-100 dark:bg-slate-800/70" />
+                        <div className="flex flex-wrap gap-1.5">
+                          <div className="h-5 w-24 rounded-md bg-slate-200 dark:bg-slate-800" />
+                          <div className="h-5 w-20 rounded-md bg-slate-100 dark:bg-slate-800/70" />
+                          <div className="h-5 w-20 rounded-md bg-slate-100 dark:bg-slate-800/70" />
+                        </div>
+                      </div>
+                      <div className="ml-auto h-4 w-24 rounded bg-slate-100 dark:bg-slate-800/70" />
+                    </div>
+                  ))}
+
+                {!isTrustBusy && trustQ.isError && (
+                  <div className={isTrustPaginationLimit ? "p-4 md:p-6" : "px-4 py-10 text-center text-xs text-rose-600"}>
+                    {isTrustPaginationLimit ? (
+                      <SignalsPaginationLimitCard onResetPage={() => setTrustPage(1)} />
+                    ) : (
+                      <>加载失败：{trustQ.error instanceof Error ? trustQ.error.message : "请稍后重试"}</>
+                    )}
+                  </div>
+                )}
+
+                {!isTrustBusy &&
+                  !trustQ.isError &&
+                  trustQ.data?.tab === activeProbeTab &&
+                  trustQ.data.rows.map((r) => {
+                    const siteId = r.siteToken || r.domain;
+                    const displayDomain =
+                      "domainMasked" in r && typeof r.domainMasked === "string" && r.domainMasked
+                        ? r.domainMasked
+                        : r.domain;
+                    const detailHref = `/s/${encodeURIComponent(r.siteToken || r.domain)}`;
+                    const gradeLabel =
+                      r.grade && /^[A-Za-z][+-]?$/.test(r.grade.trim()) ? `${r.grade.trim().toUpperCase()}级` : null;
+                    const cap = r.capability ?? null;
+                    const probedModel = cap?.model?.trim() || cap?.imageModel?.trim() || null;
+                    const probedDate = formatProbeMonthDay(cap?.probedAt);
+                    const ttftLabel =
+                      typeof cap?.ttftMs === "number" && Number.isFinite(cap.ttftMs) && cap.ttftMs > 0
+                        ? `首字 ${(cap.ttftMs / 1000).toFixed(1)}s`
+                        : null;
+                    const tpsLabel =
+                      typeof cap?.tps === "number" && Number.isFinite(cap.tps) && cap.tps > 0
+                        ? `${Math.round(cap.tps)} tok/s`
+                        : null;
+                    const pills = buildCapabilityProofPills(cap, activeProbeTab, r.flag_reason, r.status);
+
+                    return (
+                      <article
+                        key={`probe-${activeProbeTab}-${siteId}`}
+                        className="flex min-w-0 flex-col gap-2 px-3.5 py-3 transition-colors hover:bg-slate-50/70 md:grid md:grid-cols-[minmax(220px,260px)_minmax(0,1fr)_auto] md:items-center md:gap-4 md:px-4 md:py-3.5 dark:hover:bg-slate-800/35"
+                      >
+                        <div className="min-w-0">
+                          <StationIdentity
+                            compact
+                            domain={displayDomain}
+                            siteToken={r.siteToken}
+                            name={r.name}
+                            grade={r.grade}
+                            score={r.score}
+                            verifLevel={r.verif_level}
+                            groupCount={r.group_count}
+                            domainSuffix={
+                              gradeLabel ? (
+                                <span className="shrink-0 font-medium text-slate-500 dark:text-slate-400">
+                                  · {gradeLabel}
+                                </span>
+                              ) : undefined
+                            }
+                          />
+                        </div>
+
+                        <div className="min-w-0 space-y-1.5">
+                          {(probedModel || probedDate || ttftLabel || tpsLabel) && (
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-slate-500 tnum dark:text-slate-400">
+                              {probedModel && (
+                                <span
+                                  className="max-w-full truncate font-mono font-medium text-slate-700 dark:text-slate-200"
+                                  title={probedModel}
+                                >
+                                  {probedModel}
+                                </span>
+                              )}
+                              {probedModel && probedDate && (
+                                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                                  ·
+                                </span>
+                              )}
+                              {probedDate && <span className="shrink-0 font-mono">{probedDate}</span>}
+                              {ttftLabel && (
+                                <>
+                                  {(probedModel || probedDate) && (
+                                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                                      ·
+                                    </span>
+                                  )}
+                                  <span className="shrink-0">{ttftLabel}</span>
+                                </>
+                              )}
+                              {tpsLabel && (
+                                <>
+                                  {(probedModel || probedDate || ttftLabel) && (
+                                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                                      ·
+                                    </span>
+                                  )}
+                                  <span className="shrink-0">{tpsLabel}</span>
+                                </>
+                              )}
+                            </div>
+                          )}
+
+                          {pills.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {pills.map((pill) => (
+                                <span
+                                  key={pill.key}
+                                  title={pill.title}
+                                  className={`inline-flex max-w-full items-center whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] leading-tight tnum ${PROOF_PILL_STYLE[pill.tone]}`}
+                                >
+                                  {pill.label}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex shrink-0 items-center justify-end pt-0.5 md:pt-0">
+                          <Link
+                            href={detailHref}
+                            className="inline-flex min-h-[32px] items-center whitespace-nowrap text-xs font-semibold text-blue-600 transition-colors hover:text-blue-700 md:min-h-0 dark:text-blue-400 dark:hover:text-blue-300"
+                          >
+                            查看实测档案 →
+                          </Link>
+                        </div>
+                      </article>
+                    );
+                  })}
+
+                {!isTrustBusy && !trustQ.isError && trustQ.data && trustQ.data.rows.length === 0 && (
+                  <div className="px-4 py-10 text-center text-xs text-slate-400">
+                    <V3EmptyState
+                      title={
+                        activeProbeTab === "probe_risk"
+                          ? "该筛选下暂无实测抓坑记录"
+                          : "该筛选下暂无全维实测通过站点"
+                      }
+                      action={
+                        trustKind !== "all" ? (
+                          <button
+                            type="button"
+                            onClick={() => handleTrustKindChange("all")}
+                            className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                          >
+                            查看全部
+                          </button>
+                        ) : undefined
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
           {/* Mobile Trust Station Cards (< md) */}
           <div className="divide-y divide-slate-100 md:hidden dark:divide-slate-800">
             {isTrustBusy &&
@@ -819,6 +1369,8 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
               </tbody>
             </table>
           </div>
+            </>
+          )}
 
           {trustQ.isError && !isTrustPaginationLimit && trustPage > 1 && (
             <button type="button" className="mx-auto mb-4 block text-sm font-semibold text-blue-600" onClick={() => setTrustPage(1)}>

@@ -59,7 +59,7 @@ import { ReviewDrawer } from "../components/ReviewDrawer";
 import { SelectionSubNav } from "../components/SelectionSubNav";
 import { usePageSeo } from "../lib/usePageSeo";
 import { getUnifiedRating } from "../components/StationIdentity";
-import { fmtTokenShort, StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
+import { fmtSiteWeekTokens, SITE_WEEK_TOKENS_TIP, StationZeroOpenDossier } from "../components/StationZeroOpenDossier";
 
 const DIM_LABELS = ["接口稳定", "开站资历", "价格透明", "社区口碑", "响应速度", "防暗涨", "分组干净"];
 
@@ -439,10 +439,11 @@ function CacheRateCell({
 
 function ScaleRankCell({ row, compact = true }: { row: LeaderboardRow; compact?: boolean }) {
   const rank = row.trafficRank;
-  const weekly = fmtTokenShort(row.weekTokens);
+  const weekTokInfo = fmtSiteWeekTokens(row.weekTokens);
+  const weekly = weekTokInfo && !weekTokInfo.outlier ? weekTokInfo.text : null;
   const usage = weekly && (
-    <span className="whitespace-nowrap text-[11px] text-slate-500 tnum dark:text-slate-400" title="站内公开的一周 Token 用量，不参与人气排序">
-      周耗 {weekly}
+    <span className="whitespace-nowrap text-[11px] text-slate-500 tnum dark:text-slate-400" title={`${SITE_WEEK_TOKENS_TIP}，不参与人气排序`}>
+      自报 {weekly}tok
     </span>
   );
   if (rank != null && rank > 0) {
@@ -1150,7 +1151,8 @@ export function LeaderboardPage() {
                     (row.modelGroups && row.modelGroups.length > 0),
                 );
                 const tp = row.topupPrice;
-                const weekly = fmtTokenShort(row.weekTokens);
+                const weekTokInfo = fmtSiteWeekTokens(row.weekTokens);
+                const weekly = weekTokInfo && !weekTokInfo.outlier ? weekTokInfo.text : null;
 
                 const isUltraLow =
                   (row.claude != null && row.claude.mon < 8) || (row.gpt != null && row.gpt.mon < 5);
@@ -1215,7 +1217,12 @@ export function LeaderboardPage() {
                             )}
                             <span className="text-slate-300">·</span>
                             {weekly && (
-                              <span className="whitespace-nowrap tnum text-slate-500 dark:text-slate-400">周耗 {weekly} ·</span>
+                              <span
+                                className="whitespace-nowrap tnum text-slate-500 dark:text-slate-400"
+                                title={SITE_WEEK_TOKENS_TIP}
+                              >
+                                自报 {weekly}tok ·
+                              </span>
                             )}
                             <button
                               type="button"

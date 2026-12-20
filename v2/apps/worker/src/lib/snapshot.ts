@@ -557,6 +557,214 @@ function hasAnyCapabilityMetric(cap: StationCapabilityFingerprint): boolean {
   );
 }
 
+export type StationCapabilityIntel = StationCapabilityFingerprint;
+
+export interface PublicCapabilityIntel {
+  probedAt?: string;
+  model?: string;
+  modelMatch?: boolean;
+  toolCallOk?: boolean;
+  promptCacheHit?: boolean;
+  thinkingOk?: boolean;
+  billingConsistent?: boolean;
+  billingRatio?: number;
+  errorStillCharged?: boolean;
+  concurrencyOk?: boolean;
+  rateLimited429?: boolean;
+  context16kOk?: boolean;
+  imageModel?: string;
+  imageActualPx?: string;
+  imageLatencyMs?: number;
+  ttftMs?: number;
+  tps?: number;
+  source?: string;
+}
+
+export interface GlobalProbeHighlights {
+  globalProbed: number;
+  globalBillingPass: number;
+  globalImagePx: number;
+  globalPitfalls: number;
+}
+
+function lookupDossierExtra(
+  dossierExtraMap: Record<string, RawStationDossierExtra>,
+  domainLower: string,
+  domain?: string,
+): RawStationDossierExtra | undefined {
+  if (Object.prototype.hasOwnProperty.call(dossierExtraMap, domainLower)) {
+    return dossierExtraMap[domainLower];
+  }
+  if (domain && Object.prototype.hasOwnProperty.call(dossierExtraMap, domain)) {
+    return dossierExtraMap[domain];
+  }
+  return undefined;
+}
+
+function hasImageActualPx(cap: StationCapabilityIntel | null | undefined): boolean {
+  return Boolean(cap && typeof cap.imageActualPx === "string" && cap.imageActualPx.trim().length > 0);
+}
+
+function isCapProbed(cap: StationCapabilityIntel | null | undefined): boolean {
+  if (!cap) return false;
+  return (
+    (typeof cap.source === "string" && cap.source.trim() === "radar_cap_probe") ||
+    typeof cap.billingConsistent === "boolean" ||
+    typeof cap.errorStillCharged === "boolean" ||
+    typeof cap.concurrencyOk === "boolean" ||
+    typeof cap.context16kOk === "boolean" ||
+    hasImageActualPx(cap)
+  );
+}
+
+export function isCapSevereFail(cap: StationCapabilityIntel | null | undefined): boolean {
+  if (!cap) return false;
+  return cap.errorStillCharged === true || cap.billingConsistent === false || cap.modelMatch === false;
+}
+
+export function isCapAnyRisk(cap: StationCapabilityIntel | null | undefined): boolean {
+  if (!cap) return false;
+  return (
+    isCapSevereFail(cap) ||
+    cap.toolCallOk === false ||
+    cap.rateLimited429 === true ||
+    cap.context16kOk === false
+  );
+}
+
+export function isCapVerifiedPass(cap: StationCapabilityIntel | null | undefined): boolean {
+  if (!cap) return false;
+  return (
+    !isCapSevereFail(cap) &&
+    (cap.billingConsistent === true ||
+      cap.toolCallOk === true ||
+      cap.concurrencyOk === true ||
+      cap.context16kOk === true ||
+      hasImageActualPx(cap))
+  );
+}
+
+function sanitizeSafeCapStr(v: unknown, maxLen: number): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const trimmed = v.trim();
+  if (!trimmed || /https?:\/\//i.test(trimmed)) return undefined;
+  return trimmed.slice(0, maxLen);
+}
+
+export function sanitizePublicCapability(
+  raw: StationCapabilityIntel | Record<string, unknown> | null | undefined,
+): PublicCapabilityIntel | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const cap = raw as Record<string, unknown>;
+  const out: PublicCapabilityIntel = {};
+
+  const probedAt = sanitizeSafeCapStr(cap.probedAt, 64);
+  if (probedAt !== undefined) out.probedAt = probedAt;
+  const model = sanitizeSafeCapStr(cap.model, 120);
+  if (model !== undefined) out.model = model;
+  if (typeof cap.modelMatch === "boolean") out.modelMatch = cap.modelMatch;
+  if (typeof cap.toolCallOk === "boolean") out.toolCallOk = cap.toolCallOk;
+  if (typeof cap.promptCacheHit === "boolean") out.promptCacheHit = cap.promptCacheHit;
+  if (typeof cap.thinkingOk === "boolean") out.thinkingOk = cap.thinkingOk;
+  if (typeof cap.billingConsistent === "boolean") out.billingConsistent = cap.billingConsistent;
+  if (typeof cap.billingRatio === "number" && Number.isFinite(cap.billingRatio) && cap.billingRatio >= 0) {
+    out.billingRatio = cap.billingRatio;
+  }
+  if (typeof cap.errorStillCharged === "boolean") out.errorStillCharged = cap.errorStillCharged;
+  if (typeof cap.concurrencyOk === "boolean") out.concurrencyOk = cap.concurrencyOk;
+  if (typeof cap.rateLimited429 === "boolean") out.rateLimited429 = cap.rateLimited429;
+  if (typeof cap.context16kOk === "boolean") out.context16kOk = cap.context16kOk;
+  const imageModel = sanitizeSafeCapStr(cap.imageModel, 120);
+  if (imageModel !== undefined) out.imageModel = imageModel;
+  const imageActualPx = sanitizeSafeCapStr(cap.imageActualPx, 40);
+  if (imageActualPx !== undefined) out.imageActualPx = imageActualPx;
+  if (typeof cap.imageLatencyMs === "number" && Number.isFinite(cap.imageLatencyMs) && cap.imageLatencyMs >= 0) {
+    out.imageLatencyMs = Math.round(cap.imageLatencyMs);
+  }
+  if (typeof cap.ttftMs === "number" && Number.isFinite(cap.ttftMs) && cap.ttftMs >= 0) {
+    out.ttftMs = Math.round(cap.ttftMs);
+  }
+  if (typeof cap.tps === "number" && Number.isFinite(cap.tps) && cap.tps >= 0) {
+    out.tps = cap.tps;
+  }
+  const source = sanitizeSafeCapStr(cap.source, 64);
+  if (source !== undefined) out.source = source;
+
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function capSeverityRank(cap: StationCapabilityIntel | null | undefined): number {
+  if (!cap) return 99;
+  if (cap.errorStillCharged === true) return 1;
+  if (cap.billingConsistent === false) return 2;
+  if (cap.modelMatch === false) return 3;
+  if (cap.toolCallOk === false) return 4;
+  if (cap.rateLimited429 === true) return 5;
+  if (cap.context16kOk === false) return 6;
+  return 99;
+}
+
+function capProofRichness(cap: StationCapabilityIntel | null | undefined): number {
+  if (!cap) return 0;
+  let score = 0;
+  if (cap.billingConsistent === true) score += 2;
+  if (hasImageActualPx(cap)) score += 2;
+  if (cap.toolCallOk === true) score += 1;
+  if (cap.promptCacheHit === true) score += 1;
+  if (cap.concurrencyOk === true) score += 1;
+  if (cap.context16kOk === true) score += 1;
+  if (cap.thinkingOk === true) score += 1;
+  return score;
+}
+
+export function computeGlobalProbeHighlights(
+  stations: StationsSnapshot | null,
+  dossierExtraMap: Record<string, RawStationDossierExtra>,
+  shieldCtx?: ShieldRequestContext,
+  globalShield?: { domains: Set<string>; reasons: Map<string, string> },
+): GlobalProbeHighlights {
+  let globalProbed = 0;
+  let globalBillingPass = 0;
+  let globalImagePx = 0;
+  let globalPitfalls = 0;
+
+  if (stations) {
+    const seen = new Set<string>();
+    for (const s of stations.list) {
+      if (s.status !== "active") continue;
+      if (seen.has(s.domainLower)) continue;
+      seen.add(s.domainLower);
+      if (shieldCtx?.active && globalShield && isDomainInShieldSet(s.domainLower, shieldCtx.policy, globalShield)) {
+        continue;
+      }
+      const cap = lookupDossierExtra(dossierExtraMap, s.domainLower, s.domain)?.capability;
+      if (!cap) continue;
+      if (isCapProbed(cap)) globalProbed++;
+      if (cap.billingConsistent === true) globalBillingPass++;
+      if (hasImageActualPx(cap)) globalImagePx++;
+      if (isCapAnyRisk(cap)) globalPitfalls++;
+    }
+    return { globalProbed, globalBillingPass, globalImagePx, globalPitfalls };
+  }
+
+  const seen = new Set<string>();
+  for (const [rawDom, extra] of Object.entries(dossierExtraMap)) {
+    const domLower = rawDom.trim().toLowerCase();
+    if (!domLower || seen.has(domLower)) continue;
+    seen.add(domLower);
+    if (shieldCtx?.active && globalShield && isDomainInShieldSet(domLower, shieldCtx.policy, globalShield)) {
+      continue;
+    }
+    const cap = extra?.capability;
+    if (!cap) continue;
+    if (isCapProbed(cap)) globalProbed++;
+    if (cap.billingConsistent === true) globalBillingPass++;
+    if (hasImageActualPx(cap)) globalImagePx++;
+    if (isCapAnyRisk(cap)) globalPitfalls++;
+  }
+  return { globalProbed, globalBillingPass, globalImagePx, globalPitfalls };
+}
+
 /**
  * Formats sidecar `station-dossier-extra.json` entry with strict anti-scraping redaction.
  * When `!revealed` (domain is masked / caller is unauthenticated), NEVER leaks real URLs,
@@ -1498,6 +1706,8 @@ export async function queryMarketFromSnapshot(
   const onlyClean = query.onlyClean === "1";
   const onlyCache = query.onlyCache === "1";
   const onlyClaudeCode = query.onlyClaudeCode === "1";
+  const onlyCapVerifiedRaw = (query.onlyCapVerified || "").trim().toLowerCase();
+  const onlyCapVerified = onlyCapVerifiedRaw === "1" || onlyCapVerifiedRaw === "true";
   const dedup = query.dedup !== "0";
   const q = (query.q || "").trim().toLowerCase();
 
@@ -1508,6 +1718,7 @@ export async function queryMarketFromSnapshot(
   const kpiSeen = new Set<number>();
   let kpiVerified = 0;
   let kpiFree = 0;
+  let modelCapVerified = 0;
   let topTraffic: { name: string; rank: number } | null = null;
 
   const marqueeBest = new Map<number, { s: SnapStation; mon: number; sav: number | null; inCny: number | null; outCny: number | null }>();
@@ -1517,6 +1728,7 @@ export async function queryMarketFromSnapshot(
   const globalShield = shieldCtx?.active
     ? await getGlobalShieldedDomains(env, shieldCtx.policy)
     : { domains: new Set<string>(), reasons: new Map<string, string>(), watch: new Set<string>() };
+  const globalProbeStats = computeGlobalProbeHighlights(stations, dossierExtraMap, shieldCtx, globalShield);
   const shieldedStations = new Set<number>();
   const watchStations = new Set<string>();
   const maskedPreviewRows: Array<{ label: string; grade: string; priceBand: string; reason: string }> = [];
@@ -1626,6 +1838,9 @@ export async function queryMarketFromSnapshot(
       kpiSeen.add(sIdx);
       if (s.verifLevel === "L2+" || s.verifLevel === "L4+") kpiVerified++;
       if (s.hasFree) kpiFree++;
+      if (isCapVerifiedPass(lookupDossierExtra(dossierExtraMap, s.domainLower, s.domain)?.capability)) {
+        modelCapVerified++;
+      }
     }
 
     // Full query filters
@@ -1640,6 +1855,9 @@ export async function queryMarketFromSnapshot(
     if (onlyWeb && !s.hasWebChat) continue;
     if (onlyCache && cacheCny == null) continue;
     if (onlyClaudeCode && !s.hasAnthropic) continue;
+    if (onlyCapVerified && !isCapVerifiedPass(lookupDossierExtra(dossierExtraMap, s.domainLower, s.domain)?.capability)) {
+      continue;
+    }
     if (minPrice !== null && (monCny == null || monCny < minPrice)) continue;
     if (maxPrice !== null && (monCny == null || monCny > maxPrice)) continue;
     if (maxInput !== null && (inCny == null || inCny > maxInput)) continue;
@@ -2145,6 +2363,10 @@ export async function queryMarketFromSnapshot(
     sceneApplied,
     priceZoneCounts,
     channelTagCounts,
+    probeHighlights: {
+      modelCapVerified,
+      ...globalProbeStats,
+    },
     ...(shieldCtx
       ? {
           priceShield: buildPublicShieldMeta(shieldCtx, {
@@ -3197,7 +3419,7 @@ export async function queryChangesFromSnapshot(
 }
 
 /**
- * Serves `/api/v1/trust` completely from `stations.json` + `core.json` (0 D1 reads).
+ * Serves `/api/v1/trust` completely from `stations.json` + `core.json` + `station-dossier-extra.json` (0 D1 reads).
  */
 export async function queryTrustFromSnapshot(
   env: Env,
@@ -3205,10 +3427,16 @@ export async function queryTrustFromSnapshot(
   page: number,
   pageSize: number,
   shieldCtx?: ShieldRequestContext,
+  kind = "all",
 ): Promise<Record<string, unknown> | null> {
-  const [core, stations] = await Promise.all([loadCoreSnapshot(env), loadStationsSnapshot(env)]);
+  const [core, stations, dossierExtraMap] = await Promise.all([
+    loadCoreSnapshot(env),
+    loadStationsSnapshot(env),
+    loadStationDossierExtraSnapshot(env),
+  ]);
   if (!core || !stations) return null;
 
+  const normKind = (kind || "all").trim().toLowerCase() || "all";
   const globalShield = shieldCtx?.active
     ? await getGlobalShieldedDomains(env, shieldCtx.policy)
     : { domains: new Set<string>(), reasons: new Map<string, string>() };
@@ -3216,12 +3444,59 @@ export async function queryTrustFromSnapshot(
   let verifiedCnt = 0;
   let flaggedCnt = 0;
   let freeCnt = 0;
+  let probeRiskCnt = 0;
+  let probePassCnt = 0;
+  const probeRiskBreakdown = {
+    overbill: 0,
+    errcharge: 0,
+    rate429: 0,
+    ctx16k: 0,
+    tool: 0,
+    mismatch: 0,
+  };
+  const probePassBreakdown = {
+    billing: 0,
+    cache: 0,
+    ctx16k: 0,
+    image: 0,
+  };
+  const seenProbeRisk = new Set<string>();
+  const seenProbePass = new Set<string>();
 
-  const list: SnapStation[] = [];
+  const list: Array<{ s: SnapStation; cap: StationCapabilityIntel | undefined }> = [];
   for (const s of stations.list) {
+    const cap = lookupDossierExtra(dossierExtraMap, s.domainLower, s.domain)?.capability ?? undefined;
     const isVerified = s.status === "active" && !s.isFlagged && (s.verifLevel === "L2+" || s.verifLevel === "L4+");
     const isFree = s.status === "active" && !s.isFlagged && s.hasFree;
-    const matchesTab = tab === "flagged" ? s.isFlagged : tab === "free" ? isFree : isVerified;
+    const isProbeRisk = isCapAnyRisk(cap);
+    const isProbePass = s.status === "active" && !s.isFlagged && isCapVerifiedPass(cap);
+
+    let matchesTab = false;
+    if (tab === "flagged") {
+      matchesTab = s.isFlagged;
+    } else if (tab === "free") {
+      matchesTab = isFree;
+    } else if (tab === "probe_risk") {
+      if (isProbeRisk && cap) {
+        if (normKind === "overbill") matchesTab = cap.billingConsistent === false;
+        else if (normKind === "errcharge") matchesTab = cap.errorStillCharged === true;
+        else if (normKind === "rate429") matchesTab = cap.rateLimited429 === true;
+        else if (normKind === "ctx16k") matchesTab = cap.context16kOk === false;
+        else if (normKind === "tool") matchesTab = cap.toolCallOk === false;
+        else if (normKind === "mismatch") matchesTab = cap.modelMatch === false;
+        else matchesTab = true;
+      }
+    } else if (tab === "probe_pass") {
+      if (isProbePass && cap) {
+        if (normKind === "billing") matchesTab = cap.billingConsistent === true;
+        else if (normKind === "cache") matchesTab = cap.promptCacheHit === true;
+        else if (normKind === "ctx16k") matchesTab = cap.context16kOk === true;
+        else if (normKind === "image") matchesTab = hasImageActualPx(cap);
+        else matchesTab = true;
+      }
+    } else {
+      matchesTab = isVerified;
+    }
 
     if (shieldCtx?.active && isDomainInShieldSet(s.domainLower, shieldCtx.policy, globalShield)) {
       if (matchesTab) shieldedCount++;
@@ -3231,26 +3506,60 @@ export async function queryTrustFromSnapshot(
     if (isVerified) verifiedCnt++;
     if (s.isFlagged) flaggedCnt++;
     if (isFree) freeCnt++;
-    if (matchesTab) list.push(s);
+    if (isProbeRisk && cap && !seenProbeRisk.has(s.domainLower)) {
+      seenProbeRisk.add(s.domainLower);
+      probeRiskCnt++;
+      if (cap.billingConsistent === false) probeRiskBreakdown.overbill++;
+      if (cap.errorStillCharged === true) probeRiskBreakdown.errcharge++;
+      if (cap.rateLimited429 === true) probeRiskBreakdown.rate429++;
+      if (cap.context16kOk === false) probeRiskBreakdown.ctx16k++;
+      if (cap.toolCallOk === false) probeRiskBreakdown.tool++;
+      if (cap.modelMatch === false) probeRiskBreakdown.mismatch++;
+    }
+    if (isProbePass && cap && !seenProbePass.has(s.domainLower)) {
+      seenProbePass.add(s.domainLower);
+      probePassCnt++;
+      if (cap.billingConsistent === true) probePassBreakdown.billing++;
+      if (cap.promptCacheHit === true) probePassBreakdown.cache++;
+      if (cap.context16kOk === true) probePassBreakdown.ctx16k++;
+      if (hasImageActualPx(cap)) probePassBreakdown.image++;
+    }
+    if (matchesTab) list.push({ s, cap });
   }
 
   if (tab === "flagged") {
     list.sort(
       (a, b) =>
-        (a.status === "active" ? 0 : 1) - (b.status === "active" ? 0 : 1) ||
-        b.updatedAt.localeCompare(a.updatedAt),
+        (a.s.status === "active" ? 0 : 1) - (b.s.status === "active" ? 0 : 1) ||
+        b.s.updatedAt.localeCompare(a.s.updatedAt),
+    );
+  } else if (tab === "probe_risk") {
+    list.sort(
+      (a, b) =>
+        capSeverityRank(a.cap) - capSeverityRank(b.cap) ||
+        b.s.score - a.s.score ||
+        a.s.domain.localeCompare(b.s.domain),
+    );
+  } else if (tab === "probe_pass") {
+    list.sort(
+      (a, b) =>
+        capProofRichness(b.cap) - capProofRichness(a.cap) ||
+        b.s.score - a.s.score ||
+        a.s.domain.localeCompare(b.s.domain),
     );
   } else {
     list.sort(
       (a, b) =>
-        b.score - a.score || (a.trafficRank ?? 99999999) - (b.trafficRank ?? 99999999) || a.domain.localeCompare(b.domain),
+        b.s.score - a.s.score ||
+        (a.s.trafficRank ?? 99999999) - (b.s.trafficRank ?? 99999999) ||
+        a.s.domain.localeCompare(b.s.domain),
     );
   }
 
   const total = list.length;
   const offset = (page - 1) * pageSize;
   const maskedRows = await Promise.all(
-    list.slice(offset, offset + pageSize).map(async (s) => ({
+    list.slice(offset, offset + pageSize).map(async ({ s, cap }) => ({
       domain: maskDomain(s.domain),
       siteToken: await encodeSiteToken(s.domain, env),
       name: s.name,
@@ -3273,23 +3582,31 @@ export async function queryTrustFromSnapshot(
       has_web_chat: s.hasWebChat ? 1 : 0,
       model_count: s.modelCount,
       group_count: s.groupCount,
+      capability: cap ? sanitizePublicCapability(cap) : null,
     })),
   );
 
   return {
     ok: true as const,
     tab,
-    counts: shieldCtx?.active
-      ? {
-          verified: verifiedCnt,
-          flagged: flaggedCnt,
-          free: freeCnt,
-        }
-      : {
-          verified: core.corpus.verifiedStations,
-          flagged: core.corpus.flaggedStations,
-          free: core.corpus.freeStations,
-        },
+    kind: normKind,
+    counts: {
+      ...(shieldCtx?.active
+        ? {
+            verified: verifiedCnt,
+            flagged: flaggedCnt,
+            free: freeCnt,
+          }
+        : {
+            verified: core.corpus.verifiedStations,
+            flagged: core.corpus.flaggedStations,
+            free: core.corpus.freeStations,
+          }),
+      probeRisk: probeRiskCnt,
+      probePass: probePassCnt,
+      probeRiskBreakdown,
+      probePassBreakdown,
+    },
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
     rows: maskedRows,
     ...(shieldCtx

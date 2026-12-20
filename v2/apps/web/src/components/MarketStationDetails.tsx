@@ -50,7 +50,15 @@ import {
 import { isRateGuarded } from "./PriceDisplay";
 import { SevenGateDetailCard } from "./SevenGateStrip";
 import { extractExternalMonitorProof } from "./StabilityMeter";
-import { CHECKIN_TIP, fmtTokenShort, formatPayMethods, hasDailyCheckin, signupBonusFacts } from "./StationZeroOpenDossier";
+import {
+  CHECKIN_TIP,
+  fmtSiteWeekTokens,
+  fmtTokenShort,
+  formatPayMethods,
+  hasDailyCheckin,
+  signupBonusFacts,
+  SITE_WEEK_TOKENS_TIP,
+} from "./StationZeroOpenDossier";
 
 export type MarketDetailFocus = "overview" | "price" | "mirrors" | "passport" | "verif";
 
@@ -489,14 +497,23 @@ export function MarketStationDetails({
   const telemetry = row.publicTelemetry;
   const requests = fmtCompactCount(telemetry?.perf24hReqs);
   const successRate = telemetry?.perf24hSr;
-  const weekTokens = fmtTokenShort(telemetry?.weekTokens);
-  const users = fmtTokenShort(telemetry?.totalUsers)?.replace(/K$/, "k");
-  const telemetryBits = [
-    successRate != null && successRate > 0 && successRate <= 100 && telemetry?.perf24hReqs !== 0 && `24h成功率 ${successRate}%`,
-    requests && `24h调用 ${requests}次`,
-    weekTokens && `周耗 ${weekTokens}`,
-    users && `${users} 用户`,
-  ].filter((bit): bit is string => Boolean(bit));
+  const weekTokInfo = fmtSiteWeekTokens(telemetry?.weekTokens);
+  const users = fmtTokenShort(telemetry?.totalUsers);
+  const telemetryBits: Array<{ text: string; muted?: boolean }> = [
+    ...(successRate != null && successRate > 0 && successRate <= 100 && telemetry?.perf24hReqs !== 0
+      ? [{ text: `24h成功率 ${successRate}%` }]
+      : []),
+    ...(requests ? [{ text: `24h调用 ${requests}次` }] : []),
+    ...(weekTokInfo
+      ? [
+          {
+            text: weekTokInfo.outlier ? "自报周量异常(未采信)" : `自报周量 ${weekTokInfo.text} Token`,
+            muted: weekTokInfo.outlier,
+          },
+        ]
+      : []),
+    ...(users ? [{ text: `${users}用户` }] : []),
+  ];
   const sup = supportShort(dossier?.supportGrade ?? passport?.supportGrade);
   const ageTxt = fmtAgeZh(row.domainAgeDays);
   const rankTxt = fmtRankZh(row.trafficRank);
@@ -1011,9 +1028,16 @@ export function MarketStationDetails({
 
             {telemetry && telemetryBits.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-sky-50/75 px-2.5 py-1.5 text-[11px] text-sky-900 ring-1 ring-sky-200/70 dark:bg-sky-950/35 dark:text-sky-200 dark:ring-sky-800/60">
-                <span className="min-w-0 tnum" title={[weekTokens && "周耗为站内一周的 Token 消耗量", users && "用户数由站方公开，未独立核验"].filter(Boolean).join(" · ") || undefined}>
+                <span className="min-w-0 tnum" title={[weekTokInfo && SITE_WEEK_TOKENS_TIP, users && "用户数由站方公开，未独立核验"].filter(Boolean).join(" · ") || undefined}>
                   <strong className="font-semibold">公开运行遥测</strong>
-                  {telemetryBits.map((bit) => <span key={bit} className="inline-block whitespace-nowrap"> · {bit}</span>)}
+                  {telemetryBits.map((bit) => (
+                    <span
+                      key={bit.text}
+                      className={`inline-block whitespace-nowrap ${bit.muted ? "text-slate-500 dark:text-slate-400" : ""}`}
+                    >
+                      {" · "}{bit.text}
+                    </span>
+                  ))}
                 </span>
                 {telemetry.observedAt && (
                   <span className="shrink-0 text-[10px] text-sky-700/80 dark:text-sky-300/80">

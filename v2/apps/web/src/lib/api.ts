@@ -129,6 +129,7 @@ export interface MarketQueryParams {
   onlyHasSupport?: boolean;
   onlyLowTrial?: boolean;
   onlyModelVerified?: boolean;
+  onlyCapVerified?: boolean;
   channel?: ChannelTagId[];
   excludeChannel?: ChannelTagId[];
   onlyCheckin?: boolean;
@@ -165,11 +166,41 @@ export interface RowTruth {
   siteReachableRecent?: boolean;
 }
 
+export interface MarketProbeHighlights {
+  modelCapVerified: number;
+  globalProbed: number;
+  globalBillingPass: number;
+  globalImagePx: number;
+  globalPitfalls: number;
+}
+
+export interface TrustCapabilitySummary {
+  probedAt?: string | null;
+  model?: string | null;
+  modelMatch?: boolean | null;
+  toolCallOk?: boolean | null;
+  promptCacheHit?: boolean | null;
+  thinkingOk?: boolean | null;
+  billingConsistent?: boolean | null;
+  billingRatio?: number | null;
+  errorStillCharged?: boolean | null;
+  concurrencyOk?: boolean | null;
+  rateLimited429?: boolean | null;
+  context16kOk?: boolean | null;
+  imageModel?: string | null;
+  imageActualPx?: string | null;
+  imageLatencyMs?: number | null;
+  ttftMs?: number | null;
+  tps?: number | null;
+  source?: string | null;
+}
+
 export type MarketRowTruthed = MarketRow & RowTruth & { curation?: RowTruth; truth?: RowTruth };
 
 export type MarketResponseTruthed = Omit<MarketResponse, "rows" | "model"> & {
   model: MarketResponse["model"] & { officialMonthlyCny?: number | null; traffic?: ModelTrafficMetrics | null };
   rows: MarketRowTruthed[];
+  probeHighlights?: MarketProbeHighlights | null;
 };
 
 const ROW_TRUTH_KEYS: readonly (keyof RowTruth)[] = [
@@ -245,6 +276,7 @@ export function fetchMarket(p: MarketQueryParams): Promise<MarketResponseTruthed
   if (p.onlyHasSupport) qs.set("onlyHasSupport", "1");
   if (p.onlyLowTrial) qs.set("onlyLowTrial", "1");
   if (p.onlyModelVerified) qs.set("onlyModelVerified", "1");
+  if (p.onlyCapVerified) qs.set("onlyCapVerified", "1");
   if (p.channel && p.channel.length > 0) qs.set("channel", p.channel.join(","));
   if (p.excludeChannel && p.excludeChannel.length > 0) qs.set("excludeChannel", p.excludeChannel.join(","));
   if (p.onlyCheckin) qs.set("onlyCheckin", "1");
@@ -784,7 +816,28 @@ export function fetchChanges(opts: { type?: string; q?: string; page?: number })
 export interface TrustResponse {
   ok: true;
   tab: string;
-  counts: { verified: number; flagged: number; free: number };
+  kind?: string;
+  counts: {
+    verified: number;
+    flagged: number;
+    free: number;
+    probeRisk?: number;
+    probePass?: number;
+    probeRiskBreakdown?: {
+      overbill: number;
+      errcharge: number;
+      rate429: number;
+      ctx16k: number;
+      tool: number;
+      mismatch: number;
+    };
+    probePassBreakdown?: {
+      billing: number;
+      cache: number;
+      ctx16k: number;
+      image: number;
+    };
+  };
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   rows: Array<{
     domain: string;
@@ -812,11 +865,13 @@ export interface TrustResponse {
     channelTags?: ChannelTagId[];
     dossier?: StationDossier | null;
     passport?: SevenGatePassport | null;
+    capability?: TrustCapabilitySummary | null;
   }>;
 }
 
-export function fetchTrust(tab: string, page = 1) {
-  return fetchJson<TrustResponse>(`${API_BASE}/trust?tab=${encodeURIComponent(tab)}&page=${page}`);
+export function fetchTrust(tab: string, page = 1, kind?: string) {
+  const kindQs = kind && kind !== "all" ? `&kind=${encodeURIComponent(kind)}` : "";
+  return fetchJson<TrustResponse>(`${API_BASE}/trust?tab=${encodeURIComponent(tab)}&page=${page}${kindQs}`);
 }
 
 /** 「自营推荐位」与「自然高稳推荐」同列表返回，由 isSelfOpPlacement 区分。 */

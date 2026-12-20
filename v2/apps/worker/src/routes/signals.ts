@@ -229,8 +229,9 @@ signalRoutes.get("/trust", async (c) => {
   const shieldCtx = await resolveShieldContext(c);
   return cachedOrDirectJson(c, false, 300, 3600, async () => {
     const tab = (c.req.query("tab") || "verified").trim();
+    const kind = (c.req.query("kind") || "all").trim().toLowerCase();
     const pageSize = Math.min(60, Math.max(15, Number(c.req.query("pageSize") || 25) || 25));
-    const snapTrust = await queryTrustFromSnapshot(c.env, tab, page, pageSize, shieldCtx);
+    const snapTrust = await queryTrustFromSnapshot(c.env, tab, page, pageSize, shieldCtx, kind);
     if (snapTrust) return snapTrust;
 
     const db = c.env.DB;
@@ -343,6 +344,7 @@ signalRoutes.get("/trust", async (c) => {
     return {
       ok: true as const,
       tab,
+      kind: kind || "all",
       counts: {
         verified: verifiedCount,
         flagged: flaggedCount,

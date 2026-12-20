@@ -14,8 +14,13 @@ import { resetProcurementCacheForTests } from "../lib/procurement-store.js";
 import {
   buildMarketIntelSignals,
   formatStationDossierExtra,
+  isCapAnyRisk,
+  isCapSevereFail,
+  isCapVerifiedPass,
   queryMarketFromSnapshot,
+  queryTrustFromSnapshot,
   resetSnapshotCaches,
+  sanitizePublicCapability,
   type RawStationDossierExtra,
 } from "../lib/snapshot.js";
 
@@ -925,4 +930,549 @@ describe("S13 extended capability fingerprint fields (billing/error/concurrency/
       }
     },
   );
+});
+
+describe("S14 capability proofs in /api/v1/market and /api/v1/trust", () => {
+  const S14_URL_LEAK = "https://internal-probe-endpoint.secret.invalid/v1/chat";
+  const S14_COOKIE_LEAK = "session=super_secret_cookie_val";
+  const S14_SECRET_LEAK = "sk-ant-secret-key-999999";
+  const S14_SIBLING_LEAK = "s14-hidden-sibling.example";
+  const S14_EXCERPT_LEAK = "内部风控摘录：请勿公开此条规则";
+
+  function makeStationRow(
+    domain: string,
+    name: string,
+    score: number,
+    opts?: { status?: string; flags?: number; verifLevel?: string },
+  ) {
+    return [
+      domain,
+      name,
+      score >= 85 ? "A" : "B",
+      score,
+      1,
+      opts?.status ?? "active",
+      opts?.flags ?? 16,
+      opts?.flags && (opts.flags & 1) !== 0 ? "flagged_for_test" : null,
+      99.0,
+      500,
+      900,
+      "oooooooooooo",
+      50000,
+      300,
+      92,
+      70,
+      50,
+      1.0,
+      opts?.verifLevel ?? "L1",
+      null,
+      null,
+      null,
+      100,
+      2,
+      70,
+      20,
+      2.0,
+      10.0,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "80,80,80,80,80,80,80",
+      "2026-12-20T00:00:00Z",
+      "2026-12-20T00:00:00Z",
+      null,
+      0,
+      null,
+      `https://${domain}`,
+      null,
+    ];
+  }
+
+  function makeS14Fixture() {
+    const stationRows = [
+      makeStationRow("pass-rich.example", "PassRich", 86, { verifLevel: "L2+" }), // 0
+      makeStationRow("pass-image-only.example", "PassImage", 95, { verifLevel: "L1" }), // 1
+      makeStationRow("pass-billing-only.example", "PassBilling", 82, { verifLevel: "L2+" }), // 2
+      makeStationRow("risk-errcharge.example", "RiskErrCharge", 70, { verifLevel: "L1" }), // 3
+      makeStationRow("risk-overbill.example", "RiskOverbill", 92, { verifLevel: "L2+" }), // 4
+      makeStationRow("risk-mismatch.example", "RiskMismatch", 65, { flags: 1, verifLevel: "L0" }), // 5 (flagged)
+      makeStationRow("risk-tool.example", "RiskTool", 88, { verifLevel: "L1" }), // 6
+      makeStationRow("risk-rate429.example", "Risk429", 90, { verifLevel: "L1" }), // 7
+      makeStationRow("risk-ctx16k.example", "RiskCtx16k", 99, { verifLevel: "L1" }), // 8
+      makeStationRow("unprobed.example", "Unprobed", 85, { verifLevel: "L1" }), // 9
+      makeStationRow("closed-risk.example", "ClosedRisk", 40, { status: "closed", verifLevel: "L0" }), // 10
+    ];
+
+    const sidecarByDomain: Record<string, RawStationDossierExtra> = {
+      "pass-rich.example": {
+        fullNotice: S14_EXCERPT_LEAK,
+        docsUrl: S14_URL_LEAK,
+        policy: { redlines: ["no_refund"], excerpt: S14_EXCERPT_LEAK },
+        ownerCluster: { clusterId: "c_s14", size: 2, siblings: [S14_SIBLING_LEAK] },
+        capability: {
+          probedAt: "2026-12-20T18:00:00Z",
+          model: "claude-sonnet-5-5",
+          modelMatch: true,
+          billingConsistent: true,
+          billingRatio: 1.01,
+          errorStillCharged: false,
+          toolCallOk: true,
+          promptCacheHit: true,
+          concurrencyOk: true,
+          rateLimited429: false,
+          context16kOk: true,
+          thinkingOk: true,
+          imageModel: "gpt-image-2.6-flare",
+          imageActualPx: "1024x1024",
+          imageLatencyMs: 3200,
+          ttftMs: 420,
+          tps: 65.2,
+          source: "radar_cap_probe",
+          url: S14_URL_LEAK,
+          secret: S14_SECRET_LEAK,
+          cookie: S14_COOKIE_LEAK,
+          siblings: [S14_SIBLING_LEAK],
+          excerpt: S14_EXCERPT_LEAK,
+        } as unknown as RawStationDossierExtra["capability"],
+      },
+      "pass-image-only.example": {
+        capability: {
+          probedAt: "2026-12-20T18:05:00Z",
+          model: "gpt-image-2.6-flare",
+          billingConsistent: null,
+          toolCallOk: null,
+          imageModel: "gpt-image-2.6-flare",
+          imageActualPx: "2048x2048",
+          imageLatencyMs: 2800,
+          source: "radar_cap_probe",
+        },
+      },
+      "pass-billing-only.example": {
+        capability: {
+          probedAt: "2026-12-20T18:10:00Z",
+          model: "claude-sonnet-5-5",
+          billingConsistent: true,
+          toolCallOk: true,
+          promptCacheHit: null,
+          source: "radar_cap_probe",
+        },
+      },
+      "risk-errcharge.example": {
+        policy: { excerpt: S14_EXCERPT_LEAK },
+        ownerCluster: { clusterId: "c_risk", size: 2, siblings: [S14_SIBLING_LEAK] },
+        capability: {
+          probedAt: "2026-12-20T18:15:00Z",
+          model: "claude-sonnet-5-5",
+          errorStillCharged: true,
+          billingConsistent: true,
+          toolCallOk: true,
+          source: "radar_cap_probe",
+          url: S14_URL_LEAK,
+          secret: S14_SECRET_LEAK,
+          cookie: S14_COOKIE_LEAK,
+          siblings: [S14_SIBLING_LEAK],
+          excerpt: S14_EXCERPT_LEAK,
+        } as unknown as RawStationDossierExtra["capability"],
+      },
+      "risk-overbill.example": {
+        capability: {
+          probedAt: "2026-12-20T18:20:00Z",
+          model: "claude-sonnet-5-5",
+          billingConsistent: false,
+          billingRatio: 2.1,
+          promptCacheHit: true,
+          imageModel: "gpt-image-2.6-sunburst",
+          imageActualPx: "1024x1024",
+          source: "radar_cap_probe",
+        },
+      },
+      "risk-mismatch.example": {
+        capability: {
+          probedAt: "2026-12-20T18:25:00Z",
+          model: "claude-sonnet-5-5",
+          modelMatch: false,
+          source: "radar_cap_probe",
+        },
+      },
+      "risk-tool.example": {
+        capability: {
+          probedAt: "2026-12-20T18:30:00Z",
+          model: "claude-sonnet-5-5",
+          toolCallOk: false,
+          source: "radar_cap_probe",
+        },
+      },
+      "risk-rate429.example": {
+        capability: {
+          probedAt: "2026-12-20T18:35:00Z",
+          model: "claude-sonnet-5-5",
+          concurrencyOk: false,
+          rateLimited429: true,
+          source: "radar_cap_probe",
+        },
+      },
+      "risk-ctx16k.example": {
+        capability: {
+          probedAt: "2026-12-20T18:40:00Z",
+          model: "claude-sonnet-5-5",
+          context16kOk: false,
+          source: "radar_cap_probe",
+        },
+      },
+      "closed-risk.example": {
+        capability: {
+          probedAt: "2026-12-20T18:45:00Z",
+          model: "claude-sonnet-5-5",
+          rateLimited429: true,
+          errorStillCharged: false,
+          source: "radar_cap_probe",
+        },
+      },
+    };
+
+    const docs: Record<string, unknown> = {
+      "core.json": {
+        schema: 1,
+        dataVersion: "s14",
+        updatedAt: "2026-12-20T19:00:00Z",
+        corpus: {
+          totalIndexed: stationRows.length,
+          activeGateways: 10,
+          pricedStations: 9,
+          totalModels: 1,
+          verifiedStations: 3,
+          flaggedStations: 1,
+          freeStations: 0,
+        },
+        flagships: [
+          {
+            slug: "claude-sonnet-5-5",
+            canonical: "claude-sonnet-5-5",
+            displayName: "Claude Sonnet 5.5",
+            family: "claude",
+            stationCount: 9,
+            officialInCny: 13.34,
+            officialOutCny: 66.7,
+            officialCacheCny: 0.667,
+            medianMonthlyCny: 22,
+          },
+        ],
+        families: [{ id: "claude", count: 1 }],
+        adSlots: [],
+        changes: [],
+        verifications: {},
+      },
+      "stations.json": {
+        schema: 1,
+        rows: stationRows,
+      },
+      "models.json": {
+        schema: 1,
+        rows: [
+          [
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-5",
+            "Claude Sonnet 5.5",
+            "claude",
+            1,
+            13.34,
+            66.7,
+            0.667,
+            9,
+            22,
+            20,
+            "pass-rich.example",
+            "pass-rich.example",
+          ],
+        ],
+      },
+      "market-claude-sonnet-5-5.json": {
+        slug: "claude-sonnet-5-5",
+        rows: [0, 1, 2, 3, 4, 6, 7, 8, 9].map((idx) => [idx, "default", 1, 0, 0, 2.0, 10.0, 0.2, null, 20.0 + idx, 75, 0]),
+      },
+      "station-dossier-extra.json": {
+        schema: "station_dossier_extra_v1",
+        generatedAt: "2026-12-20T19:00:00Z",
+        byDomain: sidecarByDomain,
+      },
+    };
+
+    const env = {
+      SHIELD_SECRET: "s14-cap-secret",
+      SITE_ORIGIN: ORIGIN,
+      SITE_NAME: "RelayPrice",
+      ASSETS: {
+        async fetch(req: Request) {
+          const pathname = new URL(req.url).pathname;
+          const name = pathname.replace(/^\/_internal_snap\//, "");
+          return docs[name] ? Response.json(docs[name]) : new Response(null, { status: 404 });
+        },
+      } as unknown as Fetcher,
+      AUTH_KV: {
+        async get() {
+          return null;
+        },
+        async put() {},
+        async delete() {},
+      } as unknown as KVNamespace,
+    } as unknown as Env;
+
+    return { env };
+  }
+
+  it("predicates and sanitizePublicCapability enforce exact rules and strip null/unsafe fields", () => {
+    expect(isCapSevereFail({ probedAt: "t", model: "m", errorStillCharged: true })).toBe(true);
+    expect(isCapSevereFail({ probedAt: "t", model: "m", billingConsistent: false })).toBe(true);
+    expect(isCapSevereFail({ probedAt: "t", model: "m", modelMatch: false })).toBe(true);
+    expect(isCapSevereFail({ probedAt: "t", model: "m", toolCallOk: false, rateLimited429: true })).toBe(false);
+
+    expect(isCapAnyRisk({ probedAt: "t", model: "m", toolCallOk: false })).toBe(true);
+    expect(isCapAnyRisk({ probedAt: "t", model: "m", rateLimited429: true })).toBe(true);
+    expect(isCapAnyRisk({ probedAt: "t", model: "m", context16kOk: false })).toBe(true);
+    expect(isCapAnyRisk({ probedAt: "t", model: "m", billingConsistent: true })).toBe(false);
+
+    expect(isCapVerifiedPass({ probedAt: "t", model: "m", billingConsistent: true, errorStillCharged: true })).toBe(false);
+    expect(isCapVerifiedPass({ probedAt: "t", model: "m", imageActualPx: "1024x1024", billingConsistent: false })).toBe(false);
+    expect(isCapVerifiedPass({ probedAt: "t", model: "m", imageActualPx: "1024x1024" })).toBe(true);
+
+    const cleaned = sanitizePublicCapability({
+      probedAt: "2026-12-20T18:00:00Z",
+      model: "claude-sonnet-5-5",
+      billingConsistent: true,
+      billingRatio: null,
+      toolCallOk: undefined,
+      imageActualPx: "1024x1024",
+      url: S14_URL_LEAK,
+      secret: S14_SECRET_LEAK,
+      cookie: S14_COOKIE_LEAK,
+      siblings: [S14_SIBLING_LEAK],
+      excerpt: S14_EXCERPT_LEAK,
+    });
+    expect(cleaned).toEqual({
+      probedAt: "2026-12-20T18:00:00Z",
+      model: "claude-sonnet-5-5",
+      billingConsistent: true,
+      imageActualPx: "1024x1024",
+    });
+    expect("billingRatio" in (cleaned ?? {})).toBe(false);
+    const cleanedStr = JSON.stringify(cleaned);
+    for (const forbidden of [S14_URL_LEAK, S14_SECRET_LEAK, S14_COOKIE_LEAK, S14_SIBLING_LEAK, S14_EXCERPT_LEAK]) {
+      expect(cleanedStr).not.toContain(forbidden);
+    }
+  });
+
+  it("queryMarketFromSnapshot and /api/v1/market support onlyCapVerified=1 and return accurate probeHighlights with zero leak", async () => {
+    const { env } = makeS14Fixture();
+
+    const snapRes = await queryMarketFromSnapshot(
+      env,
+      { model: "claude-sonnet-5-5", onlyCapVerified: "1" },
+      1,
+      20,
+    );
+    expect(snapRes).not.toBeNull();
+    const snapRows = snapRes!.rows as Array<{ name: string; domain: string }>;
+    const snapNames = snapRows.map((r) => r.name).sort();
+    expect(snapNames).toEqual(["PassBilling", "PassImage", "PassRich"]);
+    expect(snapNames).not.toContain("RiskErrCharge");
+    expect(snapNames).not.toContain("RiskOverbill");
+    expect(snapNames).not.toContain("RiskTool");
+    expect(snapNames).not.toContain("Unprobed");
+
+    expect(snapRes!.probeHighlights).toEqual({
+      modelCapVerified: 3,
+      globalProbed: 9,
+      globalBillingPass: 3,
+      globalImagePx: 3,
+      globalPitfalls: 6,
+    });
+
+    // End-to-end HTTP route forwards onlyCapVerified and emits zero leaks
+    const httpRes = await apiGet<{
+      rows: Array<{ name: string; domain: string }>;
+      probeHighlights: {
+        modelCapVerified: number;
+        globalProbed: number;
+        globalBillingPass: number;
+        globalImagePx: number;
+        globalPitfalls: number;
+      };
+    }>(env, "market?model=claude-sonnet-5-5&onlyCapVerified=1", false);
+    expect(httpRes.status).toBe(200);
+    expect(() => MarketResponseSchema.parse(httpRes.json)).not.toThrow();
+    expect(httpRes.json.rows.map((r) => r.name).sort()).toEqual(["PassBilling", "PassImage", "PassRich"]);
+    expect(httpRes.json.probeHighlights).toEqual({
+      modelCapVerified: 3,
+      globalProbed: 9,
+      globalBillingPass: 3,
+      globalImagePx: 3,
+      globalPitfalls: 6,
+    });
+    for (const forbidden of [
+      "pass-rich.example",
+      "risk-errcharge.example",
+      S14_URL_LEAK,
+      S14_SECRET_LEAK,
+      S14_COOKIE_LEAK,
+      S14_SIBLING_LEAK,
+      S14_EXCERPT_LEAK,
+      '"siblings"',
+      '"excerpt"',
+    ]) {
+      expect(httpRes.rawText, `/market leaked ${forbidden}`).not.toContain(forbidden);
+    }
+  });
+
+  it("queryTrustFromSnapshot and /api/v1/trust tab=probe_risk sorts by severity, filters by kind, masks domains, and never leaks secrets", async () => {
+    const { env } = makeS14Fixture();
+
+    const riskAll = await queryTrustFromSnapshot(env, "probe_risk", 1, 25);
+    expect(riskAll).not.toBeNull();
+    expect(riskAll!.tab).toBe("probe_risk");
+    expect(riskAll!.kind).toBe("all");
+    const riskRows = riskAll!.rows as Array<{
+      name: string;
+      domain: string;
+      siteToken: string;
+      capability: Record<string, unknown> | null;
+    }>;
+    // Severity rank ASC: errcharge(1) -> overbill(2) -> mismatch(3) -> tool(4) -> rate429(5, score 90 then 40) -> ctx16k(6)
+    expect(riskRows.map((r) => r.name)).toEqual([
+      "RiskErrCharge",
+      "RiskOverbill",
+      "RiskMismatch",
+      "RiskTool",
+      "Risk429",
+      "ClosedRisk",
+      "RiskCtx16k",
+    ]);
+
+    for (const row of riskRows) {
+      expect(row.domain).toContain("***");
+      expect(row.domain).not.toMatch(/^(?:risk-|closed-)/);
+      expect(row.siteToken).toBeTruthy();
+      expect(row.capability).not.toBeNull();
+    }
+
+    const overbill = await queryTrustFromSnapshot(env, "probe_risk", 1, 25, undefined, "overbill");
+    expect((overbill!.rows as Array<{ name: string }>).map((r) => r.name)).toEqual(["RiskOverbill"]);
+    expect(overbill!.kind).toBe("overbill");
+
+    const errcharge = await queryTrustFromSnapshot(env, "probe_risk", 1, 25, undefined, "errcharge");
+    expect((errcharge!.rows as Array<{ name: string }>).map((r) => r.name)).toEqual(["RiskErrCharge"]);
+
+    const rate429 = await queryTrustFromSnapshot(env, "probe_risk", 1, 25, undefined, "rate429");
+    expect((rate429!.rows as Array<{ name: string }>).map((r) => r.name)).toEqual(["Risk429", "ClosedRisk"]);
+
+    // End-to-end HTTP /api/v1/trust?tab=probe_risk&kind=errcharge
+    const httpRisk = await apiGet<{
+      ok: true;
+      tab: string;
+      kind: string;
+      rows: Array<{ name: string; domain: string; siteToken: string; capability: Record<string, unknown> | null }>;
+    }>(env, "trust?tab=probe_risk&kind=errcharge", false);
+    expect(httpRisk.status).toBe(200);
+    expect(httpRisk.json.tab).toBe("probe_risk");
+    expect(httpRisk.json.kind).toBe("errcharge");
+    expect(httpRisk.json.rows.map((r) => r.name)).toEqual(["RiskErrCharge"]);
+    expect(httpRisk.json.rows[0]?.capability?.errorStillCharged).toBe(true);
+
+    const rawAll = JSON.stringify(riskAll) + httpRisk.rawText;
+    for (const forbidden of [
+      "risk-errcharge.example",
+      "risk-overbill.example",
+      "risk-mismatch.example",
+      S14_URL_LEAK,
+      S14_SECRET_LEAK,
+      S14_COOKIE_LEAK,
+      S14_SIBLING_LEAK,
+      S14_EXCERPT_LEAK,
+      '"siblings"',
+      '"excerpt"',
+    ]) {
+      expect(rawAll, `/trust probe_risk leaked ${forbidden}`).not.toContain(forbidden);
+    }
+  });
+
+  it("queryTrustFromSnapshot and /api/v1/trust tab=probe_pass sorts by proof richness, filters by kind, excludes severe fails, and returns accurate breakdowns", async () => {
+    const { env } = makeS14Fixture();
+
+    const passAll = await queryTrustFromSnapshot(env, "probe_pass", 1, 25);
+    expect(passAll).not.toBeNull();
+    const passRows = passAll!.rows as Array<{
+      name: string;
+      domain: string;
+      siteToken: string;
+      capability: Record<string, unknown> | null;
+    }>;
+    // Proof richness DESC: PassRich(9) > PassBilling(3) > PassImage(2, despite highest score 95)
+    expect(passRows.map((r) => r.name)).toEqual(["PassRich", "PassBilling", "PassImage"]);
+    // Severe-fail stations MUST be excluded even though they have billingConsistent=true or imageActualPx
+    expect(passRows.map((r) => r.name)).not.toContain("RiskErrCharge");
+    expect(passRows.map((r) => r.name)).not.toContain("RiskOverbill");
+
+    // Null keys omitted from sanitized capability
+    const imageRow = passRows.find((r) => r.name === "PassImage");
+    expect(imageRow?.capability).toEqual({
+      probedAt: "2026-12-20T18:05:00Z",
+      model: "gpt-image-2.6-flare",
+      imageModel: "gpt-image-2.6-flare",
+      imageActualPx: "2048x2048",
+      imageLatencyMs: 2800,
+      source: "radar_cap_probe",
+    });
+    expect("billingConsistent" in (imageRow?.capability ?? {})).toBe(false);
+
+    expect(passAll!.counts).toEqual({
+      verified: 3,
+      flagged: 1,
+      free: 0,
+      probeRisk: 7,
+      probePass: 3,
+      probeRiskBreakdown: {
+        overbill: 1,
+        errcharge: 1,
+        rate429: 2,
+        ctx16k: 1,
+        tool: 1,
+        mismatch: 1,
+      },
+      probePassBreakdown: {
+        billing: 2,
+        cache: 1,
+        ctx16k: 1,
+        image: 2,
+      },
+    });
+
+    const imageOnly = await queryTrustFromSnapshot(env, "probe_pass", 1, 25, undefined, "image");
+    expect((imageOnly!.rows as Array<{ name: string }>).map((r) => r.name)).toEqual(["PassRich", "PassImage"]);
+
+    const billingOnly = await queryTrustFromSnapshot(env, "probe_pass", 1, 25, undefined, "billing");
+    expect((billingOnly!.rows as Array<{ name: string }>).map((r) => r.name)).toEqual(["PassRich", "PassBilling"]);
+
+    // End-to-end HTTP route for probe_pass?kind=image and legacy verified tab compatibility
+    const httpImg = await apiGet<{
+      ok: true;
+      tab: string;
+      kind: string;
+      rows: Array<{ name: string; capability: Record<string, unknown> | null }>;
+    }>(env, "trust?tab=probe_pass&kind=image", false);
+    expect(httpImg.status).toBe(200);
+    expect(httpImg.json.kind).toBe("image");
+    expect(httpImg.json.rows.map((r) => r.name)).toEqual(["PassRich", "PassImage"]);
+
+    const httpVerified = await apiGet<{
+      ok: true;
+      tab: string;
+      rows: Array<{ name: string; capability: Record<string, unknown> | null }>;
+    }>(env, "trust?tab=verified", false);
+    expect(httpVerified.status).toBe(200);
+    expect(httpVerified.json.tab).toBe("verified");
+    expect(httpVerified.json.rows.map((r) => r.name)).toEqual(["RiskOverbill", "PassRich", "PassBilling"]);
+    expect(httpVerified.json.rows.find((r) => r.name === "PassRich")?.capability?.billingConsistent).toBe(true);
+  });
 });

@@ -94,10 +94,23 @@ export function formatPayMethods(methods?: readonly string[] | null, max = 3): s
   return labels.slice(0, max).join("/") + (labels.length > max ? `+${labels.length - max}` : "");
 }
 
-const compactCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+export const MAX_CREDIBLE_SITE_WEEK_TOKENS = 500_000_000_000;
+export const SITE_WEEK_TOKENS_TIP =
+  "站方公开榜自报近 7 天 Token 消耗量（未独立审计，不同站点口径可能含缓存或累计）";
 
 export function fmtTokenShort(n?: number | null): string | null {
-  return n != null && Number.isFinite(n) && n >= 1 ? compactCount.format(n) : null;
+  if (n == null || !Number.isFinite(n) || n < 1) return null;
+  if (n >= 1e12) return `${(n / 1e12).toFixed(1).replace(/\.0$/, "")}万亿`;
+  if (n >= 1e8) return `${(n / 1e8).toFixed(1).replace(/\.0$/, "")}亿`;
+  if (n >= 1e4) return `${(n / 1e4).toFixed(1).replace(/\.0$/, "")}万`;
+  return `${Math.round(n)}`;
+}
+
+export function fmtSiteWeekTokens(n?: number | null): { text: string; outlier: boolean } | null {
+  if (n == null || !Number.isFinite(n) || n < 10_000) return null;
+  const text = fmtTokenShort(n);
+  if (!text) return null;
+  return { text, outlier: n > MAX_CREDIBLE_SITE_WEEK_TOKENS };
 }
 
 const usdCredit = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6, useGrouping: false });

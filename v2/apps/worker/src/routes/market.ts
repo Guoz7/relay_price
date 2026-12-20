@@ -25,8 +25,11 @@ import {
 } from "../lib/shield.js";
 import {
   buildMarketIntelSignals,
+  computeGlobalProbeHighlights,
+  isCapVerifiedPass,
   isD1QuotaError,
   loadStationDossierExtraSnapshot,
+  loadStationsSnapshot,
   matchesMarketScene,
   normalizeMarketScene,
   queryMarketFromSnapshot,
@@ -551,6 +554,8 @@ marketRoutes.get("/market", async (c) => {
     const onlyClean = c.req.query("onlyClean") === "1";
     const onlyCache = c.req.query("onlyCache") === "1";
     const onlyClaudeCode = c.req.query("onlyClaudeCode") === "1";
+    const onlyCapVerifiedRaw = (c.req.query("onlyCapVerified") || "").trim().toLowerCase();
+    const onlyCapVerified = onlyCapVerifiedRaw === "1" || onlyCapVerifiedRaw === "true";
     const dedup = c.req.query("dedup") !== "0";
 
     const offset = (page - 1) * pageSize;
@@ -736,6 +741,7 @@ marketRoutes.get("/market", async (c) => {
       evidenceModel,
       verifsRes,
       dossierExtraMap,
+      stationsSnap,
     ] = await Promise.all([
       db
         .prepare(
@@ -891,6 +897,7 @@ marketRoutes.get("/market", async (c) => {
         }>()
         .catch(() => ({ results: [] })),
       loadStationDossierExtraSnapshot(c.env),
+      loadStationsSnapshot(c.env),
     ]);
 
     const verifsByDomain = new Map<string, CurationVerifRecord[]>();
@@ -1079,9 +1086,16 @@ marketRoutes.get("/market", async (c) => {
       premium: 0,
       free: 0,
     };
+    const modelCapVerifiedSeen = new Set<string>();
     for (const item of enrichedRows) {
       priceZoneCounts[item.priceZone] += 1;
+      const dLow = (item.r.domain || "").trim().toLowerCase();
+      if (!modelCapVerifiedSeen.has(dLow)) {
+        const cap = (dossierExtraMap[dLow] ?? dossierExtraMap[item.r.domain])?.capability;
+        if (isCapVerifiedPass(cap)) modelCapVerifiedSeen.add(dLow);
+      }
     }
+    const globalProbeStats = computeGlobalProbeHighlights(stationsSnap, dossierExtraMap, shieldCtx, globalShield);
 
     const sceneFiltered = enrichedRows.filter(({ r, priceZone, gov }) => {
       if (minUptime !== null && minUptime > 0 && (r.uptime_30d == null || r.uptime_30d < minUptime)) {
@@ -1092,6 +1106,11 @@ marketRoutes.get("/market", async (c) => {
       }
       if (onlyPartner && gov.partnerTier === "standard") {
         return false;
+      }
+      if (onlyCapVerified) {
+        const dLow = (r.domain || "").trim().toLowerCase();
+        const cap = (dossierExtraMap[dLow] ?? dossierExtraMap[r.domain])?.capability;
+        if (!isCapVerifiedPass(cap)) return false;
       }
       return matchesMarketScene(sceneApplied, {
         uptime30d: r.uptime_30d,
@@ -1230,6 +1249,7 @@ marketRoutes.get("/market", async (c) => {
       minUptime === null &&
       maxTopup === null &&
       !requiresInvoice &&
+      !onlyCapVerified &&
       (rowsRes.results ?? []).length >= 2000
         ? Math.max(tierFiltered.length, countRow?.cnt ?? 0)
         : tierFiltered.length;
@@ -1421,6 +1441,10 @@ marketRoutes.get("/market", async (c) => {
       sceneApplied,
       priceZoneCounts,
       channelTagCounts,
+      probeHighlights: {
+        modelCapVerified: modelCapVerifiedSeen.size,
+        ...globalProbeStats,
+      },
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
         lowPriceWatchCount: watchDomains.size,
