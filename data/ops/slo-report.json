@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-20T22:01:55Z",
+  "generated_at": "2026-12-20T23:30:38Z",
   "tiers": {
     "t0_size": 150,
     "t1_only_size": 850,
@@ -64,11 +64,11 @@
       "snapshot_l2_l4_count": 0
     },
     "shots_coverage_t01": {
-      "value": 0.1,
+      "value": 0.2,
       "unit": "%",
       "target": ">= 15%",
       "status": "breach",
-      "numerator": 1,
+      "numerator": 2,
       "denominator": 1000,
       "t0_pct": 0.0,
       "t0_hit": 0,
@@ -108,10 +108,10 @@
     },
     "full_corpus": {
       "DISCOVERED": 226,
-      "ACTIVE_LIGHT": 13,
+      "ACTIVE_LIGHT": 490,
       "ACTIVE_ENRICHED": 10162,
       "ACTIVE_VERIFIED": 350,
-      "DEGRADED": 26657,
+      "DEGRADED": 26180,
       "ISOLATED": 0,
       "ARCHIVED": 0,
       "FLAGGED": 230
