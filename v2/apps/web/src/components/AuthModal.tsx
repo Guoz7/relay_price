@@ -233,7 +233,7 @@ export function AuthModal() {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="RelayPrice 账号"
+        aria-label="中转雷达账号"
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-[380px] max-h-[90dvh] overflow-y-auto rounded-xl border border-slate-200/90 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900"
       >

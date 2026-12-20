@@ -1,4 +1,5 @@
 import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3SegmentedControl, V3KpiStrip, V3EmptyState } from "../components/V3Primitives";
+import { ModelFamilyLogo } from "../components/ModelFamilyLogo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
@@ -157,9 +158,9 @@ function buildPageNumbers(current: number, totalPages: number): Array<number | "
 
 export function ModelsCatalogPage() {
   usePageSeo({
-    title: "AI 模型 API 中转站报价目录 · 全模型单价对比 | RelayPrice",
+    title: "AI 模型 API 中转站报价目录 · 全模型单价对比 | 中转雷达",
     description:
-      "RelayPrice 全模型 AI API 中转站报价目录：按品牌家族检索模型，对比全网站点公开输入、输出与缓存读取每百万 Token 单价、官网参考价与在售站数，点击进入统一比价榜核对渠道与分组。",
+      "中转雷达全模型 AI API 中转站报价目录：按品牌家族检索模型，对比全网站点公开输入、输出与缓存读取每百万 Token 单价、官网参考价与在售站数，点击进入统一比价榜核对渠道与分组。",
     canonicalPath: "/models",
   });
   const [, setLocation] = useLocation();
@@ -302,7 +303,7 @@ export function ModelsCatalogPage() {
           </div>
 
         <V3SegmentedControl ariaLabel="排序" options={SORT_OPTIONS} value={sort} onChange={v=>{setSort(v);setPage(1)}} />
-        <V3SegmentedControl ariaLabel="模型家族" options={FAMILY_CAPSULES.filter(f=>f.id===family || familyCountMap[f.id]!==0).map(f=>({value:f.id,label:f.label,count:familyCountMap[f.id]}))} value={family} onChange={v=>{setFamily(v);setPage(1)}} />
+        <V3SegmentedControl ariaLabel="模型家族" options={FAMILY_CAPSULES.filter(f=>f.id===family || familyCountMap[f.id]!==0).map(f=>({value:f.id,label:f.label,icon:f.id==="all"?undefined:<ModelFamilyLogo family={f.id} size={13} />,count:familyCountMap[f.id]}))} value={family} onChange={v=>{setFamily(v);setPage(1)}} />
         <details className="w-full text-xs"><summary className="cursor-pointer py-1">高级筛选</summary>
           <div className="flex flex-wrap items-center gap-2 py-2">月估上限 <V3SegmentedControl options={MAX_MONTHLY_OPTIONS} value={maxMonthly} onChange={v=>{setMaxMonthly(v);setPage(1)}} />
           最少在售站数 <V3SegmentedControl options={MIN_STATIONS_OPTIONS} value={minStations} onChange={v=>{setMinStations(v);setPage(1)}} /></div>

@@ -1,6 +1,6 @@
 {
-  "version": "1.6.2",
+  "version": "1.6.3",
   "downloadUrl": "https://agentied.work/downloads/relayprice-companion-ext.zip",
-  "changelog": "新增全站统一端到端加密（E2EE）云端密码本支持：打开站点自动解密注入云端已存 Session Cookie 免登与账号密码/Key，并支持一键把当前登录态加密回写云端跨设备同步",
-  "updatedAt": "2026-12-16"
+  "changelog": "修复伴侣休眠 30 秒后站内 iframe 登录 Cookie 被丢弃与 Chrome 第三方 Cookie 分区（CHIPS）导致的循环退回登录页问题，兼容 __Host- 前缀与跨子域 Cookie 保活",
+  "updatedAt": "2026-12-21"
 }

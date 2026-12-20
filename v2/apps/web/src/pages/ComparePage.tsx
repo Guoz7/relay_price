@@ -115,7 +115,7 @@ function getSupportGradeMeta(grade?: "FULL" | "BASIC" | "DOCS_ONLY" | "NONE" | n
 
 export function ComparePage() {
   usePageSeo({
-    title: "AI API 中转站横向对比 PK · 公开单价、延迟与验证证据 | RelayPrice",
+    title: "AI API 中转站横向对比 PK · 公开单价、延迟与验证证据 | 中转雷达",
     description:
       "在 AI API 中转站之间横向对比：并排查看公开按量单价、实测延迟、7-Gate 验真、渠道来源、起充与支付方式、客服公告与风险预警，用同一口径选出更稳定的中转站。",
     canonicalPath: "/compare",

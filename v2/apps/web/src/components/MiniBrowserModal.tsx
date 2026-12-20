@@ -215,7 +215,7 @@ interface SiteViewportProps {
 /**
  * Single lag-free site viewport:
  * - Safely waits for rp_... / masked domain reveal before loading any iframe or probe
- * - When RelayPrice Chrome Companion is connected, skips X-Frame-Options probe block screen and enables 1-click local autofill
+ * - When 中转雷达 Chrome Companion is connected, skips X-Frame-Options probe block screen and enables 1-click local autofill
  * - Preflights X-Frame-Options / CSP via Worker (<150ms cached) when extension is not installed
  * - Supports virtual desktop scaling (zoom), pause/resume, and non-destructive solo maximize
  */
@@ -730,13 +730,13 @@ function SiteViewport({
             }}
             title={
               hasManagedWindow
-                ? "伴侣独立真窗原生打开：原生 Cookie / 畅过 Turnstile 人机盾 / 照样支持一键本地填表与回填 API Key"
-                : "独立弹出窗口原生打开（升级伴侣 v1.1.0 可在真窗内继续自动填表与回填 Key）"
+                ? "伴侣独立真窗登录：原生 Cookie / Google·GitHub 第三方登录 / 畅过人机盾，且照样自动填表与回填 Key"
+                : "独立弹出窗口原生登录（升级伴侣后可在真窗内继续自动填表与回填 Key）"
             }
-            className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 px-1.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            className="inline-flex items-center gap-0.5 rounded-md bg-blue-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >
             <ExternalLink className="h-3 w-3" />
-            {!compact && <span>真窗</span>}
+            <span>{compact ? "真窗" : "真窗登录"}</span>
           </button>
           <button
             type="button"
@@ -1874,7 +1874,7 @@ export function MiniBrowserModal() {
               }
             })
             .catch(() => {
-              // Gracefully ignore 401/network errors when not logged into RelayPrice
+              // Gracefully ignore 401/network errors when not logged into 中转雷达
             });
         }
 
@@ -2224,7 +2224,7 @@ export function MiniBrowserModal() {
     const edgePad = 12;
     const bottomReserve = 24;
     const gap = 10;
-    // Always reserve right dock space for RelayPrice's password vault sidebar when tiling external windows on wide screens!
+    // Always reserve right dock space for 中转雷达's password vault sidebar when tiling external windows on wide screens!
     const rightVaultReserve = availW >= 1220 ? 390 : 0;
     const usableW = Math.max(480, availW - rightVaultReserve - edgePad * 2);
     const usableH = availH - edgePad - bottomReserve;
@@ -3347,7 +3347,7 @@ export function MiniBrowserModal() {
               <button
                 type="button"
                 onClick={handleRealWorkbenchCapture}
-                title="一键截取当前真实实机画面并加 RelayPrice Logo 水印"
+                title="一键截取当前真实实机画面并加中转雷达 Logo 水印"
                 className="hidden md:inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:from-indigo-700 hover:to-blue-700"
               >
                 <Camera className="h-3.5 w-3.5" />
@@ -4248,7 +4248,7 @@ export function MiniBrowserModal() {
                                     已回传脱敏遥测
                                   </span>
                                 ) : !authToken ? (
-                                  <span className="text-[10px] font-medium opacity-80">登录 RelayPrice 后自动贡献全网遥测</span>
+                                  <span className="text-[10px] font-medium opacity-80">登录中转雷达后自动贡献全网遥测</span>
                                 ) : null}
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px] opacity-85 tnum">

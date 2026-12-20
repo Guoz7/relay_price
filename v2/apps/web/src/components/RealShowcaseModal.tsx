@@ -361,7 +361,7 @@ export function RealShowcaseModal() {
         ctx.fillStyle = backdrop === "studio-dark" ? "#f8fafc" : "#0f172a";
         ctx.font = `800 16px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.fillText(
-          caption.trim() || `RelayPrice 实机验真 · ${filled.map((f) => f.slot.name).join(" / ")}`,
+          caption.trim() || `中转雷达实机验真 · ${filled.map((f) => f.slot.name).join(" / ")}`,
           pad + 50,
           fy + 27,
         );
@@ -399,7 +399,7 @@ export function RealShowcaseModal() {
           const logoS = Math.max(28, Math.round(iw * 0.022));
           const fontMain = Math.max(13, Math.round(iw * 0.01));
           const fontSub = Math.max(11, Math.round(iw * 0.0085));
-          const label = caption.trim() || "RelayPrice 实机验真";
+          const label = caption.trim() || "中转雷达实机验真";
           const sub = "relay-price-v2.pages.dev";
           ctx.font = `800 ${fontMain}px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
           const w1 = ctx.measureText(label).width;
@@ -533,13 +533,13 @@ export function RealShowcaseModal() {
         ctx.stroke();
         ctx.restore();
 
-        // Slim, refined bottom attribution strip with RelayPrice RP Logo
+        // Slim, refined bottom attribution strip with 中转雷达 RP Logo
         if (showLogoBar) {
           const fy = wy + wh + Math.round((footH - 36) / 2);
           drawBrandLogo(ctx, wx, fy, 36);
           ctx.fillStyle = backdrop === "studio-dark" ? "#f8fafc" : "#0f172a";
           ctx.font = `800 15px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
-          ctx.fillText(caption.trim() || "RelayPrice 实机验真 · relay-price-v2.pages.dev", wx + 48, fy + 16);
+          ctx.fillText(caption.trim() || "中转雷达实机验真 · relay-price-v2.pages.dev", wx + 48, fy + 16);
           ctx.fillStyle = backdrop === "studio-dark" ? "#94a3b8" : "#64748b";
           ctx.font = `600 12px ui-monospace, SFMono-Regular, Menlo, monospace`;
           ctx.fillText(`relay-price-v2.pages.dev  ·  agentied.work  ·  实机截屏 ${dateStr}`, wx + 48, fy + 34);
@@ -684,7 +684,7 @@ export function RealShowcaseModal() {
     const list = sites.length > 0 ? sites.map((s) => `${s.name} (https://${s.domain})`).join("、") : "精选 AI 中转站";
     const text = [
       caption.trim() || `实机同屏体验：${list}`,
-      "实测截图已通过 RelayPrice 实时比价与多窗测速验证（含 30 天稳定性与真 Key 延迟）：",
+      "实测截图已通过中转雷达实时比价与多窗测速验证（含 30 天稳定性与真 Key 延迟）：",
       "https://relay-price-v2.pages.dev/stations",
     ].join("\n");
     try {
@@ -718,7 +718,7 @@ export function RealShowcaseModal() {
             </span>
             <div>
               <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                实机展示截图工坊 · 真实画面 + RelayPrice Logo 水印
+                实机展示截图工坊 · 真实画面 + 中转雷达 Logo 水印
               </h3>
               <p className="text-[11px] text-slate-500">
                 直接截取真实运行的窗口/屏幕或 Ctrl+V 贴真图，保留 100% 真实界面，支持毛玻璃打码遮钱包与 Key
@@ -997,7 +997,7 @@ export function RealShowcaseModal() {
                     onChange={(e) => setShowLogoBar(e.target.checked)}
                     className="accent-blue-600"
                   />
-                  附带 RelayPrice Logo 与比价网址水印
+                  附带中转雷达 Logo 与比价网址水印
                 </label>
                 {showLogoBar && (
                   <input

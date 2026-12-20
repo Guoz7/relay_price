@@ -375,7 +375,21 @@ app.get("*", async (c) => {
     !isForbiddenInternalPath(norm) &&
     (norm.startsWith("/assets/") || norm.startsWith("/downloads/") || STATIC_ASSET_RE.test(norm))
   ) {
-    return c.env.ASSETS.fetch(c.req.raw);
+    const assetRes = await c.env.ASSETS.fetch(c.req.raw);
+    if (norm.startsWith("/assets/")) {
+      const ct = (assetRes.headers.get("Content-Type") || "").toLowerCase();
+      // Never serve Cloudflare Pages' SPA index.html fallback (or cached 404) for a missing hashed chunk.
+      if (assetRes.status === 404 || ct.includes("text/html")) {
+        return new Response("Not Found", {
+          status: 404,
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "no-store",
+          },
+        });
+      }
+    }
+    return assetRes;
   }
   return serveSpaWithSeo(c.req.raw, c.env);
 });

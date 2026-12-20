@@ -282,7 +282,7 @@ function generateLocalProxyScript(
 
   return `#!/usr/bin/env node
 /**
- * RelayPrice 本地多公益站自动故障切换代理 (零依赖 Node.js 18+)
+ * 中转雷达本地多公益站自动故障切换代理 (零依赖 Node.js 18+)
  * 启动: node free-pool-proxy.mjs
  * 客户端配置:
  *   Base URL : http://127.0.0.1:8787/v1
@@ -433,7 +433,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, "127.0.0.1", () => {
-  console.log(\`RelayPrice Free Pool Proxy listening on http://127.0.0.1:\${PORT}/v1 (\${CHANNELS.length} channels)\`);
+  console.log(\`中转雷达 Free Pool Proxy listening on http://127.0.0.1:\${PORT}/v1 (\${CHANNELS.length} channels)\`);
   if (!configuredToken) console.log(\`本机令牌（请勿分享）：\${token}\`);
   console.log(\`请求头示例：Authorization: Bearer <本机令牌> 或 x-api-key: <本机令牌>，可通过 PROXY_AUTH_TOKEN 指定令牌。\`);
 });

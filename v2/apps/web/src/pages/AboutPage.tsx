@@ -46,9 +46,9 @@ const SCORE_DIMS = [
 
 export function AboutPage() {
   usePageSeo({
-    title: "关于 RelayPrice · AI API 中转站独立比价与零加权中立承诺",
+    title: "关于中转雷达 · AI API 中转站独立比价与零加权中立承诺",
     description:
-      "了解 RelayPrice 的评分与计价方法、防跑路与验真流程、每百万 Token 公开单价及缓存计费口径，以及利益披露与对自营及合作站零加权的独立承诺。",
+      "了解中转雷达的评分与计价方法、防跑路与验真流程、每百万 Token 公开单价及缓存计费口径，以及利益披露与对自营及合作站零加权的独立承诺。",
     canonicalPath: "/about",
   });
   const [copied, setCopied] = useState(false);

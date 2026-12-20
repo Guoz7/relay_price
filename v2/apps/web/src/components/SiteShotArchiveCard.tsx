@@ -395,7 +395,7 @@ export function SiteShotArchiveCard({ domainParam, stationName }: SiteShotArchiv
                   {activeShot.watermarkLabel}
                 </span>
                 <span className="rounded-md bg-slate-950/70 px-2 py-1 text-[11px] text-white/80">
-                  RelayPrice 公开页实拍存档 · 仅供比较参考
+                  中转雷达公开页实拍存档 · 仅供比较参考
                 </span>
               </div>
             </div>

@@ -110,7 +110,7 @@ const FALLBACK_SPOTLIGHT_ADS: AdSlotItem[] = [
     id: -2,
     placement: "hero_spotlight",
     badge: "广告合作",
-    title: "RelayPrice 公开透明赞助位 · 严守零加权红线",
+    title: "中转雷达公开透明赞助位 · 严守零加权红线",
     subtitle: "仅展示明确标注身份的赞助入口，不干涉自然比价排名顺序",
     targetUrl: "/advertise",
     stationDomain: null,

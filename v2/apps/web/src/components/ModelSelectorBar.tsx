@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { fmtMoney, type MarketModelTab, type ModelTrafficMetrics } from "@relay/shared";
 import { fetchModelsCatalog } from "../lib/api";
+import { ModelFamilyLogo } from "./ModelFamilyLogo";
 import { fmtTokenShort } from "./StationZeroOpenDossier";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -302,9 +303,10 @@ export function ModelSelectorBar({
                     <TabsTrigger
                       key={f.id}
                       value={f.id}
-                      className="relative flex-none shrink-0 rounded-none border-0 bg-transparent px-2 py-2.5 text-[12px] font-medium text-slate-500 shadow-none transition-colors hover:text-slate-900 after:pointer-events-none after:absolute after:inset-x-1.5 after:bottom-0 after:h-[2px] after:rounded-full after:bg-transparent data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-blue-600 data-[state=active]:shadow-none data-[state=active]:after:bg-blue-600 dark:text-slate-400 dark:hover:text-slate-100 dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-blue-400 dark:data-[state=active]:after:bg-blue-400"
+                      className="relative flex-none shrink-0 gap-1.5 rounded-none border-0 bg-transparent px-2.5 py-2.5 text-[12px] font-medium text-slate-500 shadow-none transition-colors hover:text-slate-900 after:pointer-events-none after:absolute after:inset-x-1.5 after:bottom-0 after:h-[2px] after:rounded-full after:bg-transparent data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-blue-600 data-[state=active]:shadow-none data-[state=active]:after:bg-blue-600 dark:text-slate-400 dark:hover:text-slate-100 dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-blue-400 dark:data-[state=active]:after:bg-blue-400"
                     >
-                      {label}
+                      <ModelFamilyLogo family={f.id} size={14} />
+                      <span>{label}</span>
                     </TabsTrigger>
                   );
                 })}

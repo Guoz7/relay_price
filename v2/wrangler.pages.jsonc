@@ -18,7 +18,7 @@
     }
   ],
   "vars": {
-    "SITE_NAME": "RelayPrice · AI 中转比价与稳定性监测",
+    "SITE_NAME": "中转雷达 · AI API 中转比价与稳定性监测",
     "SITE_ORIGIN": "https://agentied.work",
     "USD_CNY_RATE": "6.67",
     "OFFICIAL_PLAN_CNY": "133",

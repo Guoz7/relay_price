@@ -1,43 +1,44 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { Redirect, Route, Switch, useLocation, useSearch } from "wouter";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout, LazyOverlay } from "./components/Layout";
 import { RouteLoadingFallback } from "./components/RouteLoadingFallback";
+import { lazyWithRecovery } from "./lib/chunkRecovery";
 import { useAppStore } from "./lib/store";
 import { applyPageSeo, normalizeCanonicalPath } from "./lib/usePageSeo";
 import { MarketPage } from "./pages/MarketPage";
 
-const BusinessInquiryModal = lazy(() =>
+const BusinessInquiryModal = lazyWithRecovery(() =>
   import("./components/BusinessInquiryModal").then((m) => ({ default: m.BusinessInquiryModal })),
 );
-const ClientConfigModal = lazy(() =>
+const ClientConfigModal = lazyWithRecovery(() =>
   import("./components/ClientConfigModal").then((m) => ({ default: m.ClientConfigModal })),
 );
 
-const FreeWelfarePage = lazy(() => import("./pages/FreeWelfarePage").then((m) => ({ default: m.FreeWelfarePage })));
-const LeaderboardPage = lazy(() => import("./pages/LeaderboardPage").then((m) => ({ default: m.LeaderboardPage })));
-const ModelsCatalogPage = lazy(() => import("./pages/ModelsCatalogPage").then((m) => ({ default: m.ModelsCatalogPage })));
-const SetupCenterPage = lazy(() => import("./pages/SetupCenterPage").then((m) => ({ default: m.SetupCenterPage })));
-const PlaygroundPage = lazy(() => import("./pages/PlaygroundPage").then((m) => ({ default: m.PlaygroundPage })));
-const SelfApiPage = lazy(() => import("./pages/SelfApiPage").then((m) => ({ default: m.SelfApiPage })));
-const SiteDetailPage = lazy(() => import("./pages/SiteDetailPage").then((m) => ({ default: m.SiteDetailPage })));
-const ModelDetailPage = lazy(() => import("./pages/ModelDetailPage").then((m) => ({ default: m.ModelDetailPage })));
-const VerifyVaultPage = lazy(() => import("./pages/VerifyVaultPage").then((m) => ({ default: m.VerifyVaultPage })));
-const SignalsPage = lazy(() => import("./pages/SignalsPage").then((m) => ({ default: m.SignalsPage })));
-const ComparePage = lazy(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
-const SubmitPage = lazy(() => import("./pages/SubmitPage").then((m) => ({ default: m.SubmitPage })));
-const MerchantPage = lazy(() => import("./pages/MerchantPage").then((m) => ({ default: m.MerchantPage })));
-const AboutPage = lazy(() => import("./pages/AboutPage").then((m) => ({ default: m.AboutPage })));
-const GovernancePage = lazy(() => import("./pages/GovernancePage").then((m) => ({ default: m.GovernancePage })));
-const BusinessPage = lazy(() => import("./pages/BusinessPage").then((m) => ({ default: m.BusinessPage })));
-const AdvertisePage = lazy(() => import("./pages/AdvertisePage").then((m) => ({ default: m.AdvertisePage })));
-const AdminDataPage = lazy(() => import("./pages/AdminDataPage").then((m) => ({ default: m.AdminDataPage })));
+const FreeWelfarePage = lazyWithRecovery(() => import("./pages/FreeWelfarePage").then((m) => ({ default: m.FreeWelfarePage })));
+const LeaderboardPage = lazyWithRecovery(() => import("./pages/LeaderboardPage").then((m) => ({ default: m.LeaderboardPage })));
+const ModelsCatalogPage = lazyWithRecovery(() => import("./pages/ModelsCatalogPage").then((m) => ({ default: m.ModelsCatalogPage })));
+const SetupCenterPage = lazyWithRecovery(() => import("./pages/SetupCenterPage").then((m) => ({ default: m.SetupCenterPage })));
+const PlaygroundPage = lazyWithRecovery(() => import("./pages/PlaygroundPage").then((m) => ({ default: m.PlaygroundPage })));
+const SelfApiPage = lazyWithRecovery(() => import("./pages/SelfApiPage").then((m) => ({ default: m.SelfApiPage })));
+const SiteDetailPage = lazyWithRecovery(() => import("./pages/SiteDetailPage").then((m) => ({ default: m.SiteDetailPage })));
+const ModelDetailPage = lazyWithRecovery(() => import("./pages/ModelDetailPage").then((m) => ({ default: m.ModelDetailPage })));
+const VerifyVaultPage = lazyWithRecovery(() => import("./pages/VerifyVaultPage").then((m) => ({ default: m.VerifyVaultPage })));
+const SignalsPage = lazyWithRecovery(() => import("./pages/SignalsPage").then((m) => ({ default: m.SignalsPage })));
+const ComparePage = lazyWithRecovery(() => import("./pages/ComparePage").then((m) => ({ default: m.ComparePage })));
+const SubmitPage = lazyWithRecovery(() => import("./pages/SubmitPage").then((m) => ({ default: m.SubmitPage })));
+const MerchantPage = lazyWithRecovery(() => import("./pages/MerchantPage").then((m) => ({ default: m.MerchantPage })));
+const AboutPage = lazyWithRecovery(() => import("./pages/AboutPage").then((m) => ({ default: m.AboutPage })));
+const GovernancePage = lazyWithRecovery(() => import("./pages/GovernancePage").then((m) => ({ default: m.GovernancePage })));
+const BusinessPage = lazyWithRecovery(() => import("./pages/BusinessPage").then((m) => ({ default: m.BusinessPage })));
+const AdvertisePage = lazyWithRecovery(() => import("./pages/AdvertisePage").then((m) => ({ default: m.AdvertisePage })));
+const AdminDataPage = lazyWithRecovery(() => import("./pages/AdminDataPage").then((m) => ({ default: m.AdminDataPage })));
 
 // 同时保护导入与路由，避免生产构建生成采购页及其静态数据包。
-const GeminiProcurementComparePage = import.meta.env.DEV && lazy(() =>
+const GeminiProcurementComparePage = import.meta.env.DEV && lazyWithRecovery(() =>
   import("./pages/GeminiProcurementComparePage").then((m) => ({ default: m.GeminiProcurementComparePage })),
 );
-const SeedreamProcurementComparePage = import.meta.env.DEV && lazy(() =>
+const SeedreamProcurementComparePage = import.meta.env.DEV && lazyWithRecovery(() =>
   import("./pages/SeedreamProcurementComparePage").then((m) => ({ default: m.SeedreamProcurementComparePage })),
 );
 
@@ -54,73 +55,73 @@ function LegacyRedirect({ to }: { to: string }) {
  */
 const ROUTE_SEO_DEFAULTS: Record<string, { title: string; description: string; noindex?: boolean }> = {
   "/": {
-    title: "AI API 中转站比价与稳定性评测 · 公开报价实时对比 | RelayPrice",
+    title: "AI API 中转站比价与稳定性评测 · 公开报价实时对比 | 中转雷达",
     description:
       "实时对比 AI API 中转站公开输入、输出与缓存读取每百万 Token 单价，结合近 30 天在线率、实测延迟与验真等级，辅助选择更稳定的 Claude、GPT、DeepSeek 中转站。",
   },
   "/verify": {
-    title: "AI API 中转站 Key 验真与模型真伪检测 | RelayPrice",
+    title: "AI API 中转站 Key 验真与模型真伪检测 | 中转雷达",
     description:
       "填写或上传 API Key，按协议指纹、工具调用、缓存命中与账单对账多维度核验中转站是否降级、掺假或偷换模型；检测结果仅作公开证据参考。",
   },
   "/trust": {
-    title: "AI API 中转站防跑路与避坑红黑榜 | RelayPrice",
+    title: "AI API 中转站防跑路与避坑红黑榜 | 中转雷达",
     description:
       "汇总中转站异常预警、疑似跑路、降智与模型替换线索，结合公开公告、域名资历与实测记录帮助识别低价陷阱；所有结论标注证据范围。",
   },
   "/changes": {
-    title: "AI API 中转站调价监控与价格变动记录 | RelayPrice",
+    title: "AI API 中转站调价监控与价格变动记录 | 中转雷达",
     description:
       "追踪 Claude、GPT、DeepSeek 等模型在各 AI API 中转站的公开报价调整、分组改名与倍率变动，保留可复核的变更记录。",
   },
   "/community": {
-    title: "AI API 中转站社区实测交流与反馈 | RelayPrice",
+    title: "AI API 中转站社区实测交流与反馈 | 中转雷达",
     description:
       "查看使用者对 AI API 中转站的真实反馈、稳定性体验与验真线索，按时间线记录并区分个人体验与平台实测证据。",
   },
   "/api": {
-    title: "Agentied API 公开报价与接入说明 | RelayPrice",
+    title: "Agentied API 公开报价与接入说明 | 中转雷达",
     description:
       "查看站内自营 API 的公开模型列表、按量计费说明与接入配置，支持生成多客户端配置并核对真实账单。",
   },
   "/setup": {
-    title: "AI 编程工具接入中转站配置生成器 | RelayPrice",
+    title: "AI 编程工具接入中转站配置生成器 | 中转雷达",
     description:
       "选择 Claude Code、Codex、Cursor 等客户端并填入中转站地址与 Key，生成可复制的环境变量与配置文件。",
   },
   "/playground": {
-    title: "AI API 中转站在线对话与模型实测台 | RelayPrice",
+    title: "AI API 中转站在线对话与模型实测台 | 中转雷达",
     description:
       "在浏览器内直接测试中转站模型响应、工具调用与流式输出，辅助核对公开报价对应的实际可用性。",
   },
   "/submit": {
-    title: "提交 AI API 中转站收录与信息纠错 | RelayPrice",
+    title: "提交 AI API 中转站收录与信息纠错 | 中转雷达",
     description:
       "提交新的 AI API 中转站收录线索或纠正既有站点的价格、渠道与稳定性信息，提交后由公开规则复核。",
   },
   "/merchant": {
-    title: "AI API 中转站商家认领中心 | RelayPrice",
+    title: "AI API 中转站商家认领中心 | 中转雷达",
     description:
       "中转站商家可认领档案并补充公开渠道说明、客服公告与验真材料；认领不影响评分权重与排序。",
   },
   "/governance": {
-    title: "RelayPrice 治理与透明度宪章 | RelayPrice",
+    title: "中转雷达治理与透明度宪章 | 中转雷达",
     description:
-      "公开 RelayPrice 的评分公式、数据来源、利益披露、零加权中立承诺与站点申诉纠错流程。",
+      "公开中转雷达的评分公式、数据来源、利益披露、零加权中立承诺与站点申诉纠错流程。",
   },
   "/business": {
-    title: "AI API 中转站企业采购与开票说明 | RelayPrice",
+    title: "AI API 中转站企业采购与开票说明 | 中转雷达",
     description:
       "企业用户了解 AI API 中转站采购对比、合同与开票支持信息，以及本站提供的商务询价入口。",
   },
   "/advertise": {
-    title: "RelayPrice 广告与推广合作披露 | RelayPrice",
+    title: "中转雷达广告与推广合作披露 | 中转雷达",
     description:
-      "查看 RelayPrice 的推广位规范、返佣合作披露与广告标识规则；商业合作不参与评分与自然排序。",
+      "查看中转雷达的推广位规范、返佣合作披露与广告标识规则；商业合作不参与评分与自然排序。",
   },
   "/admin": {
-    title: "RelayPrice 运营数据后台",
-    description: "RelayPrice 内部运营数据后台。",
+    title: "中转雷达运营数据后台",
+    description: "中转雷达内部运营数据后台。",
     noindex: true,
   },
 };
@@ -223,7 +224,7 @@ function AppModals() {
 
 export function App() {
   return (
-    <ErrorBoundary scopeLabel="RelayPrice 页面">
+    <ErrorBoundary scopeLabel="中转雷达页面">
       <Layout>
         <RouteHeadFallback />
         <ErrorBoundary scopeLabel="主视图">

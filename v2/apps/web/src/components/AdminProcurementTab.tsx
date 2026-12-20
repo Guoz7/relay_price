@@ -628,7 +628,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
       `authorized_pilot_budget_cny: ${totalBudget.toFixed(1)}`,
       `approved_domains:`,
       ...targets.map((r) => `  - "${r.domain}"`),
-      `notes: "Exported from RelayPrice Admin Procurement Center (${activeProject.title})"`,
+      `notes: "Exported from 中转雷达 Admin Procurement Center (${activeProject.title})"`,
     ].join("\n");
     downloadTextFile(`gate-2-${activeProject.id}.yaml`, yaml);
   };

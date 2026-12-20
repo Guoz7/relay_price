@@ -2339,8 +2339,8 @@ export function MarketPage({
 
   usePageSeo({
     title: fromModelsCatalog
-      ? `${activeDisplayName} 中转站价格对比 · 每百万 Token 单价与稳定性 | RelayPrice`
-      : "AI API 中转站比价与稳定性评测 · 公开报价实时对比 | RelayPrice",
+      ? `${activeDisplayName} 中转站价格对比 · 每百万 Token 单价与稳定性 | 中转雷达`
+      : "AI API 中转站比价与稳定性评测 · 公开报价实时对比 | 中转雷达",
     description: fromModelsCatalog
       ? `对比 ${activeDisplayName}（${activeCanonical}）在各 AI API 中转站的公开输入、输出与缓存读取每百万 Token 单价、官网折扣、30 天可达率与验真记录。`
       : "实时对比 AI API 中转站公开输入、输出与缓存读取每百万 Token 单价，结合近 30 天在线率、实测延迟与验真等级，辅助选择更稳定的 Claude、GPT、DeepSeek 中转站。",

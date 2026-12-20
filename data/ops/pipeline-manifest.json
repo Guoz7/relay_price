@@ -1,12 +1,12 @@
 {
   "schema": "pipeline_manifest_v1",
-  "generatedAt": "2026-12-20T17:32:01Z",
+  "generatedAt": "2026-12-20T17:53:52Z",
   "overallStatus": "healthy",
   "stages": [
     {
       "name": "gate",
       "status": "ok",
-      "durationSec": 4.797,
+      "durationSec": 5.829,
       "note": "guards=5/5"
     }
   ],
@@ -14,8 +14,8 @@
     {
       "key": "priced_stations",
       "label": "活跃比价站点",
-      "count": 8787,
-      "updatedAt": "2026-12-20T08:20:22Z",
+      "count": 8191,
+      "updatedAt": "2026-12-20T17:38:07Z",
       "status": "ok"
     },
     {
@@ -50,7 +50,7 @@
       "key": "verifications",
       "label": "验真与流式实测",
       "count": 1684,
-      "updatedAt": "2026-12-20T17:18:33+00:00",
+      "updatedAt": "2026-12-20T17:37:49+00:00",
       "status": "ok"
     },
     {
@@ -63,8 +63,8 @@
     {
       "key": "model_traffic",
       "label": "全网与中转模型热度",
-      "count": 15646,
-      "updatedAt": "2026-12-20T17:24:53Z",
+      "count": 15654,
+      "updatedAt": "2026-12-20T17:49:46Z",
       "status": "ok"
     }
   ],
@@ -72,17 +72,17 @@
     {
       "name": "core_scale_non_regression",
       "passed": true,
-      "detail": "all thresholds met: pricedStations=8787/7500; evidenceStationsTotal=9428/8000; minTopup=1713/900; signupBonus=1320/1000; overallStability=9316/8000; publicTelemetry=5618/5000; verifiedStations=1684/900; aaOpenWeights=47/10"
+      "detail": "all thresholds met: pricedStations=8191/7500; evidenceStationsTotal=9497/8000; minTopup=1712/900; signupBonus=1319/1000; overallStability=9245/8000; publicTelemetry=5618/5000; verifiedStations=1684/900; aaOpenWeights=47/10"
     },
     {
       "name": "model_traffic_coverage",
       "passed": true,
-      "detail": "totalModels=15646/150"
+      "detail": "totalModels=15654/150"
     },
     {
       "name": "snapshot_size_redline",
       "passed": true,
-      "detail": "files=120 max=evidence-stations.json:6864980B limit=16777216B"
+      "detail": "files=120 max=evidence-stations.json:6873947B limit=16777216B"
     },
     {
       "name": "secret_leak_scan",

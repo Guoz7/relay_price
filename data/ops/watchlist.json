@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-20T14:54:26+00:00",
+  "generated_at": "2026-12-20T16:15:19+00:00",
   "passed": true,
   "resnap_domains": [
     "4sapi.com",
@@ -73,7 +73,7 @@
       "domain": "8stoken.com",
       "verdict": "downgraded",
       "source": "hvoyai",
-      "summary": "HvoyAI 满血实测（gpt-6.3-astra / Codex-正价）：通过/在线率 63%（44 次样本，延迟 3.1s）"
+      "summary": "HvoyAI 满血实测（gpt-6.3-astra / Codex-正价）：通过/在线率 62%（43 次样本，延迟 3.2s）"
     },
     {
       "domain": "91code.pro",
@@ -337,7 +337,7 @@
       "domain": "deepclub.net",
       "verdict": "downgraded",
       "source": "hvoyai",
-      "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash / default）：通过/在线率 59%（44 次样本，延迟 5.5s）"
+      "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash / default）：通过/在线率 59%（44 次样本，延迟 5.7s）"
     },
     {
       "domain": "diegeai.com",
@@ -361,7 +361,7 @@
       "domain": "dunduntoken.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gemini-4-neon）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 50.0% · 首字 12.9s · 61 tok/s · 7d 智商 1/2 · 真缓存命中 46%"
+      "summary": "AIAPIPK 盲测（gpt-6.3-astra）：检出计费/虚报Token异常（24h 异常 3 次） · 24h 可用率 100.0% · 首字 4.0s · 44 tok/s · 7d 智商 2/2 · 真缓存命中 84%"
     },
     {
       "domain": "fastcode.tokenshop.dev",
@@ -379,7 +379,7 @@
       "domain": "fuelapi.top",
       "verdict": "downgraded",
       "source": "hvoyai",
-      "summary": "HvoyAI 满血实测（gpt-6.3-astra / GPT-Pro特价）：通过/在线率 67%（43 次样本，延迟 5.0s）"
+      "summary": "HvoyAI 满血实测（gpt-6.3-astra / GPT-Pro特价）：通过/在线率 67%（43 次样本，延迟 4.9s）"
     },
     {
       "domain": "fuli.hxi.me",
@@ -397,7 +397,7 @@
       "domain": "hajimi.men",
       "verdict": "downgraded",
       "source": "hvoyai",
-      "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash / 国模【全家桶】）：通过/在线率 40%（45 次样本，延迟 3.4s）"
+      "summary": "HvoyAI 可用性实测（gpt-image-2 / GPT生图）：通过/在线率 43%（44 次样本，延迟 26.9s）"
     },
     {
       "domain": "henapi.top",
@@ -445,7 +445,7 @@
       "domain": "jiji.cc",
       "verdict": "downgraded",
       "source": "hvoyai",
-      "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash / DeepSeek【正官key】非反代）：通过/在线率 43%（44 次样本，延迟 2.9s）"
+      "summary": "HvoyAI 可用性实测（deepseek-v4.1-flash / DeepSeek【正官key】非反代）：通过/在线率 46%（44 次样本，延迟 3.0s）"
     },
     {
       "domain": "kg-api.cloud",
@@ -463,7 +463,7 @@
       "domain": "linoroute.com",
       "verdict": "downgraded",
       "source": "hvoyai",
-      "summary": "HvoyAI 满血实测（gpt-6-astra / default）：通过/在线率 58%（43 次样本，延迟 5.2s）"
+      "summary": "HvoyAI 满血实测（gpt-6-astra / default）：通过/在线率 62%（42 次样本，延迟 4.9s）"
     },
     {
       "domain": "maplerouter.net",
@@ -481,7 +481,7 @@
       "domain": "milorouter.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.3-astra）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 100.0% · 首字 5.3s · 30 tok/s · 7d 智商 4/5 · 真缓存命中 90%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 4 次） · 24h 可用率 83.3% · 首字 3.1s · 50 tok/s · 7d 智商 4/5 · 真缓存命中 46%"
     },
     {
       "domain": "modelflare.dev",
@@ -511,7 +511,7 @@
       "domain": "nomissapi.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（claude-opus-5-5）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 100.0% · 首字 11.5s · 166 tok/s · 7d 智商 2/5 · 真缓存命中 74%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 100.0% · 首字 10.4s · 52 tok/s · 7d 智商 2/3 · 真缓存命中 61%"
     },
     {
       "domain": "one-api.bltcy.top",
@@ -529,7 +529,7 @@
       "domain": "openlux.ai",
       "verdict": "downgraded",
       "source": "hvoyai",
-      "summary": "HvoyAI 满血实测（gemini-4-neon / default）：通过/在线率 59%（22 次样本，延迟 11.9s）"
+      "summary": "HvoyAI 满血实测（gpt-6-astra / default）：通过/在线率 68%（22 次样本，延迟 4.5s）"
     },
     {
       "domain": "openqiao.com",
@@ -541,7 +541,13 @@
       "domain": "orbiorbi.com",
       "verdict": "downgraded",
       "source": "hvoyai",
-      "summary": "HvoyAI 可用性实测（gpt-image-2 / GPT Image · EE线路）：通过/在线率 63%（43 次样本，延迟 37.5s）"
+      "summary": "HvoyAI 可用性实测（gpt-image-2 / GPT Image · EE线路）：通过/在线率 64%（44 次样本，延迟 36.3s）"
+    },
+    {
+      "domain": "packyapi.ai",
+      "verdict": "downgraded",
+      "source": "hvoyai",
+      "summary": "HvoyAI 满血实测（glm-5.3 / glm-sale）：通过/在线率 66%（41 次样本，延迟 23.3s）"
     },
     {
       "domain": "packyapi.com",
@@ -571,7 +577,7 @@
       "domain": "routemesh.ai",
       "verdict": "downgraded",
       "source": "hvoyai",
-      "summary": "HvoyAI 满血实测（gpt-6.3-astra / default）：通过/在线率 61%（44 次样本，延迟 3.6s）"
+      "summary": "HvoyAI 可用性实测（grok-4.7 / default）：通过/在线率 39%（44 次样本，延迟 3.4s）"
     },
     {
       "domain": "sourcesdata.com",
@@ -613,7 +619,7 @@
       "domain": "tokendos.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（claude-opus-5-5）：检出计费/虚报Token异常（24h 异常 6 次） · 24h 可用率 33.3% · 首字 6.1s · 22 tok/s · 7d 智商 0/1 · 真缓存命中 90%"
+      "summary": "AIAPIPK 盲测（claude-opus-5-5）：检出计费/虚报Token异常（24h 异常 6 次） · 24h 可用率 33.3% · 首字 393.9s · 107 tok/s · 7d 智商 0/1 · 真缓存命中 90%"
     },
     {
       "domain": "tokenporter.ai",
@@ -691,7 +697,7 @@
       "domain": "yomiapi.com",
       "verdict": "downgraded",
       "source": "hvoyai",
-      "summary": "HvoyAI 满血实测（glm-5.3 / 智谱 国模折扣）：通过/在线率 50%（43 次样本，延迟 5.6s）"
+      "summary": "HvoyAI 满血实测（glm-5.3 / 智谱 国模折扣）：通过/在线率 58%（42 次样本，延迟 5.4s）"
     },
     {
       "domain": "yuantouapi.com",

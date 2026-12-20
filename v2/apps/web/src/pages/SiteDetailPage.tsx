@@ -286,8 +286,8 @@ export function SiteDetailPage() {
   const seoCanonicalSlug = seoNormalizedParam || seoStation?.siteToken || stationToken || "";
   usePageSeo({
     title: seoStation
-      ? `${seoStationName} (${seoDomain}) 中转站怎么样？价格、稳定性与验真档案 | RelayPrice`
-      : `${seoStationName} 中转站怎么样？价格、稳定性与验真档案 | RelayPrice`,
+      ? `${seoStationName} (${seoDomain}) 中转站怎么样？价格、稳定性与验真档案 | 中转雷达`
+      : `${seoStationName} 中转站怎么样？价格、稳定性与验真档案 | 中转雷达`,
     description: seoStation
       ? `${seoStation.name} AI API 中转站档案：综合评分 ${seoStation.grade} 级 ${seoStation.score.toFixed(1)} 分，${
           seoStation.uptime30d != null

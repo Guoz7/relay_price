@@ -182,7 +182,7 @@ async function isDomainShieldedForSeo(env: Env, domain: string): Promise<boolean
 
 async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   const origin = normalizeOrigin(env, url);
-  const siteName = env.SITE_NAME || "RelayPrice · AI 中转比价与稳定性监测";
+  const siteName = env.SITE_NAME || "中转雷达 · AI 中转比价与稳定性监测";
   const rawPath = url.pathname;
   const normalizedPath = rawPath.replace(/\/+$/, "") || "/";
   const path = normalizedPath === "/index.html" ? "/" : normalizedPath;
@@ -420,15 +420,15 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
     return {
       title: `10 秒客户端配置中心（Claude Code / Cursor / Cherry Studio） · ${siteName}`,
       description:
-        "一键生成 Claude Code、Cursor、Cline、Cherry Studio 与 OpenAI SDK 的 Base URL 及环境变量配置命令，兼容第三方中转站与 RelayPrice 官方试运行通道。",
+        "一键生成 Claude Code、Cursor、Cline、Cherry Studio 与 OpenAI SDK 的 Base URL 及环境变量配置命令，兼容第三方中转站与中转雷达官方试运行通道。",
       canonical: `${origin}/setup`,
     };
   }
   if (path === "/api") {
     return {
-      title: `RelayPrice 官方试运行通道 · 仅保留已跑通的 Agentied DeepSeek 线路 · ${siteName}`,
+      title: `中转雷达官方试运行通道 · 仅保留已跑通的 Agentied DeepSeek 线路 · ${siteName}`,
       description:
-        "RelayPrice 官方试运行通道只保留已跑通的 agentied.top（DeepSeek 按量，人民币计价）：实时公开价表、网站抓价可达率与公开报价档案可查。完整的多档位自营体系尚未达到验收标准；试运行通道与第三方站使用同一套标尺，排序零加权。",
+        "中转雷达官方试运行通道只保留已跑通的 agentied.top（DeepSeek 按量，人民币计价）：实时公开价表、网站抓价可达率与公开报价档案可查。完整的多档位自营体系尚未达到验收标准；试运行通道与第三方站使用同一套标尺，排序零加权。",
       canonical: `${origin}/api`,
     };
   }
@@ -443,7 +443,7 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
     return {
       title: `编辑独立性与算法透明度宪章 · ${siteName}`,
       description:
-        "RelayPrice 平台+自营身份强制披露、五类站点分级、四档价格区间带、稳定35%+价格封顶20%新算法公式、商业防火墙与公开治理审计日志。",
+        "中转雷达平台+自营身份强制披露、五类站点分级、四档价格区间带、稳定35%+价格封顶20%新算法公式、商业防火墙与公开治理审计日志。",
       canonical: `${origin}/governance`,
     };
   }
@@ -491,7 +491,7 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
     return {
       title: `商业合作与广告投放说明 · ${siteName}`,
       description:
-        "查看 RelayPrice 首页黄金推荐位（当前仅官方试运行通道 Agentied API 占用，其余为招商位）、原生插屏赞助条与顶部滚动高亮位规格、客观中立红线与在线排期预约入口。",
+        "查看中转雷达首页黄金推荐位（当前仅官方试运行通道 Agentied API 占用，其余为招商位）、原生插屏赞助条与顶部滚动高亮位规格、客观中立红线与在线排期预约入口。",
       canonical: `${origin}/advertise`,
     };
   }
@@ -535,7 +535,7 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   if (path === "/admin") {
     return {
       title: `管理后台 · ${siteName}`,
-      description: "RelayPrice 内部数据管理后台，不对搜索引擎公开索引。",
+      description: "中转雷达内部数据管理后台，不对搜索引擎公开索引。",
       canonical: `${origin}/admin`,
       noindex: true,
     };
@@ -615,7 +615,7 @@ export function handleIndexNowKey(): Response {
 export function handleLlmsTxt(req: Request, env: Env): Response {
   const origin = normalizeOrigin(env, new URL(req.url));
   const body = [
-    "# RelayPrice (API 比价雷达)",
+    "# 中转雷达 (API 比价雷达)",
     "",
     "> 独立、中立的 AI 大模型 API 中转站实时比价与 30 天稳定性监测平台（Claude / GPT / Gemini / DeepSeek）。",
     "",
@@ -628,7 +628,7 @@ export function handleLlmsTxt(req: Request, env: Env): Response {
     `- 避坑红黑榜与调价监控: ${origin}/trust`,
     `- 免注册多渠道实测沙盒: ${origin}/playground`,
     `- 10 秒客户端配置中心: ${origin}/setup`,
-    `- RelayPrice 官方试运行通道（仅保留已跑通线路）: ${origin}/api`,
+    `- 中转雷达官方试运行通道（仅保留已跑通线路）: ${origin}/api`,
     `- 一键测 Key 与实战舱: ${origin}/verify`,
     `- 提交收录 / 纠错 / 广告合作 / 供 Key 实测: ${origin}/submit`,
     `- 广告位说明与合作预约: ${origin}/advertise`,
@@ -759,7 +759,7 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
 
   const url = new URL(req.url);
   const origin = normalizeOrigin(env, url);
-  const siteName = env.SITE_NAME || "RelayPrice · AI 中转比价与稳定性监测";
+  const siteName = env.SITE_NAME || "中转雷达 · AI 中转比价与稳定性监测";
   const indexReq = new Request(new URL("/index.html", url.origin), { method: "GET" });
   const assetResp = await env.ASSETS.fetch(indexReq);
   if (!assetResp.ok) {
@@ -793,7 +793,7 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
     `<meta property="og:image:type" content="image/png" />`,
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
-    `<meta property="og:image:alt" content="RelayPrice · AI API 中转站公开报价与稳定性监测" />`,
+    `<meta property="og:image:alt" content="中转雷达 · AI API 中转站公开报价与稳定性监测" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${escHtml(seo.title)}" />`,
     `<meta name="twitter:description" content="${escHtml(seo.description)}" />`,

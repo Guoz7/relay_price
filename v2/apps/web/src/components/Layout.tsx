@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { ArrowRight, Camera, Menu, Moon, Scale, Search, ShoppingCart, Sun, X } from "lucide-react";
 import { isMaskedDomain } from "../lib/api";
+import { lazyWithRecovery } from "../lib/chunkRecovery";
 import { FOOTER_LINKS, MOBILE_EXTRA_LINKS, PRIMARY_NAV } from "../lib/nav";
 import { appStore, useAppStore } from "../lib/store";
 import { isDarkTheme, toggleTheme } from "../lib/theme";
@@ -10,11 +11,11 @@ import { ErrorBoundary } from "./ErrorBoundary";
 
 const NAV_ACTIVE = "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300";
 
-const AuthModal = lazy(() => import("./AuthModal").then((module) => ({ default: module.AuthModal })));
-const CommandSearch = lazy(() => import("./CommandSearch").then((module) => ({ default: module.CommandSearch })));
-const KeyTesterDrawer = lazy(() => import("./KeyTesterDrawer").then((module) => ({ default: module.KeyTesterDrawer })));
-const MiniBrowserModal = lazy(() => import("./MiniBrowserModal").then((module) => ({ default: module.MiniBrowserModal })));
-const RealShowcaseModal = lazy(() => import("./RealShowcaseModal").then((module) => ({ default: module.RealShowcaseModal })));
+const AuthModal = lazyWithRecovery(() => import("./AuthModal").then((module) => ({ default: module.AuthModal })));
+const CommandSearch = lazyWithRecovery(() => import("./CommandSearch").then((module) => ({ default: module.CommandSearch })));
+const KeyTesterDrawer = lazyWithRecovery(() => import("./KeyTesterDrawer").then((module) => ({ default: module.KeyTesterDrawer })));
+const MiniBrowserModal = lazyWithRecovery(() => import("./MiniBrowserModal").then((module) => ({ default: module.MiniBrowserModal })));
+const RealShowcaseModal = lazyWithRecovery(() => import("./RealShowcaseModal").then((module) => ({ default: module.RealShowcaseModal })));
 
 // This effect only runs once Suspense has committed the overlay and its own listeners are installed.
 function OverlayReady({ onReady }: { onReady: (ready: boolean) => void }) {
@@ -151,11 +152,17 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="mx-auto flex h-12 sm:h-14 max-w-[1380px] flex-nowrap items-center justify-between gap-1.5 sm:gap-2 px-3 sm:px-6">
           <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-3 xl:gap-4 min-w-0">
             <Link href="/" className="flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-[12px] font-bold text-white shadow-xs">
-                RP
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-xs">
+                <svg viewBox="0 0 24 24" fill="none" className="h-4.5 w-4.5" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeOpacity="0.4" strokeWidth="1.8" />
+                  <circle cx="12" cy="12" r="4.6" stroke="currentColor" strokeOpacity="0.72" strokeWidth="1.8" />
+                  <line x1="12" y1="12" x2="17.8" y2="6.2" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+                  <circle cx="17.8" cy="6.2" r="1.7" fill="#34D399" />
+                  <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+                </svg>
               </span>
-              <span className="text-[15px] sm:text-[15.5px] font-semibold whitespace-nowrap text-slate-900 dark:text-white">
-                RelayPrice
+              <span className="text-[15px] sm:text-[15.5px] font-semibold tracking-tight whitespace-nowrap text-slate-900 dark:text-white">
+                中转雷达
               </span>
             </Link>
 
@@ -324,7 +331,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <footer className="border-t border-slate-200/75 bg-white py-4 sm:py-5 pb-safe text-[12.5px] text-slate-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
         <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3 sm:gap-4 px-2.5 sm:px-5 lg:px-6">
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-            <span className="font-semibold text-slate-700 dark:text-slate-200">RelayPrice</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-200">中转雷达</span>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
               公开报价库

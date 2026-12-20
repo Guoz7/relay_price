@@ -283,7 +283,7 @@ const SITE_TIERS: Array<{
     badge: "强制披露 · 零算法加权",
     badgeCls:
       "bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900",
-    criteria: "RelayPrice 团队维护的官方试运行通道（当前仅保留已实际跑通的 agentied.top）。",
+    criteria: "中转雷达团队维护的官方试运行通道（当前仅保留已实际跑通的 agentied.top）。",
     treatment: "全站强制显示「官方试运行」徽章与淡蓝行底标识，与第三方共享同一套探活脚本与超时阈值；自然排序算法零加权（0% 身份加分）。",
   },
   {
@@ -585,7 +585,7 @@ export function GovernancePage() {
           </span>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-          RelayPrice 坚信「信任是最硬的护城河」。以下四条铁律高于任何短期商业转化指标，写死在产品结构与开源可读规则之中：
+          中转雷达坚信「信任是最硬的护城河」。以下四条铁律高于任何短期商业转化指标，写死在产品结构与开源可读规则之中：
         </p>
 
         <div className="mt-4 grid grid-cols-1 gap-3.5 md:grid-cols-2">
@@ -706,7 +706,7 @@ export function GovernancePage() {
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-                  RelayPrice <strong>永久不提供任何陌生第三方中转站的余额代充、代购、资金池沉淀或“站内托管第三方余额”服务</strong>。陌生第三方站的跑路、风控冻结与上游违约不可控，平台绝不代收用户资金去为不可控主体背书。
+                  中转雷达 <strong>永久不提供任何陌生第三方中转站的余额代充、代购、资金池沉淀或“站内托管第三方余额”服务</strong>。陌生第三方站的跑路、风控冻结与上游违约不可控，平台绝不代收用户资金去为不可控主体背书。
                 </p>
                 <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 text-[11.5px]">
                   <div className="rounded-lg border border-slate-200/80 bg-white/90 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/70">
@@ -765,7 +765,7 @@ export function GovernancePage() {
           </span>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-          中转站报价、汇率、开窗策略与缓存命中随时可能变化。RelayPrice 用<strong>四级证据等级</strong>严格区分「真 Key 实测」「多源交叉」「接口自报」与「未知/过期」，并为 7 关分别设定硬性<strong>有效期</strong>——到期未复验自动降级，绝不用过期数据或疑似出厂默认 7.3 误导开发者：
+          中转站报价、汇率、开窗策略与缓存命中随时可能变化。中转雷达用<strong>四级证据等级</strong>严格区分「真 Key 实测」「多源交叉」「接口自报」与「未知/过期」，并为 7 关分别设定硬性<strong>有效期</strong>——到期未复验自动降级，绝不用过期数据或疑似出厂默认 7.3 误导开发者：
         </p>
 
         {/* 4 Evidence Grades */}
@@ -869,7 +869,7 @@ export function GovernancePage() {
         </div>
 
         <p className="mt-2.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-          我们主动且永久披露：RelayPrice 运营团队在维护中立比价平台的同时，当前仅保留一条已实际跑通的官方试运行通道{" "}
+          我们主动且永久披露：中转雷达运营团队在维护中立比价平台的同时，当前仅保留一条已实际跑通的官方试运行通道{" "}
           <code className="font-mono font-semibold text-slate-800 dark:text-slate-100">agentied.top</code>
           （DeepSeek 1:1 人民币按量；完整的高质量、高性价比、多档位自营体系尚未达到验收标准，未达标线路一律不冒充上架）。该通道与所有第三方站点使用同一套探活脚本、采样频率、超时判定与综合评分代码，不存在任何隐藏加分或监控白名单。
         </p>
@@ -990,7 +990,7 @@ export function GovernancePage() {
         </div>
 
         <div className="mt-3 px-4 py-3 text-xs leading-relaxed text-emerald-900 dark:text-emerald-200 min-w-0 border-b border-slate-100 dark:border-slate-800">
-          <strong>核心声明：「竞争性低价本身不构成屏蔽理由」</strong>。RelayPrice
+          <strong>核心声明：「竞争性低价本身不构成屏蔽理由」</strong>。中转雷达
           仅对存在可核实跑路、模型造假、严重暗扣或安全风险的黑名单站点执行硬屏蔽；正常竞争性低价站点全部公开展示，并通过价格区间带、场景筛选和隐性成本指标帮助开发者自主判断。
         </div>
 
@@ -1076,7 +1076,7 @@ export function GovernancePage() {
           </h2>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-          为避免无底线超低价通道刷屏首页、劣币驱逐良币，RelayPrice 的默认「综合性价比」排序将稳定性和延迟设为第一权重，并对低于市场中位价{" "}
+          为避免无底线超低价通道刷屏首页、劣币驱逐良币，中转雷达的默认「综合性价比」排序将稳定性和延迟设为第一权重，并对低于市场中位价{" "}
           <span className="font-mono font-semibold">{percent(extremeLowCap)}</span> 的极低价报价实施封顶（不再继续加分）与风险折损：
         </p>
 
@@ -1314,7 +1314,7 @@ export function GovernancePage() {
                 站长申诉与纠错通道（5 个工作日内书面答复）
               </div>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-                如果您认为贵站的价格解析、分组识别、风险预警或黑名单处置存在误判，请将<strong>站点域名、受影响模型/分组、复现截图或公开接口证据</strong>发送至公开申诉邮箱。RelayPrice 治理团队承诺在{" "}
+                如果您认为贵站的价格解析、分组识别、风险预警或黑名单处置存在误判，请将<strong>站点域名、受影响模型/分组、复现截图或公开接口证据</strong>发送至公开申诉邮箱。中转雷达治理团队承诺在{" "}
                 <strong>5 个工作日</strong>内完成核查、给出书面复核结论，并将已确认的修正结果同步公示至上方公开治理日志。
               </p>
             </div>

@@ -103,12 +103,50 @@ function parseSetCookieHeader(rawHeader) {
   return parsed;
 }
 
-function persistIframeSetCookie(reqUrl, rawHeader) {
+function toTopLevelSite(rawOrigin) {
+  if (typeof rawOrigin !== "string" || !rawOrigin) return "";
+  try {
+    const u = new URL(rawOrigin);
+    if (u.protocol !== "https:") return "";
+    const root = getHostRootAndBrand(u.hostname).root || u.hostname.toLowerCase();
+    return root ? `https://${root}` : "";
+  } catch {
+    return "";
+  }
+}
+
+function setCookieWithPartitionBackup(details, topLevelSite) {
+  try {
+    chrome.cookies.set(details, () => {
+      void chrome.runtime.lastError;
+    });
+  } catch {
+    // ignore
+  }
+  if (topLevelSite && topLevelSite.startsWith("https://")) {
+    try {
+      chrome.cookies.set(
+        {
+          ...details,
+          partitionKey: { topLevelSite },
+        },
+        () => {
+          void chrome.runtime.lastError;
+        },
+      );
+    } catch {
+      // Older Chrome without CHIPS partitionKey support
+    }
+  }
+}
+
+function persistIframeSetCookie(reqUrl, rawHeader, topLevelSite) {
   if (!chrome.cookies || typeof chrome.cookies.set !== "function") return;
   const parsed = parseSetCookieHeader(rawHeader);
   if (!parsed) return;
-  // Already SameSite=None; Secure -> browser handles it natively
-  if (parsed.sameSite === "none" && parsed.secure) return;
+  const alreadyIframeSafe = parsed.sameSite === "none" && parsed.secure;
+  // Already SameSite=None; Secure and no CHIPS partition backup needed -> browser handles natively
+  if (alreadyIframeSafe && !topLevelSite) return;
 
   let u;
   try {
@@ -123,29 +161,36 @@ function persistIframeSetCookie(reqUrl, rawHeader) {
   // Handle cookie deletion (Max-Age <= 0 or expired)
   const nowSec = Math.floor(Date.now() / 1000);
   if ((parsed.maxAge !== null && parsed.maxAge <= 0) || (parsed.expires !== null && parsed.expires <= nowSec)) {
+    const rmBase = { url: `https://${host}${parsed.path || "/"}`, name: parsed.name };
     try {
-      chrome.cookies.remove({ url: `https://${host}${parsed.path || "/"}`, name: parsed.name }, () => {
+      chrome.cookies.remove(rmBase, () => {
         void chrome.runtime.lastError;
       });
+      if (topLevelSite && topLevelSite.startsWith("https://")) {
+        chrome.cookies.remove({ ...rmBase, partitionKey: { topLevelSite } }, () => {
+          void chrome.runtime.lastError;
+        });
+      }
     } catch {
       // ignore
     }
     return;
   }
 
-  const targetDom = parsed.domain ? parsed.domain.replace(/^\./, "").toLowerCase() : host;
+  const isHostPrefixed = parsed.name.startsWith("__Host-");
+  const targetDom = !isHostPrefixed && parsed.domain ? parsed.domain.replace(/^\./, "").toLowerCase() : host;
   if (!targetDom || isProtectedThirdPartyHost(targetDom)) return;
 
   const details = {
-    url: `https://${targetDom}${parsed.path || "/"}`,
+    url: `https://${targetDom}${isHostPrefixed ? "/" : parsed.path || "/"}`,
     name: parsed.name,
     value: parsed.value,
-    path: parsed.path || "/",
+    path: isHostPrefixed ? "/" : parsed.path || "/",
     secure: true,
     httpOnly: parsed.httpOnly,
     sameSite: "no_restriction",
   };
-  if (parsed.domain) {
+  if (!isHostPrefixed && parsed.domain) {
     details.domain = parsed.domain;
   }
   if (parsed.maxAge !== null && parsed.maxAge > 0) {
@@ -154,25 +199,32 @@ function persistIframeSetCookie(reqUrl, rawHeader) {
     details.expirationDate = parsed.expires;
   }
 
-  try {
-    chrome.cookies.set(details, () => {
-      void chrome.runtime.lastError;
-    });
-  } catch {
-    // ignore
+  if (alreadyIframeSafe) {
+    // Browser already accepted the unpartitioned cookie; only add the CHIPS partitioned mirror.
+    if (topLevelSite && topLevelSite.startsWith("https://")) {
+      try {
+        chrome.cookies.set({ ...details, partitionKey: { topLevelSite } }, () => {
+          void chrome.runtime.lastError;
+        });
+      } catch {
+        // ignore
+      }
+    }
+    return;
   }
+  setCookieWithPartitionBackup(details, topLevelSite);
 }
 
-function upgradeCookieForIframe(cookie) {
+function upgradeCookieForIframe(cookie, topLevelSite) {
   if (!chrome.cookies || typeof chrome.cookies.set !== "function") return;
   if (!cookie || typeof cookie.name !== "string" || !cookie.domain) return;
-  if (cookie.sameSite === "no_restriction" && cookie.secure === true) return;
+  if (cookie.sameSite === "no_restriction" && cookie.secure === true && (!topLevelSite || cookie.partitionKey)) return;
   const cleanDom = String(cookie.domain).replace(/^\./, "").toLowerCase();
   if (!cleanDom || isPrivateOrLocalHostname(cleanDom)) return;
   if (!isTrackedIframeHost(cleanDom)) return;
   if (isProtectedThirdPartyHost(cleanDom)) return;
 
-  const dedupKey = `${cookie.storeId || "0"}|${cookie.domain}|${cookie.path || "/"}|${cookie.name}|${cookie.value}`;
+  const dedupKey = `${cookie.storeId || "0"}|${topLevelSite || ""}|${cookie.domain}|${cookie.path || "/"}|${cookie.name}|${cookie.value}`;
   const now = Date.now();
   const prevTs = recentlyUpgradedCookies.get(dedupKey);
   if (prevTs && now - prevTs < 3000) return;
@@ -183,48 +235,50 @@ function upgradeCookieForIframe(cookie) {
     }
   }
 
+  const isHostPrefixed = cookie.name.startsWith("__Host-");
   const details = {
-    url: `https://${cleanDom}${cookie.path || "/"}`,
+    url: `https://${cleanDom}${isHostPrefixed ? "/" : cookie.path || "/"}`,
     name: cookie.name,
     value: cookie.value,
-    path: cookie.path || "/",
+    path: isHostPrefixed ? "/" : cookie.path || "/",
     secure: true,
     httpOnly: Boolean(cookie.httpOnly),
     sameSite: "no_restriction",
     storeId: cookie.storeId,
   };
-  if (!cookie.hostOnly) {
+  if (!isHostPrefixed && !cookie.hostOnly) {
     details.domain = cookie.domain;
   }
   if (typeof cookie.expirationDate === "number" && Number.isFinite(cookie.expirationDate)) {
     details.expirationDate = cookie.expirationDate;
   }
-  try {
-    chrome.cookies.set(details, () => {
-      void chrome.runtime.lastError;
-    });
-  } catch {
-    // ignore cookie write errors
-  }
+  setCookieWithPartitionBackup(details, topLevelSite);
 }
 
-function upgradeExistingHostCookies(hostname) {
+function upgradeExistingHostCookies(hostname, topLevelSite) {
   if (!chrome.cookies || typeof chrome.cookies.getAll !== "function") return;
   const clean = sanitizeDomain(hostname);
   if (!clean || isPrivateOrLocalHostname(clean)) return;
-  try {
-    chrome.cookies.getAll({ domain: clean }, (cookies) => {
-      if (chrome.runtime.lastError || !Array.isArray(cookies)) return;
-      for (const c of cookies) {
-        upgradeCookieForIframe(c);
-      }
-    });
-  } catch {
-    // ignore
+  const targets = new Set([clean]);
+  const root = getHostRootAndBrand(clean).root;
+  if (root && root !== clean && !isPrivateOrLocalHostname(root)) {
+    targets.add(root);
+  }
+  for (const dom of targets) {
+    try {
+      chrome.cookies.getAll({ domain: dom }, (cookies) => {
+        if (chrome.runtime.lastError || !Array.isArray(cookies)) return;
+        for (const c of cookies) {
+          upgradeCookieForIframe(c, topLevelSite);
+        }
+      });
+    } catch {
+      // ignore
+    }
   }
 }
 
-function trackIframeHost(tabId, rawUrl) {
+function trackIframeHost(tabId, rawUrl, topLevelSite) {
   if (!relayPriceTabIds.has(tabId)) return;
   if (typeof rawUrl !== "string" || !rawUrl.startsWith("https://")) return;
   if (isAllowedRelayPriceUrl(rawUrl)) return;
@@ -238,7 +292,7 @@ function trackIframeHost(tabId, rawUrl) {
   const isNew = !set.has(host);
   set.add(host);
   if (isNew) {
-    upgradeExistingHostCookies(host);
+    upgradeExistingHostCookies(host, topLevelSite || relayTabTopSiteById.get(tabId) || "");
   }
 }
 
@@ -312,6 +366,7 @@ const GENERIC_BRAND_LABELS = new Set([
 
 // Active RelayPrice tab IDs (mirrored into DNR session rule 1001)
 const relayPriceTabIds = new Set();
+const relayTabTopSiteById = new Map();
 let initialDnrSynced = false;
 let dnrSyncChain = Promise.resolve();
 
@@ -544,9 +599,12 @@ function syncSessionDnrRule(guaranteedTabId) {
   const run = async () => {
     const tabs = await queryAllTabsSafe();
     const nextIds = new Set();
+    const nextTopSites = new Map();
     for (const tab of tabs) {
       if (tab && Number.isInteger(tab.id) && tab.id >= 0 && isAllowedRelayPriceUrl(tab.url)) {
         nextIds.add(tab.id);
+        const topSite = toTopLevelSite(tab.url);
+        if (topSite) nextTopSites.set(tab.id, topSite);
       }
     }
     if (Number.isInteger(guaranteedTabId) && guaranteedTabId >= 0) {
@@ -554,7 +612,9 @@ function syncSessionDnrRule(guaranteedTabId) {
     }
 
     relayPriceTabIds.clear();
+    relayTabTopSiteById.clear();
     for (const id of nextIds) relayPriceTabIds.add(id);
+    for (const [id, site] of nextTopSites.entries()) relayTabTopSiteById.set(id, site);
     initialDnrSynced = true;
 
     const activeIds = Array.from(nextIds);
@@ -1295,26 +1355,63 @@ if (chrome.cookies && chrome.cookies.onChanged) {
 }
 
 // Crucial MV3 fix: Chrome drops third-party iframe Set-Cookie (SameSite=Lax/default) at the
-// network layer BEFORE chrome.cookies.onChanged ever fires. Observe Set-Cookie headers strictly
-// on subframes inside verified RelayPrice tabs (read-only non-blocking webRequest + extraHeaders)
-// and persist them into Chrome's cookie jar with SameSite=None; Secure so in-site login stays alive!
+// network layer BEFORE chrome.cookies.onChanged ever fires. Also, MV3 service workers sleep
+// after 30s idle and clear in-memory `relayPriceTabIds`; handle cold-wake tabs by checking
+// `details.initiator` or verifying the tab asynchronously so login cookies are NEVER dropped.
+function handleSubframeSetCookieHeaders(details) {
+  if (!details || details.frameId === 0) return;
+  if (typeof details.url !== "string" || !details.url.startsWith("https://")) return;
+  if (isAllowedRelayPriceUrl(details.url)) return;
+  if (!Array.isArray(details.responseHeaders)) return;
+
+  const setCookieValues = [];
+  for (const h of details.responseHeaders) {
+    if (h && typeof h.name === "string" && h.name.toLowerCase() === "set-cookie" && typeof h.value === "string") {
+      setCookieValues.push(h.value);
+    }
+  }
+  if (setCookieValues.length === 0) return;
+
+  const knownRelayTab = relayPriceTabIds.has(details.tabId);
+  const initiatorRaw =
+    (typeof details.initiator === "string" && isAllowedRelayPriceUrl(details.initiator) && details.initiator) ||
+    (typeof details.documentUrl === "string" && isAllowedRelayPriceUrl(details.documentUrl) && details.documentUrl) ||
+    "";
+
+  if (knownRelayTab || initiatorRaw) {
+    const topSite = relayTabTopSiteById.get(details.tabId) || toTopLevelSite(initiatorRaw);
+    if (!knownRelayTab && Number.isInteger(details.tabId) && details.tabId >= 0) {
+      relayPriceTabIds.add(details.tabId);
+      if (topSite) relayTabTopSiteById.set(details.tabId, topSite);
+      void syncSessionDnrRule(details.tabId);
+    }
+    trackIframeHost(details.tabId, details.url, topSite);
+    for (const raw of setCookieValues) {
+      persistIframeSetCookie(details.url, raw, topSite);
+    }
+    return;
+  }
+
+  // Cold service-worker wake: relayPriceTabIds hasn't repopulated yet -> verify tab asynchronously
+  if (!initialDnrSynced && Number.isInteger(details.tabId) && details.tabId >= 0) {
+    void getTabSafe(details.tabId).then((tab) => {
+      if (!tab || !isAllowedRelayPriceUrl(tab.url)) return;
+      const topSite = toTopLevelSite(tab.url);
+      relayPriceTabIds.add(details.tabId);
+      if (topSite) relayTabTopSiteById.set(details.tabId, topSite);
+      void syncSessionDnrRule(details.tabId);
+      trackIframeHost(details.tabId, details.url, topSite);
+      for (const raw of setCookieValues) {
+        persistIframeSetCookie(details.url, raw, topSite);
+      }
+    });
+  }
+}
+
 if (chrome.webRequest && chrome.webRequest.onHeadersReceived) {
   try {
     chrome.webRequest.onHeadersReceived.addListener(
-      (details) => {
-        if (!details || details.frameId === 0) return;
-        if (!relayPriceTabIds.has(details.tabId)) return;
-        if (typeof details.url !== "string" || !details.url.startsWith("https://")) return;
-        if (isAllowedRelayPriceUrl(details.url)) return;
-        if (!Array.isArray(details.responseHeaders)) return;
-
-        for (const h of details.responseHeaders) {
-          if (h && typeof h.name === "string" && h.name.toLowerCase() === "set-cookie" && typeof h.value === "string") {
-            trackIframeHost(details.tabId, details.url);
-            persistIframeSetCookie(details.url, h.value);
-          }
-        }
-      },
+      handleSubframeSetCookieHeaders,
       { urls: ["https://*/*"] },
       ["responseHeaders", "extraHeaders"],
     );
@@ -1322,19 +1419,7 @@ if (chrome.webRequest && chrome.webRequest.onHeadersReceived) {
     // Fallback without extraHeaders if browser version rejects it
     try {
       chrome.webRequest.onHeadersReceived.addListener(
-        (details) => {
-          if (!details || details.frameId === 0) return;
-          if (!relayPriceTabIds.has(details.tabId)) return;
-          if (typeof details.url !== "string" || !details.url.startsWith("https://")) return;
-          if (isAllowedRelayPriceUrl(details.url)) return;
-          if (!Array.isArray(details.responseHeaders)) return;
-          for (const h of details.responseHeaders) {
-            if (h && typeof h.name === "string" && h.name.toLowerCase() === "set-cookie" && typeof h.value === "string") {
-              trackIframeHost(details.tabId, details.url);
-              persistIframeSetCookie(details.url, h.value);
-            }
-          }
-        },
+        handleSubframeSetCookieHeaders,
         { urls: ["https://*/*"] },
         ["responseHeaders"],
       );

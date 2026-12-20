@@ -153,4 +153,24 @@ describe("S10 public pipeline status", () => {
       expect(await response.json()).toEqual({ ok: true, manifest: null });
     }
   });
+
+  it("returns non-cacheable 404 when /assets/* falls back to SPA HTML for a deleted chunk", async () => {
+    const { env } = fixture();
+    env.ASSETS = {
+      async fetch() {
+        return new Response("<!doctype html><html><body>SPA</body></html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        });
+      },
+    } as unknown as Fetcher;
+    const res = await app.fetch(
+      new Request("https://agentied.work/assets/AdminDataPage-OLDHASH.js", {
+        headers: { "User-Agent": browser },
+      }),
+      env,
+    );
+    expect(res.status).toBe(404);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
 });

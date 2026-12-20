@@ -37,7 +37,7 @@ ins.forEach(function(el){
   else if((t==="text"||!t)&&/user|account|账号|用户|name/.test(meta)&&!/code|验证码|invite|邀请/.test(meta)){fill(el,U||E);n++;}
 });
 var tip=document.createElement("div");
-tip.textContent="RelayPrice 已填入 "+n+" 项（请自行完成验证码并确认提交）";
+tip.textContent="中转雷达已填入 "+n+" 项（请自行完成验证码并确认提交）";
 tip.style.cssText="position:fixed;top:16px;right:16px;z-index:2147483647;background:#0f172a;color:#fff;padding:10px 14px;border-radius:10px;font:600 12px/1.4 system-ui,sans-serif;box-shadow:0 10px 25px rgba(0,0,0,.3);";
 document.body.appendChild(tip);
 setTimeout(function(){tip.remove();},3200);

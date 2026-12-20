@@ -360,7 +360,7 @@ export function ProcurementLiveConsoleModal({
                 appStore.openMiniBrowser(candidate.domain, liveData?.systemName || candidate.domain);
               }}
               className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-3 py-1 text-[11.5px] font-bold text-white shadow-2xs hover:bg-teal-700"
-              title="使用 RelayPrice 4窗站内伴侣插件，直接在当前网页内嵌小窗查看该站"
+              title="使用中转雷达 4窗站内伴侣插件，直接在当前网页内嵌小窗查看该站"
             >
               <Grid2x2 className="h-3.5 w-3.5" />
               站内开窗（4窗伴侣插件）

@@ -378,7 +378,7 @@ function buildClaimPills(row: LeaderboardRow): ClaimPillItem[] {
 
 export function FreeWelfarePage() {
   usePageSeo({
-    title: "免费 AI API 中转站与福利公益池实测 · 每日更新 | RelayPrice",
+    title: "免费 AI API 中转站与福利公益池实测 · 每日更新 | 中转雷达",
     description:
       "实时汇总免费 AI API 中转站与福利公益池：0 元模型、注册体验金、每日签到与 OAuth 可用渠道，标注每站免费额度与使用限制；0 元不等于无限量，请按公开规则小额核对后再用于生产。",
     canonicalPath: "/free",

@@ -25,7 +25,7 @@ import {
 const CHROME_EXT_URL = "chrome://extensions/";
 const EDGE_EXT_URL = "edge://extensions/";
 const EXT_DOWNLOAD_URL = "/downloads/relayprice-companion-ext.zip";
-const LATEST_COMPANION_VERSION = "1.6.2";
+const LATEST_COMPANION_VERSION = "1.6.3";
 
 function isVersionOlderThan(current: string, target: string): boolean {
   const a = current.trim().split(".").map((n) => Number.parseInt(n, 10) || 0);
@@ -189,7 +189,7 @@ export function ExtensionInstallModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="RelayPrice 4窗站内伴侣插件 v1.2.0 安装向导"
+        aria-label="中转雷达 4窗站内伴侣插件 v1.2.0 安装向导"
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
       >
@@ -202,7 +202,7 @@ export function ExtensionInstallModal({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <h3 className="truncate text-sm font-extrabold text-slate-900 dark:text-white">
-                  RelayPrice 4窗站内伴侣
+                  中转雷达 4窗站内伴侣
                 </h3>
                 <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] font-bold text-blue-700 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300">
                   v{LATEST_COMPANION_VERSION} · MV3
@@ -236,7 +236,7 @@ export function ExtensionInstallModal({
                     <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-900 dark:text-emerald-200">
                       <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
                       <span>
-                        已连接 RelayPrice 4窗伴侣 v{activeVersion} · 跳转防拒连 + 伴侣真窗已就绪！
+                        已连接中转雷达 4窗伴侣 v{activeVersion} · 跳转防拒连 + 伴侣真窗已就绪！
                       </span>
                     </div>
                     <p className="mt-1 text-[11px] leading-relaxed text-emerald-800/90 dark:text-emerald-300/90">
@@ -337,7 +337,7 @@ export function ExtensionInstallModal({
                 </div>
                 <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
                   彻底解决 <code className="font-mono text-indigo-700 dark:text-indigo-300">vsllm.com → vsllm.cc</code>{" "}
-                  等跨域名 301/302 跳转与站内点击后的「拒绝连接」，且严格只对 RelayPrice 标签页生效。
+                  等跨域名 301/302 跳转与站内点击后的「拒绝连接」，且严格只对中转雷达标签页生效。
                 </p>
               </div>
               <div className="rounded-lg border border-indigo-100 bg-white/90 p-2.5 dark:border-indigo-900/60 dark:bg-slate-950/70">
@@ -382,7 +382,7 @@ export function ExtensionInstallModal({
                       className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-blue-600/25 transition-colors hover:bg-blue-700"
                     >
                       <Download className="h-4 w-4 shrink-0" />
-                      <span>下载 RelayPrice 4窗伴侣 v{LATEST_COMPANION_VERSION} 插件包（.zip）</span>
+                      <span>下载中转雷达 4窗伴侣 v{LATEST_COMPANION_VERSION} 插件包（.zip）</span>
                     </a>
                   </div>
                 </div>
@@ -561,8 +561,8 @@ export function ExtensionInstallModal({
               <li className="flex items-start gap-2">
                 <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span>
-                  <strong>严格限定 RelayPrice 标签页与伴侣真窗：</strong>
-                  通过按标签页动态作用域的 <code className="font-mono">declarativeNetRequest</code>（仅对 RelayPrice
+                  <strong>严格限定中转雷达标签页与伴侣真窗：</strong>
+                  通过按标签页动态作用域的 <code className="font-mono">declarativeNetRequest</code>（仅对中转雷达
                   所在标签页的 <code className="font-mono">tabIds</code> + <code className="font-mono">sub_frame</code>
                   生效）解决跨域名跳转拒连，绝不影响你访问其他任何普通标签页的安全头。
                 </span>
@@ -578,7 +578,7 @@ export function ExtensionInstallModal({
                 <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span>
                   <strong>绝不触碰验证码与支付：</strong>
-                  无论站内小窗还是伴侣真窗，绝不自动点击提交按钮，绝不触碰 Turnstile / reCAPTCHA 等人机校验或支付页面；发现 API Key 也仅在你主动点击「回填到 RelayPrice」后才传回工作台。
+                  无论站内小窗还是伴侣真窗，绝不自动点击提交按钮，绝不触碰 Turnstile / reCAPTCHA 等人机校验或支付页面；发现 API Key 也仅在你主动点击「回填到中转雷达」后才传回工作台。
                 </span>
               </li>
             </ul>

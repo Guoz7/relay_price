@@ -750,7 +750,7 @@ export function VerifyVaultPage() {
     }
     const payload = {
       exportedAt: new Date().toISOString(),
-      source: "RelayPrice Personal Vault (Sites + Accounts + Keys)",
+      source: "中转雷达 Personal Vault (Sites + Accounts + Keys)",
       warning: "含个人中转账号与 API Key，请妥善保存在私密本地目录",
       entries: vault,
     };
@@ -3019,7 +3019,7 @@ export function VerifyVaultPage() {
                   onClick={() =>
                     openRealShowcaseWithCapture(
                       top4.map((r) => ({ domain: getKnownRealDomain(r) || r.siteToken || r.domain, name: r.name })),
-                      `RelayPrice 实机展示 · ${preset.label}`,
+                      `中转雷达实机展示 · ${preset.label}`,
                     )
                   }
                   className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 sm:min-h-0 sm:flex-initial dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"

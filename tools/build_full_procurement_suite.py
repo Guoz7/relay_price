@@ -93,7 +93,7 @@ NEW_SCAN_SPECS: list[dict[str, Any]] = [
     },
     {
         "slug": "z-image",
-        "title": "Z-Image / Turbo（高自由度与无审查生图）",
+        "title": "Z-Image / Turbo（阿里通义开源生图 · 审核策略以各站实测为准）",
         "category": "image",
         "official_call_cny": 0.30,
         "monthly_calls": 10000,
@@ -102,8 +102,8 @@ NEW_SCAN_SPECS: list[dict[str, Any]] = [
         "max_output_cny": 80.0,
         "pattern": re.compile(r"(?:^|--)z-image(?:-(?:turbo|pro|uncensored|spicy|intl-pro))?$", re.I),
         "exclude": None,
-        "agentied_status": "无审查图片组在售（现 #162 503 故障，急需新上游）",
-        "retail_note": "无审查组高毛利，优先选 <= ¥0.15/次 1:1 源",
+        "agentied_status": "开源生图备选（仅匹配标准 Z-Image 型号；是否带安全审核需逐站实测）",
+        "retail_note": "优先选 <= ¥0.15/次 1:1 源；标准 z-image 多数经官方/代理带安全过滤，不能直接等同无审查源",
     },
     {
         "slug": "midjourney",

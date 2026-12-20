@@ -108,7 +108,7 @@ describe("IA routes: /api landing, legacy redirects, SEO surface", () => {
     expect(res.headers.get("content-type")).toContain("text/html");
     const html = await res.text();
     expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/api" />`);
-    expect(html).toContain("RelayPrice 官方试运行通道 · 仅保留已跑通的 Agentied DeepSeek 线路");
+    expect(html).toContain("中转雷达官方试运行通道 · 仅保留已跑通的 Agentied DeepSeek 线路");
     expect(html).toContain("尚未达到验收标准");
     // api.odys.work is an ordinary listed station now; the /api landing must not present it as self-operated.
     expect(html).not.toContain("Odys");

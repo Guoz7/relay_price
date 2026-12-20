@@ -2,7 +2,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App";
+import { installChunkPreloadRecovery } from "./lib/chunkRecovery";
 import "./index.css";
+
+installChunkPreloadRecovery();
 
 // Separate pointer vs keyboard focus: pointerdown marks pointer input (no ring);
 // keyboard navigation keys clear it so :focus-visible rings appear.

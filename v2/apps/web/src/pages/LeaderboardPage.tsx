@@ -497,7 +497,7 @@ function LeaderboardPaginationLimitCard({ onResetPage }: { onResetPage: () => vo
 
 export function LeaderboardPage() {
   usePageSeo({
-    title: "AI API 中转站稳定性与可达率排行榜 · 30 天实测 | RelayPrice",
+    title: "AI API 中转站稳定性与可达率排行榜 · 30 天实测 | 中转雷达",
     description:
       "结合近 30 天只读探活在线率、可达率与首字延迟等公开信号，对 Claude、GPT、DeepSeek 等 AI API 中转站横向排序，并区分已验证、未实测与过期样本；评分不接受付费改分。",
     canonicalPath: "/stations",
@@ -774,10 +774,10 @@ export function LeaderboardPage() {
                         caption:
                           compare.length >= 2
                             ? `实机对比 ${quickShowcaseSites.length} 家 AI 中转站`
-                            : "RelayPrice 实时榜单 · 实机比价展示",
+                            : "中转雷达实时榜单 · 实机比价展示",
                       })
                     }
-                    title="一键截取当前真实画面并加 RelayPrice Logo 水印（支持多窗真图拼图）"
+                    title="一键截取当前真实画面并加中转雷达 Logo 水印（支持多窗真图拼图）"
                     className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 sm:inline-flex dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                   >
                     <Camera className="h-3.5 w-3.5 text-blue-600" /> 实机截图
