@@ -169,6 +169,134 @@ interface PublicTelemetrySnapshot {
   byDomain: Record<string, RawPublicTelemetryEntry>;
 }
 
+export type VerificationTier = "T0" | "T1" | "T2" | "T3" | "T4";
+
+export interface VerificationLayerStatus {
+  done: boolean;
+  summary: string;
+}
+
+export interface EnterpriseVerificationInfo {
+  tier: VerificationTier;
+  tierLevel: number;
+  tierLabel: string;
+  clusterId?: string | null;
+  clusterSize: number;
+  isClusterPrimary: boolean;
+  layers: {
+    t0: VerificationLayerStatus;
+    t1: VerificationLayerStatus;
+    t2: VerificationLayerStatus;
+    t3: VerificationLayerStatus;
+  };
+  headline: string;
+  blindspots: string[];
+  nextAction: string;
+  nextCostCny?: number | null;
+  nextCostSource?: string;
+}
+
+export interface EnterprisePaidVerifyInfo {
+  status: string;
+  probedAt?: string;
+  model?: string;
+  group?: string;
+  topupCny?: number | null;
+  creditedUsd?: number | null;
+  effectiveRateCnyPerUsd?: number | null;
+  rateMatchesClaimed?: boolean | null;
+  antiDowngradeStatus?: string | null;
+  context32kOk?: boolean | null;
+  cacheHitVerified?: boolean | null;
+  cacheBillingDiscountOk?: boolean | null;
+  maxConcurrencyPassed?: number | null;
+  sustainedTpm?: number | null;
+  sustainedAggTps?: number | null;
+  spendUsd?: number | null;
+}
+
+export interface EnterpriseTierFunnel {
+  T0: number;
+  T1: number;
+  T2: number;
+  T3: number;
+  T4: number;
+  vetoSkipped?: number;
+  dedupClusters?: number;
+  mirrorDomainsSaved?: number;
+}
+
+export interface EnterpriseT3BudgetPack {
+  id: string;
+  label: string;
+  budgetCny: number;
+  stationCount: number;
+  clusterDomainsCovered: number;
+  estimatedSpendCny: number;
+  domains: string[];
+}
+
+export interface EnterpriseT3QueueItem {
+  domain: string;
+  currentTier: string;
+  trafficTier: string;
+  trafficLabel: string;
+  weekTokens?: number | null;
+  rank?: number | null;
+  uptime30d?: number | null;
+  peakRate?: number | null;
+  minTopupCny?: number | null;
+  estimatedCostCny: number;
+  costSource: string;
+  clusterSize: number;
+  roiScore: number;
+  payMethods?: string[];
+  unlocks?: string[];
+}
+
+export interface EnterpriseT3UpgradePlan {
+  totalCandidates: number;
+  dedupedClusters: number;
+  mirrorsSaved: number;
+  budgetPacks: EnterpriseT3BudgetPack[];
+  topQueue: EnterpriseT3QueueItem[];
+}
+
+export interface PublicVerificationLayers {
+  tier: "T0" | "T1" | "T2" | "T3" | "T4";
+  tierLevel: number;
+  tierLabel: string;
+  deliveryVerdict: "enterprise_ready" | "partial_verified" | "veto_rejected" | "untested";
+  deliveryScore: number;
+  deliveryMaxScore: number;
+  vetoReasons: string[];
+  headline: string;
+  blindspots: string[];
+  clusterSize: number;
+  layers: {
+    t0: { done: boolean; summary: string };
+    t1: { done: boolean; summary: string };
+    t2: { done: boolean; summary: string };
+    t3: { done: boolean; summary: string };
+  };
+  metrics: {
+    antiDowngradeStatus: string | null;
+    antiDowngradeModel: string | null;
+    antiDowngradeReason: string | null;
+    maxConcurrencyPassed: number | null;
+    measuredAggTps: number | null;
+    measuredTpm: number | null;
+    rateLimit429At: number | null;
+    billingRatio: number | null;
+    billingStatus: string | null;
+    peakRate: number | null;
+    uptime30d: number | null;
+    context32kOk: boolean | null;
+    cacheHitVerified: boolean | null;
+    effectiveTopupRate: number | null;
+  };
+}
+
 export interface EnterpriseDeliveryRecord {
   traffic?: {
     tier?: "mega" | "large" | "medium" | "small" | "unknown";
@@ -237,11 +365,24 @@ export interface EnterpriseDeliveryRecord {
   delivery?: {
     score?: number;
     maxScore?: number;
-    verdict?: "enterprise_ready" | "partial_verified" | "veto_rejected" | "unprobed";
+    verdict?: "enterprise_ready" | "partial_verified" | "veto_rejected" | "unprobed" | "untested";
     passedGates?: string[];
     failedGates?: string[];
     vetoReasons?: string[];
   };
+  verification?: EnterpriseVerificationInfo;
+  paidVerify?: EnterprisePaidVerifyInfo;
+}
+
+export type EnterpriseDeliveryStation = EnterpriseDeliveryRecord;
+
+export interface EnterpriseDeliverySnapshot {
+  schema?: number;
+  generatedAt?: string;
+  stats?: Record<string, unknown>;
+  tierFunnel?: EnterpriseTierFunnel;
+  t3UpgradePlan?: EnterpriseT3UpgradePlan;
+  byDomain: Record<string, EnterpriseDeliveryRecord>;
 }
 
 export interface ProcurementCandidateRow extends ProcurementBaseRow {
@@ -306,9 +447,39 @@ const EMPTY_KV_STATE: ProcurementAdminKvState = {
   decisions: {},
 };
 
+interface EnterpriseDeliverySnapshotBundle {
+  byDomain: Record<string, EnterpriseDeliveryRecord>;
+  tierFunnel: EnterpriseTierFunnel | null;
+  t3UpgradePlan: EnterpriseT3UpgradePlan | null;
+  generatedAt?: string;
+}
+
+const VALID_VERIFICATION_TIERS = new Set<VerificationTier>(["T0", "T1", "T2", "T3", "T4"]);
+const VERIFICATION_TIER_LEVEL: Record<VerificationTier, number> = {
+  T0: 0,
+  T1: 1,
+  T2: 2,
+  T3: 3,
+  T4: 4,
+};
+const VERIFICATION_TIER_LABEL: Record<VerificationTier, string> = {
+  T0: "T0 公开基线",
+  T1: "T1 登态核验",
+  T2: "T2 能力实探",
+  T3: "T3 付费实测",
+  T4: "T4 生产验收",
+};
+
+const PUBLIC_URL_SCRUB_RE = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'*+=%]+/gi;
+const PUBLIC_EMAIL_SCRUB_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const PUBLIC_CONTACT_SCRUB_RE = /(?:微信|WeChat|QQ群?|Telegram|TG|Discord)\s*[:：]?\s*[@A-Za-z0-9_.-]{3,}/gi;
+const PUBLIC_HANDLE_SCRUB_RE = /(?<![A-Za-z0-9_])@[A-Za-z0-9_]{3,}/g;
+const PUBLIC_DOMAIN_SCRUB_RE =
+  /(?<![A-Za-z0-9_/-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:com|cn|net|org|io|ai|dev|app|pro|top|xyz|vip|cc|co|me|site|online|cloud|tech|store|shop|work|club|fun|icu|live|world|run|one|gg|uk|us|de|jp|sg|hk|tw|example|test|local|invalid|internal|api|chat|link|plus|zone|space|host|page|info|biz|tv|fm|sh|so|to|la|ly|in|is|it|fr|nl|eu|ru|su|im|ac|vc|ws|pw|tk|ml|ga|cf|gq|network|systems|digital|services|solutions|agency|studio|center|today|wiki|moe|cat|red|blue|kim|win|bid|ltd|ink|pub|ooo|asia|mobi|name|tel|gov|edu|mil)(?![A-Za-z0-9_-])/gi;
+
 let catalogMemo: { data: ProcurementCatalogSnapshot; loadedAt: number } | null = null;
 let publicTelemetryMemo: { data: Record<string, RawPublicTelemetryEntry>; loadedAt: number } | null = null;
-let enterpriseDeliveryMemo: { data: Record<string, EnterpriseDeliveryRecord>; loadedAt: number } | null = null;
+let enterpriseDeliveryMemo: { data: EnterpriseDeliverySnapshotBundle; loadedAt: number } | null = null;
 
 export function resetProcurementCacheForTests(): void {
   catalogMemo = null;
@@ -316,20 +487,66 @@ export function resetProcurementCacheForTests(): void {
   enterpriseDeliveryMemo = null;
 }
 
-export async function loadEnterpriseDeliverySnapshot(
-  env: Env,
-): Promise<Record<string, EnterpriseDeliveryRecord>> {
+function finiteOrNull(val: unknown): number | null {
+  return typeof val === "number" && Number.isFinite(val) ? val : null;
+}
+
+function boolOrNull(val: unknown): boolean | null {
+  return typeof val === "boolean" ? val : null;
+}
+
+function parseTierFunnel(raw: unknown): EnterpriseTierFunnel | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const hasAny =
+    finiteOrNull(obj.T0) !== null ||
+    finiteOrNull(obj.T1) !== null ||
+    finiteOrNull(obj.T2) !== null ||
+    finiteOrNull(obj.T3) !== null ||
+    finiteOrNull(obj.T4) !== null;
+  if (!hasAny) return null;
+  const out: EnterpriseTierFunnel = {
+    T0: finiteOrNull(obj.T0) ?? 0,
+    T1: finiteOrNull(obj.T1) ?? 0,
+    T2: finiteOrNull(obj.T2) ?? 0,
+    T3: finiteOrNull(obj.T3) ?? 0,
+    T4: finiteOrNull(obj.T4) ?? 0,
+  };
+  const vetoSkipped = finiteOrNull(obj.vetoSkipped);
+  if (vetoSkipped !== null) out.vetoSkipped = vetoSkipped;
+  const dedupClusters = finiteOrNull(obj.dedupClusters);
+  if (dedupClusters !== null) out.dedupClusters = dedupClusters;
+  const mirrorDomainsSaved = finiteOrNull(obj.mirrorDomainsSaved);
+  if (mirrorDomainsSaved !== null) out.mirrorDomainsSaved = mirrorDomainsSaved;
+  return out;
+}
+
+function parseT3UpgradePlan(raw: unknown): EnterpriseT3UpgradePlan | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  if (!Array.isArray(obj.budgetPacks) && !Array.isArray(obj.topQueue)) return null;
+  return {
+    totalCandidates: finiteOrNull(obj.totalCandidates) ?? 0,
+    dedupedClusters: finiteOrNull(obj.dedupedClusters) ?? 0,
+    mirrorsSaved: finiteOrNull(obj.mirrorsSaved) ?? 0,
+    budgetPacks: Array.isArray(obj.budgetPacks) ? (obj.budgetPacks as EnterpriseT3BudgetPack[]) : [],
+    topQueue: Array.isArray(obj.topQueue) ? (obj.topQueue as EnterpriseT3QueueItem[]) : [],
+  };
+}
+
+async function loadEnterpriseDeliverySnapshotDoc(env: Env): Promise<EnterpriseDeliverySnapshotBundle> {
   if (enterpriseDeliveryMemo && Date.now() - enterpriseDeliveryMemo.loadedAt < 60_000) {
     return enterpriseDeliveryMemo.data;
   }
-  if (!env.ASSETS) return {};
+  const empty: EnterpriseDeliverySnapshotBundle = { byDomain: {}, tierFunnel: null, t3UpgradePlan: null };
+  if (!env.ASSETS) return empty;
   try {
     const res = await env.ASSETS.fetch(new Request(`${INTERNAL_ORIGIN}/_internal_snap/enterprise-delivery.json`));
-    if (!res.ok) return {};
+    if (!res.ok) return empty;
     const ct = (res.headers.get("content-type") || "").toLowerCase();
-    if (ct.includes("text/html")) return {};
+    if (ct.includes("text/html")) return empty;
     const parsed = (await res.json()) as Record<string, unknown> | null;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return empty;
     const rawMap =
       parsed.byDomain && typeof parsed.byDomain === "object" && !Array.isArray(parsed.byDomain)
         ? (parsed.byDomain as Record<string, unknown>)
@@ -345,11 +562,346 @@ export async function loadEnterpriseDeliverySnapshot(
       if (!dom || !dom.includes(".")) continue;
       normalized[dom] = val as EnterpriseDeliveryRecord;
     }
-    enterpriseDeliveryMemo = { data: normalized, loadedAt: Date.now() };
-    return normalized;
+    const bundle: EnterpriseDeliverySnapshotBundle = {
+      byDomain: normalized,
+      tierFunnel: parseTierFunnel(parsed.tierFunnel),
+      t3UpgradePlan: parseT3UpgradePlan(parsed.t3UpgradePlan),
+      generatedAt: typeof parsed.generatedAt === "string" ? parsed.generatedAt : undefined,
+    };
+    enterpriseDeliveryMemo = { data: bundle, loadedAt: Date.now() };
+    return bundle;
   } catch {
-    return {};
+    return empty;
   }
+}
+
+export async function loadEnterpriseDeliverySnapshot(
+  env: Env,
+): Promise<Record<string, EnterpriseDeliveryRecord>> {
+  const doc = await loadEnterpriseDeliverySnapshotDoc(env);
+  return doc.byDomain;
+}
+
+function escapeRegExpLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function collectSensitiveTokensForScrub(rec: EnterpriseDeliveryRecord, domainLower: string): string[] {
+  const tokens = new Set<string>();
+  const add = (val: unknown) => {
+    if (typeof val !== "string") return;
+    const trimmed = val.trim();
+    if (trimmed.length >= 4) tokens.add(trimmed);
+    const bareHandle = trimmed.replace(/^@+/, "");
+    if (bareHandle.length >= 4) tokens.add(bareHandle);
+    if (/^https?:\/\//i.test(trimmed)) {
+      try {
+        const host = new URL(trimmed).hostname.trim().toLowerCase();
+        if (host.length >= 4) tokens.add(host);
+      } catch {
+        // ignore malformed url
+      }
+    }
+  };
+  if (domainLower) {
+    tokens.add(domainLower);
+    const bare = domainLower.replace(/^www\./, "");
+    if (bare.length >= 4) tokens.add(bare);
+  }
+  add(rec.verification?.clusterId);
+  const ct = rec.contacts;
+  if (ct) {
+    for (const item of ct.wechat ?? []) add(item);
+    for (const item of ct.qq ?? []) add(item);
+    for (const item of ct.telegram ?? []) add(item);
+    add(ct.supportUrl);
+    add(ct.shopUrl);
+    add(ct.docsUrl);
+  }
+  return [...tokens].sort((a, b) => b.length - a.length);
+}
+
+function sanitizePublicVerificationText(
+  raw: unknown,
+  domainLower: string,
+  sensitiveTokens: string[],
+): string {
+  if (typeof raw !== "string") return "";
+  let text = raw.trim();
+  if (!text) return "";
+  text = text.replace(PUBLIC_URL_SCRUB_RE, "已隐藏");
+  text = text.replace(PUBLIC_EMAIL_SCRUB_RE, "已隐藏");
+  text = text.replace(PUBLIC_CONTACT_SCRUB_RE, "已隐藏");
+  text = text.replace(PUBLIC_HANDLE_SCRUB_RE, "已隐藏");
+  for (const token of sensitiveTokens) {
+    const replacement = token.toLowerCase() === domainLower ? "该站" : "已隐藏";
+    text = text.replace(new RegExp(escapeRegExpLiteral(token), "gi"), replacement);
+  }
+  text = text.replace(PUBLIC_DOMAIN_SCRUB_RE, "已隐藏域名");
+  return text.replace(/\s{2,}/g, " ").trim();
+}
+
+function isProbedStatus(status: unknown): boolean {
+  return status === "pass" || status === "fail" || status === "suspect";
+}
+
+function isPaidVerifyDone(paid: EnterprisePaidVerifyInfo | undefined): boolean {
+  if (!paid || typeof paid !== "object") return false;
+  const st = typeof paid.status === "string" ? paid.status.trim().toLowerCase() : "";
+  if (!st || st === "untested" || st === "pending" || st === "skipped") return false;
+  return true;
+}
+
+function inferVerificationTierFromRecord(rec: EnterpriseDeliveryRecord | null | undefined): VerificationTier {
+  if (!rec) return "T0";
+  const explicit = rec.verification?.tier;
+  if (explicit && VALID_VERIFICATION_TIERS.has(explicit)) return explicit;
+  if (isPaidVerifyDone(rec.paidVerify)) return "T3";
+  const t2Done =
+    isProbedStatus(rec.antiDowngrade?.status) ||
+    isProbedStatus(rec.billing?.status) ||
+    isProbedStatus(rec.stress?.status) ||
+    (finiteOrNull(rec.stress?.maxConcurrencyTested) ?? 0) > 0;
+  if (t2Done) return "T2";
+  const t1Done =
+    (finiteOrNull(rec.stress?.l1Concurrency) ?? 0) > 0 ||
+    (finiteOrNull(rec.stress?.channelMonitorCount) ?? 0) > 0;
+  if (t1Done) return "T1";
+  return "T0";
+}
+
+function normalizePublicVerdict(
+  raw: unknown,
+): PublicVerificationLayers["deliveryVerdict"] {
+  if (raw === "enterprise_ready" || raw === "partial_verified" || raw === "veto_rejected") {
+    return raw;
+  }
+  return "untested";
+}
+
+function buildPublicVerificationLayers(
+  rec: EnterpriseDeliveryRecord,
+  domainLower: string,
+): PublicVerificationLayers {
+  const sensitiveTokens = collectSensitiveTokensForScrub(rec, domainLower);
+  const scrub = (val: unknown) => sanitizePublicVerificationText(val, domainLower, sensitiveTokens);
+
+  const ver = rec.verification;
+  const paid = rec.paidVerify;
+  const deliveryVerdict = normalizePublicVerdict(rec.delivery?.verdict);
+  const deliveryScore = finiteOrNull(rec.delivery?.score) ?? 0;
+  const rawMaxScore = finiteOrNull(rec.delivery?.maxScore);
+  const deliveryMaxScore = rawMaxScore !== null && rawMaxScore > 0 ? rawMaxScore : 6;
+  const vetoReasons = Array.isArray(rec.delivery?.vetoReasons)
+    ? rec.delivery.vetoReasons.map((r) => scrub(r)).filter(Boolean)
+    : [];
+
+  const tier = inferVerificationTierFromRecord(rec);
+  const tierLevel =
+    ver && typeof ver.tierLevel === "number" && Number.isFinite(ver.tierLevel)
+      ? ver.tierLevel
+      : VERIFICATION_TIER_LEVEL[tier];
+  const tierLabel =
+    ver && typeof ver.tierLabel === "string" && ver.tierLabel.trim()
+      ? scrub(ver.tierLabel) || VERIFICATION_TIER_LABEL[tier]
+      : VERIFICATION_TIER_LABEL[tier];
+
+  const rawClusterSize = finiteOrNull(ver?.clusterSize) ?? finiteOrNull(rec.traffic?.clusterSize);
+  const clusterSize = rawClusterSize !== null && rawClusterSize >= 1 ? Math.trunc(rawClusterSize) : 1;
+
+  const t0Done = Boolean(rec.traffic || rec.stability || rec.delivery);
+  const t1Done =
+    (finiteOrNull(rec.stress?.l1Concurrency) ?? 0) > 0 ||
+    (finiteOrNull(rec.stress?.channelMonitorCount) ?? 0) > 0;
+  const t2Done =
+    isProbedStatus(rec.antiDowngrade?.status) ||
+    isProbedStatus(rec.billing?.status) ||
+    isProbedStatus(rec.stress?.status) ||
+    (finiteOrNull(rec.stress?.maxConcurrencyTested) ?? 0) > 0;
+  const t3Done = isPaidVerifyDone(paid);
+
+  let layers: PublicVerificationLayers["layers"];
+  if (ver?.layers && typeof ver.layers === "object") {
+    layers = {
+      t0: { done: Boolean(ver.layers.t0?.done), summary: scrub(ver.layers.t0?.summary) },
+      t1: { done: Boolean(ver.layers.t1?.done), summary: scrub(ver.layers.t1?.summary) },
+      t2: { done: Boolean(ver.layers.t2?.done), summary: scrub(ver.layers.t2?.summary) },
+      t3: { done: Boolean(ver.layers.t3?.done), summary: scrub(ver.layers.t3?.summary) },
+    };
+  } else {
+    const t0Parts: string[] = [];
+    if (rec.traffic?.label) t0Parts.push(scrub(rec.traffic.label));
+    const u30 = finiteOrNull(rec.stability?.uptime30d);
+    if (u30 !== null) t0Parts.push(`30日可用 ${u30}%`);
+    const pr = finiteOrNull(rec.stability?.peakRate);
+    if (pr !== null) t0Parts.push(`晚高峰 ${pr}%`);
+
+    const t1Parts: string[] = [];
+    const l1c = finiteOrNull(rec.stress?.l1Concurrency);
+    if (l1c !== null && l1c > 0) t1Parts.push(`L1 并发 ${l1c}`);
+    const cmc = finiteOrNull(rec.stress?.channelMonitorCount);
+    if (cmc !== null && cmc > 0) t1Parts.push(`通道监控 ${cmc} 路`);
+
+    const t2Parts: string[] = [];
+    if (rec.antiDowngrade?.status === "pass") t2Parts.push("防降智通过");
+    else if (rec.antiDowngrade?.status === "fail") t2Parts.push("防降智异常");
+    else if (rec.antiDowngrade?.status === "suspect") t2Parts.push("防降智存疑");
+    if (rec.billing?.status === "pass") t2Parts.push("计费核对通过");
+    else if (rec.billing?.status === "fail") {
+      const ratio = finiteOrNull(rec.billing?.ratio);
+      t2Parts.push(ratio !== null ? `计费异常(${ratio}×)` : "计费异常");
+    }
+    const maxConc = finiteOrNull(rec.stress?.maxConcurrencyPassed);
+    if (maxConc !== null && maxConc > 0) t2Parts.push(`并发 ${maxConc} 路通过`);
+
+    const t3Parts: string[] = [];
+    if (t3Done) {
+      const rate = finiteOrNull(paid?.effectiveRateCnyPerUsd);
+      if (rate !== null) t3Parts.push(`实付 ¥${rate}/$`);
+      if (paid?.context32kOk === true) t3Parts.push("32K 通过");
+      if (paid?.cacheHitVerified === true) t3Parts.push("缓存命中已验");
+      const pConc = finiteOrNull(paid?.maxConcurrencyPassed);
+      if (pConc !== null && pConc > 0) t3Parts.push(`实测并发 ${pConc} 路`);
+    }
+
+    layers = {
+      t0: { done: t0Done, summary: t0Parts.join(" · ") || (t0Done ? "公开基线已收录" : "暂无公开基线") },
+      t1: { done: t1Done, summary: t1Parts.join(" · ") || "待登录后核验分组与实付汇率" },
+      t2: { done: t2Done, summary: t2Parts.join(" · ") || "尚未开展能力实探" },
+      t3: { done: t3Done, summary: t3Parts.join(" · ") || (t3Done ? "已完成付费深测" : "尚未开展付费深测") },
+    };
+  }
+
+  let headline: string;
+  if (ver && typeof ver.headline === "string" && ver.headline.trim()) {
+    headline = scrub(ver.headline);
+  } else if (deliveryVerdict === "veto_rejected") {
+    headline = vetoReasons.length > 0 ? `核验未通过：${vetoReasons.join("、")}` : "核验发现高风险异常";
+  } else if (deliveryVerdict === "enterprise_ready") {
+    headline = `多维交付核验通过（${deliveryScore}/${deliveryMaxScore}）`;
+  } else if (t3Done) {
+    headline = "已完成付费深测校验";
+  } else if (t2Done) {
+    headline = "已完成部分能力实探，待付费深测补齐";
+  } else {
+    headline = "仅完成公开基线观测，尚未实测模型真伪与计费";
+  }
+
+  let blindspots: string[];
+  if (Array.isArray(ver?.blindspots)) {
+    blindspots = ver.blindspots.map((b) => scrub(b)).filter(Boolean);
+  } else {
+    blindspots = [];
+    if (!isProbedStatus(rec.antiDowngrade?.status)) blindspots.push("未验证模型防降智");
+    if (!isProbedStatus(rec.billing?.status)) blindspots.push("未验证真实计费倍率与报错扣费");
+    if (!isProbedStatus(rec.stress?.status) && !((finiteOrNull(rec.stress?.maxConcurrencyTested) ?? 0) > 0)) {
+      blindspots.push("未实测并发限流与 TPM 上限");
+    }
+    if (!t3Done) blindspots.push("未验证付费充值实付汇率与 32K 长上下文");
+  }
+
+  const rawAntiModel = rec.antiDowngrade?.model ?? paid?.model ?? null;
+  const antiDowngradeModel =
+    typeof rawAntiModel === "string" && rawAntiModel.trim()
+      ? scrub(rawAntiModel.trim())
+      : null;
+  const antiDowngradeReason =
+    typeof rec.antiDowngrade?.reason === "string" && rec.antiDowngrade.reason.trim()
+      ? scrub(rec.antiDowngrade.reason)
+      : null;
+
+  return {
+    tier,
+    tierLevel,
+    tierLabel,
+    deliveryVerdict,
+    deliveryScore,
+    deliveryMaxScore,
+    vetoReasons,
+    headline,
+    blindspots,
+    clusterSize,
+    layers,
+    metrics: {
+      antiDowngradeStatus: paid?.antiDowngradeStatus ?? rec.antiDowngrade?.status ?? null,
+      antiDowngradeModel,
+      antiDowngradeReason,
+      maxConcurrencyPassed:
+        finiteOrNull(paid?.maxConcurrencyPassed) ?? finiteOrNull(rec.stress?.maxConcurrencyPassed),
+      measuredAggTps:
+        finiteOrNull(paid?.sustainedAggTps) ?? finiteOrNull(rec.stress?.measuredAggTps),
+      measuredTpm:
+        finiteOrNull(paid?.sustainedTpm) ?? finiteOrNull(rec.stress?.measuredTpm),
+      rateLimit429At: finiteOrNull(rec.stress?.rateLimit429At),
+      billingRatio: finiteOrNull(rec.billing?.ratio),
+      billingStatus: rec.billing?.status ?? null,
+      peakRate: finiteOrNull(rec.stability?.peakRate),
+      uptime30d: finiteOrNull(rec.stability?.uptime30d),
+      context32kOk: boolOrNull(paid?.context32kOk),
+      cacheHitVerified: boolOrNull(paid?.cacheHitVerified) ?? boolOrNull(rec.billing?.promptCacheHit),
+      effectiveTopupRate: finiteOrNull(paid?.effectiveRateCnyPerUsd),
+    },
+  };
+}
+
+/**
+ * Public-sanitized verification funnel layers for `/api/v1/sites/:domain`.
+ * Reuses the 60s memoized enterprise-delivery snapshot (0 D1 reads) and strips
+ * contacts, clusterId, raw domains, and internal procurement commands.
+ */
+export async function loadPublicVerificationLayers(
+  env: Env,
+  domain: string,
+): Promise<PublicVerificationLayers | null> {
+  const dom = domain.trim().toLowerCase();
+  if (!dom) return null;
+  const byDomain = await loadEnterpriseDeliverySnapshot(env);
+  const rec = byDomain[dom];
+  if (!rec) return null;
+  return buildPublicVerificationLayers(rec, dom);
+}
+
+function computeTierFunnelFromRows(rows: ProcurementCandidateRow[]): EnterpriseTierFunnel {
+  const funnel: EnterpriseTierFunnel = {
+    T0: 0,
+    T1: 0,
+    T2: 0,
+    T3: 0,
+    T4: 0,
+    vetoSkipped: 0,
+    dedupClusters: 0,
+    mirrorDomainsSaved: 0,
+  };
+  const namedClusters = new Set<string>();
+  let standaloneCount = 0;
+
+  for (const row of rows) {
+    let tier: VerificationTier;
+    if (row.enterprise) {
+      tier = inferVerificationTierFromRecord(row.enterprise);
+    } else if (row.loggedIn || row.stage !== "shortlisted") {
+      tier = "T1";
+    } else {
+      tier = "T0";
+    }
+    funnel[tier] += 1;
+
+    if (row.enterprise?.delivery?.verdict === "veto_rejected" || row.stage === "trap_rejected") {
+      funnel.vetoSkipped = (funnel.vetoSkipped ?? 0) + 1;
+    }
+
+    const cid = (row.enterprise?.verification?.clusterId || row.clusterId || "").trim().toLowerCase();
+    if (cid && cid !== "independent" && cid !== "__unbound__") {
+      namedClusters.add(cid);
+    } else {
+      standaloneCount += 1;
+    }
+  }
+
+  const dedupClusters = namedClusters.size + standaloneCount;
+  funnel.dedupClusters = dedupClusters;
+  funnel.mirrorDomainsSaved = Math.max(0, rows.length - dedupClusters);
+  return funnel;
 }
 
 function formatEnterpriseContactFallback(contacts: EnterpriseDeliveryRecord["contacts"]): string {
@@ -544,6 +1096,55 @@ async function saveKvState(env: Env, state: ProcurementAdminKvState): Promise<bo
   return true;
 }
 
+export const WHOLESALE_TRAP_RE =
+  /(?:^|[-_\s/【\[\(（丨|·.《「:])(?:free|免费|公益|试用|测试|福利|(?<![不无非防])降智|低智商|kiro|krio|aws[\s_-]*q(?:uick)?|awsq|(?<![不无非])(?:逆向|反代|官逆)|满血逆|cursor|windsurf|cheap|特供-按量-满血逆|cc-?cheap|c-?cheap)(?:$|[-_\s/】\]\)）丨|·.》」:,]|[\u4e00-\u9fff0-9])|(?:低智商|(?<![不无非防])降智商?|满血逆|(?<![不无非])(?:官逆|逆向|反代)|kiro|krio|awsq|aws[\s_-]*q(?:uick)?|公益|免费|福利|试用|(?:站长|系统|画图|灰度|管理|管混|科研|运营商|自己)测试|测试(?:分组|专用|渠道|频道|组|勿选|中|级|\d))|(?:(?<!no)(?:^|[^a-z])free(?:$|[^a-z])|(?:grok|kiro|gpt|claude|gemini|deepseek|codex|ds)free\b|\bfree(?:grok|gpt|claude|gemini|model))/i;
+
+function hasModelToken(text: string, tokens: readonly string[]): boolean {
+  if (!text) return false;
+  for (const tok of tokens) {
+    const esc = tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`(?:^|[^a-z0-9])${esc}(?:$|[^a-z0-9])`, "i").test(text)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isWholesaleTrap(group: string, rawModel = ""): boolean {
+  return Boolean(
+    (group && WHOLESALE_TRAP_RE.test(group)) ||
+      (rawModel && WHOLESALE_TRAP_RE.test(rawModel)),
+  );
+}
+
+export function isModelTierMismatch(slug: string, rawModel: string): boolean {
+  const s = (slug || "").trim().toLowerCase();
+  const m = (rawModel || "").trim().toLowerCase();
+  if (!s || !m || s === m) return false;
+  if (s.includes("astra") && hasModelToken(m, ["sol", "mini", "nano", "flash", "flashx", "lite"])) {
+    return true;
+  }
+  if (s.includes("opus-5-5") && (/opus[-_.]4[-_.]/.test(m) || hasModelToken(m, ["sonnet", "haiku", "fable"]))) {
+    return true;
+  }
+  if (s.includes("sonnet-5-5") && (/sonnet[-_.]4[-_.]/.test(m) || hasModelToken(m, ["haiku", "opus", "fable"]))) {
+    return true;
+  }
+  if (hasModelToken(s, ["pro", "max"]) && hasModelToken(m, ["flash", "flashx", "mini", "lite", "turbo", "air"])) {
+    return true;
+  }
+  if (s.includes("carbon") && hasModelToken(m, ["argon", "hydrogen", "flash", "flashx", "lite", "mini"])) {
+    return true;
+  }
+  if (s.includes("glm-5.3") && (hasModelToken(m, ["flash", "flashx"]) || /(?:^|[^0-9])5[-_.]4(?:$|[^0-9])/.test(m))) {
+    return true;
+  }
+  if (s.includes("glm-5.4") && (hasModelToken(m, ["flash", "flashx"]) || /(?:^|[^0-9])5[-_.]3(?:$|[^0-9])/.test(m))) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Dynamically hydrates candidate rows from `_internal_snap/market-<slug>.json`
  * (the exact same full active base powering 选站 MarketPage) with zero artificial 120-row cutoff.
@@ -584,16 +1185,24 @@ async function hydrateDynamicRowsFromMarketSnap(
       if (!Array.isArray(tuple) || tuple.length < 12) continue;
       const st = stationsSnap.list[tuple[0]];
       if (!st || st.isFlagged || st.status !== "active") continue;
+      const laneNum = Number(tuple[3] ?? 0);
       const isFree = tuple[11] === 1;
-      if (isFree) continue;
+      if (isFree || laneNum === 2) continue;
+
+      const dom = st.domainLower;
+      const groupName = String(tuple[1] || "default");
+      const rawModels = emMap[dom];
+      const rawModel = Array.isArray(rawModels) && rawModels[0] ? String(rawModels[0]) : meta.modelSlug;
+      if (isWholesaleTrap(groupName, rawModel)) continue;
+      if (isModelTierMismatch(meta.modelSlug, rawModel)) continue;
 
       const kind: "call" | "token" = tuple[4] === 1 ? "call" : "token";
+      if (meta.category === "text" && kind !== "token") continue;
       const inCny = tuple[5];
       const outCny = tuple[6];
       const cacheCny = tuple[7];
       const callCny = tuple[8];
 
-      const dom = st.domainLower;
       const prev = byDomain.get(dom);
       const currPref = kind === primaryKind ? 0 : 1;
       const prevPref = prev ? (prev.kind === primaryKind ? 0 : 1) : 2;
@@ -602,10 +1211,10 @@ async function hydrateDynamicRowsFromMarketSnap(
       if (prev && (currPref > prevPref || (currPref === prevPref && currMetric >= prevMetric))) continue;
 
       const ev = evStations?.byDomain.get(dom);
-      const payList = ev?.payMethods ?? [];
+      const payList = (ev?.payMethods ?? []).filter((p) => p && p !== "支付宝/微信(待核)" && p !== "支付待核");
       const badges = ev?.contactBadges ?? [];
       const rf = ev?.rateFlag;
-      const rateGrade =
+      const baseRateGrade =
         rf === "VERIFIED"
           ? "L-A"
           : rf === "MULTI_SOURCE"
@@ -613,8 +1222,15 @@ async function hydrateDynamicRowsFromMarketSnap(
             : rf === "CLAIMED" || rf === "NOTICE_EXPLICIT_RATE"
               ? "L-C"
               : "L-D";
-      const rawModels = emMap[dom];
-      const rawModel = Array.isArray(rawModels) && rawModels[0] ? String(rawModels[0]) : meta.modelSlug;
+      const curTopup = st.topupPrice != null && st.topupPrice > 0 ? st.topupPrice : 1;
+      const targetFxRate = ev?.rateExtracted != null && ev.rateExtracted >= 5 ? ev.rateExtracted : 7.3;
+      const fxConflict = rf === "USD_FX_CONFLICT" && baseRateGrade !== "L-A" && curTopup <= 1.5;
+      const fxScale = fxConflict ? targetFxRate / curTopup : 1;
+      const rateGrade = fxConflict ? "L-D" : baseRateGrade;
+      const adjInCny = inCny != null ? Math.round(inCny * fxScale * 10000) / 10000 : null;
+      const adjOutCny = outCny != null ? Math.round(outCny * fxScale * 10000) / 10000 : null;
+      const adjCacheCny = cacheCny != null ? Math.round(cacheCny * fxScale * 10000) / 10000 : null;
+      const adjCallCny = callCny != null ? Math.round(callCny * fxScale * 1000000) / 1000000 : null;
 
       byDomain.set(dom, {
         domain: dom,
@@ -633,20 +1249,22 @@ async function hydrateDynamicRowsFromMarketSnap(
         score: st.score,
         tier: "选站全库同源",
         kind,
-        group: String(tuple[1] || "default"),
+        group: groupName,
         rawModel,
-        callCny,
-        inCny,
-        outCny,
-        cacheCny,
+        callCny: adjCallCny,
+        inCny: adjInCny,
+        outCny: adjOutCny,
+        cacheCny: adjCacheCny,
         rateGrade,
-        walletRate: st.topupPrice,
+        walletRate: fxConflict ? targetFxRate : st.topupPrice,
         loggedIn: false,
         modelMissingPostLogin: false,
         testKeyReady: false,
         testKeyGroup: "",
         shotsCaptured: 0,
-        verifiedNote: "选站全库同源活跃供货商（待登录核率）",
+        verifiedNote: fxConflict
+          ? `⚠️ 汇率歧义(已按¥${targetFxRate}保守折算 · 选站全库同源 · 待登录核率)`
+          : "选站全库同源活跃供货商（待登录核率）",
         uptime30d: st.uptime30d,
         medianMs: st.medianMs,
         domainAgeDays: st.domainAgeDays,
@@ -655,7 +1273,7 @@ async function hydrateDynamicRowsFromMarketSnap(
         clusterId: st.brandCluster || "independent",
         onboardingGate: ev?.turnstile ? "TURNSTILE" : ev?.emailVerify ? "EMAIL_CODE" : "AUTO",
         minTopupCny: ev?.minTopupCny ?? null,
-        payMethods: payList.join(", ") || "支付宝/微信(待核)",
+        payMethods: payList.length > 0 ? `公告提及:${payList.slice(0, 3).join("/")}(未核)` : "支付待核",
         contact: badges.join(" · "),
         notice: ev?.noticeExcerpt || "",
       });
@@ -1027,6 +1645,8 @@ async function loadAllMergedProjects(
   stateUpdatedAt: string;
   summaries: ProcurementProjectSummary[];
   mergedRowsById: Map<string, ProcurementCandidateRow[]>;
+  enterpriseTierFunnel: EnterpriseTierFunnel | null;
+  enterpriseT3UpgradePlan: EnterpriseT3UpgradePlan | null;
 }> {
   const [
     catalog,
@@ -1036,7 +1656,7 @@ async function loadAllMergedProjects(
     modelsSnap,
     evStations,
     publicTelemetry,
-    enterpriseDeliveryByDomain,
+    enterpriseDeliveryDoc,
   ] = await Promise.all([
     loadCatalogSnapshot(env),
     loadKvState(env),
@@ -1045,8 +1665,9 @@ async function loadAllMergedProjects(
     loadModelsSnapshot(env).catch(() => null),
     loadEvidenceStations(env).catch(() => null),
     loadPublicTelemetrySnapshot(env),
-    loadEnterpriseDeliverySnapshot(env),
+    loadEnterpriseDeliverySnapshotDoc(env),
   ]);
+  const enterpriseDeliveryByDomain = enterpriseDeliveryDoc.byDomain;
 
   const deletedSet = new Set(kvState.deletedProjects);
   const liveRates = rateStore.entries || {};
@@ -1146,6 +1767,8 @@ async function loadAllMergedProjects(
     stateUpdatedAt: kvState.updatedAt,
     summaries,
     mergedRowsById,
+    enterpriseTierFunnel: enterpriseDeliveryDoc.tierFunnel,
+    enterpriseT3UpgradePlan: enterpriseDeliveryDoc.t3UpgradePlan,
   };
 }
 
@@ -1312,11 +1935,17 @@ export async function loadProcurementWorkspace(
   projects: ProcurementProjectSummary[];
   activeProject: ProcurementProjectSummary | null;
   rows: ProcurementCandidateRow[];
+  tierFunnel: EnterpriseTierFunnel;
+  t3UpgradePlan: EnterpriseT3UpgradePlan | null;
 }> {
-  const { generatedAt, stateUpdatedAt, summaries, mergedRowsById } = await loadAllMergedProjects(
-    env,
-    selectedProjectId,
-  );
+  const {
+    generatedAt,
+    stateUpdatedAt,
+    summaries,
+    mergedRowsById,
+    enterpriseTierFunnel,
+    enterpriseT3UpgradePlan,
+  } = await loadAllMergedProjects(env, selectedProjectId);
 
   const targetId =
     selectedProjectId && mergedRowsById.has(selectedProjectId)
@@ -1326,7 +1955,17 @@ export async function loadProcurementWorkspace(
   const activeProject = summaries.find(s => s.id === targetId) ?? null;
   const rows = targetId ? mergedRowsById.get(targetId) ?? [] : [];
   if (activeProject) await attachLedger(env, activeProject, rows);
-  return { generatedAt, stateUpdatedAt, projects: summaries, activeProject, rows };
+  const tierFunnel = enterpriseTierFunnel ?? computeTierFunnelFromRows(rows);
+  const t3UpgradePlan = enterpriseT3UpgradePlan ?? null;
+  return {
+    generatedAt,
+    stateUpdatedAt,
+    projects: summaries,
+    activeProject,
+    rows,
+    tierFunnel,
+    t3UpgradePlan,
+  };
 }
 
 /**

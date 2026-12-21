@@ -64,8 +64,11 @@ DEFAULT_EVIDENCE_STATIONS = SNAP_DIR / "evidence-stations.json"
 DEFAULT_CONTACTS = DATA_DIR / "station-contacts.json"
 DEFAULT_INTEL_DIMENSIONS = OPS_DIR / "station-intel-dimensions.json"
 DEFAULT_POSTLOGIN_L1 = DATA_DIR / "postlogin-l1.json"
+DEFAULT_POSTLOGIN_L1_L2 = OPS_DIR / "postlogin-l1-l2-facts.json"
+DEFAULT_OWNER_CLUSTERS = DATA_DIR / "owner-clusters-v2.json"
 DEFAULT_STATUS_PAGES = DATA_DIR / "status-pages.json"
 DEFAULT_STRESS_RESULTS = OPS_DIR / "enterprise-stress-results.json"
+DEFAULT_T3_PAID_VERIFY = OPS_DIR / "t3-paid-verify-results.json"
 DEFAULT_AUDIT_20261215 = PROCUREMENT_RUNS_DIR / "gpt63-audit-20261215"
 DEFAULT_AUDIT_20261214 = PROCUREMENT_RUNS_DIR / "gpt-nondegraded-20261214"
 
@@ -79,6 +82,31 @@ TIER_LABELS: dict[str, str] = {
     "small": "小站",
     "unknown": "体量待核",
 }
+
+VERIFICATION_TIERS: dict[str, tuple[int, str]] = {
+    "T0": (0, "公开情报"),
+    "T1": (1, "后台核验"),
+    "T2": (2, "零成本实压"),
+    "T3": (3, "付费深测"),
+    "T4": (4, "企业试接达标"),
+}
+
+_TRAFFIC_TIER_WEIGHT: dict[str, int] = {
+    "mega": 4,
+    "large": 3,
+    "medium": 2,
+    "small": 1,
+    "unknown": 0,
+}
+
+_T3_BUDGET_PACK_SPECS: tuple[tuple[str, str, int], ...] = (
+    ("pack_50", "¥50 极致边际包", 50),
+    ("pack_200", "¥200 头部大盘包", 200),
+    ("pack_500", "¥500 全网源头包", 500),
+)
+T3_TOP_QUEUE_LIMIT = 40
+T3_MAX_ELIGIBLE_COST_CNY = 100.0
+T3_DEFAULT_COST_CNY = 10.0
 
 GATE_ORDER: tuple[str, ...] = (
     "traffic",
@@ -411,11 +439,15 @@ def load_stations_corpus(path: Path | None) -> dict[str, dict[str, Any]]:
         uptime30d = _finite_float(row[8], min_val=0.0, max_val=100.0)
         rank = _finite_int(row[12], min_val=1)
         age_days = _finite_int(row[13], min_val=0)
+        score = _finite_float(row[3], min_val=0.0, max_val=1000.0)
+        flags = _finite_int(row[6], min_val=0) or 0
         out[dom] = {
             "status": status,
             "uptime30d": round(uptime30d, 2) if uptime30d is not None else None,
             "rank": rank,
             "ageDays": age_days,
+            "score": round(score, 2) if score is not None else 0.0,
+            "hasFree": bool(flags & 2),
         }
     return out
 
@@ -481,6 +513,273 @@ def load_postlogin_l1(path: Path | None) -> dict[str, dict[str, int]]:
         if rec:
             out[dom] = rec
     return out
+
+
+def load_postlogin_l1_domains(path: Path | None) -> set[str]:
+    """Return all normalized domains present in postlogin-l1.json (T1 verified)."""
+    return set(load_domain_map(path, "stations", "byDomain").keys())
+
+
+def _normalize_pay_methods(raw: Any, limit: int = 6) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    alias = {"wxpay": "wechat_pay", "wechat": "wechat_pay", "wx": "wechat_pay"}
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        s = re.sub(r"\s+", "_", item.strip().lower())
+        if not s or len(s) > 24 or CPT.SECRET_RE.search(s):
+            continue
+        s = alias.get(s, s)
+        if not re.fullmatch(r"[a-z0-9_-]{2,24}", s):
+            continue
+        if s not in seen:
+            seen.add(s)
+            out.append(s)
+            if len(out) >= limit:
+                break
+    return out
+
+
+def load_postlogin_l1_l2_facts(path: Path | None) -> dict[str, dict[str, Any]]:
+    """Load T1 post-login verified stations from data/ops/postlogin-l1-l2-facts.json.
+
+    Supports both `byDomain` and `stations` top-level dicts. Excludes entries that
+    explicitly failed both L1 and L2 with zero harvested groups/topup/model data.
+    """
+    raw_map = load_domain_map(path, "byDomain", "stations")
+    out: dict[str, dict[str, Any]] = {}
+    for dom, rec in raw_map.items():
+        l1_st = str(rec.get("l1_state") or "").strip().lower()
+        l2_st = str(rec.get("l2_state") or "").strip().lower()
+        groups = rec.get("selectable_groups")
+        if not isinstance(groups, list):
+            groups = rec.get("groups") if isinstance(rec.get("groups"), list) else []
+        topup_info = rec.get("topup_info") if isinstance(rec.get("topup_info"), dict) else {}
+        l2_models = rec.get("l2_models") if isinstance(rec.get("l2_models"), dict) else {}
+        models_list = rec.get("models") if isinstance(rec.get("models"), list) else []
+        monitors = rec.get("channel_monitors") if isinstance(rec.get("channel_monitors"), list) else []
+
+        has_state_fields = ("l1_state" in rec) or ("l2_state" in rec)
+        has_data = bool(groups or topup_info or l2_models or models_list or monitors)
+        verified = (
+            l1_st == "ok"
+            or l2_st == "ok"
+            or has_data
+            or (not has_state_fields)
+        )
+        if not verified:
+            continue
+
+        min_topup = _finite_float(topup_info.get("min_topup"), min_val=0.0)
+        if min_topup is not None and min_topup <= 0:
+            min_topup = None
+        pay_methods = _normalize_pay_methods(topup_info.get("pay_methods"))
+        models_cnt = _finite_int(l2_models.get("count"), min_val=0)
+        if models_cnt is None and models_list:
+            models_cnt = len(models_list)
+        out[dom] = {
+            "verified": True,
+            "groupsCount": len(groups) if groups else None,
+            "modelsCount": models_cnt,
+            "minTopupCny": round(min_topup, 2) if min_topup is not None else None,
+            "payMethods": pay_methods,
+        }
+    return out
+
+
+def load_evidence_station_meta(path: Path | None) -> dict[str, dict[str, Any]]:
+    """Read verified minTopupCny (s[dom][0]), rateGrade/rateValue ([5]/[6]), and payMethods ([9])."""
+    doc = _load_json_safe(path)
+    if not isinstance(doc, dict) or not isinstance(doc.get("s"), dict):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for raw_dom, tup in doc["s"].items():
+        dom = normalize_domain(raw_dom)
+        if not dom or not isinstance(tup, list):
+            continue
+        min_topup = _finite_float(tup[0], min_val=0.0) if len(tup) > 0 else None
+        if min_topup is not None and min_topup <= 0:
+            min_topup = None
+        rate_grade = _clean_short_str(tup[5], 40) if len(tup) > 5 else None
+        rate_val = _finite_float(tup[6], min_val=0.0) if len(tup) > 6 else None
+        pay_methods = _normalize_pay_methods(tup[9]) if len(tup) > 9 else []
+        if any(x is not None for x in (min_topup, rate_grade, rate_val)) or pay_methods:
+            out[dom] = {
+                "minTopupCny": round(min_topup, 2) if min_topup is not None else None,
+                "rateGrade": rate_grade,
+                "rateValue": round(rate_val, 4) if rate_val is not None else None,
+                "payMethods": pay_methods,
+            }
+    return out
+
+
+def load_owner_clusters(path: Path | None) -> tuple[dict[str, dict[str, Any]], dict[str, set[str]]]:
+    """Load owner-clusters-v2.json mapping domain -> {clusterId, clusterSize} and clusterId -> domains."""
+    doc = _load_json_safe(path)
+    if not isinstance(doc, dict):
+        return {}, {}
+    dom_map: dict[str, dict[str, Any]] = {}
+    cluster_members: dict[str, set[str]] = {}
+    cluster_reported_size: dict[str, int] = {}
+
+    clusters = doc.get("clusters")
+    if isinstance(clusters, list):
+        for cl in clusters:
+            if not isinstance(cl, dict):
+                continue
+            cid = _clean_short_str(cl.get("id") or cl.get("clusterId"), 40)
+            if not cid:
+                continue
+            doms_raw = cl.get("domains")
+            members = cluster_members.setdefault(cid, set())
+            if isinstance(doms_raw, list):
+                for raw_d in doms_raw:
+                    d = normalize_domain(raw_d)
+                    if d:
+                        members.add(d)
+            rep_sz = _finite_int(cl.get("size") or cl.get("clusterSize"), min_val=1) or len(members)
+            cluster_reported_size[cid] = max(cluster_reported_size.get(cid, 1), rep_sz, len(members))
+
+    by_dom = doc.get("by_domain") if isinstance(doc.get("by_domain"), dict) else (
+        doc.get("byDomain") if isinstance(doc.get("byDomain"), dict) else None
+    )
+    if isinstance(by_dom, dict):
+        for raw_d, info in by_dom.items():
+            d = normalize_domain(raw_d)
+            if not d or not isinstance(info, dict):
+                continue
+            cid = _clean_short_str(info.get("clusterId") or info.get("cluster_id") or info.get("id"), 40)
+            if not cid:
+                continue
+            members = cluster_members.setdefault(cid, set())
+            members.add(d)
+            peers = info.get("clusterPeers") or info.get("peers") or info.get("siblings")
+            if isinstance(peers, list):
+                for p in peers:
+                    pd = normalize_domain(p)
+                    if pd:
+                        members.add(pd)
+            rep_sz = _finite_int(info.get("clusterSize") or info.get("cluster_size") or info.get("size"), min_val=1) or len(members)
+            cluster_reported_size[cid] = max(cluster_reported_size.get(cid, 1), rep_sz, len(members))
+
+    for cid, members in cluster_members.items():
+        sz = max(cluster_reported_size.get(cid, 1), len(members))
+        for d in members:
+            prev = dom_map.get(d)
+            if prev is None or sz > prev["clusterSize"]:
+                dom_map[d] = {"clusterId": cid, "clusterSize": sz}
+    return dom_map, cluster_members
+
+
+def load_t3_paid_verify_results(
+    path: Path | None,
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Load optional data/ops/t3-paid-verify-results.json (keyed under byDomain).
+
+    Returns (public_paid_verify_by_domain, internal_details_by_domain).
+    """
+    doc = _load_json_safe(path)
+    if not isinstance(doc, dict):
+        return {}, {}
+    raw_items: list[tuple[str, dict[str, Any]]] = []
+    for key in ("byDomain", "stations", "domains"):
+        if isinstance(doc.get(key), dict):
+            for raw_dom, rec in doc[key].items():
+                dom = normalize_domain(raw_dom)
+                if dom and isinstance(rec, dict):
+                    raw_items.append((dom, rec))
+            break
+    else:
+        if isinstance(doc.get("results"), list):
+            for row in doc["results"]:
+                if isinstance(row, dict):
+                    dom = normalize_domain(row.get("domain"))
+                    if dom:
+                        raw_items.append((dom, row))
+
+    gen_at = _clean_timestamp(_pick_first(doc, "generatedAt", "generated_at"))
+    public_out: dict[str, dict[str, Any]] = {}
+    detail_out: dict[str, dict[str, Any]] = {}
+
+    for dom, rec in raw_items:
+        raw_st = str(_pick_first(rec, "status", "verdict") or "").strip().lower()
+        if raw_st in ("passed", "ok"):
+            status = "pass"
+        elif raw_st in ("warning", "suspect"):
+            status = "warn"
+        elif raw_st in ("failed", "veto"):
+            status = "fail"
+        elif raw_st in ("pass", "warn", "fail"):
+            status = raw_st
+        else:
+            continue
+
+        topup_cny = _finite_float(_pick_first(rec, "topupCny", "topup_cny"), min_val=0.0)
+        if topup_cny is not None and topup_cny <= 0:
+            topup_cny = None
+        credited_usd = _finite_float(_pick_first(rec, "creditedUsd", "credited_usd"), min_val=0.0)
+        if credited_usd is not None and credited_usd <= 0:
+            credited_usd = None
+        eff_rate = _finite_float(
+            _pick_first(rec, "effectiveRateCnyPerUsd", "effective_rate_cny_per_usd"),
+            min_val=0.0,
+        )
+        if eff_rate is None and topup_cny is not None and credited_usd is not None:
+            eff_rate = topup_cny / credited_usd
+        rate_matches = _opt_bool(_pick_first(rec, "rateMatchesClaimed", "rate_matches_claimed"))
+
+        raw_ad = _pick_first(rec, "antiDowngradeStatus", "anti_downgrade_status")
+        ad_status = _normalize_anti_downgrade_status(raw_ad)
+        if ad_status not in ("pass", "suspect", "fail"):
+            ad_status = None
+
+        ctx_32k = _opt_bool(_pick_first(rec, "context32kOk", "context_32k_ok"))
+        cache_hit = _opt_bool(_pick_first(rec, "cacheHitVerified", "cache_hit_verified"))
+        cache_disc = _opt_bool(_pick_first(rec, "cacheBillingDiscountOk", "cache_billing_discount_ok"))
+        max_conc = _finite_int(_pick_first(rec, "maxConcurrencyPassed", "max_concurrency_passed"), min_val=0)
+        sust_tpm = _finite_int(_pick_first(rec, "sustainedTpm", "sustained_tpm"), min_val=0)
+        sust_tps = _finite_float(_pick_first(rec, "sustainedAggTps", "sustained_agg_tps"), min_val=0.0)
+        spend_usd = _finite_float(_pick_first(rec, "spendUsd", "spend_usd"), min_val=0.0)
+        ent_ok = _opt_bool(_pick_first(rec, "enterpriseContractOk", "enterprise_contract_ok"))
+
+        pv = _compact(
+            {
+                "status": status,
+                "probedAt": _clean_timestamp(_pick_first(rec, "probedAt", "probed_at")) or gen_at,
+                "model": _clean_model_name(_pick_first(rec, "model", "testedModel")),
+                "group": _clean_short_str(_pick_first(rec, "group"), 48),
+                "topupCny": round(topup_cny, 2) if topup_cny is not None else None,
+                "creditedUsd": round(credited_usd, 4) if credited_usd is not None else None,
+                "effectiveRateCnyPerUsd": round(eff_rate, 4) if eff_rate is not None else None,
+                "rateMatchesClaimed": rate_matches,
+                "antiDowngradeStatus": ad_status,
+                "context32kOk": ctx_32k,
+                "cacheHitVerified": cache_hit,
+                "cacheBillingDiscountOk": cache_disc,
+                "maxConcurrencyPassed": max_conc,
+                "sustainedTpm": sust_tpm,
+                "sustainedAggTps": round(sust_tps, 2) if sust_tps is not None else None,
+                "spendUsd": round(spend_usd, 4) if spend_usd is not None else None,
+                "enterpriseContractOk": True if ent_ok is True else None,
+            }
+        )
+        public_out[dom] = pv
+        detail_out[dom] = {
+            "echoModel": _clean_model_name(_pick_first(rec, "echoModel", "echo_model")),
+            "rtLow": _finite_int(_pick_first(rec, "rtLow", "rt_low"), min_val=0),
+            "rtHigh": _finite_int(_pick_first(rec, "rtHigh", "rt_high"), min_val=0),
+            "iqPassed": _finite_int(_pick_first(rec, "iqPassed", "iq_passed"), min_val=0),
+            "iqTotal": _finite_int(_pick_first(rec, "iqTotal", "iq_total"), min_val=1),
+            "maxConcurrencyTested": _finite_int(_pick_first(rec, "maxConcurrencyTested", "max_concurrency_tested"), min_val=0),
+            "rateLimit429At": _finite_int(_pick_first(rec, "rateLimit429At", "rate_limit_429_at"), min_val=1),
+            "p50Ms": _finite_int(_pick_first(rec, "p50Ms", "p50_ms"), min_val=0),
+            "p95Ms": _finite_int(_pick_first(rec, "p95Ms", "p95_ms"), min_val=0),
+            "ttftP50Ms": _finite_int(_pick_first(rec, "ttftP50Ms", "ttft_p50_ms"), min_val=0),
+        }
+    return public_out, detail_out
 
 
 def load_status_page_24h(
@@ -1321,6 +1620,8 @@ def build_station_record(
     stress_rec: dict[str, Any] | None,
     audit_rec: dict[str, Any] | None,
     audit_billing: dict[str, Any] | None,
+    paid_verify: dict[str, Any] | None = None,
+    paid_detail: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Build a single station's 6-dimension enterprise delivery facts & honest gate verdict."""
     tel = telemetry or {}
@@ -1329,6 +1630,8 @@ def build_station_record(
     itl = intel or {}
     l1m = l1 or {}
     sr = stress_rec or {}
+    pv = paid_verify if isinstance(paid_verify, dict) else None
+    pd = paid_detail if isinstance(paid_detail, dict) else {}
 
     cap = itl.get("capability") if isinstance(itl.get("capability"), dict) else (
         dos.get("capability") if isinstance(dos.get("capability"), dict) else {}
@@ -1376,10 +1679,33 @@ def build_station_record(
         )
 
     # ------------------------------------------------------------------
-    # Dimension 2: antiDowngrade (stress_probe > gpt63_audit > l3_capability)
+    # Dimension 2: antiDowngrade (t3_paid_verify > stress_probe > gpt63_audit > l3_capability)
     # ------------------------------------------------------------------
     anti_obj: dict[str, Any] | None = None
-    if isinstance(sr.get("antiDowngrade"), dict):
+    pv_status = pv.get("status") if pv else None
+    pv_ad_status = pv.get("antiDowngradeStatus") if pv else None
+    if pv is not None and (pv_ad_status in ("pass", "fail", "suspect") or pv_status == "pass"):
+        eff_ad_status = pv_ad_status if pv_ad_status in ("pass", "fail", "suspect") else "pass"
+        pv_reason = (
+            "付费满血组防降智实测通过"
+            if eff_ad_status == "pass"
+            else ("付费满血组防降智未通过" if eff_ad_status == "fail" else "付费满血组防降智待复核")
+        )
+        anti_obj = _compact(
+            {
+                "status": eff_ad_status,
+                "model": pv.get("model"),
+                "echoModel": pd.get("echoModel"),
+                "rtLow": pd.get("rtLow"),
+                "rtHigh": pd.get("rtHigh"),
+                "iqPassed": pd.get("iqPassed"),
+                "iqTotal": pd.get("iqTotal"),
+                "source": "t3_paid_verify",
+                "probedAt": pv.get("probedAt"),
+                "reason": pv_reason,
+            }
+        )
+    elif isinstance(sr.get("antiDowngrade"), dict):
         anti_obj = _compact(dict(sr["antiDowngrade"]))
     elif isinstance(audit_rec, dict) and audit_rec.get("status") in ("pass", "fail", "suspect"):
         anti_obj = _compact(dict(audit_rec))
@@ -1470,9 +1796,39 @@ def build_station_record(
     )
 
     sb_explicit = sb.get("explicitStatus")
-    if bill_consistent is False or err_still_charged is True or sb_explicit == "fail":
+    pv_rate_fail = pv is not None and pv.get("rateMatchesClaimed") is False
+    pv_cache_bill_fail = (
+        pv is not None
+        and pv.get("cacheHitVerified") is True
+        and pv.get("cacheBillingDiscountOk") is False
+    )
+    pv_bill_pass = (
+        pv is not None
+        and not pv_rate_fail
+        and not pv_cache_bill_fail
+        and (
+            pv_status == "pass"
+            or pv.get("rateMatchesClaimed") is True
+            or pv.get("cacheBillingDiscountOk") is True
+        )
+    )
+    if pv is not None:
+        if pv.get("context32kOk") is True:
+            ctx_16k = True
+        if pv.get("cacheHitVerified") is not None:
+            cache_hit = pv["cacheHitVerified"]
+        if pv.get("probedAt"):
+            bill_probed_at = pv["probedAt"]
+
+    if (
+        bill_consistent is False
+        or err_still_charged is True
+        or sb_explicit == "fail"
+        or pv_rate_fail
+        or pv_cache_bill_fail
+    ):
         bill_status = "fail"
-    elif (bill_consistent is True or sb_explicit == "pass") and err_still_charged is not True:
+    elif (bill_consistent is True or sb_explicit == "pass" or pv_bill_pass) and err_still_charged is not True:
         bill_status = "pass"
     else:
         bill_status = "untested"
@@ -1494,7 +1850,7 @@ def build_station_record(
         )
 
     # ------------------------------------------------------------------
-    # Dimension 4: stress (stress_probe + l3_capability + postlogin-l1)
+    # Dimension 4: stress (t3_paid_verify > stress_probe + l3_capability + postlogin-l1)
     # ------------------------------------------------------------------
     ss = sr.get("stress") if isinstance(sr.get("stress"), dict) else {}
     max_passed = ss.get("maxConcurrencyPassed")
@@ -1505,6 +1861,37 @@ def build_station_record(
     p50_ms = ss.get("p50Ms")
     p95_ms = ss.get("p95Ms")
     ttft_p50 = ss.get("ttftP50Ms")
+
+    pv_stress_ran = False
+    if pv is not None and (
+        pv.get("maxConcurrencyPassed") is not None
+        or pv.get("sustainedTpm") is not None
+        or pv.get("sustainedAggTps") is not None
+        or pd.get("maxConcurrencyTested") is not None
+        or pv_status == "pass"
+    ):
+        pv_stress_ran = True
+        if pv.get("maxConcurrencyPassed") is not None:
+            max_passed = pv["maxConcurrencyPassed"]
+        if pd.get("maxConcurrencyTested") is not None:
+            max_tested = pd["maxConcurrencyTested"]
+        elif pv.get("maxConcurrencyPassed") is not None:
+            max_tested = max(max_tested or 0, int(pv["maxConcurrencyPassed"]))
+        if pd.get("rateLimit429At") is not None:
+            rl_429_at = pd["rateLimit429At"]
+        elif pv_status == "pass":
+            rl_429_at = None
+        if pv.get("sustainedTpm") is not None:
+            meas_tpm = pv["sustainedTpm"]
+        if pv.get("sustainedAggTps") is not None:
+            meas_tps = pv["sustainedAggTps"]
+        if pd.get("p50Ms") is not None:
+            p50_ms = pd["p50Ms"]
+        if pd.get("p95Ms") is not None:
+            p95_ms = pd["p95Ms"]
+        if pd.get("ttftP50Ms") is not None:
+            ttft_p50 = pd["ttftP50Ms"]
+
     if ttft_p50 is None:
         ttft_p50 = _finite_int(cap.get("ttftMs"), min_val=0, max_val=600_000)
 
@@ -1512,25 +1899,30 @@ def build_station_record(
     cap_rl_429 = _opt_bool(cap.get("rateLimited429"))
     l1_conc = l1m.get("l1Concurrency")
     mon_cnt = l1m.get("channelMonitorCount")
-    stress_probed_at = ss.get("probedAt") or (
-        _clean_timestamp(cap.get("probedAt"))
-        if any(x is not None for x in (cap_conc_ok, cap_rl_429, ttft_p50))
-        else None
+    stress_probed_at = (
+        (pv.get("probedAt") if pv_stress_ran and pv else None)
+        or ss.get("probedAt")
+        or (
+            _clean_timestamp(cap.get("probedAt"))
+            if any(x is not None for x in (cap_conc_ok, cap_rl_429, ttft_p50))
+            else None
+        )
     )
 
     # Honest Gate 4 stress status
     ss_explicit = ss.get("explicitStatus")
-    has_stress_probe_run = max_passed is not None or max_tested is not None or ss_explicit is not None
+    has_stress_probe_run = pv_stress_ran or max_passed is not None or max_tested is not None or ss_explicit is not None
     if (
         (rl_429_at is not None and rl_429_at <= 3)
         or (not has_stress_probe_run and cap_rl_429 is True)
-        or ss_explicit == "fail"
+        or (not pv_stress_ran and ss_explicit == "fail")
         or (max_tested is not None and max_tested > 0 and (max_passed is None or max_passed == 0))
     ):
         stress_status = "fail"
     elif (
         (max_passed is not None and max_passed >= 8)
         or (max_passed is not None and max_passed >= 3 and rl_429_at is None)
+        or (pv_stress_ran and pv_status == "pass")
         or (not has_stress_probe_run and cap_conc_ok is True and cap_rl_429 is not True)
         or ss_explicit == "pass"
     ):
@@ -1701,7 +2093,11 @@ def build_station_record(
             veto_reasons.append(r_txt)
         if err_still_charged is True:
             veto_reasons.append("报错仍扣费")
-        if bill_consistent is not False and err_still_charged is not True:
+        if pv_rate_fail:
+            veto_reasons.append("实付充值汇率与标称不符")
+        if pv_cache_bill_fail:
+            veto_reasons.append("缓存命中未享计费折扣")
+        if not any((bill_consistent is False, err_still_charged is True, pv_rate_fail, pv_cache_bill_fail)):
             veto_reasons.append("账单核验失败")
 
     if stress_status == "pass":
@@ -1757,6 +2153,8 @@ def build_station_record(
         record["stability"] = stability_obj
     if contacts_obj is not None:
         record["contacts"] = contacts_obj
+    if pv is not None:
+        record["paidVerify"] = dict(pv)
     record["delivery"] = {
         "score": score,
         "maxScore": len(GATE_ORDER),
@@ -1766,6 +2164,582 @@ def build_station_record(
         "vetoReasons": veto_reasons,
     }
     return record
+
+
+# ---------------------------------------------------------------------------
+# Sprint #19: 5-Tier Verification Funnel (T0..T4), Cluster Dedup & Marginal-Cost T3 ROI
+# ---------------------------------------------------------------------------
+
+
+def _fmt_cny(val: float) -> str:
+    if abs(val - round(val)) < 1e-6:
+        return str(int(round(val)))
+    return f"{val:.2f}".rstrip("0").rstrip(".")
+
+
+def _resolve_cluster_primaries(
+    by_domain: dict[str, dict[str, Any]],
+    stations: dict[str, dict[str, Any]],
+    owner_cluster_map: dict[str, dict[str, Any]],
+    cluster_members: dict[str, set[str]],
+    intel: dict[str, dict[str, Any]],
+    dossier: dict[str, dict[str, Any]],
+) -> dict[str, tuple[str | None, int, bool]]:
+    """Map every domain in by_domain -> (clusterId, clusterSize, isClusterPrimary)."""
+    dom_cluster: dict[str, tuple[str, int]] = {}
+    cid_to_active: dict[str, list[str]] = {}
+    cid_max_size: dict[str, int] = {}
+
+    for dom in by_domain:
+        cinfo = owner_cluster_map.get(dom)
+        cid: str | None = None
+        csize = 1
+        if cinfo:
+            cid = cinfo["clusterId"]
+            csize = max(1, int(cinfo["clusterSize"]))
+        else:
+            # Fallback to intel/dossier ownerCluster if domain not in owner-clusters-v2.json
+            itl_cl = (intel.get(dom) or {}).get("ownerCluster") if isinstance(intel.get(dom), dict) else None
+            dos_cl = (dossier.get(dom) or {}).get("ownerCluster") if isinstance(dossier.get(dom), dict) else None
+            cl = itl_cl if isinstance(itl_cl, dict) else (dos_cl if isinstance(dos_cl, dict) else None)
+            if cl:
+                cid = _clean_short_str(cl.get("clusterId") or cl.get("id"), 40)
+                csize = _finite_int(cl.get("size"), min_val=2) or 1
+                if not cid or csize < 2:
+                    cid = None
+                    csize = 1
+        if cid is not None and csize >= 2:
+            dom_cluster[dom] = (cid, csize)
+            cid_to_active.setdefault(cid, []).append(dom)
+            known_members = len(cluster_members.get(cid, set()))
+            cid_max_size[cid] = max(cid_max_size.get(cid, 2), csize, known_members, len(cid_to_active[cid]))
+
+    def _primary_rank_key(dom: str) -> tuple[Any, ...]:
+        rec = by_domain[dom]
+        tr = rec.get("traffic") or {}
+        st = stations.get(dom) or {}
+        tier_w = _TRAFFIC_TIER_WEIGHT.get(str(tr.get("tier") or "unknown"), 0)
+        rank = tr.get("rank")
+        reqs = int(tr.get("reqs24h") or 0)
+        wt = int(tr.get("weekTokens") or 0)
+        sane_wt = wt if 0 < wt <= SANE_WEEK_TOKENS_MAX else 0
+        score = float(st.get("score") or 0.0)
+        return (
+            -tier_w,
+            int(rank) if (isinstance(rank, int) and rank > 0) else 999_999_999,
+            -reqs,
+            -sane_wt,
+            -score,
+            dom,
+        )
+
+    primary_by_cid: dict[str, str] = {}
+    for cid, active_doms in cid_to_active.items():
+        primary_by_cid[cid] = min(active_doms, key=_primary_rank_key)
+
+    resolved: dict[str, tuple[str | None, int, bool]] = {}
+    for dom in by_domain:
+        dc = dom_cluster.get(dom)
+        if dc is None:
+            resolved[dom] = (None, 1, True)
+        else:
+            cid, _ = dc
+            sz = cid_max_size[cid]
+            resolved[dom] = (cid, sz, dom == primary_by_cid[cid])
+    return resolved
+
+
+def compute_t3_roi_score(
+    *,
+    traffic_tier: str,
+    rank: int | None,
+    week_tokens: int | None,
+    uptime30d: float | None,
+    peak_rate: float | None,
+    cluster_size: int,
+    estimated_cost_cny: float,
+    cost_source: str,
+    pay_methods: list[str],
+    current_tier: str,
+    anti_status: str,
+) -> float:
+    """Compute 0-100 marginal-cost ROI score for T3 paid deep-verification prioritization."""
+    score = 0.0
+    sane_wt = week_tokens if (week_tokens is not None and 0 < week_tokens <= SANE_WEEK_TOKENS_MAX) else None
+
+    # 1. Traffic scale (0-34 pts)
+    if traffic_tier == "mega":
+        score += 30.0
+        if (rank is not None and rank <= 50_000) or (sane_wt is not None and sane_wt >= 10_000_000_000):
+            score += 4.0
+        elif rank is not None and rank <= 100_000:
+            score += 2.0
+    elif traffic_tier == "large":
+        score += 22.0
+        if (rank is not None and rank <= 250_000) or (sane_wt is not None and sane_wt >= 1_000_000_000):
+            score += 3.0
+    elif traffic_tier == "medium":
+        score += 12.0
+        if rank is not None and rank <= 1_000_000:
+            score += 2.0
+    else:
+        score += 6.0
+
+    # 2. Verified stability (0-22 pts)
+    if uptime30d is not None:
+        if uptime30d >= 99.0:
+            score += 12.0
+        elif uptime30d >= 98.0:
+            score += 10.0
+        elif uptime30d >= 97.0:
+            score += 7.0
+        elif uptime30d >= 95.0:
+            score += 4.0
+    if peak_rate is not None:
+        if peak_rate >= 99.0:
+            score += 10.0
+        elif peak_rate >= 98.0:
+            score += 8.0
+        elif peak_rate >= 95.0:
+            score += 5.0
+
+    # 3. Cluster multiplier (0-16 pts): log2(clusterSize + 1)
+    score += min(16.0, math.log2(max(1, int(cluster_size)) + 1) * 4.5)
+
+    # 4. Marginal topup cost efficiency (0-20 pts)
+    if estimated_cost_cny <= 1.0:
+        score += 19.0
+    elif estimated_cost_cny <= 5.0:
+        score += 16.0
+    elif estimated_cost_cny <= 10.0:
+        score += 12.0
+    elif estimated_cost_cny <= 20.0:
+        score += 8.0
+    elif estimated_cost_cny <= 50.0:
+        score += 4.0
+    elif estimated_cost_cny <= 100.0:
+        score += 1.0
+    if cost_source == "verified_min_topup":
+        score += 1.0
+
+    # 5. Online payment methods + T2 pre-validation (0-8 pts)
+    pm_set = set(pay_methods)
+    has_alipay = "alipay" in pm_set
+    has_wechat = "wechat_pay" in pm_set
+    if has_alipay and has_wechat:
+        score += 6.0
+    elif has_alipay or has_wechat:
+        score += 5.0
+    elif pm_set & {"online", "epay", "stripe", "card_shop"}:
+        score += 2.0
+    if current_tier == "T2" and anti_status == "pass":
+        score += 2.0
+
+    return round(max(0.0, min(100.0, score)), 1)
+
+
+def build_verification_info(
+    *,
+    rec: dict[str, Any],
+    station: dict[str, Any],
+    stress_rec: dict[str, Any] | None,
+    t1_info: dict[str, Any] | None,
+    in_l1_domains: bool,
+    evidence_meta: dict[str, Any] | None,
+    cluster_id: str | None,
+    cluster_size: int,
+    is_cluster_primary: bool,
+    compact_mode: bool = False,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build per-station `verification` object + metadata for funnel/T3 ROI planning.
+
+    When `compact_mode=True` (low-signal unprobed T0/T1 stations), emits the slim
+    verification structure (`tier`, `tierLevel`, `tierLabel`, `clusterSize`,
+    `isClusterPrimary`, `nextCostCny`, `nextCostSource`) so the 10k-station
+    snapshot remains strictly under 7 MiB while S19-B synthesizes fallback copy.
+    """
+    tr = rec.get("traffic") or {}
+    ad = rec.get("antiDowngrade") or {}
+    bl = rec.get("billing") or {}
+    st = rec.get("stress") or {}
+    sb = rec.get("stability") or {}
+    ct = rec.get("contacts") or {}
+    dl = rec.get("delivery") or {}
+    pv = rec.get("paidVerify") if isinstance(rec.get("paidVerify"), dict) else None
+
+    verdict = str(dl.get("verdict") or "unprobed")
+    veto_reasons: list[str] = list(dl.get("vetoReasons") or [])
+    traffic_tier = str(tr.get("tier") or "unknown")
+    traffic_label = str(tr.get("label") or TIER_LABELS.get(traffic_tier, "体量待核"))
+    anti_status = str(ad.get("status") or "untested")
+    bill_status = str(bl.get("status") or "untested")
+    stress_status = str(st.get("status") or "untested")
+    max_passed = _finite_int(st.get("maxConcurrencyPassed"), min_val=0)
+    sr_stress = (stress_rec or {}).get("stress") if isinstance(stress_rec, dict) else None
+    sr_max_passed = _finite_int((sr_stress or {}).get("maxConcurrencyPassed"), min_val=0)
+    uptime30d = _finite_float(sb.get("uptime30d"), min_val=0.0, max_val=100.0)
+    peak_rate = _finite_float(sb.get("peakRate"), min_val=0.0, max_val=100.0)
+    has_free = bool(station.get("hasFree"))
+
+    # Tier classification (T4 > T3 > T2 > T1 > T0)
+    t3_done = bool(pv is not None and pv.get("status") in ("pass", "warn", "fail"))
+    t4_done = bool(t3_done and pv is not None and pv.get("enterpriseContractOk") is True)
+    t2_done = (
+        anti_status in ("pass", "suspect", "fail")
+        or (sr_max_passed is not None and sr_max_passed > 0)
+    )
+    t1_done = bool((t1_info and t1_info.get("verified")) or in_l1_domains)
+
+    if t4_done:
+        tier = "T4"
+    elif t3_done:
+        tier = "T3"
+    elif t2_done:
+        tier = "T2"
+    elif t1_done:
+        tier = "T1"
+    else:
+        tier = "T0"
+    tier_level, tier_label = VERIFICATION_TIERS[tier]
+
+    # Resolve verified minTopupCny & payMethods (evidence-stations primary, postlogin fallback)
+    ev = evidence_meta or {}
+    min_topup = ev.get("minTopupCny")
+    if min_topup is None and t1_info:
+        min_topup = t1_info.get("minTopupCny")
+    pay_methods: list[str] = list(ev.get("payMethods") or [])
+    if not pay_methods and t1_info:
+        pay_methods = list(t1_info.get("payMethods") or [])
+
+    # Estimated T3 topup cost
+    if min_topup is not None and min_topup > 0:
+        t3_est_cost = round(float(min_topup), 2)
+        t3_cost_source = "verified_min_topup"
+    else:
+        t3_est_cost = T3_DEFAULT_COST_CNY
+        t3_cost_source = "estimated_default"
+
+    # Next action & marginal cost
+    if verdict == "veto_rejected":
+        next_cost_cny: float | None = 0.0
+        next_cost_source = "zero_veto"
+        next_action = "无需花钱（已否决）"
+    elif tier == "T4" or (tier == "T3" and pv is not None and pv.get("status") == "pass"):
+        next_cost_cny = 0.0
+        next_cost_source = "done"
+        next_action = "可进入企业试接"
+    elif not is_cluster_primary:
+        next_cost_cny = 0.0
+        next_cost_source = "zero_mirror"
+        next_action = "同源镜像，随主站复用结论"
+    elif tier in ("T0", "T1") and has_free:
+        next_cost_cny = 0.0
+        next_cost_source = "zero_free_credit"
+        next_action = "可零成本 T2 实压"
+    else:
+        if min_topup is not None and 0 < min_topup <= T3_MAX_ELIGIBLE_COST_CNY:
+            next_cost_cny = round(float(min_topup), 2)
+            next_cost_source = "verified_min_topup"
+        else:
+            next_cost_cny = T3_DEFAULT_COST_CNY
+            next_cost_source = "estimated_default"
+        next_action = f"升级 T3 付费深测（预计 ¥{_fmt_cny(next_cost_cny)}）"
+
+    meta = {
+        "tier": tier,
+        "tierLevel": tier_level,
+        "tierLabel": tier_label,
+        "t1Done": t1_done,
+        "t2Done": t2_done,
+        "t3Done": t3_done,
+        "minTopupCny": min_topup,
+        "t3EstCostCny": t3_est_cost,
+        "t3CostSource": t3_cost_source,
+        "payMethods": pay_methods,
+    }
+
+    if compact_mode:
+        slim: dict[str, Any] = {
+            "tier": tier,
+            "tierLevel": tier_level,
+            "tierLabel": tier_label,
+            "clusterSize": cluster_size,
+            "isClusterPrimary": is_cluster_primary,
+            "nextCostCny": next_cost_cny,
+            "nextCostSource": next_cost_source,
+        }
+        if cluster_id is not None:
+            slim["clusterId"] = cluster_id
+        return slim, meta
+
+    # ---------------- Plain-Chinese layer summaries (ZERO jargon) ----------------
+    t0_parts: list[str] = []
+    if traffic_tier in ("mega", "large", "medium"):
+        t0_parts.append(traffic_label)
+    if uptime30d is not None:
+        t0_parts.append(f"30天{uptime30d:g}%")
+    if peak_rate is not None:
+        t0_parts.append(f"晚高峰{peak_rate:g}%")
+    if not t0_parts and ct.get("hasContact"):
+        t0_parts.append("联系渠道已收")
+    t0_summary = "·".join(t0_parts) if t0_parts else "公开基础指标已收"
+
+    if t1_done:
+        t1_parts = ["已核分组目录"]
+        if min_topup is not None and min_topup > 0:
+            t1_parts.append(f"起充¥{_fmt_cny(min_topup)}")
+        t1_layer: dict[str, Any] = {"done": True, "summary": "·".join(t1_parts)}
+    else:
+        t1_layer = {"done": False}
+
+    if t2_done:
+        t2_parts: list[str] = []
+        if anti_status == "pass":
+            t2_parts.append("防降智通过")
+        elif anti_status == "fail":
+            t2_parts.append("防降智未通过")
+        elif anti_status == "suspect":
+            t2_parts.append("防降智存疑")
+        if max_passed is not None and max_passed > 0:
+            t2_parts.append(f"{max_passed}并发通过")
+        elif stress_status == "fail":
+            t2_parts.append("并发触发限流")
+        t2_layer: dict[str, Any] = {"done": True, "summary": "·".join(t2_parts) or "已完成零成本实压"}
+    else:
+        t2_layer = {"done": False}
+
+    if t3_done and pv is not None:
+        t3_parts: list[str] = []
+        if pv.get("effectiveRateCnyPerUsd") is not None:
+            t3_parts.append(f"实付¥{pv['effectiveRateCnyPerUsd']:g}/$")
+        if pv.get("context32kOk") is True:
+            t3_parts.append("32K通过")
+        elif pv.get("context32kOk") is False:
+            t3_parts.append("32K截断失败")
+        if pv.get("maxConcurrencyPassed"):
+            t3_parts.append(f"{pv['maxConcurrencyPassed']}并发通过")
+        if not t3_parts:
+            t3_parts.append("付费深测通过" if pv.get("status") == "pass" else "已完成付费深测")
+        t3_layer: dict[str, Any] = {"done": True, "summary": "·".join(t3_parts)}
+    else:
+        t3_layer = {"done": False}
+
+    layers = {"t0": {"done": True, "summary": t0_summary}, "t1": t1_layer, "t2": t2_layer, "t3": t3_layer}
+
+    # ---------------- Honest plain-Chinese headline ----------------
+    if verdict == "veto_rejected":
+        lead_reason = veto_reasons[0] if veto_reasons else "命中交付否决项"
+        headline = f"建议避开 · {lead_reason}"
+    elif tier in ("T3", "T4") and pv is not None and pv.get("status") == "pass":
+        headline = "已完成付费深测 · 真实到账汇率/32K长上下文/高并发均已核验，可进企业试接"
+    elif tier in ("T3", "T4") and pv is not None and pv.get("status") == "warn":
+        headline = "已完成付费深测 · 部分付费指标待复核，建议补验后再进企业试接"
+    elif tier == "T2" and anti_status == "pass" and verdict == "enterprise_ready":
+        if max_passed is not None and max_passed > 0:
+            headline = f"已过零成本防降智与{max_passed}并发实压，建议小额试充复验付费满血组与32K长上下文"
+        else:
+            headline = "已过零成本防降智与交付基线，建议小额试充复验付费满血组与32K长上下文"
+    elif tier == "T2" and anti_status == "pass" and verdict == "partial_verified":
+        headline = "已过零成本防降智实测，部分基础指标待补核后可进小额试充"
+    elif tier == "T2" and anti_status == "suspect":
+        headline = "零成本防降智实测存疑，建议复核或小额试充验证满血组"
+    elif tier == "T2" and max_passed is not None and max_passed > 0:
+        headline = f"已过零成本{max_passed}并发实压，防降智与付费满血组待核验"
+    elif tier in ("T1", "T0") and traffic_tier in ("mega", "large"):
+        u30_txt = f"30天{uptime30d:g}%" if uptime30d is not None else "体量靠前"
+        peak_txt = f"·晚高峰{peak_rate:g}%" if peak_rate is not None else ""
+        cluster_hint = f"（同主{cluster_size}站共享）" if cluster_size >= 2 else ""
+        if not is_cluster_primary:
+            headline = f"{traffic_label}站（{u30_txt}{peak_txt}），属同源镜像站{cluster_hint}，随主站复用实测结论"
+        elif has_free:
+            cost_disp = _fmt_cny(t3_est_cost)
+            headline = (
+                f"{traffic_label}站（{u30_txt}{peak_txt}），有注册额度可先零成本实调真伪，"
+                f"通过后再充 ¥{cost_disp} 复验付费满血组{cluster_hint}"
+            )
+        else:
+            cost_disp = _fmt_cny(next_cost_cny if (next_cost_cny and next_cost_cny > 0) else t3_est_cost)
+            headline = (
+                f"{traffic_label}站（{u30_txt}{peak_txt}），因无免费额度尚未实调真伪，"
+                f"建议充 ¥{cost_disp} 测主站解锁实测结论{cluster_hint}"
+            )
+    else:
+        headline = f"仅完成{tier_label}，尚未实调防降智与并发"
+
+    # ---------------- Blindspots (ONLY genuinely unverified items; [] if T3/T4 fully passed) ----------------
+    blindspots: list[str] = []
+    if tier in ("T3", "T4") and pv is not None and pv.get("status") == "pass":
+        if pv.get("context32kOk") is not True:
+            blindspots.append("未核32K上下文")
+        if pv.get("cacheHitVerified") is not True:
+            blindspots.append("未验缓存命中")
+        if pv.get("cacheHitVerified") is True and pv.get("cacheBillingDiscountOk") is None:
+            blindspots.append("未核缓存折扣")
+        if pv.get("rateMatchesClaimed") is None and pv.get("effectiveRateCnyPerUsd") is None:
+            blindspots.append("未核充值汇率")
+    else:
+        if anti_status not in ("pass", "fail", "suspect"):
+            blindspots.append("未实调防降智")
+        if stress_status not in ("pass", "fail") and not (max_passed is not None and max_passed > 0):
+            blindspots.append("未实测并发限流")
+        if bill_status not in ("pass", "fail") and len(blindspots) < 2:
+            blindspots.append("未核真实计费")
+        if not t3_done and len(blindspots) < 3:
+            blindspots.append("未核实付汇率与32K")
+        if t2_done and not t3_done and len(blindspots) < 3:
+            blindspots.append("未验付费满血组与缓存")
+    blindspots = blindspots[:3]
+
+    full_ver: dict[str, Any] = {
+        "tier": tier,
+        "tierLevel": tier_level,
+        "tierLabel": tier_label,
+        "clusterSize": cluster_size,
+        "isClusterPrimary": is_cluster_primary,
+        "layers": layers,
+        "headline": headline,
+        "blindspots": blindspots,
+        "nextAction": next_action,
+        "nextCostCny": next_cost_cny,
+        "nextCostSource": next_cost_source,
+    }
+    if cluster_id is not None:
+        full_ver["clusterId"] = cluster_id
+    return full_ver, meta
+
+
+def build_t3_upgrade_plan(
+    *,
+    by_domain: dict[str, dict[str, Any]],
+    cluster_info: dict[str, tuple[str | None, int, bool]],
+    ver_meta: dict[str, dict[str, Any]],
+    mirror_domains_saved: int,
+) -> tuple[dict[str, Any], set[str]]:
+    """Build deduplicated marginal-cost T3 ROI queue (top 40) & 3 greedy budget packs."""
+    eligible: list[dict[str, Any]] = []
+    for dom, rec in by_domain.items():
+        dl = rec.get("delivery") or {}
+        if dl.get("verdict") == "veto_rejected":
+            continue
+        meta = ver_meta[dom]
+        cur_tier = meta["tier"]
+        if cur_tier in ("T3", "T4"):
+            continue
+        _cid, csize, is_primary = cluster_info[dom]
+        if not is_primary:
+            continue
+
+        tr = rec.get("traffic") or {}
+        ad = rec.get("antiDowngrade") or {}
+        sb = rec.get("stability") or {}
+        traffic_tier = str(tr.get("tier") or "unknown")
+        traffic_label = str(tr.get("label") or TIER_LABELS.get(traffic_tier, "体量待核"))
+        anti_status = str(ad.get("status") or "untested")
+        if traffic_tier not in ("mega", "large", "medium") and not (
+            anti_status == "pass" and cur_tier == "T2"
+        ):
+            continue
+
+        est_cost = float(meta["t3EstCostCny"])
+        if est_cost > T3_MAX_ELIGIBLE_COST_CNY:
+            continue
+
+        cost_source = str(meta["t3CostSource"])
+        min_topup = meta["minTopupCny"]
+        pay_methods: list[str] = list(meta["payMethods"] or [])
+        rank = tr.get("rank")
+        week_tokens = tr.get("weekTokens")
+        uptime30d = sb.get("uptime30d")
+        peak_rate = sb.get("peakRate")
+
+        roi = compute_t3_roi_score(
+            traffic_tier=traffic_tier,
+            rank=rank,
+            week_tokens=week_tokens,
+            uptime30d=uptime30d,
+            peak_rate=peak_rate,
+            cluster_size=csize,
+            estimated_cost_cny=est_cost,
+            cost_source=cost_source,
+            pay_methods=pay_methods,
+            current_tier=cur_tier,
+            anti_status=anti_status,
+        )
+
+        unlocks: list[str] = []
+        if csize >= 2:
+            unlocks.append(f"同主{csize}站共享结论")
+        if cur_tier in ("T0", "T1"):
+            unlocks.append("补核防降智与并发")
+        unlocks.append("核验真实汇率与32K长上下文")
+        if cur_tier == "T2":
+            unlocks.append("复验付费满血组与缓存折扣")
+
+        eligible.append(
+            {
+                "domain": dom,
+                "currentTier": cur_tier,
+                "trafficTier": traffic_tier,
+                "trafficLabel": traffic_label,
+                "weekTokens": week_tokens,
+                "rank": rank,
+                "uptime30d": uptime30d,
+                "peakRate": peak_rate,
+                "minTopupCny": min_topup,
+                "estimatedCostCny": round(est_cost, 2),
+                "costSource": cost_source,
+                "clusterSize": csize,
+                "roiScore": roi,
+                "payMethods": pay_methods,
+                "unlocks": unlocks[:3],
+            }
+        )
+
+    eligible.sort(
+        key=lambda c: (
+            -float(c["roiScore"]),
+            float(c["estimatedCostCny"]),
+            -int(c["clusterSize"]),
+            int(c["rank"]) if isinstance(c["rank"], int) else 999_999_999,
+            c["domain"],
+        )
+    )
+
+    top_queue = eligible[:T3_TOP_QUEUE_LIMIT]
+    highlighted_domains: set[str] = {c["domain"] for c in top_queue}
+
+    budget_packs: list[dict[str, Any]] = []
+    for pack_id, pack_label, budget_cny in _T3_BUDGET_PACK_SPECS:
+        spent = 0.0
+        covered = 0
+        chosen_doms: list[str] = []
+        for cand in eligible:
+            cost = float(cand["estimatedCostCny"])
+            if spent + cost <= float(budget_cny) + 1e-9:
+                spent += cost
+                covered += int(cand["clusterSize"])
+                chosen_doms.append(cand["domain"])
+                highlighted_domains.add(cand["domain"])
+        budget_packs.append(
+            {
+                "id": pack_id,
+                "label": pack_label,
+                "budgetCny": budget_cny,
+                "stationCount": len(chosen_doms),
+                "clusterDomainsCovered": covered,
+                "estimatedSpendCny": round(spent, 2),
+                "domains": chosen_doms,
+            }
+        )
+
+    plan = {
+        "totalCandidates": len(eligible),
+        "dedupedClusters": sum(1 for c in eligible if int(c["clusterSize"]) >= 2),
+        "mirrorsSaved": mirror_domains_saved,
+        "budgetPacks": budget_packs,
+        "topQueue": top_queue,
+    }
+    return plan, highlighted_domains
 
 
 # ---------------------------------------------------------------------------
@@ -1781,9 +2755,12 @@ def build_enterprise_delivery_document(
     contacts_path: Path | None = DEFAULT_CONTACTS,
     intel_dimensions_path: Path | None = DEFAULT_INTEL_DIMENSIONS,
     postlogin_l1_path: Path | None = DEFAULT_POSTLOGIN_L1,
+    postlogin_l1_l2_path: Path | None = DEFAULT_POSTLOGIN_L1_L2,
+    owner_clusters_path: Path | None = DEFAULT_OWNER_CLUSTERS,
     status_pages_path: Path | None = DEFAULT_STATUS_PAGES,
     evidence_stations_path: Path | None = DEFAULT_EVIDENCE_STATIONS,
     stress_results_path: Path | None = DEFAULT_STRESS_RESULTS,
+    t3_paid_verify_path: Path | None = DEFAULT_T3_PAID_VERIFY,
     audit_dir_20261215: Path | None = DEFAULT_AUDIT_20261215,
     audit_dir_20261214: Path | None = DEFAULT_AUDIT_20261214,
     generated_at: str | None = None,
@@ -1794,8 +2771,13 @@ def build_enterprise_delivery_document(
     contacts = load_domain_map(contacts_path, "stations", "byDomain")
     intel = load_domain_map(intel_dimensions_path, "byDomain", "stations")
     l1 = load_postlogin_l1(postlogin_l1_path)
+    l1_domains = load_postlogin_l1_domains(postlogin_l1_path)
+    postlogin_l1_l2 = load_postlogin_l1_l2_facts(postlogin_l1_l2_path)
+    owner_cluster_map, cluster_members = load_owner_clusters(owner_clusters_path)
+    evidence_meta = load_evidence_station_meta(evidence_stations_path)
     status_pages = load_status_page_24h(status_pages_path, evidence_stations_path)
     stress_results = load_enterprise_stress_results(stress_results_path)
+    paid_verifies, paid_details = load_t3_paid_verify_results(t3_paid_verify_path)
     audits, audit_billing = load_firsthand_audits(audit_dir_20261215, audit_dir_20261214)
 
     by_domain: dict[str, dict[str, Any]] = {}
@@ -1820,6 +2802,8 @@ def build_enterprise_delivery_document(
             stress_rec=stress_results.get(dom),
             audit_rec=audits.get(dom),
             audit_billing=audit_billing.get(dom),
+            paid_verify=paid_verifies.get(dom),
+            paid_detail=paid_details.get(dom),
         )
         if rec is None:
             continue
@@ -1860,6 +2844,91 @@ def build_enterprise_delivery_document(
         if isinstance(sb, dict) and sb.get("peakRate") is not None:
             with_evening_peak += 1
 
+    # Pass 2: Deterministic owner-cluster primary resolution + T0..T4 verification + T3 ROI plan
+    cluster_info = _resolve_cluster_primaries(
+        by_domain=by_domain,
+        stations=stations,
+        owner_cluster_map=owner_cluster_map,
+        cluster_members=cluster_members,
+        intel=intel,
+        dossier=dossier,
+    )
+
+    tier_counts: dict[str, int] = {"T0": 0, "T1": 0, "T2": 0, "T3": 0, "T4": 0}
+    dedup_cluster_ids: set[str] = set()
+    mirror_domains_saved = 0
+    ver_meta: dict[str, dict[str, Any]] = {}
+
+    for dom, rec in by_domain.items():
+        cid, csize, is_primary = cluster_info[dom]
+        if cid is not None and csize >= 2:
+            dedup_cluster_ids.add(cid)
+        if not is_primary:
+            mirror_domains_saved += 1
+        _slim, meta = build_verification_info(
+            rec=rec,
+            station=stations[dom],
+            stress_rec=stress_results.get(dom),
+            t1_info=postlogin_l1_l2.get(dom),
+            in_l1_domains=(dom in l1_domains),
+            evidence_meta=evidence_meta.get(dom),
+            cluster_id=cid,
+            cluster_size=csize,
+            is_cluster_primary=is_primary,
+            compact_mode=True,
+        )
+        ver_meta[dom] = meta
+        tier_counts[meta["tier"]] += 1
+
+    t3_upgrade_plan, highlighted_t3_domains = build_t3_upgrade_plan(
+        by_domain=by_domain,
+        cluster_info=cluster_info,
+        ver_meta=ver_meta,
+        mirror_domains_saved=mirror_domains_saved,
+    )
+
+    # Emit full verification on notable stations; compact verification on low-signal unprobed T0/T1
+    for dom, rec in by_domain.items():
+        cid, csize, is_primary = cluster_info[dom]
+        meta = ver_meta[dom]
+        verdict = rec["delivery"]["verdict"]
+        traffic_tier = (rec.get("traffic") or {}).get("tier") or "unknown"
+        has_active_probe = any(
+            (rec.get(k) or {}).get("status") in ("pass", "fail", "suspect")
+            for k in ("antiDowngrade", "billing", "stress")
+        )
+        is_notable = (
+            meta["tier"] in ("T2", "T3", "T4")
+            or verdict == "enterprise_ready"
+            or (verdict == "partial_verified" and (has_active_probe or traffic_tier in ("mega", "large")))
+            or traffic_tier in ("mega", "large")
+            or (dom in highlighted_t3_domains)
+        )
+        ver_obj, _ = build_verification_info(
+            rec=rec,
+            station=stations[dom],
+            stress_rec=stress_results.get(dom),
+            t1_info=postlogin_l1_l2.get(dom),
+            in_l1_domains=(dom in l1_domains),
+            evidence_meta=evidence_meta.get(dom),
+            cluster_id=cid,
+            cluster_size=csize,
+            is_cluster_primary=is_primary,
+            compact_mode=(not is_notable),
+        )
+        rec["verification"] = ver_obj
+
+    tier_funnel = {
+        "T0": tier_counts["T0"],
+        "T1": tier_counts["T1"],
+        "T2": tier_counts["T2"],
+        "T3": tier_counts["T3"],
+        "T4": tier_counts["T4"],
+        "vetoSkipped": veto_rejected,
+        "dedupClusters": len(dedup_cluster_ids),
+        "mirrorDomainsSaved": mirror_domains_saved,
+    }
+
     stamp = generated_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
         "schema": SCHEMA_VERSION,
@@ -1875,6 +2944,8 @@ def build_enterprise_delivery_document(
             "withContacts": with_contacts,
             "withEveningPeak": with_evening_peak,
         },
+        "tierFunnel": tier_funnel,
+        "t3UpgradePlan": t3_upgrade_plan,
         "byDomain": by_domain,
     }
 
@@ -1948,9 +3019,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--contacts", type=Path, default=DEFAULT_CONTACTS)
     p.add_argument("--intel-dimensions", type=Path, default=DEFAULT_INTEL_DIMENSIONS)
     p.add_argument("--postlogin-l1", type=Path, default=DEFAULT_POSTLOGIN_L1)
+    p.add_argument("--postlogin-l1-l2", type=Path, default=DEFAULT_POSTLOGIN_L1_L2)
+    p.add_argument("--owner-clusters", type=Path, default=DEFAULT_OWNER_CLUSTERS)
     p.add_argument("--status-pages", type=Path, default=DEFAULT_STATUS_PAGES)
     p.add_argument("--evidence-stations", type=Path, default=DEFAULT_EVIDENCE_STATIONS)
     p.add_argument("--stress-results", type=Path, default=DEFAULT_STRESS_RESULTS)
+    p.add_argument("--t3-paid-verify", type=Path, default=DEFAULT_T3_PAID_VERIFY)
     p.add_argument("--audit-dir-20261215", type=Path, default=DEFAULT_AUDIT_20261215)
     p.add_argument("--audit-dir-20261214", type=Path, default=DEFAULT_AUDIT_20261214)
     p.add_argument("--out-ops", type=Path, default=DEFAULT_OUT_OPS)
@@ -1969,9 +3043,12 @@ def main(argv: list[str] | None = None) -> int:
         contacts_path=args.contacts,
         intel_dimensions_path=args.intel_dimensions,
         postlogin_l1_path=args.postlogin_l1,
+        postlogin_l1_l2_path=args.postlogin_l1_l2,
+        owner_clusters_path=args.owner_clusters,
         status_pages_path=args.status_pages,
         evidence_stations_path=args.evidence_stations,
         stress_results_path=args.stress_results,
+        t3_paid_verify_path=args.t3_paid_verify,
         audit_dir_20261215=args.audit_dir_20261215,
         audit_dir_20261214=args.audit_dir_20261214,
     )
@@ -1984,6 +3061,13 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  ops output : {args.out_ops} ({ops_bytes:,} bytes, {ops_bytes / (1024 * 1024):.2f} MB)")
     print(f"  snap output: {args.out_snap} ({snap_bytes:,} bytes, {snap_bytes / (1024 * 1024):.2f} MB)")
     print("  stats:", json.dumps(doc["stats"], ensure_ascii=False))
+    print("  tierFunnel:", json.dumps(doc["tierFunnel"], ensure_ascii=False))
+    plan = doc.get("t3UpgradePlan") or {}
+    print(
+        f"  t3UpgradePlan: candidates={plan.get('totalCandidates')} "
+        f"topQueue={len(plan.get('topQueue') or [])} "
+        f"packs={[ (p['id'], p['stationCount'], p['clusterDomainsCovered'], p['estimatedSpendCny']) for p in (plan.get('budgetPacks') or []) ]}"
+    )
 
     print("\n  Top 5 enterprise_ready:")
     for dom, rec in _rank_top_examples(doc, "enterprise_ready", 5):

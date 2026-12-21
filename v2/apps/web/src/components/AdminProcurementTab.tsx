@@ -130,6 +130,88 @@ function formatCompactCny(n: number): string {
   return n.toFixed(2).replace(/\.?0+$/, "");
 }
 
+interface EnterpriseVerificationLayerState {
+  done?: boolean;
+  summary?: string;
+}
+
+interface EnterpriseVerificationInfo {
+  tier?: "T0" | "T1" | "T2" | "T3" | "T4" | string;
+  tierLevel?: number;
+  tierLabel?: string;
+  clusterSize?: number | null;
+  isClusterPrimary?: boolean | null;
+  layers?: {
+    t0?: EnterpriseVerificationLayerState;
+    t1?: EnterpriseVerificationLayerState;
+    t2?: EnterpriseVerificationLayerState;
+    t3?: EnterpriseVerificationLayerState;
+  };
+  headline?: string | null;
+  blindspots?: string[];
+  nextAction?: string | null;
+  nextCostCny?: number | null;
+}
+
+interface EnterprisePaidVerifyInfo {
+  topupCny?: number | null;
+  effectiveRateCnyPerUsd?: number | null;
+  rateMatchesClaimed?: boolean | null;
+  context32kOk?: boolean | null;
+  cacheHitVerified?: boolean | null;
+  maxConcurrencyPassed?: number | null;
+  sustainedTpm?: number | null;
+}
+
+interface ProcurementTierFunnel {
+  T0: number;
+  T1: number;
+  T2: number;
+  T3: number;
+  T4: number;
+  vetoSkipped?: number;
+  dedupClusters?: number;
+  mirrorDomainsSaved?: number;
+}
+
+interface T3BudgetPack {
+  id: string;
+  label: string;
+  budgetCny: number;
+  stationCount: number;
+  clusterDomainsCovered: number;
+  estimatedSpendCny: number;
+  domains: string[];
+}
+
+interface T3UpgradeCandidate {
+  domain: string;
+  currentTier: string;
+  trafficTier: string;
+  trafficLabel: string;
+  weekTokens?: number | null;
+  rank?: number | null;
+  uptime30d?: number | null;
+  peakRate?: number | null;
+  minTopupCny?: number | null;
+  estimatedCostCny: number;
+  costSource: string;
+  clusterSize: number;
+  roiScore: number;
+  payMethods?: string[];
+  unlocks?: string[];
+}
+
+interface ProcurementT3UpgradePlan {
+  totalCandidates: number;
+  dedupedClusters: number;
+  mirrorsSaved: number;
+  budgetPacks: T3BudgetPack[];
+  topQueue: T3UpgradeCandidate[];
+}
+
+type VerificationTierFilter = "all" | "T3" | "T2" | "T1" | "T0" | "t3_roi";
+
 interface EnterpriseDeliveryRecord {
   traffic?: {
     tier?: "mega" | "large" | "medium" | "small" | "unknown";
@@ -203,6 +285,59 @@ interface EnterpriseDeliveryRecord {
     failedGates?: string[];
     vetoReasons?: string[];
   };
+  verification?: EnterpriseVerificationInfo | null;
+  paidVerify?: EnterprisePaidVerifyInfo | null;
+}
+
+function resolveRowVerificationTier(ent: EnterpriseDeliveryRecord | null | undefined): "T0" | "T1" | "T2" | "T3" | "T4" {
+  const raw = (ent?.verification?.tier || "").toUpperCase();
+  if (raw === "T4" || raw === "T3" || raw === "T2" || raw === "T1" || raw === "T0") return raw;
+  if (ent?.paidVerify?.topupCny != null && ent.paidVerify.topupCny > 0) return "T3";
+  if (
+    ent?.antiDowngrade?.status === "pass" ||
+    ent?.antiDowngrade?.status === "fail" ||
+    ent?.stress?.measuredTpm != null ||
+    ent?.stress?.maxConcurrencyPassed != null ||
+    ent?.billing?.ratio != null
+  ) {
+    return "T2";
+  }
+  return "T0";
+}
+
+function formatCompactTierPill(tier: string | undefined): { label: string; cls: string } | null {
+  const up = (tier || "").toUpperCase();
+  if (up === "T4") {
+    return {
+      label: "T4 监控",
+      cls: "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-200",
+    };
+  }
+  if (up === "T3") {
+    return {
+      label: "T3 付费深测",
+      cls: "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-200",
+    };
+  }
+  if (up === "T2") {
+    return {
+      label: "T2 实压",
+      cls: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300",
+    };
+  }
+  if (up === "T1") {
+    return {
+      label: "T1 后台",
+      cls: "border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200",
+    };
+  }
+  if (up === "T0") {
+    return {
+      label: "T0 公开",
+      cls: "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400",
+    };
+  }
+  return null;
 }
 
 type ProcurementCandidateRowWithEnterprise = ProcurementCandidateRow & {
@@ -506,6 +641,8 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
   const [projectSearch, setProjectSearch] = useState("");
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const [stageFilter, setStageFilter] = useState<string>("active");
+  const [tierFilter, setTierFilter] = useState<VerificationTierFilter>("all");
+  const [t3QueueExpanded, setT3QueueExpanded] = useState(false);
   const [enterpriseLenses, setEnterpriseLenses] = useState<EnterpriseLensKey[]>([]);
   const [sortBy, setSortBy] = useState<ProcurementSortKey>("capacity");
   const [kindFilter, setKindFilter] = useState<"all" | "call" | "token">("all");
@@ -624,6 +761,29 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
     [data?.rows],
   );
 
+  const tierFunnel =
+    (data as { tierFunnel?: ProcurementTierFunnel | null } | undefined)?.tierFunnel ?? null;
+  const t3UpgradePlan =
+    (data as { t3UpgradePlan?: ProcurementT3UpgradePlan | null } | undefined)?.t3UpgradePlan ?? null;
+
+  const t3RoiDomainSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of t3UpgradePlan?.topQueue ?? []) {
+      if (item.domain) set.add(item.domain.toLowerCase());
+    }
+    for (const pack of t3UpgradePlan?.budgetPacks ?? []) {
+      for (const dom of pack.domains ?? []) {
+        if (dom) set.add(dom.toLowerCase());
+      }
+    }
+    return set;
+  }, [t3UpgradePlan]);
+
+  const toggleTierFilter = (next: VerificationTierFilter) => {
+    setTierFilter((prev) => (prev === next ? "all" : next));
+    setPage(0);
+  };
+
   const enterpriseCounts = useMemo(() => {
     let enterpriseReady = 0;
     let antiDowngradePass = 0;
@@ -658,7 +818,8 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
   };
 
   const hasActiveFilters = Boolean(
-    enterpriseLenses.length > 0 ||
+    tierFilter !== "all" ||
+      enterpriseLenses.length > 0 ||
       trustedRateOnly ||
       contactOnly ||
       kindFilter !== "all" ||
@@ -667,6 +828,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
   );
 
   const resetAllFilters = () => {
+    setTierFilter("all");
     setEnterpriseLenses([]);
     setTrustedRateOnly(false);
     setContactOnly(false);
@@ -681,6 +843,25 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
     const inspectingVeto = enterpriseLenses.includes("veto_rejected");
     const list = allRows.filter((r) => {
       const ent = r.enterprise;
+      if (tierFilter !== "all") {
+        const rowTier = resolveRowVerificationTier(ent);
+        if (tierFilter === "t3_roi") {
+          const inPlan =
+            t3RoiDomainSet.size > 0
+              ? t3RoiDomainSet.has(r.domain.toLowerCase())
+              : Boolean(
+                  ent?.verification?.nextCostCny != null &&
+                    rowTier !== "T3" &&
+                    rowTier !== "T4" &&
+                    ent?.delivery?.verdict !== "veto_rejected",
+                );
+          if (!inPlan) return false;
+        } else if (tierFilter === "T3") {
+          if (rowTier !== "T3" && rowTier !== "T4") return false;
+        } else if (rowTier !== tierFilter) {
+          return false;
+        }
+      }
       if (kindFilter !== "all" && r.kind !== kindFilter) return false;
       if (trustedRateOnly && !/L-[AB]/i.test(r.rateGrade || "")) return false;
       if (contactOnly && !hasDirectContact(r)) return false;
@@ -717,6 +898,8 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
           ent?.antiDowngrade?.model || "",
           ent?.antiDowngrade?.echoModel || "",
           ent?.antiDowngrade?.reason || "",
+          ent?.verification?.tier || "",
+          ent?.verification?.headline || "",
           ...(ent?.delivery?.vetoReasons ?? []),
           ...(ent?.contacts?.wechat ?? []),
           ...(ent?.contacts?.qq ?? []),
@@ -835,7 +1018,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
       const ub = b.effectiveUnitCny ?? 999_999;
       return ua - ub;
     });
-  }, [allRows, search, stageFilter, enterpriseLenses, sortBy, kindFilter, trustedRateOnly, contactOnly]);
+  }, [allRows, search, stageFilter, tierFilter, t3RoiDomainSet, enterpriseLenses, sortBy, kindFilter, trustedRateOnly, contactOnly]);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["admin-procurement"] });
@@ -1473,6 +1656,308 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
             </details>
           )}
 
+          {/* Multi-Tier Verification Funnel & Marginal-Cost T3 ROI Queue Bar (flat hairline sheet, ZERO nested cards) */}
+          {(tierFunnel || t3UpgradePlan) && (() => {
+            const vetoSkipped = tierFunnel?.vetoSkipped ?? 0;
+            const mirrorsSaved = tierFunnel?.mirrorDomainsSaved ?? t3UpgradePlan?.mirrorsSaved ?? 0;
+            const queueCount = t3UpgradePlan?.totalCandidates || t3UpgradePlan?.topQueue?.length || 0;
+            const topQueue = (t3UpgradePlan?.topQueue ?? []).slice(0, 15);
+            const budgetPacks = t3UpgradePlan?.budgetPacks ?? [];
+            const hasQueueDrawer = budgetPacks.length > 0 || topQueue.length > 0;
+
+            const funnelSteps: Array<{
+              key: "T0" | "T1" | "T2" | "T3";
+              label: string;
+              count: number;
+              idleCls: string;
+              activeCls: string;
+            }> = tierFunnel
+              ? [
+                  {
+                    key: "T0",
+                    label: "T0 公开情报",
+                    count: tierFunnel.T0,
+                    idleCls:
+                      "border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300",
+                    activeCls: "border-slate-700 bg-slate-700 text-white dark:border-slate-300 dark:bg-slate-200 dark:text-slate-900",
+                  },
+                  {
+                    key: "T1",
+                    label: "T1 后台核验",
+                    count: tierFunnel.T1,
+                    idleCls:
+                      "border-slate-200/90 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200",
+                    activeCls: "border-slate-800 bg-slate-800 text-white dark:border-slate-200 dark:bg-slate-100 dark:text-slate-900",
+                  },
+                  {
+                    key: "T2",
+                    label: "T2 零成本实压",
+                    count: tierFunnel.T2,
+                    idleCls:
+                      "border-blue-200/90 bg-blue-50/70 text-blue-700 hover:bg-blue-100/80 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300",
+                    activeCls: "border-blue-600 bg-blue-600 text-white",
+                  },
+                  {
+                    key: "T3",
+                    label: "T3 付费深测",
+                    count: tierFunnel.T3,
+                    idleCls:
+                      "border-emerald-200/90 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100/80 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300",
+                    activeCls: "border-emerald-600 bg-emerald-600 text-white",
+                  },
+                ]
+              : [];
+
+            return (
+              <div className="border-b border-slate-200/80 pb-3 dark:border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                    {funnelSteps.map((step, idx) => {
+                      const active = tierFilter === step.key;
+                      return (
+                        <Fragment key={step.key}>
+                          {idx > 0 && (
+                            <span aria-hidden="true" className="text-[11px] text-slate-300 dark:text-slate-600">
+                              →
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => toggleTierFilter(step.key)}
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                              active ? step.activeCls : step.idleCls
+                            }`}
+                          >
+                            <span>{step.label}</span>
+                            <strong className="font-mono font-semibold">{step.count.toLocaleString()}</strong>
+                          </button>
+                        </Fragment>
+                      );
+                    })}
+
+                    {tierFunnel && tierFunnel.T4 > 0 && (
+                      <>
+                        <span aria-hidden="true" className="text-[11px] text-slate-300 dark:text-slate-600">
+                          →
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200/90 bg-emerald-50/80 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+                          <span>T4 持续监控</span>
+                          <strong className="font-mono font-semibold">{tierFunnel.T4.toLocaleString()}</strong>
+                        </span>
+                      </>
+                    )}
+
+                    {(queueCount > 0 || t3RoiDomainSet.size > 0) && (
+                      <button
+                        type="button"
+                        aria-pressed={tierFilter === "t3_roi"}
+                        onClick={() => toggleTierFilter("t3_roi")}
+                        className={`ml-1 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                          tierFilter === "t3_roi"
+                            ? "border-amber-600 bg-amber-600 text-white"
+                            : "border-amber-200/90 bg-amber-50/75 text-amber-800 hover:bg-amber-100/80 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                        }`}
+                        title="只看按边际成本 ROI 排序的 T3 付费深测候选站"
+                      >
+                        <span>高 ROI 候测</span>
+                        <strong className="font-mono font-semibold">
+                          {(queueCount || t3RoiDomainSet.size).toLocaleString()}
+                        </strong>
+                      </button>
+                    )}
+
+                    {(vetoSkipped > 0 || mirrorsSaved > 0) && (
+                      <span className="ml-1 text-[11px] text-slate-500 dark:text-slate-400">
+                        {[
+                          vetoSkipped > 0 ? `已自动否决免测 ${vetoSkipped.toLocaleString()} 家` : "",
+                          mirrorsSaved > 0 ? `同源去重省 ${mirrorsSaved.toLocaleString()} 站` : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    )}
+                  </div>
+
+                  {hasQueueDrawer && (
+                    <button
+                      type="button"
+                      aria-expanded={t3QueueExpanded}
+                      onClick={() => setT3QueueExpanded((v) => !v)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200/90 bg-slate-50/80 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:text-blue-300"
+                    >
+                      <span>付费深测省钱队列 ({queueCount} 家)</span>
+                      {t3QueueExpanded ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                {t3QueueExpanded && hasQueueDrawer && (
+                  <div className="mt-2.5 border-t border-slate-200/80 dark:border-slate-800">
+                    {/* 3 Marginal-Cost Budget Packs (flat hairline 3-col strip) */}
+                    {budgetPacks.length > 0 && (
+                      <div className="grid grid-cols-1 gap-px border-b border-slate-200/80 bg-slate-200/80 md:grid-cols-3 dark:border-slate-800 dark:bg-slate-800">
+                        {budgetPacks.map((pack) => (
+                          <div
+                            key={pack.id}
+                            className="bg-white px-3 py-2 text-[11.5px] tabular-nums dark:bg-slate-900"
+                          >
+                            <div className="font-bold text-slate-900 dark:text-white">{pack.label}</div>
+                            <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                              测 <strong className="text-slate-900 dark:text-white">{pack.stationCount}</strong> 家主站，覆盖{" "}
+                              <strong className="text-slate-900 dark:text-white">{pack.clusterDomainsCovered}</strong> 个同源域，预计{" "}
+                              <strong className="font-mono text-emerald-700 dark:text-emerald-300">
+                                ¥{formatCompactCny(pack.estimatedSpendCny)}
+                              </strong>
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Top 15 ROI Candidates Hairline Table */}
+                    {topQueue.length > 0 && (
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[820px] text-left text-[11.5px] tabular-nums [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-1.5">
+                          <thead>
+                            <tr className="border-b border-slate-200/80 bg-slate-50/75 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-800/45 dark:text-slate-400">
+                              <th>域名 · 当前层</th>
+                              <th>体量 / 晚高峰</th>
+                              <th>同源覆盖</th>
+                              <th>预计花费</th>
+                              <th>解锁项</th>
+                              <th className="text-right">一键复制 T3 实测命令</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {topQueue.map((cand) => {
+                              const tierMeta = formatCompactTierPill(cand.currentTier);
+                              const trafficLbl = formatTrafficTier(cand.trafficTier, cand.trafficLabel);
+                              const rankLbl = formatTopRank(cand.rank);
+                              const t3Cmd = `py -3.12 tools/probe_t3_paid_verify.py --domain ${cand.domain} --topup-cny ${cand.estimatedCostCny} --api-key-env T3_PAID_KEY`;
+                              const cmdKey = `t3-roi-cmd:${cand.domain}`;
+                              const cmdStatus = copyState[cmdKey];
+
+                              return (
+                                <tr
+                                  key={cand.domain}
+                                  className="hover:bg-slate-50/70 dark:hover:bg-slate-800/35"
+                                >
+                                  <td>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <a
+                                        href={`/site/${encodeURIComponent(cand.domain)}`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                                      >
+                                        {cand.domain}
+                                      </a>
+                                      {tierMeta && (
+                                        <span
+                                          className={`inline-flex items-center rounded border px-1.5 py-px text-[10px] font-semibold ${tierMeta.cls}`}
+                                        >
+                                          {tierMeta.label}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {cand.payMethods && cand.payMethods.length > 0 && (
+                                      <div className="mt-0.5 text-[10.5px] text-slate-400">
+                                        {cand.payMethods.slice(0, 3).join(" · ")}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td>
+                                    <div className="flex flex-wrap items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                                      {trafficLbl && <span className="font-medium">{trafficLbl}</span>}
+                                      {rankLbl && <span className="text-slate-500">{rankLbl}</span>}
+                                      {cand.weekTokens != null && cand.weekTokens > 0 && (
+                                        <span className="text-slate-500">周{formatTokenVol(cand.weekTokens)}</span>
+                                      )}
+                                      {cand.peakRate != null && (
+                                        <span
+                                          className={`font-semibold ${
+                                            cand.peakRate >= 98
+                                              ? "text-emerald-700 dark:text-emerald-300"
+                                              : cand.peakRate < 90
+                                                ? "text-amber-700 dark:text-amber-300"
+                                                : "text-slate-700 dark:text-slate-200"
+                                          }`}
+                                        >
+                                          晚高峰 {cand.peakRate}%
+                                        </span>
+                                      )}
+                                      {cand.peakRate == null && cand.uptime30d != null && (
+                                        <span className="text-slate-500">30d {cand.uptime30d}%</span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="text-slate-600 dark:text-slate-300">
+                                    {cand.clusterSize >= 2 ? (
+                                      <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                        同主 {cand.clusterSize} 站
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-400">独立主站</span>
+                                    )}
+                                  </td>
+                                  <td>
+                                    <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                      ¥{formatCompactCny(cand.estimatedCostCny)}
+                                    </span>
+                                    {cand.costSource && (
+                                      <span className="ml-1 text-[10.5px] text-slate-400">{cand.costSource}</span>
+                                    )}
+                                  </td>
+                                  <td className="max-w-[240px] text-slate-600 dark:text-slate-300">
+                                    {cand.unlocks && cand.unlocks.length > 0 ? (
+                                      <span className="line-clamp-1" title={cand.unlocks.join(" · ")}>
+                                        {cand.unlocks.join(" · ")}
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-400">—</span>
+                                    )}
+                                  </td>
+                                  <td className="text-right">
+                                    <button
+                                      type="button"
+                                      onClick={() => copyTextHonestly(cmdKey, t3Cmd)}
+                                      title={t3Cmd}
+                                      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                        cmdStatus === "ok"
+                                          ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                          : cmdStatus === "err"
+                                            ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                                            : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:text-blue-300"
+                                      }`}
+                                    >
+                                      <Copy className="h-3 w-3" />
+                                      <span>
+                                        {cmdStatus === "ok"
+                                          ? "已复制"
+                                          : cmdStatus === "err"
+                                            ? "复制失败"
+                                            : "复制 T3 实测命令"}
+                                      </span>
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Selection-Base Upgrade Filter Bar (Business Lens Switcher + Selection Controls) */}
           <div className="space-y-2 rounded-xl border border-slate-200/85 bg-slate-50/60 p-2.5 dark:border-slate-800 dark:bg-slate-800/35">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1849,6 +2334,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   const st = ent?.stress;
                   const bill = ent?.billing;
                   const deliv = ent?.delivery;
+                  const rowTierPill = formatCompactTierPill(ent?.verification?.tier);
                   const hasEnterpriseLine2 = Boolean(
                     (ad?.status && ad.status !== "untested") ||
                       st?.maxConcurrencyPassed != null ||
@@ -2066,8 +2552,20 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
 
                         {/* Col 4: Enterprise 6-Dim Delivery Status + Measured Anti-Downgrade/TPM + Direct Contacts */}
                         <td className="min-w-[290px] tabular-nums">
-                          {/* Line 1: Enterprise Delivery Verdict + Traffic Tier + Evening Peak */}
+                          {/* Line 1: Enterprise Delivery Verdict + Verification Tier + Traffic Tier + Evening Peak */}
                           <div className="flex flex-wrap items-center gap-1.5">
+                            {rowTierPill && (
+                              <span
+                                className={`inline-flex items-center rounded border px-1.5 py-[0.5px] text-[10px] font-semibold ${rowTierPill.cls}`}
+                                title={
+                                  ent?.verification?.headline ||
+                                  ent?.verification?.tierLabel ||
+                                  undefined
+                                }
+                              >
+                                {rowTierPill.label}
+                              </span>
+                            )}
                             {deliv?.verdict === "enterprise_ready" && (
                               <span
                                 className="inline-flex items-center rounded bg-emerald-600 px-1.5 py-[1px] text-[10.5px] font-semibold text-white"
@@ -2615,6 +3113,167 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                       )}
                                     </div>
                                   </div>
+
+                                  {/* Top Layered Verification & Paid-Verify Summary Banner (flat hairline divider, NOT nested card) */}
+                                  {(ent.verification || ent.paidVerify) && (() => {
+                                    const ver = ent.verification;
+                                    const pv = ent.paidVerify;
+                                    const blindspots = (ver?.blindspots ?? []).map((x) => x.trim()).filter(Boolean);
+                                    const layerChips = [
+                                      { code: "T0", label: "公开", item: ver?.layers?.t0 },
+                                      { code: "T1", label: "后台", item: ver?.layers?.t1 },
+                                      { code: "T2", label: "实压", item: ver?.layers?.t2 },
+                                      { code: "T3", label: "深测", item: ver?.layers?.t3 },
+                                    ] as const;
+                                    const hasPaidFacts = Boolean(
+                                      pv &&
+                                        ((pv.topupCny != null && pv.topupCny > 0) ||
+                                          (pv.effectiveRateCnyPerUsd != null && pv.effectiveRateCnyPerUsd > 0) ||
+                                          pv.context32kOk != null ||
+                                          pv.cacheHitVerified != null ||
+                                          (pv.maxConcurrencyPassed != null && pv.maxConcurrencyPassed > 0) ||
+                                          (pv.sustainedTpm != null && pv.sustainedTpm > 0)),
+                                    );
+
+                                    return (
+                                      <div className="space-y-1.5 border-b border-slate-200/80 bg-white px-3.5 py-2.5 text-[11.5px] dark:border-slate-800 dark:bg-slate-900">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          <div className="flex flex-wrap items-center gap-2">
+                                            {ver?.headline && (
+                                              <span className="font-semibold text-slate-900 dark:text-white">
+                                                {ver.headline}
+                                              </span>
+                                            )}
+                                            {ver?.clusterSize != null && ver.clusterSize >= 2 && (
+                                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                                {ver.isClusterPrimary ? "同源主站" : "同源域"} · 共 {ver.clusterSize} 站
+                                              </span>
+                                            )}
+                                          </div>
+                                          {ver?.layers && (
+                                            <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                                              {layerChips.map((chip) => {
+                                                const done = Boolean(chip.item?.done);
+                                                return (
+                                                  <span
+                                                    key={chip.code}
+                                                    title={chip.item?.summary || (done ? "已完成" : "待核验")}
+                                                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-px font-medium ${
+                                                      done
+                                                        ? "border-emerald-200/85 bg-emerald-50/75 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                                        : "border-slate-200/85 bg-slate-50/70 text-slate-400 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-500"
+                                                    }`}
+                                                  >
+                                                    <span
+                                                      aria-hidden="true"
+                                                      className={`h-1.5 w-1.5 rounded-full ${
+                                                        done
+                                                          ? "bg-emerald-500"
+                                                          : "border border-slate-300 bg-transparent dark:border-slate-600"
+                                                      }`}
+                                                    />
+                                                    <span>
+                                                      {chip.code} {chip.label}
+                                                    </span>
+                                                  </span>
+                                                );
+                                              })}
+                                            </div>
+                                          )}
+                                        </div>
+
+                                        {(blindspots.length > 0 || ver?.nextAction) && (
+                                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                                            {blindspots.length > 0 && (
+                                              <span className="text-slate-600 dark:text-slate-300">
+                                                <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                                  未验边界：
+                                                </span>
+                                                {blindspots.join(" · ")}
+                                              </span>
+                                            )}
+                                            {ver?.nextAction && (
+                                              <span className="text-slate-700 dark:text-slate-200">
+                                                <span className="font-semibold text-blue-700 dark:text-blue-300">
+                                                  下一步边际最优动作：
+                                                </span>
+                                                {ver.nextAction}
+                                                {ver.nextCostCny != null && ver.nextCostCny > 0 && (
+                                                  <span className="ml-1 font-mono font-semibold text-slate-900 dark:text-white">
+                                                    （预计 ¥{formatCompactCny(ver.nextCostCny)}）
+                                                  </span>
+                                                )}
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
+
+                                        {hasPaidFacts && pv && (
+                                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-1.5 text-[11px] tabular-nums dark:border-slate-800">
+                                            <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                              T3 付费深测实证：
+                                            </span>
+                                            {pv.topupCny != null && pv.topupCny > 0 && (
+                                              <span className="text-slate-700 dark:text-slate-200">
+                                                实充 <strong>¥{formatCompactCny(pv.topupCny)}</strong>
+                                              </span>
+                                            )}
+                                            {pv.effectiveRateCnyPerUsd != null && pv.effectiveRateCnyPerUsd > 0 && (
+                                              <span
+                                                className={
+                                                  pv.rateMatchesClaimed === false
+                                                    ? "font-semibold text-rose-600 dark:text-rose-400"
+                                                    : "text-slate-700 dark:text-slate-200"
+                                                }
+                                              >
+                                                实到汇率{" "}
+                                                <strong className="font-mono">
+                                                  ¥{Number(pv.effectiveRateCnyPerUsd.toFixed(2))}=$1
+                                                </strong>
+                                                {pv.rateMatchesClaimed === true
+                                                  ? "（与标称一致 ✓）"
+                                                  : pv.rateMatchesClaimed === false
+                                                    ? "（与标称不符 ✗）"
+                                                    : ""}
+                                              </span>
+                                            )}
+                                            {pv.context32kOk != null && (
+                                              <span
+                                                className={
+                                                  pv.context32kOk
+                                                    ? "font-medium text-emerald-700 dark:text-emerald-300"
+                                                    : "font-semibold text-rose-600 dark:text-rose-400"
+                                                }
+                                              >
+                                                32K 大海捞针 {pv.context32kOk ? "通过 ✓" : "未通过 ✗"}
+                                              </span>
+                                            )}
+                                            {pv.cacheHitVerified != null && (
+                                              <span
+                                                className={
+                                                  pv.cacheHitVerified
+                                                    ? "font-medium text-emerald-700 dark:text-emerald-300"
+                                                    : "font-medium text-amber-700 dark:text-amber-300"
+                                                }
+                                              >
+                                                Prompt Cache {pv.cacheHitVerified ? "命中实证 ✓" : "未命中"}
+                                              </span>
+                                            )}
+                                            {pv.maxConcurrencyPassed != null && pv.maxConcurrencyPassed > 0 && (
+                                              <span className="text-slate-700 dark:text-slate-200">
+                                                付费并发 <strong>{pv.maxConcurrencyPassed}</strong> 路过
+                                              </span>
+                                            )}
+                                            {pv.sustainedTpm != null && pv.sustainedTpm > 0 && (
+                                              <span className="text-slate-700 dark:text-slate-200">
+                                                持续 <strong>{formatTpm(pv.sustainedTpm)}</strong>
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })()}
 
                                   <div className="grid grid-cols-1 gap-px bg-slate-200/80 md:grid-cols-2 lg:grid-cols-3 dark:bg-slate-800">
                                     {/* 1. 流量体量 */}

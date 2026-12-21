@@ -42,6 +42,7 @@ try:
     import mcp_stage25_onboard as S25  # noqa: E402
 except ImportError:
     S25 = None  # gitignored local-only onboarding helper; not required in --compile-only CI mode
+import model_specs as MS  # noqa: E402
 import pricing as P  # noqa: E402
 from procurement.cli.run import _finalize_manifest_action  # noqa: E402
 from procurement.lib.manifest import scan_dir_for_secret_leaks  # noqa: E402
@@ -57,6 +58,385 @@ MAX_ROWS_PER_PROJECT = 120
 _SD55_RE = re.compile(r"seedr(?:ea|a)m[-_.\s/]*v?5[-_.\s]?5", re.I)
 _SD55_UNC_RE = re.compile(r"(?:uncensored|nsfw|无限制|无审查|破限)", re.I)
 _SD55_EXCL_RE = re.compile(r"(?:layer[-_\s]?decomposition|[-_/\s]layers?\b)", re.I)
+
+_CANONICAL_USD_CNY = 6.67
+
+# Hard-block reverse / low-IQ / Kiro / AWS-Q / Free / Cheap trap groups or model aliases from wholesale quotes.
+# Preserves legitimate Chinese "不降智/无降智/非降智/防降智" and "非逆向/不逆向" claims via negative lookbehind.
+_WHOLESALE_TRAP_RE = re.compile(
+    r"(?:^|[-_\s/【\[\(（丨|·.《「:])"
+    r"(?:free|免费|公益|试用|测试|福利|(?<![不无非防])降智|低智商|kiro|krio|aws[\s_-]*q(?:uick)?|awsq|"
+    r"(?<![不无非])(?:逆向|反代|官逆)|满血逆|cursor|windsurf|cheap|特供-按量-满血逆|cc-?cheap|c-?cheap)"
+    r"(?:$|[-_\s/】\]\)）丨|·.》」:,]|[\u4e00-\u9fff0-9])"
+    r"|(?:低智商|(?<![不无非防])降智商?|满血逆|(?<![不无非])(?:官逆|逆向|反代)|kiro|krio|awsq|aws[\s_-]*q(?:uick)?|"
+    r"公益|免费|福利|试用|(?:站长|系统|画图|灰度|管理|管混|科研|运营商|自己)测试|测试(?:分组|专用|渠道|频道|组|勿选|中|级|\d))"
+    r"|(?:(?<!no)(?:^|[^a-z])free(?:$|[^a-z])|(?:grok|kiro|gpt|claude|gemini|deepseek|codex|ds)free\b|\bfree(?:grok|gpt|claude|gemini|model))",
+    re.I,
+)
+
+_CLOSED_NOTICE_RE = re.compile(
+    r"(?:不开放公众注册|不承接外部客户|仅限内部授权人员|不进行公开商业运营|当前不提供在线充值|非授权人员请立即停止访问|仅作为\*{0,2}内部技术研究)",
+    re.I,
+)
+
+_UNC_TRACK_RE = re.compile(r"uncensor|nsfw|无限制|无审查|成人|破甲", re.I)
+_AUX_MODEL_RE = re.compile(r"(?:layers|async|beta|preview|test)$", re.I)
+_FAKE_PAY_PLACEHOLDERS = {"支付宝/微信(待核)", "支付待核"}
+
+
+def _has_model_token(text: str, *tokens: str) -> bool:
+    if not text:
+        return False
+    for tok in tokens:
+        if re.search(rf"(?:^|[^a-z0-9]){re.escape(tok)}(?:$|[^a-z0-9])", text, re.I):
+            return True
+    return False
+
+
+def is_wholesale_trap(group: str, raw_model: str = "") -> bool:
+    """True when group or rawModel denotes a reverse, Kiro, AWS-Q, low-IQ, free/welfare, or cheap trap."""
+    return bool(
+        (group and _WHOLESALE_TRAP_RE.search(str(group)))
+        or (raw_model and _WHOLESALE_TRAP_RE.search(str(raw_model)))
+    )
+
+
+def _is_model_tier_mismatch(slug: str, raw_model: str) -> bool:
+    """Strictly prevent sibling-model leakage (e.g., sol in astra, flash in pro/max, opus-4-* in opus-5-5)."""
+    s = str(slug or "").strip().lower()
+    m = str(raw_model or "").strip().lower()
+    if not s or not m or s == m:
+        return False
+    if "astra" in s:
+        if _has_model_token(m, "sol", "mini", "nano", "flash", "flashx", "lite"):
+            return True
+    if "opus-5-5" in s:
+        if re.search(r"opus[-_.]4[-_.]", m) or _has_model_token(m, "sonnet", "haiku", "fable"):
+            return True
+    if "sonnet-5-5" in s:
+        if re.search(r"sonnet[-_.]4[-_.]", m) or _has_model_token(m, "haiku", "opus", "fable"):
+            return True
+    if _has_model_token(s, "pro", "max"):
+        if _has_model_token(m, "flash", "flashx", "mini", "lite", "turbo", "air"):
+            return True
+    if "carbon" in s:
+        if _has_model_token(m, "argon", "hydrogen", "flash", "flashx", "lite", "mini"):
+            return True
+    if "glm-5.3" in s:
+        if _has_model_token(m, "flash", "flashx") or re.search(r"(?:^|[^0-9])5[-_.]4(?:$|[^0-9])", m):
+            return True
+    if "glm-5.4" in s:
+        if _has_model_token(m, "flash", "flashx") or re.search(r"(?:^|[^0-9])5[-_.]3(?:$|[^0-9])", m):
+            return True
+    return False
+
+
+def _matches_track_model(tdef: dict[str, Any], raw_model: str, canonical: str = "") -> bool:
+    """Verify raw_model strictly matches the target track without sibling-model or trap leakage."""
+    slug = str(tdef.get("modelSlug") or "").strip()
+    rm = str(raw_model or "").strip()
+    can = str(canonical or "").strip()
+    if not rm:
+        return False
+    if _is_model_tier_mismatch(slug, rm) or (can and _is_model_tier_mismatch(slug, can)):
+        return False
+    if _WHOLESALE_TRAP_RE.search(rm):
+        return False
+    excl = tdef.get("exclude")
+    if isinstance(excl, str) and excl:
+        excl = re.compile(excl, re.I)
+    if isinstance(excl, re.Pattern) and excl.search(rm):
+        return False
+    unc_mode = tdef.get("uncensored_mode")
+    if unc_mode is not None and bool(_SD55_UNC_RE.search(rm)) != bool(unc_mode):
+        return False
+    pat = tdef.get("pattern") or tdef.get("match_re")
+    if isinstance(pat, str) and pat:
+        pat = re.compile(pat, re.I)
+    if isinstance(pat, re.Pattern):
+        if pat.search(rm) or rm.lower() == slug.lower():
+            return True
+        if can and (pat.search(can) or can.lower() == slug.lower()):
+            return True
+        return False
+    return rm.lower() == slug.lower() or rm.lower().endswith(f"/{slug.lower()}") or can.lower() == slug.lower()
+
+
+def _resolve_canonical_official_cny(
+    slug: str,
+    off_reg: dict[str, dict[str, Any]],
+    mspecs: dict[str, dict[str, Any]],
+    rate: float = _CANONICAL_USD_CNY,
+) -> tuple[float | None, float | None]:
+    """Resolve authoritative first-party official CNY (in, out) price from official-prices.json + verified 1P specs."""
+    s = str(slug or "").strip().lower()
+    if not s:
+        return None, None
+    cands = [s]
+    if not _has_model_token(s, "pro", "max", "flash", "mini", "lite", "astra", "sol"):
+        cands.append(f"{s}-pro")
+    for cand in cands:
+        spec = off_reg.get(cand)
+        if spec:
+            in_c, out_c, _ = MS.official_cny(spec, rate=rate)
+            return (
+                round(in_c, 4) if in_c is not None else None,
+                round(out_c, 4) if out_c is not None else None,
+            )
+    for cand in cands:
+        spec = mspecs.get(cand)
+        if spec and spec.get("price_verified"):
+            in_c, out_c, _ = MS.official_cny(spec, rate=rate)
+            return (
+                round(in_c, 4) if in_c is not None else None,
+                round(out_c, 4) if out_c is not None else None,
+            )
+    return None, None
+
+
+def _sync_text_official_prices(track_defs: list[dict[str, Any]]) -> None:
+    """Sync ALL text tracks' officialInputCny / officialOutputCny from single source of truth."""
+    off_reg = MS.load_official_prices(ROOT / "data" / "official-prices.json")
+    mspecs = MS.load_model_specs(ROOT / "data")
+    for tdef in track_defs:
+        if tdef.get("category") != "text":
+            continue
+        in_c, out_c = _resolve_canonical_official_cny(str(tdef.get("modelSlug") or ""), off_reg, mspecs)
+        tdef["officialInputCny"] = in_c
+        tdef["officialOutputCny"] = out_c
+
+
+def _positive_num(val: Any) -> float | None:
+    if isinstance(val, bool) or val is None:
+        return None
+    try:
+        f = float(val)
+        return f if f > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _format_honest_pay_methods(
+    dom: str,
+    pay_list: list[Any],
+    pl_map: dict[str, Any] | None = None,
+    raw_st: dict[str, Any] | None = None,
+) -> str:
+    """Only emit bare payment methods when verified via checkout/status flags; mark notice hints as '(未核)'."""
+    pl_entry = pl_map.get(dom) if isinstance(pl_map, dict) else None
+    ti = (pl_entry.get("topup_info") or {}) if isinstance(pl_entry, dict) else {}
+    st = raw_st if isinstance(raw_st, dict) else {}
+    verified_codes: list[str] = []
+    raw_pl_pms = ti.get("pay_methods")
+    if isinstance(raw_pl_pms, list):
+        for it in raw_pl_pms:
+            val = it.get("type") or it.get("name") if isinstance(it, dict) else str(it)
+            s = str(val or "").strip().lower()
+            if s and s not in verified_codes:
+                verified_codes.append(s)
+    if ti.get("enable_stripe_topup") is True and "stripe" not in verified_codes:
+        verified_codes.append("stripe")
+    if st.get("AlipayFaceToFaceEnabled") is True and "alipay" not in verified_codes:
+        verified_codes.append("alipay")
+    if st.get("enable_stripe_topup") is True or st.get("stripe_enabled") is True:
+        if "stripe" not in verified_codes:
+            verified_codes.append("stripe")
+    if _positive_num(st.get("customUsdtRate")) is not None and "usdt" not in verified_codes:
+        verified_codes.append("usdt")
+    if _positive_num(st.get("customPayPalUsdRate")) is not None and "paypal" not in verified_codes:
+        verified_codes.append("paypal")
+    emb_url = str(st.get("embedded_topup_url") or st.get("top_up_link") or "").strip()
+    if emb_url.lower().startswith(("http://", "https://")) and re.search(
+        r"catfk|faka|shop|card|creem\.io|ldxp|dujiaoka", emb_url, re.I
+    ):
+        if "发卡网(外链)" not in verified_codes:
+            verified_codes.append("发卡网(外链)")
+    if verified_codes:
+        return ", ".join(verified_codes[:4])
+    hints = [
+        str(p).strip()
+        for p in (pay_list or [])
+        if str(p or "").strip() and str(p).strip() not in _FAKE_PAY_PLACEHOLDERS
+    ]
+    if hints:
+        return "公告提及:" + "/".join(dict.fromkeys(hints[:3])) + "(未核)"
+    return "支付待核"
+
+
+def _apply_fx_conflict_scaling(
+    r: dict[str, Any],
+    ev_st_local: dict[str, Any] | None,
+    meta: dict[str, Any] | None = None,
+    st_topup: float | None = None,
+) -> tuple[bool, float, float]:
+    """Conservatively scale non-L-A USD_FX_CONFLICT rows with walletRate <= 1.5 up to rateExtracted (default 7.3).
+
+    Returns (fx_scaled, target_tp, orig_tp). Always updates `rateGrade`, `verifiedNote`, and—when caller
+    cannot re-derive from canonical `match_q`—caller should invoke `_scale_row_prices_fallback`.
+    """
+    ev = ev_st_local if isinstance(ev_st_local, dict) else {}
+    m = meta if isinstance(meta, dict) else {}
+    fx_conflict = bool(m.get("fx_ambiguous") or ev.get("rateFlag") == "USD_FX_CONFLICT")
+    orig_tp = (
+        _positive_num(m.get("topup_price"))
+        or _positive_num(r.get("walletRate"))
+        or _positive_num(st_topup)
+        or 1.0
+    )
+    tp = orig_tp
+    fx_scaled = False
+    if fx_conflict and str(r.get("rateGrade") or "") != "L-A" and orig_tp <= 1.5:
+        ev_rate_f = _positive_num(ev.get("rateExtracted"))
+        if ev_rate_f is None or ev_rate_f < 5.0:
+            ev_rate_f = _positive_num(m.get("usd_exchange_rate"))
+        if ev_rate_f is None or ev_rate_f < 5.0:
+            ev_rate_f = 7.3
+        tp = ev_rate_f
+        fx_scaled = True
+        r["rateGrade"] = "L-D"
+    if fx_conflict and "汇率歧义" not in str(r.get("verifiedNote") or ""):
+        note_pre = (
+            f"汇率歧义(status.price={orig_tp:g} vs {tp:g}，已按¥{tp:g}保守折算，须登充值页核实)"
+            if fx_scaled
+            else str(m.get("fx_ambiguous_note") or "汇率歧义(须核充值页)")
+        )
+        old_n = str(r.get("verifiedNote") or "").strip()
+        r["verifiedNote"] = f"⚠️ {note_pre}" + (f" · {old_n}" if old_n else "")
+    return fx_scaled, tp, orig_tp
+
+
+def _scale_row_prices_fallback(r: dict[str, Any], target_tp: float, orig_tp: float) -> None:
+    """Fallback FX scaling when raw .json.gz or exact canonical quote is unavailable."""
+    cur_rate = _positive_num(r.get("walletRate")) or orig_tp or 1.0
+    if cur_rate > 1.5 and cur_rate >= target_tp * 0.9:
+        r["walletRate"] = round(float(cur_rate), 4)
+        return
+    fx_scale = target_tp / cur_rate if cur_rate > 0 else target_tp
+    if r.get("callCny") is not None:
+        r["callCny"] = round(float(r["callCny"]) * fx_scale, 6)
+    if r.get("inCny") is not None:
+        r["inCny"] = round(float(r["inCny"]) * fx_scale, 4)
+    if r.get("outCny") is not None:
+        r["outCny"] = round(float(r["outCny"]) * fx_scale, 4)
+    if r.get("cacheCny") is not None:
+        r["cacheCny"] = round(float(r["cacheCny"]) * fx_scale, 4)
+    r["walletRate"] = round(float(target_tp), 4)
+
+
+def _pick_clean_canonical_quote(
+    tdef: dict[str, Any],
+    norm: tuple[list[Any], dict[str, Any]] | None,
+) -> dict[str, Any] | None:
+    """Pick the cheapest CLEAN non-trap quote for the exact target track from canonical normalized station quotes."""
+    if not norm:
+        return None
+    n_quotes, n_meta = norm
+    slug = str(tdef.get("modelSlug") or "")
+    cat = str(tdef.get("category") or "text")
+    is_unc_track = bool(tdef.get("uncensored_mode")) or bool(
+        _UNC_TRACK_RE.search(f"{tdef.get('id') or ''} {slug} {tdef.get('title') or ''}")
+    )
+    tp = _positive_num(n_meta.get("topup_price")) or 1.0
+    cands: list[tuple[int, int, float, dict[str, Any]]] = []
+
+    for nq in n_quotes:
+        mn = str(getattr(nq, "model", "") or "").strip()
+        can = str(getattr(nq, "canonical", "") or "").strip()
+        if not _matches_track_model(tdef, mn, can):
+            continue
+        is_aux = 1 if _AUX_MODEL_RE.search(mn) else 0
+        raw_groups: list[dict[str, Any]] = []
+        if isinstance(getattr(nq, "all_groups", None), list) and nq.all_groups:
+            for ag in nq.all_groups:
+                if isinstance(ag, dict):
+                    raw_groups.append(ag)
+        else:
+            raw_groups.append(
+                {
+                    "group": getattr(nq, "group", "default"),
+                    "kind": getattr(nq, "kind", "token"),
+                    "in_cny": getattr(nq, "input_cny", None),
+                    "out_cny": getattr(nq, "output_cny", None),
+                    "cache_cny": getattr(nq, "cache_cny", None),
+                    "call_cny": getattr(nq, "call_cny", None),
+                    "free": getattr(nq, "free", False),
+                    "welfare": getattr(nq, "welfare", False),
+                    "lane": getattr(nq, "lane", "standard"),
+                }
+            )
+
+        for ag in raw_groups:
+            grp = str(ag.get("group") or "default").strip()
+            if not grp:
+                grp = "default"
+            if ag.get("free") or ag.get("welfare") or ag.get("lane") == "welfare":
+                continue
+            if is_wholesale_trap(grp, mn) or BTM.PAT_NOUSE.search(grp):
+                continue
+            if bool(_UNC_TRACK_RE.search(f"{mn} {grp}")) != is_unc_track:
+                continue
+            gkind = str(ag.get("kind") or getattr(nq, "kind", "token"))
+            if cat == "text" and gkind != "token":
+                continue
+            if gkind == "call":
+                call_val = _positive_num(ag.get("call_cny"))
+                if call_val is None and _positive_num(ag.get("call")) is not None:
+                    call_val = float(ag["call"]) * tp
+                if call_val is None or call_val < (0.01 if cat == "video" else 0.002):
+                    continue
+                kind_prio = 0 if cat != "text" else 1
+                cands.append(
+                    (
+                        kind_prio,
+                        is_aux,
+                        float(call_val),
+                        {
+                            "kind": "call",
+                            "group": grp,
+                            "rawModel": mn,
+                            "callCny": round(float(call_val), 6),
+                            "inCny": None,
+                            "outCny": None,
+                            "cacheCny": None,
+                            "walletRate": round(float(tp), 4),
+                        },
+                    )
+                )
+            elif gkind == "token":
+                in_val = _positive_num(ag.get("in_cny"))
+                if in_val is None and _positive_num(ag.get("in")) is not None:
+                    in_val = float(ag["in"]) * tp
+                out_val = _positive_num(ag.get("out_cny"))
+                if out_val is None and _positive_num(ag.get("out")) is not None:
+                    out_val = float(ag["out"]) * tp
+                cache_val = _positive_num(ag.get("cache_cny"))
+                if cache_val is None and _positive_num(ag.get("cache")) is not None:
+                    cache_val = float(ag["cache"]) * tp
+                if in_val is None or in_val <= 0:
+                    continue
+                kind_prio = 0 if cat == "text" else 1
+                cands.append(
+                    (
+                        kind_prio,
+                        is_aux,
+                        float(in_val),
+                        {
+                            "kind": "token",
+                            "group": grp,
+                            "rawModel": mn,
+                            "callCny": None,
+                            "inCny": round(float(in_val), 4),
+                            "outCny": round(float(out_val if out_val is not None else in_val), 4),
+                            "cacheCny": round(float(cache_val), 4) if cache_val is not None else None,
+                            "walletRate": round(float(tp), 4),
+                        },
+                    )
+                )
+
+    if not cands:
+        return None
+    cands.sort(key=lambda x: (x[0], x[1], x[2]))
+    return cands[0][3]
 
 # Complete 15-track Enterprise Procurement Registry (7 Image + 6 Video + 2 Flagship Text)
 TRACK_DEFS: list[dict[str, Any]] = [
@@ -199,8 +579,8 @@ TRACK_DEFS.extend(
             "runId": "proc-20261213T165945Z-4b7846e0",
             "unitLabel": "元/M token",
             "officialCallCny": None,
-            "officialInputCny": 35.0,
-            "officialOutputCny": 175.0,
+            "officialInputCny": 26.68,
+            "officialOutputCny": 133.4,
             "maxCallCny": None,
             "maxInputCny": 28.0,
             "maxOutputCny": 140.0,
@@ -209,7 +589,7 @@ TRACK_DEFS.extend(
             "agentiedStatus": "Claude Max 0.9x 在售（对标 Relaycore 0.8x 采购基准，严禁 Kiro/逆向池）",
             "retailPriceNote": "Claude Max 满血版（含 Opus 5.5 / Sonnet 5.5 / Fable 5.2 / Haiku 5.5）",
             "notes": "已封板 CC Max 专项（58 家合规去重候选）；核价严禁与按次计费或逆向池混淆。",
-            "pattern": re.compile(r"claude-opus-(?:5-5|5|4-[678])$", re.I),
+            "pattern": re.compile(r"(?:^|/)claude-opus-5[-.]5$", re.I),
             "exclude": None,
             "uncensored_mode": None,
             "is_video": False,
@@ -224,8 +604,8 @@ TRACK_DEFS.extend(
             "runId": "proc-20261213T092243Z-10c94948",
             "unitLabel": "元/M token",
             "officialCallCny": None,
-            "officialInputCny": 10.0,
-            "officialOutputCny": 50.0,
+            "officialInputCny": 66.7,
+            "officialOutputCny": 333.5,
             "maxCallCny": None,
             "maxInputCny": 1.0,
             "maxOutputCny": 5.0,
@@ -234,7 +614,7 @@ TRACK_DEFS.extend(
             "agentiedStatus": "在售 gpt pro 0.10/0.15倍率（Relaycore 0.12x 基准，储备 <=0.06x–0.10x 不降质异构源）",
             "retailPriceNote": "公开组 gpt pro（进货严禁逆向/降智混池）",
             "notes": "按百万 Token 输入/输出/缓存三档核价；严禁将 Codex/官逆掺假池混入满血组。",
-            "pattern": re.compile(r"gpt-6(?:\.1)?-(?:astra|sol)$", re.I),
+            "pattern": re.compile(r"(?:^|/)gpt-6(?:\.1)?-astra$", re.I),
             "exclude": None,
             "uncensored_mode": None,
             "is_video": False,
@@ -249,8 +629,8 @@ TRACK_DEFS.extend(
             "runId": "proc-20261211T133947Z-79bd22ce",
             "unitLabel": "元/M token",
             "officialCallCny": None,
-            "officialInputCny": 14.5,
-            "officialOutputCny": 72.5,
+            "officialInputCny": 26.68,
+            "officialOutputCny": 133.4,
             "maxCallCny": None,
             "maxInputCny": 15.0,
             "maxOutputCny": 75.0,
@@ -259,7 +639,7 @@ TRACK_DEFS.extend(
             "agentiedStatus": "Gemini Ultra 0.42x 主力在售（已跑完 Stage 2.5 多站登录取证与账单防线）",
             "retailPriceNote": "按量分层定价（保留长上下文与缓存命中区分）",
             "notes": "涵盖 Gemini 4 Carbon / Argon / 3.8 Flash 企业多站主备组合。",
-            "pattern": re.compile(r"gemini-(?:4-(?:carbon|argon)|3\.8-flash)$", re.I),
+            "pattern": re.compile(r"(?:^|/)gemini-4-carbon$", re.I),
             "exclude": None,
             "uncensored_mode": None,
             "is_video": False,
@@ -314,6 +694,9 @@ for sp in _ALL_EXT_SPECS:
             "base_traps": [],
         }
     )
+
+# Single Source of Truth sync: overwrite ALL 27 text tracks from data/official-prices.json + verified 1P specs
+_sync_text_official_prices(TRACK_DEFS)
 
 
 def _load_json(path: Path, default: Any = None) -> Any:
@@ -381,7 +764,7 @@ def _match_media_item_post_login(
         if unc_mode is not None:
             if bool(_SD55_UNC_RE.search(mn)) != bool(unc_mode):
                 continue
-        if BTM.PAT_NOUSE.search(mn):
+        if BTM.PAT_NOUSE.search(mn) or is_wholesale_trap("", mn) or _is_model_tier_mismatch(str(tdef.get("modelSlug") or ""), mn):
             continue
 
         eg_raw = it.get("enable_groups")
@@ -400,7 +783,7 @@ def _match_media_item_post_login(
             continue
 
         for g in valid_groups:
-            if BTM.PAT_NOUSE.search(g) or BTM.PAT_WELFARE.search(g):
+            if BTM.PAT_NOUSE.search(g) or BTM.PAT_WELFARE.search(g) or is_wholesale_trap(g, mn):
                 continue
             try:
                 gf = float(gr_map.get(g, 1.0)) if isinstance(gr_map, dict) and gr_map.get(g) is not None else 1.0
@@ -691,43 +1074,42 @@ def main() -> None:
     contacts_map = (_load_json(ROOT / "data" / "station-contacts.json", {}) or {}).get("stations") or {}
     deep_map = (_load_json(ROOT / "data" / "deep-enrichment.json", {}) or {}).get("stations") or {}
 
-    # 1. Collect shortlisted domains across all 13 media tracks to prioritize live post-login verification
-    media_domain_freq: dict[str, int] = {}
-    media_auto_domains: set[str] = set()
-    for tdef in TRACK_DEFS:
-        if tdef.get("preserve_existing_pack"):
-            continue
-        run_dir = RUNS_ROOT / tdef["runId"]
-        cands = (_load_json(run_dir / "stage-1" / "candidate-list.json", {}) or {}).get("candidates") or []
-        for idx, c in enumerate(cands):
-            dom = str(c.get("domain") or "").strip().lower()
-            if not dom:
-                continue
-            media_domain_freq[dom] = media_domain_freq.get(dom, 0) + 1
-            # Top 6 AUTO candidates per track are also eligible for safe zero-CAPTCHA check
-            dd = _load_json(run_dir / "stage-2" / f"dd-{dom}.json", {}) or {}
-            gate = str((dd.get("onboarding") or {}).get("registration_gate") or c.get("registration_gate") or "AUTO")
-            if idx < 6 and gate == "AUTO":
-                media_auto_domains.add(dom)
-
-    probe_targets: list[tuple[str, dict[str, Any] | None, bool]] = []
-    seen_targets: set[str] = set()
-    # First: all vault domains that appear in any media track
-    for dom, cred in vault_accts.items():
-        dl = dom.strip().lower()
-        if dl in media_domain_freq and dl not in seen_targets:
-            seen_targets.add(dl)
-            probe_targets.append((dl, cred, False))
-    # Second: top multi-track AUTO stations (appear in >=2 media tracks or top-6 of rare tracks)
-    for dom in sorted(media_auto_domains, key=lambda d: -media_domain_freq.get(d, 0))[:18]:
-        if dom not in seen_targets:
-            seen_targets.add(dom)
-            probe_targets.append((dom, vault_accts.get(dom), True))
-
     compile_only = "--compile-only" in sys.argv
     fast_only = "--fast" in sys.argv
     live_by_domain: dict[str, dict[str, Any]] = {}
     if not compile_only:
+        # 1. Collect shortlisted domains across all 13 media tracks to prioritize live post-login verification
+        media_domain_freq: dict[str, int] = {}
+        media_auto_domains: set[str] = set()
+        for tdef in TRACK_DEFS:
+            if tdef.get("preserve_existing_pack"):
+                continue
+            run_dir = RUNS_ROOT / tdef["runId"]
+            cands = (_load_json(run_dir / "stage-1" / "candidate-list.json", {}) or {}).get("candidates") or []
+            for idx, c in enumerate(cands):
+                dom = str(c.get("domain") or "").strip().lower()
+                if not dom:
+                    continue
+                media_domain_freq[dom] = media_domain_freq.get(dom, 0) + 1
+                # Top 6 AUTO candidates per track are also eligible for safe zero-CAPTCHA check
+                dd = _load_json(run_dir / "stage-2" / f"dd-{dom}.json", {}) or {}
+                gate = str((dd.get("onboarding") or {}).get("registration_gate") or c.get("registration_gate") or "AUTO")
+                if idx < 6 and gate == "AUTO":
+                    media_auto_domains.add(dom)
+
+        probe_targets: list[tuple[str, dict[str, Any] | None, bool]] = []
+        seen_targets: set[str] = set()
+        # First: all vault domains that appear in any media track
+        for dom, cred in vault_accts.items():
+            dl = dom.strip().lower()
+            if dl in media_domain_freq and dl not in seen_targets:
+                seen_targets.add(dl)
+                probe_targets.append((dl, cred, False))
+        # Second: top multi-track AUTO stations (appear in >=2 media tracks or top-6 of rare tracks)
+        for dom in sorted(media_auto_domains, key=lambda d: -media_domain_freq.get(d, 0))[:18]:
+            if dom not in seen_targets:
+                seen_targets.add(dom)
+                probe_targets.append((dom, vault_accts.get(dom), True))
         if S25 is None:
             raise RuntimeError("Live Stage 2.5 probing requires local-only tools/mcp_stage25_onboard.py (use --compile-only in CI)")
         fast_allow = {
@@ -815,6 +1197,7 @@ def main() -> None:
     # (billing_expr priority, quota_per_unit scaling, placeholder 37.5 drop, and FX ambiguity flagging).
     _raw_dir = ROOT / "data" / "raw"
     _norm_cache: dict[str, tuple[list[Any], dict[str, Any]] | None] = {}
+    _raw_status_cache: dict[str, dict[str, Any]] = {}
 
     def _get_canonical_norm(dom: str) -> tuple[list[Any], dict[str, Any]] | None:
         if dom in _norm_cache:
@@ -822,6 +1205,7 @@ def main() -> None:
         p = _raw_dir / f"{dom}.json.gz"
         if not p.exists():
             _norm_cache[dom] = None
+            _raw_status_cache.setdefault(dom, {})
             return None
         try:
             with gzip.open(p, "rt", encoding="utf-8", errors="replace") as _gf:
@@ -829,6 +1213,7 @@ def main() -> None:
             _st = _doc.get("status") or _doc.get("status_data") or {}
             if isinstance(_st, dict) and isinstance(_st.get("data"), dict):
                 _st = _st["data"]
+            _raw_status_cache[dom] = _st if isinstance(_st, dict) else {}
             _pr = _doc.get("pricing") or _doc.get("pricing_data") or {}
             if not isinstance(_pr, dict) or not isinstance(_pr.get("data"), list):
                 _norm_cache[dom] = None
@@ -837,20 +1222,63 @@ def main() -> None:
             return _norm_cache[dom]
         except Exception:
             _norm_cache[dom] = None
+            _raw_status_cache.setdefault(dom, {})
             return None
+
+    _pl_doc = _load_json(ROOT / "data" / "ops" / "postlogin-l1-l2-facts.json", {}) or {}
+    _pl_map = _pl_doc.get("byDomain") if isinstance(_pl_doc.get("byDomain"), dict) else (_pl_doc.get("stations") if isinstance(_pl_doc.get("stations"), dict) else {})
+
+    def _get_raw_status(dom: str) -> dict[str, Any]:
+        if dom in _raw_status_cache:
+            return _raw_status_cache[dom]
+        _get_canonical_norm(dom)
+        return _raw_status_cache.get(dom, {})
+
+    def _honest_pay_for_dom(dom: str, pay_list: list[Any]) -> str:
+        return _format_honest_pay_methods(dom, pay_list, _pl_map, _get_raw_status(dom))
 
     def _reconcile_row_canonical(r: dict[str, Any]) -> None:
         dom = str(r.get("domain") or "").lower()
         norm = _get_canonical_norm(dom)
-        if not norm:
-            return
-        qs, meta = norm
-        if meta.get("fx_ambiguous") and "汇率歧义" not in str(r.get("verifiedNote") or ""):
-            note_pre = str(meta.get("fx_ambiguous_note") or "汇率歧义(须核充值页)")
+        ev_st_local = ev_stations_map.get(dom) or {}
+        st_row_local = stations_by_dom.get(dom)
+        st_topup = float(st_row_local[17]) if (st_row_local and len(st_row_local) > 17 and st_row_local[17] is not None) else None
+        raw_st = _get_raw_status(dom)
+        enr_local = deep_map.get(dom) or {}
+        cts_local = contacts_map.get(dom) or {}
+
+        # Always check closed/internal-only notices across ALL untruncated sources (notice, deep-enrichment, contacts, raw status)
+        closed_blob = "\n".join(
+            str(x or "")
+            for x in (
+                r.get("notice"),
+                enr_local.get("notice_excerpt"),
+                cts_local.get("notice_excerpt"),
+                raw_st.get("notice"),
+            )
+            if x
+        )
+        is_self_use = bool(
+            raw_st.get("self_use_mode_enabled") is True
+            or (cts_local.get("business") or {}).get("self_use_or_demo") == "self_use"
+        )
+        if (_CLOSED_NOTICE_RE.search(closed_blob) or is_self_use) and "仅限内部" not in str(r.get("verifiedNote") or ""):
             old_n = str(r.get("verifiedNote") or "").strip()
-            r["verifiedNote"] = f"⚠️ {note_pre}" + (f" · {old_n}" if old_n else "")
-        tp = meta.get("topup_price")
-        if tp is None or tp <= 0:
+            r["verifiedNote"] = "⚠️ 公告声明仅限内部/不开放外部客户" + (f" · {old_n}" if old_n else "")
+
+        # Always enforce conservative USD_FX_CONFLICT scaling — EVEN when raw .json.gz or match_q is missing!
+        meta = norm[1] if norm else None
+        fx_scaled, tp, orig_tp = _apply_fx_conflict_scaling(r, ev_st_local, meta=meta, st_topup=st_topup)
+
+        if not norm:
+            if fx_scaled:
+                _scale_row_prices_fallback(r, tp, orig_tp)
+            elif r.get("walletRate") is None and tp > 0:
+                r["walletRate"] = round(float(tp), 4)
+            return
+
+        qs, meta = norm
+        if tp <= 0:
             return
         raw_m = str(r.get("rawModel") or "").lower()
         grp = str(r.get("group") or "")
@@ -871,7 +1299,13 @@ def main() -> None:
                 if match_q:
                     break
         if not match_q:
+            if fx_scaled:
+                _scale_row_prices_fallback(r, tp, orig_tp)
+            elif r.get("walletRate") is None and tp > 0:
+                r["walletRate"] = round(float(tp), 4)
             return
+
+        fx_mul = (tp / orig_tp) if (fx_scaled and orig_tp > 0) else 1.0
         if match_ag is not None:
             ckind = match_ag.get("kind")
             if ckind == "call" and match_ag.get("call") is not None and match_ag["call"] > 0:
@@ -888,21 +1322,25 @@ def main() -> None:
                 if match_ag.get("cache") is not None:
                     r["cacheCny"] = round(float(match_ag["cache"]) * tp, 4)
                 r["walletRate"] = round(float(tp), 4)
+            elif fx_scaled:
+                _scale_row_prices_fallback(r, tp, orig_tp)
         else:
             if match_q.kind == "call" and match_q.call_cny is not None and match_q.call_cny > 0:
                 r["kind"] = "call"
-                r["callCny"] = round(float(match_q.call_cny), 6)
+                r["callCny"] = round(float(match_q.call_cny) * fx_mul, 6)
                 r["inCny"] = None
                 r["outCny"] = None
                 r["walletRate"] = round(float(tp), 4)
             elif match_q.kind == "token" and match_q.input_cny is not None and match_q.input_cny > 0:
                 r["kind"] = "token"
                 r["callCny"] = None
-                r["inCny"] = round(float(match_q.input_cny), 4)
-                r["outCny"] = round(float(match_q.output_cny), 4) if match_q.output_cny is not None else r["inCny"]
+                r["inCny"] = round(float(match_q.input_cny) * fx_mul, 4)
+                r["outCny"] = round(float(match_q.output_cny) * fx_mul, 4) if match_q.output_cny is not None else r["inCny"]
                 if match_q.cache_cny is not None:
-                    r["cacheCny"] = round(float(match_q.cache_cny), 4)
+                    r["cacheCny"] = round(float(match_q.cache_cny) * fx_mul, 4)
                 r["walletRate"] = round(float(tp), 4)
+            elif fx_scaled:
+                _scale_row_prices_fallback(r, tp, orig_tp)
 
     # 3. Compile all SOP runs into `_internal_snap/procurement-catalog.json` (plus active market backfill!)
     print(f"[3/4] Compiling {len(TRACK_DEFS)} SOP projects into `_internal_snap/procurement-catalog.json`...", flush=True)
@@ -955,6 +1393,7 @@ def main() -> None:
             ev_stations_map[str(_edom).strip().lower()] = {
                 "minTopupCny": _eval[0] if len(_eval) > 0 else None,
                 "rateFlag": _eval[5] if len(_eval) > 5 else "",
+                "rateExtracted": _eval[6] if len(_eval) > 6 else None,
                 "emailVerify": bool(_rf_mask & 4),
                 "turnstile": bool(_rf_mask & 8),
                 "payMethods": _eval[9] if len(_eval) > 9 and isinstance(_eval[9], list) else [],
@@ -991,6 +1430,17 @@ def main() -> None:
             cache_cny = float(sq["cache_read_cny"]) if sq.get("cache_read_cny") is not None else None
             grp = str(sq.get("group_name") or "default")
             raw_model = str(sq.get("raw_model_name") or slug)
+            if is_wholesale_trap(grp, raw_model) or not _matches_track_model(tdef, raw_model):
+                clean_q = _pick_clean_canonical_quote(tdef, _get_canonical_norm(dom))
+                if not clean_q:
+                    continue
+                kind = clean_q["kind"]
+                grp = clean_q["group"]
+                raw_model = clean_q["rawModel"]
+                call_cny = clean_q["callCny"]
+                in_cny = clean_q["inCny"]
+                out_cny = clean_q["outCny"]
+                cache_cny = clean_q["cacheCny"]
 
             dd = _load_json(run_dir / "stage-2" / f"dd-{dom}.json", {}) or {}
             pack = _load_json(run_dir / "stage-2.5" / dom / "post-login-pack.json", {}) or {}
@@ -1017,6 +1467,10 @@ def main() -> None:
                 if tm.get("slug") and tm.get("slug") != slug and tdef["category"] != "text":
                     continue
                 if tm.get("logged_in_verified"):
+                    tm_grp = str(tm.get("logged_in_group_name") or grp)
+                    tm_rm = str(tm.get("logged_in_raw_model_name") or raw_model)
+                    if is_wholesale_trap(tm_grp, tm_rm) or not _matches_track_model(tdef, tm_rm):
+                        continue
                     v_in = tm.get("logged_in_input_cny")
                     v_out = tm.get("logged_in_output_cny")
                     v_kind = tm.get("logged_in_kind") or kind
@@ -1070,8 +1524,16 @@ def main() -> None:
             if not contact_str and c.get("contact_badges"):
                 contact_str = " · ".join(str(b) for b in c["contact_badges"])
 
-            pay_list = wallet.get("pay_methods_observed") or (dd.get("commercial") or {}).get("pay_methods") or c.get("pay_methods") or []
-            pay_str = ", ".join(str(p) for p in pay_list if p) or "支付宝/微信(待核)"
+            if wallet.get("pay_methods_observed"):
+                pay_obs = [
+                    str(p).strip()
+                    for p in wallet["pay_methods_observed"]
+                    if str(p or "").strip() and str(p).strip() not in _FAKE_PAY_PLACEHOLDERS
+                ]
+                pay_str = ", ".join(pay_obs) if pay_obs else "支付待核"
+            else:
+                pay_list = (dd.get("commercial") or {}).get("pay_methods") or c.get("pay_methods") or []
+                pay_str = _honest_pay_for_dom(dom, pay_list)
             min_topup = (
                 wallet.get("min_topup_cny")
                 if wallet.get("min_topup_cny") is not None
@@ -1148,6 +1610,8 @@ def main() -> None:
                             elim_reason_map.setdefault(_rd.lower(), []).append(_rk)
 
             best_ext_by_dom: dict[str, tuple[int, float, float, dict[str, Any]]] = {}
+            skipped_mismatch_doms: list[tuple[float, str, list[Any]]] = []
+            seen_skipped_doms: set[str] = set()
             for tup in mq_doc.get("rows") or []:
                 if not isinstance(tup, list) or len(tup) < 12:
                     continue
@@ -1169,6 +1633,10 @@ def main() -> None:
                 if is_free == 1 or lane_num == 2:
                     continue
 
+                ext_grp = str(tup[1] or "default")
+                if is_wholesale_trap(ext_grp):
+                    continue
+
                 ext_kind = "call" if int(tup[4] or 0) == 1 else "token"
                 if tdef["category"] == "text" and ext_kind != "token":
                     continue
@@ -1176,6 +1644,15 @@ def main() -> None:
                 e_out = float(tup[6]) if tup[6] is not None else None
                 e_cache = float(tup[7]) if tup[7] is not None else None
                 e_call = float(tup[8]) if tup[8] is not None else None
+                e_wr = float(st_row[17]) if st_row[17] is not None else None
+                raw_mn = str((em_doc.get(dom) or [slug])[0] if isinstance(em_doc.get(dom), list) and em_doc.get(dom) else slug)
+
+                if is_wholesale_trap(ext_grp, raw_mn) or not _matches_track_model(tdef, raw_mn):
+                    if dom not in seen_skipped_doms:
+                        seen_skipped_doms.add(dom)
+                        skipped_mismatch_doms.append((float(st_row[3] or 0.0), dom, st_row))
+                    continue
+
                 unit_metric = e_call if ext_kind == "call" else e_in
                 if unit_metric is None or unit_metric <= 0:
                     continue
@@ -1193,9 +1670,6 @@ def main() -> None:
                 contact_str = _format_contacts(cts)
                 if not contact_str and ev_st.get("contactBadges"):
                     contact_str = " · ".join(str(b) for b in ev_st["contactBadges"])
-                pay_list = ev_st.get("payMethods") or []
-                pay_str = ", ".join(str(p) for p in pay_list if p) or "支付宝/微信(待核)"
-                raw_mn = str((em_doc.get(dom) or [slug])[0] if isinstance(em_doc.get(dom), list) and em_doc.get(dom) else slug)
                 rf_val = str(ev_st.get("rateFlag") or "")
                 rg = "L-A" if rf_val == "VERIFIED" else ("L-B" if rf_val == "MULTI_SOURCE" else ("L-C" if rf_val in ("CLAIMED", "NOTICE_EXPLICIT_RATE") else "L-D"))
                 reasons_list = elim_reason_map.get(dom) or []
@@ -1220,14 +1694,14 @@ def main() -> None:
                         "score": round(st_score, 1),
                         "tier": "活跃扩展候选",
                         "kind": ext_kind,
-                        "group": str(tup[1] or "default"),
+                        "group": ext_grp,
                         "rawModel": raw_mn,
                         "callCny": round(e_call, 6) if e_call is not None else None,
                         "inCny": round(e_in, 4) if e_in is not None else None,
                         "outCny": round(e_out, 4) if e_out is not None else None,
                         "cacheCny": round(e_cache, 4) if e_cache is not None else None,
                         "rateGrade": rg,
-                        "walletRate": float(st_row[17]) if st_row[17] is not None else None,
+                        "walletRate": e_wr,
                         "loggedIn": ext_logged_in,
                         "modelMissingPostLogin": False,
                         "testKeyReady": ext_has_key,
@@ -1242,32 +1716,90 @@ def main() -> None:
                         "clusterId": str(st_row[37] or "independent") if len(st_row) > 37 else "independent",
                         "onboardingGate": gate_ext,
                         "minTopupCny": float(ev_st["minTopupCny"]) if ev_st.get("minTopupCny") is not None else None,
-                        "payMethods": pay_str,
+                        "payMethods": "",
                         "contact": contact_str,
                         "notice": notice_ext,
                     },
                 )
 
             need_cnt = MAX_ROWS_PER_PROJECT - len(rows_all)
+            # Only unzip canonical raw files for mismatched mq_doc stations when clean rows don't fill MAX_ROWS_PER_PROJECT
+            if len(best_ext_by_dom) < need_cnt and skipped_mismatch_doms:
+                skipped_mismatch_doms.sort(key=lambda x: -x[0])
+                for st_score, dom, st_row in skipped_mismatch_doms[: max(need_cnt * 2, 120)]:
+                    if dom in best_ext_by_dom or dom in seen_doms_in_proj:
+                        continue
+                    clean_q = _pick_clean_canonical_quote(tdef, _get_canonical_norm(dom))
+                    if not clean_q:
+                        continue
+                    unit_metric = clean_q["callCny"] if clean_q["kind"] == "call" else clean_q["inCny"]
+                    if unit_metric is None or unit_metric <= 0:
+                        continue
+                    pref_kind = 0 if (tdef["category"] == "text" or clean_q["kind"] == "call") else 1
+                    ev_st = ev_stations_map.get(dom) or {}
+                    cts = contacts_map.get(dom) or {}
+                    enr = deep_map.get(dom) or {}
+                    contact_str = _format_contacts(cts)
+                    if not contact_str and ev_st.get("contactBadges"):
+                        contact_str = " · ".join(str(b) for b in ev_st["contactBadges"])
+                    rf_val = str(ev_st.get("rateFlag") or "")
+                    rg = "L-A" if rf_val == "VERIFIED" else ("L-B" if rf_val == "MULTI_SOURCE" else ("L-C" if rf_val in ("CLAIMED", "NOTICE_EXPLICIT_RATE") else "L-D"))
+                    reasons_list = elim_reason_map.get(dom) or []
+                    reason_note = f"扩展全库备选（SOP筛除项: {','.join(reasons_list[:2])}）" if reasons_list else "扩展全库活跃候选（待登录复核）"
+                    gate_ext = "TURNSTILE" if ev_st.get("turnstile") else ("EMAIL_CODE" if ev_st.get("emailVerify") else "AUTO")
+                    notice_ext = re.sub(r"\s+", " ", str(enr.get("notice_excerpt") or cts.get("notice_excerpt") or "").strip())[:110]
+                    lv_ext = live_vault_proj.get(dom)
+                    ext_logged_in = bool(lv_ext and lv_ext["logged_in"])
+                    ext_has_key = bool(lv_ext and lv_ext["has_key"])
+                    if ext_logged_in:
+                        v_tag = "密码库有号+余额" if (lv_ext and lv_ext["has_balance"]) else ("密码库有号+Key" if ext_has_key else "密码库已登录")
+                        reason_note = f"{v_tag} · {reason_note}"
+                    best_ext_by_dom[dom] = (
+                        pref_kind,
+                        float(unit_metric),
+                        -st_score,
+                        {
+                            "domain": dom,
+                            "rank": 0,
+                            "score": round(st_score, 1),
+                            "tier": "活跃扩展候选",
+                            "kind": clean_q["kind"],
+                            "group": clean_q["group"],
+                            "rawModel": clean_q["rawModel"],
+                            "callCny": clean_q["callCny"],
+                            "inCny": clean_q["inCny"],
+                            "outCny": clean_q["outCny"],
+                            "cacheCny": clean_q["cacheCny"],
+                            "rateGrade": rg,
+                            "walletRate": clean_q["walletRate"],
+                            "loggedIn": ext_logged_in,
+                            "modelMissingPostLogin": False,
+                            "testKeyReady": ext_has_key,
+                            "testKeyGroup": "",
+                            "shotsCaptured": 0,
+                            "verifiedNote": reason_note,
+                            "uptime30d": round(float(st_row[8]), 2) if st_row[8] is not None else None,
+                            "medianMs": int(round(float(st_row[9]))) if len(st_row) > 9 and st_row[9] is not None else None,
+                            "domainAgeDays": int(st_row[13]) if len(st_row) > 13 and st_row[13] is not None else None,
+                            "modelCount": int(st_row[22]) if len(st_row) > 22 and st_row[22] is not None else None,
+                            "trafficRank": int(st_row[12]) if len(st_row) > 12 and st_row[12] is not None else None,
+                            "clusterId": str(st_row[37] or "independent") if len(st_row) > 37 else "independent",
+                            "onboardingGate": gate_ext,
+                            "minTopupCny": float(ev_st["minTopupCny"]) if ev_st.get("minTopupCny") is not None else None,
+                            "payMethods": "",
+                            "contact": contact_str,
+                            "notice": notice_ext,
+                        },
+                    )
+
             ext_sorted = sorted(best_ext_by_dom.values(), key=lambda x: (x[0], x[1], x[2]))
             for _, _, _, ext_row in ext_sorted[:need_cnt]:
+                ev_st = ev_stations_map.get(ext_row["domain"]) or {}
+                ext_row["payMethods"] = _honest_pay_for_dom(ext_row["domain"], ev_st.get("payMethods") or [])
                 rows_all.append(ext_row)
                 seen_doms_in_proj.add(ext_row["domain"])
 
         # Incremental discovery from public-telemetry.json (always surfaces newly probed live-data stations!)
-        is_unc_track = bool(tdef.get("uncensored_mode")) or bool(_unc_re.search(f"{tdef['id']} {slug} {tdef.get('title') or ''}"))
-        inc_pat_raw = tdef.get("pattern") or tdef.get("match_re")
-        inc_re = (
-            inc_pat_raw
-            if isinstance(inc_pat_raw, re.Pattern)
-            else (re.compile(inc_pat_raw, re.I) if isinstance(inc_pat_raw, str) and inc_pat_raw else None)
-        )
-        inc_excl_raw = tdef.get("exclude")
-        inc_excl = (
-            inc_excl_raw
-            if isinstance(inc_excl_raw, re.Pattern)
-            else (re.compile(inc_excl_raw, re.I) if isinstance(inc_excl_raw, str) and inc_excl_raw else None)
-        )
         for tel_dom, tel_entry in public_tel_map.items():
             if not isinstance(tel_entry, dict) or tel_dom in seen_doms_in_proj or tel_dom == "agentied.top":
                 continue
@@ -1281,39 +1813,13 @@ def main() -> None:
             norm_pair = _get_canonical_norm(tel_dom)
             if not norm_pair:
                 continue
-            n_quotes, n_meta = norm_pair
-            cand_qs = []
-            for nq in n_quotes:
-                if nq.free or nq.welfare:
-                    continue
-                if tdef["category"] == "text" and nq.kind != "token":
-                    continue
-                if tdef["category"] != "text" and nq.kind != "call":
-                    continue
-                q_text = f"{nq.model} {nq.group or ''}"
-                if bool(_unc_re.search(q_text)) != is_unc_track:
-                    continue
-                matched_m = (
-                    (inc_re and (inc_re.search(nq.model) or inc_re.search(nq.canonical)))
-                    or nq.canonical.lower() == slug.lower()
-                    or nq.model.lower() == slug.lower()
-                )
-                if not matched_m:
-                    continue
-                if inc_excl and inc_excl.search(nq.model):
-                    continue
-                u_val = nq.call_cny if nq.kind == "call" else nq.input_cny
-                if u_val is None or u_val <= 0:
-                    continue
-                # Avoid tiny auxiliary/unparsed artifacts on image tracks
-                if tdef["category"] == "image" and u_val < 0.02:
-                    continue
-                is_aux = 1 if _aux_re.search(str(nq.model or "")) else 0
-                cand_qs.append((is_aux, float(u_val), nq))
-            if not cand_qs:
+            best_clean = _pick_clean_canonical_quote(tdef, norm_pair)
+            if not best_clean:
                 continue
-            cand_qs.sort(key=lambda x: (x[0], x[1]))
-            best_q = cand_qs[0][2]
+            if tdef["category"] != "text" and best_clean["kind"] != "call":
+                continue
+            if tdef["category"] == "image" and (best_clean["callCny"] or 0.0) < 0.02:
+                continue
             ev_st = ev_stations_map.get(tel_dom) or {}
             cts = contacts_map.get(tel_dom) or {}
             enr = deep_map.get(tel_dom) or {}
@@ -1321,7 +1827,7 @@ def main() -> None:
             if not contact_str and ev_st.get("contactBadges"):
                 contact_str = " · ".join(str(b) for b in ev_st["contactBadges"])
             pay_list = ev_st.get("payMethods") or []
-            pay_str = ", ".join(str(p) for p in pay_list if p) or "支付宝/微信(待核)"
+            pay_str = _honest_pay_for_dom(tel_dom, pay_list)
             rf_val = str(ev_st.get("rateFlag") or "")
             rg = "L-A" if rf_val == "VERIFIED" else ("L-B" if rf_val == "MULTI_SOURCE" else ("L-C" if rf_val in ("CLAIMED", "NOTICE_EXPLICIT_RATE") else "L-D"))
             gate_inc = "TURNSTILE" if ev_st.get("turnstile") else ("EMAIL_CODE" if ev_st.get("emailVerify") else "AUTO")
@@ -1350,15 +1856,15 @@ def main() -> None:
                     "rank": 0,
                     "score": round(float(st_row[3] or 0.0), 1) if st_row else 60.0,
                     "tier": "实况增量入围",
-                    "kind": best_q.kind,
-                    "group": str(best_q.group or "default"),
-                    "rawModel": str(best_q.model),
-                    "callCny": round(float(best_q.call_cny), 6) if best_q.call_cny is not None else None,
-                    "inCny": round(float(best_q.input_cny), 4) if best_q.input_cny is not None else None,
-                    "outCny": round(float(best_q.output_cny), 4) if best_q.output_cny is not None else None,
-                    "cacheCny": round(float(best_q.cache_cny), 4) if best_q.cache_cny is not None else None,
+                    "kind": best_clean["kind"],
+                    "group": best_clean["group"],
+                    "rawModel": best_clean["rawModel"],
+                    "callCny": best_clean["callCny"],
+                    "inCny": best_clean["inCny"],
+                    "outCny": best_clean["outCny"],
+                    "cacheCny": best_clean["cacheCny"],
                     "rateGrade": rg,
-                    "walletRate": float(n_meta["topup_price"]) if n_meta.get("topup_price") is not None else None,
+                    "walletRate": best_clean["walletRate"],
                     "loggedIn": inc_logged,
                     "modelMissingPostLogin": False,
                     "testKeyReady": inc_key,
@@ -1390,14 +1896,22 @@ def main() -> None:
                 return float(mp["sr"])
             return None
 
+        # Final safety gate: enforce zero trap groups, zero sibling mismatches, and canonical FX reconciliation
+        cleaned_rows: list[dict[str, Any]] = []
         for _r in rows_all:
+            if is_wholesale_trap(str(_r.get("group") or ""), str(_r.get("rawModel") or "")) or _is_model_tier_mismatch(slug, str(_r.get("rawModel") or "")):
+                continue
             _reconcile_row_canonical(_r)
+            if is_wholesale_trap(str(_r.get("group") or ""), str(_r.get("rawModel") or "")) or _is_model_tier_mismatch(slug, str(_r.get("rawModel") or "")):
+                continue
             _sr = _live_model_sr(_r["domain"])
             if _sr is not None and _sr <= 0.0:
                 _warn = "⚠️ 24h广场实况成功率 0%（暂停盲充）"
                 _cur_n = str(_r.get("verifiedNote") or "").strip()
                 if _warn not in _cur_n:
                     _r["verifiedNote"] = f"{_warn} · {_cur_n}" if _cur_n else _warn
+            cleaned_rows.append(_r)
+        rows_all = cleaned_rows
 
         # Sort cleanly: live healthy Stage 2.5 / live-evidence rows first, dead 0% & missing rows last, then unit price
         def _row_sort_key(r: dict[str, Any]) -> tuple[int, int, int, int, float, float]:

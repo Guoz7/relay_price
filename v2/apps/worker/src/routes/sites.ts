@@ -27,7 +27,11 @@ import {
   sanitizePassportForPublic,
 } from "../lib/snapshot.js";
 import { loadPartnerRegistry } from "../lib/partners.js";
-import { loadSiteObservations, summarizeSanitizedSupplyPool } from "../lib/procurement-store.js";
+import {
+  loadPublicVerificationLayers,
+  loadSiteObservations,
+  summarizeSanitizedSupplyPool,
+} from "../lib/procurement-store.js";
 import {
   buildStationDossier,
   evaluateStationPassport,
@@ -240,6 +244,30 @@ siteRoutes.get("/sites/:domain", async (c) => {
   return cachedOrDirectJson(c, false, 300, 3600, async () => {
     try {
       const db = c.env.DB;
+      if (!db) {
+        const snapDetail = await querySiteDetailFromSnapshot(c.env, dom, shieldCtx, revealed);
+        if (snapDetail) {
+          if (snapDetail.ok) {
+            const [observations, verificationLayers, partnerMap] = await Promise.all([
+              loadSiteObservations(c.env, dom),
+              loadPublicVerificationLayers(c.env, dom).catch(() => null),
+              loadPartnerRegistry(c.env),
+            ]);
+            const snapSelfGov = resolveStationGovernanceMeta(dom, partnerMap);
+            const snapSupplyPool = snapSelfGov.isSelfOperated
+              ? await summarizeSanitizedSupplyPool(c.env).catch(() => undefined)
+              : undefined;
+            return {
+              ...snapDetail,
+              observations,
+              ...(verificationLayers ? { verificationLayers } : {}),
+              ...(snapSupplyPool ? { supplyPool: snapSupplyPool } : {}),
+            };
+          }
+          return snapDetail;
+        }
+        return { ok: false, error: "station_not_found", domain: maskDomain(dom) };
+      }
       const st = await db
         .prepare(
           `SELECT s.*, d.topup_note, d.endpoints_json, d.tags_json, d.groups_json, d.dims_json, d.contacts_json, d.server_address, d.docs_url
@@ -251,11 +279,31 @@ siteRoutes.get("/sites/:domain", async (c) => {
         .first<StationRow>();
       if (!st) {
         const snapshot = await querySiteDetailFromSnapshot(c.env, dom, shieldCtx, revealed);
-        if (snapshot?.ok) return { ...snapshot, observations: await loadSiteObservations(c.env, dom) };
+        if (snapshot?.ok) {
+          const [observations, verificationLayers] = await Promise.all([
+            loadSiteObservations(c.env, dom),
+            loadPublicVerificationLayers(c.env, dom).catch(() => null),
+          ]);
+          return {
+            ...snapshot,
+            observations,
+            ...(verificationLayers ? { verificationLayers } : {}),
+          };
+        }
         return { ok: false, error: "station_not_found", domain: maskDomain(dom) };
       }
 
-    const [flagshipQuotes, verifsRes, healthDays, reviewAgg, partnerMap, coreSnap, evidenceStations, dossierExtraMap] = await Promise.all([
+    const [
+      flagshipQuotes,
+      verifsRes,
+      healthDays,
+      reviewAgg,
+      partnerMap,
+      coreSnap,
+      evidenceStations,
+      dossierExtraMap,
+      verificationLayers,
+    ] = await Promise.all([
       db
         .prepare(
           `SELECT q.model_slug, m.canonical, m.display_name, m.median_monthly_cny, q.group_name,
@@ -320,6 +368,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
       loadCoreSnapshot(c.env),
       loadEvidenceStations(c.env),
       loadStationDossierExtraSnapshot(c.env),
+      loadPublicVerificationLayers(c.env, dom).catch(() => null),
     ]);
 
     const evSt = lookupEvidenceStation(evidenceStations, st.domain);
@@ -587,6 +636,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
       },
       passport,
       dossierExtra,
+      ...(verificationLayers ? { verificationLayers } : {}),
       ...(supplyPool ? { supplyPool } : {}),
     };
     } catch (err) {
@@ -598,13 +648,22 @@ siteRoutes.get("/sites/:domain", async (c) => {
             const evSt = evStations.byDomain.get(dom.trim().toLowerCase()) ?? null;
             schedulePassiveDemandEnrich(c, dom, evSt);
           }
-          if (snapDetail.ok) snapDetail.observations = await loadSiteObservations(c.env, dom);
-          const snapSelfGov = resolveStationGovernanceMeta(dom, await loadPartnerRegistry(c.env));
-          if (snapSelfGov.isSelfOperated) {
-            const snapSupplyPool = await summarizeSanitizedSupplyPool(c.env).catch(() => undefined);
-            if (snapSupplyPool) {
-              return { ...snapDetail, supplyPool: snapSupplyPool };
-            }
+          if (snapDetail.ok) {
+            const [observations, verificationLayers, partnerMap] = await Promise.all([
+              loadSiteObservations(c.env, dom),
+              loadPublicVerificationLayers(c.env, dom).catch(() => null),
+              loadPartnerRegistry(c.env),
+            ]);
+            const snapSelfGov = resolveStationGovernanceMeta(dom, partnerMap);
+            const snapSupplyPool = snapSelfGov.isSelfOperated
+              ? await summarizeSanitizedSupplyPool(c.env).catch(() => undefined)
+              : undefined;
+            return {
+              ...snapDetail,
+              observations,
+              ...(verificationLayers ? { verificationLayers } : {}),
+              ...(snapSupplyPool ? { supplyPool: snapSupplyPool } : {}),
+            };
           }
           return snapDetail;
         }

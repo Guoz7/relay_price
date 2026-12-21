@@ -23,15 +23,17 @@ def _make_station_row(
     uptime30d: float | None = 99.5,
     rank: int | None = 50_000,
     age_days: int | None = 400,
+    score: float = 85.0,
+    flags: int = 0,
 ) -> list:
     row = [None] * 42
     row[0] = domain
     row[1] = domain
     row[2] = "A"
-    row[3] = 85.0
+    row[3] = score
     row[4] = 1
     row[5] = status
-    row[6] = 0
+    row[6] = flags
     row[7] = ""
     row[8] = uptime30d
     row[12] = rank
@@ -729,6 +731,464 @@ class TestEnterpriseDeliveryAggregator(unittest.TestCase):
             self.assertNotIn("antiDowngrade", by_dom["iqff.example.com"])
             self.assertEqual(by_dom["sub2warn.example.com"]["antiDowngrade"]["status"], "suspect")
             self.assertEqual(by_dom["mktpass.example.com"]["antiDowngrade"]["status"], "pass")
+            BED.serialize_checked_document(doc)
+
+
+def _make_evidence_tuple(
+    *,
+    min_topup: float | None = None,
+    rate_grade: str | None = "CLAIMED",
+    rate_val: float | None = 1.0,
+    pay_methods: list[str] | None = None,
+) -> list:
+    tup = [None] * 25
+    tup[0] = min_topup
+    tup[5] = rate_grade
+    tup[6] = rate_val
+    tup[9] = pay_methods or []
+    return tup
+
+
+class TestVerificationFunnelAndT3Plan(unittest.TestCase):
+    def test_t0_t1_t2_t3_t4_classification_headlines_and_blindspots(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            st_path = _write_json(
+                tmp / "stations.json",
+                {
+                    "schema": 1,
+                    "rows": [
+                        _make_station_row("t0-mega.example.com", uptime30d=99.6, rank=40_000, age_days=600),
+                        _make_station_row("t1-mega.example.com", uptime30d=99.4, rank=60_000, age_days=500),
+                        _make_station_row("t1-free.example.com", uptime30d=99.2, rank=70_000, age_days=500, flags=2),
+                        _make_station_row("t1-failed.example.com", uptime30d=99.0, rank=80_000, age_days=400),
+                        _make_station_row("t2-ready.example.com", uptime30d=99.5, rank=50_000, age_days=700),
+                        _make_station_row("t2-partial.example.com", uptime30d=94.0, rank=50_000, age_days=700),
+                        _make_station_row("t3-paid.example.com", uptime30d=99.8, rank=30_000, age_days=800),
+                        _make_station_row("t4-contract.example.com", uptime30d=99.9, rank=20_000, age_days=900),
+                        _make_station_row("veto-mega.example.com", uptime30d=70.0, rank=45_000, age_days=500),
+                    ],
+                },
+            )
+            pl_l1_l2_path = _write_json(
+                tmp / "postlogin-l1-l2-facts.json",
+                {
+                    "schema": 1,
+                    "byDomain": {
+                        "t1-mega.example.com": {"l1_state": "ok", "l2_state": "ok", "selectable_groups": [{"name": "default"}]},
+                        "t1-free.example.com": {"l1_state": "ok", "l2_state": "skipped"},
+                        # Explicit failure-only record MUST stay T0!
+                        "t1-failed.example.com": {"l1_state": "auth_expired", "l2_state": "key_rejected"},
+                        "t3-paid.example.com": {"l1_state": "ok", "l2_state": "ok"},
+                    },
+                },
+            )
+            ev_path = _write_json(
+                tmp / "evidence-stations.json",
+                {
+                    "schema": 3,
+                    "s": {
+                        "t1-mega.example.com": _make_evidence_tuple(min_topup=1.0, pay_methods=["alipay", "wechat_pay"]),
+                        "t2-ready.example.com": _make_evidence_tuple(min_topup=5.0, pay_methods=["alipay"]),
+                    },
+                },
+            )
+            intel_path = _write_json(
+                tmp / "intel.json",
+                {
+                    "byDomain": {
+                        "t1-mega.example.com": {"timeOfDay": {"peakRate": 99.1, "peakSamples": 10}},
+                        "t2-ready.example.com": {"timeOfDay": {"peakRate": 99.5, "peakSamples": 10}},
+                    }
+                },
+            )
+            stress_path = _write_json(
+                tmp / "stress.json",
+                {
+                    "byDomain": {
+                        "t2-ready.example.com": {
+                            "probedAt": "2026-12-21T09:00:00Z",
+                            "testedModel": "gpt-6.3-astra",
+                            "echoModel": "gpt-6.3-astra",
+                            "antiDowngrade": {"status": "pass", "rtLow": 15, "rtHigh": 110, "iqPassed": 2, "iqTotal": 2},
+                            "stress": {"maxConcurrencyTested": 15, "maxConcurrencyPassed": 8, "measuredTpm": 90000},
+                            "billing": {"actualBillingRatio": 1.0, "billingConsistent": True, "errorCharged": False},
+                        },
+                        "t2-partial.example.com": {
+                            "probedAt": "2026-12-21T09:00:00Z",
+                            "testedModel": "gpt-6.3-astra",
+                            "echoModel": "gpt-6.3-astra",
+                            "antiDowngrade": {"status": "pass", "rtLow": 12, "rtHigh": 95, "iqPassed": 2, "iqTotal": 2},
+                        },
+                    }
+                },
+            )
+            t3_path = _write_json(
+                tmp / "t3-paid-verify-results.json",
+                {
+                    "schema": "t3_paid_verify_v1",
+                    "byDomain": {
+                        "t3-paid.example.com": {
+                            "domain": "t3-paid.example.com",
+                            "status": "pass",
+                            "probedAt": "2026-12-21T09:20:00Z",
+                            "model": "gpt-6.3-astra",
+                            "group": "vip-full",
+                            "topupCny": 10.0,
+                            "creditedUsd": 10.0,
+                            "effectiveRateCnyPerUsd": 1.0,
+                            "rateMatchesClaimed": True,
+                            "antiDowngradeStatus": "pass",
+                            "context32kOk": True,
+                            "cacheHitVerified": True,
+                            "cacheBillingDiscountOk": True,
+                            "maxConcurrencyPassed": 30,
+                            "sustainedTpm": 240000,
+                            "sustainedAggTps": 950.5,
+                            "spendUsd": 0.18,
+                        },
+                        "t4-contract.example.com": {
+                            "domain": "t4-contract.example.com",
+                            "status": "pass",
+                            "probedAt": "2026-12-21T09:25:00Z",
+                            "model": "gpt-6.3-astra",
+                            "group": "enterprise",
+                            "topupCny": 50.0,
+                            "creditedUsd": 50.0,
+                            "effectiveRateCnyPerUsd": 1.0,
+                            "rateMatchesClaimed": True,
+                            "antiDowngradeStatus": "pass",
+                            "context32kOk": True,
+                            "cacheHitVerified": True,
+                            "cacheBillingDiscountOk": True,
+                            "maxConcurrencyPassed": 30,
+                            "sustainedTpm": 320000,
+                            "sustainedAggTps": 1200.0,
+                            "spendUsd": 0.25,
+                            "enterpriseContractOk": True,
+                        },
+                    },
+                },
+            )
+
+            doc = BED.build_enterprise_delivery_document(
+                stations_path=st_path,
+                public_telemetry_path=tmp / "none.json",
+                dossier_extra_path=tmp / "none.json",
+                contacts_path=tmp / "none.json",
+                intel_dimensions_path=intel_path,
+                postlogin_l1_path=tmp / "none.json",
+                postlogin_l1_l2_path=pl_l1_l2_path,
+                owner_clusters_path=tmp / "none.json",
+                status_pages_path=tmp / "none.json",
+                evidence_stations_path=ev_path,
+                stress_results_path=stress_path,
+                t3_paid_verify_path=t3_path,
+                audit_dir_20261215=tmp / "none15",
+                audit_dir_20261214=tmp / "none14",
+                generated_at="2026-12-21T09:30:00Z",
+            )
+            by_dom = doc["byDomain"]
+
+            # T0 mega
+            v_t0 = by_dom["t0-mega.example.com"]["verification"]
+            self.assertEqual(v_t0["tier"], "T0")
+            self.assertEqual(v_t0["tierLevel"], 0)
+            self.assertEqual(v_t0["tierLabel"], "公开情报")
+            self.assertEqual(v_t0["nextCostCny"], 10.0)
+            self.assertEqual(v_t0["nextCostSource"], "estimated_default")
+            self.assertIn("超大盘站", v_t0["headline"])
+            self.assertIn("¥10", v_t0["headline"])
+            self.assertFalse(v_t0["layers"]["t1"]["done"])
+
+            # Failed-only postlogin stays T0
+            self.assertEqual(by_dom["t1-failed.example.com"]["verification"]["tier"], "T0")
+
+            # T1 mega with verified ¥1 topup
+            v_t1 = by_dom["t1-mega.example.com"]["verification"]
+            self.assertEqual(v_t1["tier"], "T1")
+            self.assertEqual(v_t1["tierLevel"], 1)
+            self.assertEqual(v_t1["tierLabel"], "后台核验")
+            self.assertTrue(v_t1["layers"]["t1"]["done"])
+            self.assertEqual(v_t1["nextCostCny"], 1.0)
+            self.assertEqual(v_t1["nextCostSource"], "verified_min_topup")
+            self.assertIn("¥1", v_t1["headline"])
+            self.assertIn("晚高峰99.1%", v_t1["headline"])
+
+            # T1 mega with free signup credit -> zero_free_credit
+            v_free = by_dom["t1-free.example.com"]["verification"]
+            self.assertEqual(v_free["tier"], "T1")
+            self.assertEqual(v_free["nextCostCny"], 0.0)
+            self.assertEqual(v_free["nextCostSource"], "zero_free_credit")
+            self.assertEqual(v_free["nextAction"], "可零成本 T2 实压")
+            self.assertNotIn("因无免费额度", v_free["headline"])
+
+            # T2 ready & T2 partial
+            v_t2r = by_dom["t2-ready.example.com"]["verification"]
+            self.assertEqual(v_t2r["tier"], "T2")
+            self.assertEqual(v_t2r["tierLevel"], 2)
+            self.assertIn("8并发实压", v_t2r["headline"])
+            self.assertEqual(v_t2r["nextCostCny"], 5.0)
+            self.assertTrue(len(v_t2r["blindspots"]) >= 1)
+
+            v_t2p = by_dom["t2-partial.example.com"]["verification"]
+            self.assertEqual(v_t2p["tier"], "T2")
+            self.assertIn("部分基础指标待补核", v_t2p["headline"])
+
+            # T3 paidVerify upgrades all 3 active probe gates -> enterprise_ready + empty blindspots!
+            r_t3 = by_dom["t3-paid.example.com"]
+            self.assertIn("paidVerify", r_t3)
+            self.assertEqual(r_t3["antiDowngrade"]["status"], "pass")
+            self.assertEqual(r_t3["antiDowngrade"]["source"], "t3_paid_verify")
+            self.assertEqual(r_t3["billing"]["status"], "pass")
+            self.assertTrue(r_t3["billing"]["context16kOk"])
+            self.assertTrue(r_t3["billing"]["promptCacheHit"])
+            self.assertEqual(r_t3["stress"]["status"], "pass")
+            self.assertEqual(r_t3["stress"]["maxConcurrencyPassed"], 30)
+            self.assertEqual(r_t3["stress"]["measuredTpm"], 240000)
+            self.assertEqual(r_t3["delivery"]["verdict"], "enterprise_ready")
+            v_t3 = r_t3["verification"]
+            self.assertEqual(v_t3["tier"], "T3")
+            self.assertEqual(v_t3["tierLevel"], 3)
+            self.assertEqual(v_t3["tierLabel"], "付费深测")
+            self.assertEqual(v_t3["blindspots"], [])
+            self.assertEqual(v_t3["nextAction"], "可进入企业试接")
+            self.assertEqual(v_t3["nextCostSource"], "done")
+            self.assertIn("已完成付费深测", v_t3["headline"])
+
+            # T4 enterprise contract
+            v_t4 = by_dom["t4-contract.example.com"]["verification"]
+            self.assertEqual(v_t4["tier"], "T4")
+            self.assertEqual(v_t4["tierLevel"], 4)
+            self.assertEqual(v_t4["tierLabel"], "企业试接达标")
+            self.assertEqual(v_t4["blindspots"], [])
+
+            # Vetoed mega station leads with fatal flaw & zero cost
+            v_veto = by_dom["veto-mega.example.com"]["verification"]
+            self.assertTrue(v_veto["headline"].startswith("建议避开 · "))
+            self.assertEqual(v_veto["nextAction"], "无需花钱（已否决）")
+            self.assertEqual(v_veto["nextCostCny"], 0.0)
+            self.assertEqual(v_veto["nextCostSource"], "zero_veto")
+
+            # Verify no banned jargon in layer summaries
+            for rec in by_dom.values():
+                layers = rec["verification"].get("layers") or {}
+                for lobj in layers.values():
+                    s = str(lobj.get("summary") or "")
+                    for jargon in ("schema", "L1", "L2", "JSON"):
+                        self.assertNotIn(jargon, s)
+
+            # Verify tierFunnel sums cleanly
+            tf = doc["tierFunnel"]
+            self.assertEqual(tf["T0"] + tf["T1"] + tf["T2"] + tf["T3"] + tf["T4"], len(by_dom))
+            self.assertEqual(tf["T3"], 1)
+            self.assertEqual(tf["T4"], 1)
+            self.assertEqual(tf["T2"], 2)
+            self.assertEqual(tf["T1"], 2)
+            self.assertEqual(tf["vetoSkipped"], 1)
+            BED.serialize_checked_document(doc)
+
+    def test_owner_cluster_dedup_and_marginal_cost_t3_budget_packs(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            rows = [
+                # Cluster CL-BIG (size 5): primary has rank 20k, mirrors have worse rank
+                _make_station_row("cl-primary.example.com", uptime30d=99.8, rank=20_000, age_days=700, score=92.0),
+                _make_station_row("cl-mirror1.example.com", uptime30d=99.8, rank=80_000, age_days=700, score=80.0),
+                _make_station_row("cl-mirror2.example.com", uptime30d=99.8, rank=200_000, age_days=700, score=70.0),
+                # Cheap ¥1 mega singleton -> should beat expensive ¥50 mega singleton in ROI!
+                _make_station_row("cheap-1rmb.example.com", uptime30d=99.5, rank=30_000, age_days=600, score=90.0),
+                _make_station_row("pricey-50rmb.example.com", uptime30d=99.5, rank=30_000, age_days=600, score=90.0),
+                # Over ¥100 minTopup -> MUST be excluded from t3UpgradePlan!
+                _make_station_row("whale-200rmb.example.com", uptime30d=99.9, rank=10_000, age_days=800, score=95.0),
+                # Vetoed mega -> MUST be excluded from t3UpgradePlan!
+                _make_station_row("vetoed-1rmb.example.com", uptime30d=65.0, rank=15_000, age_days=500, score=50.0),
+                # Already T3 -> MUST be excluded from t3UpgradePlan!
+                _make_station_row("done-t3.example.com", uptime30d=99.9, rank=12_000, age_days=700, score=95.0),
+            ]
+            # Add 45 medium stations with ¥10 default cost to verify topQueue cap=40 & greedy pack budgets
+            for i in range(45):
+                rows.append(
+                    _make_station_row(
+                        f"med-{i:02d}.example.com",
+                        uptime30d=98.5,
+                        rank=600_000 + i * 1000,
+                        age_days=300,
+                        score=75.0,
+                    )
+                )
+            st_path = _write_json(tmp / "stations.json", {"schema": 1, "rows": rows})
+
+            clusters_path = _write_json(
+                tmp / "owner-clusters-v2.json",
+                {
+                    "clusters": [
+                        {
+                            "id": "CL-BIG",
+                            "size": 5,
+                            "domains": [
+                                "cl-primary.example.com",
+                                "cl-mirror1.example.com",
+                                "cl-mirror2.example.com",
+                                "cl-offline1.example.com",
+                                "cl-offline2.example.com",
+                            ],
+                        }
+                    ]
+                },
+            )
+            ev_path = _write_json(
+                tmp / "evidence-stations.json",
+                {
+                    "schema": 3,
+                    "s": {
+                        "cl-primary.example.com": _make_evidence_tuple(min_topup=1.0, pay_methods=["alipay", "wechat_pay"]),
+                        "cl-mirror1.example.com": _make_evidence_tuple(min_topup=1.0, pay_methods=["alipay"]),
+                        "cheap-1rmb.example.com": _make_evidence_tuple(min_topup=1.0, pay_methods=["alipay", "wechat_pay"]),
+                        "pricey-50rmb.example.com": _make_evidence_tuple(min_topup=50.0, pay_methods=["alipay", "wechat_pay"]),
+                        "whale-200rmb.example.com": _make_evidence_tuple(min_topup=200.0, pay_methods=["alipay"]),
+                        "vetoed-1rmb.example.com": _make_evidence_tuple(min_topup=1.0, pay_methods=["alipay"]),
+                    },
+                },
+            )
+            t3_path = _write_json(
+                tmp / "t3.json",
+                {
+                    "byDomain": {
+                        "done-t3.example.com": {
+                            "domain": "done-t3.example.com",
+                            "status": "pass",
+                            "antiDowngradeStatus": "pass",
+                            "context32kOk": True,
+                            "maxConcurrencyPassed": 20,
+                        }
+                    }
+                },
+            )
+
+            doc = BED.build_enterprise_delivery_document(
+                stations_path=st_path,
+                public_telemetry_path=tmp / "none.json",
+                dossier_extra_path=tmp / "none.json",
+                contacts_path=tmp / "none.json",
+                intel_dimensions_path=tmp / "none.json",
+                postlogin_l1_path=tmp / "none.json",
+                postlogin_l1_l2_path=tmp / "none.json",
+                owner_clusters_path=clusters_path,
+                status_pages_path=tmp / "none.json",
+                evidence_stations_path=ev_path,
+                stress_results_path=tmp / "none.json",
+                t3_paid_verify_path=t3_path,
+                audit_dir_20261215=tmp / "none15",
+                audit_dir_20261214=tmp / "none14",
+                generated_at="2026-12-21T09:30:00Z",
+            )
+            by_dom = doc["byDomain"]
+
+            # Cluster primary & mirror dedup checks
+            vp = by_dom["cl-primary.example.com"]["verification"]
+            vm1 = by_dom["cl-mirror1.example.com"]["verification"]
+            vm2 = by_dom["cl-mirror2.example.com"]["verification"]
+            self.assertEqual(vp["clusterId"], "CL-BIG")
+            self.assertEqual(vp["clusterSize"], 5)
+            self.assertTrue(vp["isClusterPrimary"])
+            self.assertFalse(vm1["isClusterPrimary"])
+            self.assertFalse(vm2["isClusterPrimary"])
+            self.assertEqual(vm1["nextCostCny"], 0.0)
+            self.assertEqual(vm1["nextCostSource"], "zero_mirror")
+            self.assertEqual(vm1["nextAction"], "同源镜像，随主站复用结论")
+
+            # Funnel mirror & cluster counts
+            self.assertEqual(doc["tierFunnel"]["dedupClusters"], 1)
+            self.assertEqual(doc["tierFunnel"]["mirrorDomainsSaved"], 2)
+
+            # T3 Upgrade Plan checks
+            plan = doc["t3UpgradePlan"]
+            self.assertEqual(len(plan["topQueue"]), 40)
+            q_doms = [q["domain"] for q in plan["topQueue"]]
+            # Mirrors, >¥100 whale, vetoed, and already-T3 MUST NEVER enter the queue
+            for forbidden in (
+                "cl-mirror1.example.com",
+                "cl-mirror2.example.com",
+                "whale-200rmb.example.com",
+                "vetoed-1rmb.example.com",
+                "done-t3.example.com",
+            ):
+                self.assertNotIn(forbidden, q_doms)
+
+            # Cluster primary (¥1 + 5x cluster multiplier) ranks #1, and ¥1 cheap beats ¥50 pricey!
+            self.assertEqual(plan["topQueue"][0]["domain"], "cl-primary.example.com")
+            self.assertEqual(plan["topQueue"][0]["clusterSize"], 5)
+            idx_cheap = q_doms.index("cheap-1rmb.example.com")
+            idx_pricey = q_doms.index("pricey-50rmb.example.com")
+            self.assertLess(idx_cheap, idx_pricey)
+
+            # Greedy budget packs: pack_50, pack_200, pack_500 strictly <= budgetCny & count all cluster siblings
+            packs = {p["id"]: p for p in plan["budgetPacks"]}
+            self.assertEqual(set(packs.keys()), {"pack_50", "pack_200", "pack_500"})
+            for pid, cap in (("pack_50", 50), ("pack_200", 200), ("pack_500", 500)):
+                pk = packs[pid]
+                self.assertEqual(pk["budgetCny"], cap)
+                self.assertLessEqual(pk["estimatedSpendCny"], cap)
+                self.assertGreater(pk["stationCount"], 0)
+                self.assertIn("cl-primary.example.com", pk["domains"])
+                self.assertNotIn("cl-mirror1.example.com", pk["domains"])
+                # Because cl-primary covers 5 domains, clusterDomainsCovered >= stationCount + 4!
+                self.assertGreaterEqual(pk["clusterDomainsCovered"], pk["stationCount"] + 4)
+
+            # pack_50 spent ¥1 (cl-primary) + ¥1 (cheap-1rmb) + 4*¥10 (4 mediums) = ¥42 <= ¥50 (cannot fit ¥50 pricey!)
+            self.assertNotIn("pricey-50rmb.example.com", packs["pack_50"]["domains"])
+            self.assertIn("pricey-50rmb.example.com", packs["pack_200"]["domains"])
+            BED.serialize_checked_document(doc)
+
+    def test_paid_verify_fail_rate_mismatch_triggers_veto(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            st_path = _write_json(
+                tmp / "stations.json",
+                {"schema": 1, "rows": [_make_station_row("fee-trap.example.com", uptime30d=99.5, rank=40_000)]},
+            )
+            t3_path = _write_json(
+                tmp / "t3.json",
+                {
+                    "byDomain": {
+                        "fee-trap.example.com": {
+                            "domain": "fee-trap.example.com",
+                            "status": "fail",
+                            "topupCny": 12.0,
+                            "creditedUsd": 10.0,
+                            "effectiveRateCnyPerUsd": 1.2,
+                            "rateMatchesClaimed": False,
+                            "antiDowngradeStatus": "pass",
+                            "context32kOk": True,
+                            "maxConcurrencyPassed": 10,
+                        }
+                    }
+                },
+            )
+            doc = BED.build_enterprise_delivery_document(
+                stations_path=st_path,
+                public_telemetry_path=tmp / "none.json",
+                dossier_extra_path=tmp / "none.json",
+                contacts_path=tmp / "none.json",
+                intel_dimensions_path=tmp / "none.json",
+                postlogin_l1_path=tmp / "none.json",
+                postlogin_l1_l2_path=tmp / "none.json",
+                owner_clusters_path=tmp / "none.json",
+                status_pages_path=tmp / "none.json",
+                evidence_stations_path=tmp / "none.json",
+                stress_results_path=tmp / "none.json",
+                t3_paid_verify_path=t3_path,
+                audit_dir_20261215=tmp / "none15",
+                audit_dir_20261214=tmp / "none14",
+                generated_at="2026-12-21T09:30:00Z",
+            )
+            r = doc["byDomain"]["fee-trap.example.com"]
+            self.assertEqual(r["billing"]["status"], "fail")
+            self.assertEqual(r["delivery"]["verdict"], "veto_rejected")
+            self.assertTrue(any("汇率" in x for x in r["delivery"]["vetoReasons"]))
+            self.assertEqual(r["verification"]["tier"], "T3")
+            self.assertTrue(r["verification"]["headline"].startswith("建议避开 · "))
             BED.serialize_checked_document(doc)
 
 

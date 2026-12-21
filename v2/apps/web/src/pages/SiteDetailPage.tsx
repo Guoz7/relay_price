@@ -94,6 +94,78 @@ import { isRateGuarded } from "../components/PriceDisplay";
 
 type SectionId = "sec-dossier" | "sec-quotes" | "sec-evidence" | "sec-history";
 
+interface PublicVerificationLayers {
+  tier: "T0" | "T1" | "T2" | "T3" | "T4";
+  tierLevel: number;
+  tierLabel: string;
+  deliveryVerdict: "enterprise_ready" | "partial_verified" | "veto_rejected" | "untested";
+  deliveryScore: number;
+  deliveryMaxScore: number;
+  vetoReasons: string[];
+  headline: string;
+  blindspots: string[];
+  clusterSize: number;
+  layers: {
+    t0: { done: boolean; summary: string };
+    t1: { done: boolean; summary: string };
+    t2: { done: boolean; summary: string };
+    t3: { done: boolean; summary: string };
+  };
+  metrics: {
+    antiDowngradeStatus: string | null;
+    antiDowngradeModel: string | null;
+    antiDowngradeReason: string | null;
+    maxConcurrencyPassed: number | null;
+    measuredAggTps: number | null;
+    measuredTpm: number | null;
+    rateLimit429At: number | null;
+    billingRatio: number | null;
+    billingStatus: string | null;
+    peakRate: number | null;
+    uptime30d: number | null;
+    context32kOk: boolean | null;
+    cacheHitVerified: boolean | null;
+    effectiveTopupRate: number | null;
+  };
+}
+
+function fmtPublicTpm(tpm: number): string {
+  if (tpm >= 1_000_000) return `${(tpm / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M TPM`;
+  if (tpm >= 10_000) return `${Math.round(tpm / 1_000)}K TPM`;
+  if (tpm >= 1_000) return `${(tpm / 1_000).toFixed(1).replace(/\.0$/, "")}K TPM`;
+  return `${Math.round(tpm)} TPM`;
+}
+
+function resolvePublicDepthBadge(vl: PublicVerificationLayers): { label: string; cls: string } {
+  if (vl.tier === "T3" || vl.tier === "T4") {
+    return {
+      label: "已验至：付费深测",
+      cls: "border-emerald-200/85 bg-emerald-50/85 text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/60 dark:text-emerald-300",
+    };
+  }
+  if (vl.tier === "T2") {
+    return vl.deliveryVerdict === "enterprise_ready"
+      ? {
+          label: "已验至：零成本实压",
+          cls: "border-emerald-200/85 bg-emerald-50/85 text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/60 dark:text-emerald-300",
+        }
+      : {
+          label: "已验至：零成本实压",
+          cls: "border-blue-200/85 bg-blue-50/85 text-blue-700 dark:border-blue-800/75 dark:bg-blue-950/60 dark:text-blue-300",
+        };
+  }
+  if (vl.tier === "T1") {
+    return {
+      label: "已验至：后台核验",
+      cls: "border-blue-200/85 bg-blue-50/85 text-blue-700 dark:border-blue-800/75 dark:bg-blue-950/60 dark:text-blue-300",
+    };
+  }
+  return {
+    label: "当前：公开情报",
+    cls: "border-slate-200/85 bg-slate-50/85 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
+  };
+}
+
 function ReferencePrice({ pct, guarded = false }: { pct: number | null | undefined; guarded?: boolean }) {
   if (guarded) return <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">汇率待核</span>;
   return pct != null && Number.isFinite(pct) && pct >= 0 ? (
@@ -707,6 +779,8 @@ export function SiteDetailPage() {
     passport,
     dossierExtra = null,
   } = detailQ.data;
+  const verificationLayers =
+    (detailQ.data as { verificationLayers?: PublicVerificationLayers | null }).verificationLayers ?? null;
   const loginGroupsCount = station.dossier?.postLoginGroupsCount ?? 0;
   const verifiedModels = station.dossier?.keyVerifiedModels;
   const verifiedCount = verifiedModels?.count ?? 0;
@@ -3494,6 +3568,245 @@ export function SiteDetailPage() {
               </div>
             </div>
           </div>
+
+          {/* Layered Verification Summary (flat hairline band, ZERO nested cards, plain human Chinese) */}
+          {verificationLayers && (() => {
+            const vl = verificationLayers;
+            const depthBadge = resolvePublicDepthBadge(vl);
+            const vetoList = (vl.vetoReasons ?? []).map((x) => x.trim()).filter(Boolean);
+            const hasVeto = vetoList.length > 0 || vl.deliveryVerdict === "veto_rejected";
+            const blindspotList = (vl.blindspots ?? []).map((x) => x.trim()).filter(Boolean);
+            const m = vl.metrics;
+            const metricItems: Array<{ key: string; label: string; cls: string }> = [];
+
+            const emeraldTag =
+              "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/55 dark:text-emerald-300";
+            const amberTag =
+              "border-amber-200/90 bg-amber-50/85 text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300";
+            const roseTag =
+              "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/75 dark:bg-rose-950/55 dark:text-rose-300";
+            const slateTag =
+              "border-slate-200/85 bg-slate-50/80 text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200";
+
+            if (m?.antiDowngradeStatus === "pass") {
+              metricItems.push({
+                key: "anti-downgrade",
+                label: m.antiDowngradeModel ? `${m.antiDowngradeModel} 防降智通过` : "GPT 防降智通过",
+                cls: emeraldTag,
+              });
+            } else if (m?.antiDowngradeStatus === "fail") {
+              metricItems.push({
+                key: "anti-downgrade",
+                label: `实测疑似降智${m.antiDowngradeReason ? `（${m.antiDowngradeReason}）` : ""}`,
+                cls: roseTag,
+              });
+            } else if (m?.antiDowngradeStatus === "suspect") {
+              metricItems.push({
+                key: "anti-downgrade",
+                label: `防降智存疑${m.antiDowngradeReason ? `（${m.antiDowngradeReason}）` : ""}`,
+                cls: amberTag,
+              });
+            }
+
+            const perfParts: string[] = [];
+            if (m?.maxConcurrencyPassed != null && m.maxConcurrencyPassed > 0) {
+              perfParts.push(`${m.maxConcurrencyPassed} 并发`);
+            }
+            if (m?.measuredAggTps != null && m.measuredAggTps > 0) {
+              perfParts.push(`${Number(m.measuredAggTps.toFixed(1))} TPS`);
+            } else if (m?.measuredTpm != null && m.measuredTpm > 0) {
+              perfParts.push(fmtPublicTpm(m.measuredTpm));
+            }
+            if (perfParts.length > 0) {
+              metricItems.push({
+                key: "stress-perf",
+                label: `实测 ${perfParts.join(" · ")}`,
+                cls: emeraldTag,
+              });
+            }
+
+            if (m?.rateLimit429At != null && m.rateLimit429At > 0) {
+              metricItems.push({
+                key: "rate-limit",
+                label: `${m.rateLimit429At} 路触发限流`,
+                cls: m.rateLimit429At <= 5 ? roseTag : amberTag,
+              });
+            }
+
+            if (m?.billingRatio != null && m.billingRatio > 0) {
+              const ratioText = m.billingRatio.toFixed(2);
+              metricItems.push({
+                key: "billing",
+                label: m.billingStatus === "fail" ? `实扣倍率异常 ${ratioText}×` : `实扣 ${ratioText}×`,
+                cls: m.billingStatus === "fail" ? roseTag : emeraldTag,
+              });
+            } else if (m?.billingStatus === "pass") {
+              metricItems.push({ key: "billing", label: "账单实扣一致", cls: emeraldTag });
+            } else if (m?.billingStatus === "fail") {
+              metricItems.push({ key: "billing", label: "账单扣费异常", cls: roseTag });
+            }
+
+            if (m?.effectiveTopupRate != null && m.effectiveTopupRate > 0) {
+              metricItems.push({
+                key: "effective-topup",
+                label: `实充汇率 ¥${Number(m.effectiveTopupRate.toFixed(2))}=$1`,
+                cls: emeraldTag,
+              });
+            }
+
+            if (m?.context32kOk === true) {
+              metricItems.push({ key: "ctx32k", label: "32K 长上下文通过", cls: emeraldTag });
+            } else if (m?.context32kOk === false) {
+              metricItems.push({ key: "ctx32k", label: "32K 长上下文未通过", cls: amberTag });
+            }
+
+            if (m?.cacheHitVerified === true) {
+              metricItems.push({ key: "cache", label: "缓存命中实测通过", cls: emeraldTag });
+            } else if (m?.cacheHitVerified === false) {
+              metricItems.push({ key: "cache", label: "缓存实测未命中", cls: amberTag });
+            }
+
+            if (m?.peakRate != null && m.peakRate > 0) {
+              metricItems.push({
+                key: "peak-rate",
+                label: `晚 20-24 点 ${fmtRateCompact(m.peakRate)}%`,
+                cls: m.peakRate >= 98 ? emeraldTag : m.peakRate < 90 ? amberTag : slateTag,
+              });
+            }
+
+            if (m?.uptime30d != null && m.uptime30d > 0) {
+              metricItems.push({
+                key: "uptime30d",
+                label: `30 天在线 ${fmtRateCompact(m.uptime30d)}%`,
+                cls: m.uptime30d >= 98 ? emeraldTag : m.uptime30d < 95 ? amberTag : slateTag,
+              });
+            }
+
+            const stepItems = [
+              { key: "t0", title: "1. 公开情报", data: vl.layers?.t0 },
+              { key: "t1", title: "2. 后台核验", data: vl.layers?.t1 },
+              { key: "t2", title: "3. 零成本实压", data: vl.layers?.t2 },
+              { key: "t3", title: "4. 付费深测", data: vl.layers?.t3 },
+            ] as const;
+
+            return (
+              <div className="bg-white dark:bg-slate-900 tnum">
+                {/* Header line */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[12.5px] font-bold text-slate-900 dark:text-white">
+                      分层验真结论
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${depthBadge.cls}`}
+                    >
+                      {depthBadge.label}
+                    </span>
+                    {hasVeto && (
+                      <span className="inline-flex items-center rounded-md border border-rose-200/90 bg-rose-50/90 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:border-rose-800/75 dark:bg-rose-950/60 dark:text-rose-300">
+                        已触发风险预警
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    {vl.deliveryScore > 0 && vl.deliveryMaxScore > 0 && (
+                      <span>
+                        实测通过 <strong className="font-mono font-semibold text-slate-800 dark:text-slate-100">{vl.deliveryScore}/{vl.deliveryMaxScore}</strong> 项
+                      </span>
+                    )}
+                    {vl.clusterSize >= 2 && (
+                      <span>同主体 {vl.clusterSize} 站</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* 4-step horizontal layer progress track (hairline dividers, NOT cards) */}
+                <div className="grid grid-cols-2 gap-px border-y border-slate-200/80 bg-slate-200/80 sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-800">
+                  {stepItems.map((step) => {
+                    const done = Boolean(step.data?.done);
+                    const summary = (step.data?.summary || "").trim() || (done ? "已核验" : "暂未实测");
+                    return (
+                      <div
+                        key={step.key}
+                        className="min-w-0 bg-white px-3.5 py-2.5 sm:px-4 dark:bg-slate-900"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            aria-hidden="true"
+                            className={`h-2 w-2 shrink-0 rounded-full ${
+                              done
+                                ? "bg-emerald-500"
+                                : "border border-slate-300 bg-transparent dark:border-slate-600"
+                            }`}
+                          />
+                          <span
+                            className={`text-[11.5px] font-semibold ${
+                              done
+                                ? "text-slate-900 dark:text-slate-100"
+                                : "text-slate-400 dark:text-slate-500"
+                            }`}
+                          >
+                            {step.title}
+                          </span>
+                        </div>
+                        <p
+                          className={`mt-1 line-clamp-2 text-[11.5px] leading-snug ${
+                            done
+                              ? "text-slate-600 dark:text-slate-300"
+                              : "text-slate-400 dark:text-slate-500"
+                          }`}
+                          title={summary}
+                        >
+                          {summary}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Verdict headline + verified hard metrics + transparent boundary line */}
+                <div className="space-y-2 px-3.5 py-3 sm:px-4">
+                  {vl.headline && (
+                    <p
+                      className={`text-[14px] font-semibold leading-snug ${
+                        hasVeto
+                          ? "text-rose-700 dark:text-rose-300"
+                          : "text-slate-900 dark:text-white"
+                      }`}
+                    >
+                      {vl.headline}
+                    </p>
+                  )}
+
+                  {vetoList.length > 0 && (
+                    <p className="text-[11.5px] font-medium leading-relaxed text-rose-700 dark:text-rose-300">
+                      风险项：{vetoList.join(" · ")}
+                    </p>
+                  )}
+
+                  {metricItems.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {metricItems.map((item) => (
+                        <span
+                          key={item.key}
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11.5px] font-medium ${item.cls}`}
+                        >
+                          {item.label}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {blindspotList.length > 0 && (
+                    <p className="text-[11.5px] leading-relaxed text-slate-500 dark:text-slate-400">
+                      <span className="font-medium text-amber-700 dark:text-amber-300">未测边界：</span>
+                      {blindspotList.join(" · ")}
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Band C: 7-Dim Score Breakdown + Hidden Cost Quick Summary */}
           <div className="space-y-2 bg-slate-50/40 px-3.5 py-2.5 sm:px-4 dark:bg-slate-950/25 tnum">

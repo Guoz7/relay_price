@@ -337,29 +337,46 @@ def _extract_business_profile(
     plain_all = "\n".join(_html_to_text_with_links(raw)[0] for _, raw in frags if raw)
     biz: dict[str, Any] = {}
 
+    def _text_mentions_pay(pattern: str, text: str, *, reject_external_alt: bool = False) -> bool:
+        for m in re.finditer(pattern, text, re.I):
+            start = max(0, m.start() - 60)
+            end = min(len(text), m.end() + 80)
+            pre = text[max(0, m.start() - 24):m.start()]
+            ctx = text[start:end]
+            if re.search(r"(?:不支持|暂不支持|暂停|关闭|取消|禁止|无法使用|no\s+|not\s+support\w*|without\s+|disable\w*)\s*$", pre, re.I):
+                continue
+            if reject_external_alt and re.search(
+                r"(?:alternative\s+payment|creem\.io/stores|manual(?:ly)?\s+confirm|第三方代充|联系客服代充)",
+                ctx,
+                re.I,
+            ):
+                continue
+            return True
+        return False
+
     pay: list[str] = []
     for pm in (st.get("payment_methods") or []):
         s = str(pm or "").strip()
         if s and s not in pay:
             pay.append(s)
-    if st.get("AlipayFaceToFaceEnabled") is True or re.search(r"支付宝|alipay|zfb", plain_all, re.I):
+    if st.get("AlipayFaceToFaceEnabled") is True or _text_mentions_pay(r"支付宝|\balipay\b|\bzfb\b", plain_all, reject_external_alt=True):
         if "alipay" not in pay:
             pay.append("alipay")
-    if re.search(r"微信支付|微信充值|微信付款|wxpay", plain_all, re.I):
+    if _text_mentions_pay(r"微信支付|微信充值|微信付款|\bwxpay\b", plain_all, reject_external_alt=True):
         if "wechat_pay" not in pay:
             pay.append("wechat_pay")
-    if st.get("enable_stripe_topup") is True or st.get("stripe_enabled") is True or re.search(r"\bstripe\b", plain_all, re.I):
+    if st.get("enable_stripe_topup") is True or st.get("stripe_enabled") is True or _text_mentions_pay(r"\bstripe\b", plain_all):
         if "stripe" not in pay:
             pay.append("stripe")
-    if st.get("customUsdtRate") or re.search(r"\busdt\b|trc20|erc20|加密货币", plain_all, re.I):
+    if st.get("customUsdtRate") or _text_mentions_pay(r"\busdt\b|trc20|erc20|加密货币", plain_all):
         if "usdt" not in pay:
             pay.append("usdt")
-    if st.get("customPayPalUsdRate") or st.get("PayPalMinimumFee") or re.search(r"\bpaypal\b", plain_all, re.I):
+    if st.get("customPayPalUsdRate") or st.get("PayPalMinimumFee") or _text_mentions_pay(r"\bpaypal\b", plain_all):
         if "paypal" not in pay:
             pay.append("paypal")
     if st.get("payment_enabled") is True and "online" not in pay:
         pay.append("online")
-    if shop_urls or re.search(r"发卡网|发卡小店|发卡平台|自助发卡|云猫|独角数卡|ldxp|catfk|wzyp", plain_all, re.I):
+    if shop_urls or re.search(r"发卡网|发卡小店|发卡平台|自助发卡|云猫|独角数卡|ldxp|catfk|wzyp|creem\.io/stores", plain_all, re.I):
         if "card_shop" not in pay:
             pay.append("card_shop")
     if re.search(r"易支付|\bepay\b|码支付", plain_all, re.I):
