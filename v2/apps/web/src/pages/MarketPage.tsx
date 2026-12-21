@@ -3544,7 +3544,7 @@ export function MarketPage({
               }}
               aria-pressed={onlyLiveProbed}
               title="只看已完成零成本实压或付费深测的站点"
-              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11.5px] font-medium transition-colors tnum ${
+              className={`hidden xl:inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11.5px] font-medium transition-colors tnum ${
                 onlyLiveProbed
                   ? "border-blue-600 bg-blue-600 font-semibold text-white shadow-2xs"
                   : "border-slate-200/90 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
@@ -3566,7 +3566,7 @@ export function MarketPage({
               }}
               aria-pressed={hideTrapGroups}
               title="隐藏 Kiro / AWS-Q / 降智 / 逆向等低价混池分组"
-              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11.5px] font-medium transition-colors ${
+              className={`hidden 2xl:inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11.5px] font-medium transition-colors ${
                 hideTrapGroups
                   ? "border-indigo-600 bg-indigo-600 font-semibold text-white shadow-2xs"
                   : "border-slate-200/90 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
