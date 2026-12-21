@@ -169,9 +169,85 @@ interface PublicTelemetrySnapshot {
   byDomain: Record<string, RawPublicTelemetryEntry>;
 }
 
+export interface EnterpriseDeliveryRecord {
+  traffic?: {
+    tier?: "mega" | "large" | "medium" | "small" | "unknown";
+    label?: string;
+    rank?: number | null;
+    reqs24h?: number | null;
+    sr24h?: number | null;
+    weekTokens?: number | null;
+    ageDays?: number | null;
+    clusterSize?: number | null;
+  };
+  antiDowngrade?: {
+    status?: "pass" | "fail" | "suspect" | "untested";
+    model?: string | null;
+    echoModel?: string | null;
+    rtLow?: number | null;
+    rtHigh?: number | null;
+    iqPassed?: number | null;
+    iqTotal?: number | null;
+    source?: string | null;
+    probedAt?: string | null;
+    reason?: string | null;
+  };
+  billing?: {
+    status?: "pass" | "fail" | "untested";
+    ratio?: number | null;
+    errorStillCharged?: boolean | null;
+    context16kOk?: boolean | null;
+    toolCallOk?: boolean | null;
+    promptCacheHit?: boolean | null;
+    probedAt?: string | null;
+  };
+  stress?: {
+    status?: "pass" | "fail" | "untested";
+    maxConcurrencyPassed?: number | null;
+    maxConcurrencyTested?: number | null;
+    rateLimit429At?: number | null;
+    measuredTpm?: number | null;
+    measuredAggTps?: number | null;
+    p50Ms?: number | null;
+    p95Ms?: number | null;
+    ttftP50Ms?: number | null;
+    l1Concurrency?: number | null;
+    channelMonitorCount?: number | null;
+    probedAt?: string | null;
+  };
+  stability?: {
+    status?: "pass" | "fail" | "warn" | "untested";
+    uptime30d?: number | null;
+    peakRate?: number | null;
+    peakMedianMs?: number | null;
+    peakDropPct?: number | null;
+    sr24h?: number | null;
+    statusPage24h?: number | null;
+    priceHikes90d?: number | null;
+  };
+  contacts?: {
+    hasContact?: boolean;
+    wechat?: string[];
+    qq?: string[];
+    telegram?: string[];
+    supportUrl?: string | null;
+    shopUrl?: string | null;
+    docsUrl?: string | null;
+  };
+  delivery?: {
+    score?: number;
+    maxScore?: number;
+    verdict?: "enterprise_ready" | "partial_verified" | "veto_rejected" | "unprobed";
+    passedGates?: string[];
+    failedGates?: string[];
+    vetoReasons?: string[];
+  };
+}
+
 export interface ProcurementCandidateRow extends ProcurementBaseRow {
   ledgerEvidence?: LedgerEvidence;
   publicTelemetry?: PublicStationTelemetry | null;
+  enterprise?: EnterpriseDeliveryRecord | null;
   stage: ProcurementStage;
   effectiveUnitCny: number | null;
   effectiveOutputCny: number | null;
@@ -232,10 +308,82 @@ const EMPTY_KV_STATE: ProcurementAdminKvState = {
 
 let catalogMemo: { data: ProcurementCatalogSnapshot; loadedAt: number } | null = null;
 let publicTelemetryMemo: { data: Record<string, RawPublicTelemetryEntry>; loadedAt: number } | null = null;
+let enterpriseDeliveryMemo: { data: Record<string, EnterpriseDeliveryRecord>; loadedAt: number } | null = null;
 
 export function resetProcurementCacheForTests(): void {
   catalogMemo = null;
   publicTelemetryMemo = null;
+  enterpriseDeliveryMemo = null;
+}
+
+export async function loadEnterpriseDeliverySnapshot(
+  env: Env,
+): Promise<Record<string, EnterpriseDeliveryRecord>> {
+  if (enterpriseDeliveryMemo && Date.now() - enterpriseDeliveryMemo.loadedAt < 60_000) {
+    return enterpriseDeliveryMemo.data;
+  }
+  if (!env.ASSETS) return {};
+  try {
+    const res = await env.ASSETS.fetch(new Request(`${INTERNAL_ORIGIN}/_internal_snap/enterprise-delivery.json`));
+    if (!res.ok) return {};
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (ct.includes("text/html")) return {};
+    const parsed = (await res.json()) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const rawMap =
+      parsed.byDomain && typeof parsed.byDomain === "object" && !Array.isArray(parsed.byDomain)
+        ? (parsed.byDomain as Record<string, unknown>)
+        : parsed.stations && typeof parsed.stations === "object" && !Array.isArray(parsed.stations)
+          ? (parsed.stations as Record<string, unknown>)
+          : parsed.domains && typeof parsed.domains === "object" && !Array.isArray(parsed.domains)
+            ? (parsed.domains as Record<string, unknown>)
+            : parsed;
+    const normalized: Record<string, EnterpriseDeliveryRecord> = {};
+    for (const [key, val] of Object.entries(rawMap)) {
+      if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+      const dom = key.trim().toLowerCase();
+      if (!dom || !dom.includes(".")) continue;
+      normalized[dom] = val as EnterpriseDeliveryRecord;
+    }
+    enterpriseDeliveryMemo = { data: normalized, loadedAt: Date.now() };
+    return normalized;
+  } catch {
+    return {};
+  }
+}
+
+function formatEnterpriseContactFallback(contacts: EnterpriseDeliveryRecord["contacts"]): string {
+  if (!contacts) return "";
+  const parts: string[] = [];
+  const pushUnique = (val: string) => {
+    if (val && !parts.includes(val)) parts.push(val);
+  };
+  for (const raw of (contacts.wechat ?? []).slice(0, 2)) {
+    const v = typeof raw === "string" ? raw.trim() : "";
+    if (!v) continue;
+    pushUnique(/^微信[:：\s]/.test(v) ? v : `微信:${v}`);
+  }
+  for (const raw of (contacts.qq ?? []).slice(0, 2)) {
+    const v = typeof raw === "string" ? raw.trim() : "";
+    if (!v) continue;
+    pushUnique(/^QQ/i.test(v) ? v : `QQ群:${v}`);
+  }
+  for (const raw of (contacts.telegram ?? []).slice(0, 2)) {
+    const v = typeof raw === "string" ? raw.trim() : "";
+    if (!v) continue;
+    if (/^(?:TG|Telegram)[:：\s]/i.test(v)) {
+      pushUnique(v);
+    } else if (/^https?:\/\//i.test(v) || v.startsWith("@")) {
+      pushUnique(`TG:${v}`);
+    } else {
+      pushUnique(`TG:@${v}`);
+    }
+  }
+  const supportUrl = typeof contacts.supportUrl === "string" ? contacts.supportUrl.trim() : "";
+  if (supportUrl) {
+    pushUnique(`客服:${supportUrl}`);
+  }
+  return parts.join(" / ");
 }
 
 export async function loadPublicTelemetrySnapshot(env: Env): Promise<Record<string, RawPublicTelemetryEntry>> {
@@ -592,6 +740,7 @@ function mergeCandidateRows(
   stationsByDomain?: Map<string, SnapStation>,
   evByDomain?: Map<string, { noticeExcerpt?: string | null; payMethods?: string[]; contactBadges?: string[]; minTopupCny?: number | null; turnstile?: boolean | null; emailVerify?: boolean | null }>,
   publicTelemetryByDomain?: Record<string, RawPublicTelemetryEntry>,
+  enterpriseDeliveryByDomain?: Record<string, EnterpriseDeliveryRecord>,
 ): ProcurementCandidateRow[] {
   const seenDomains = new Set<string>();
   const out: ProcurementCandidateRow[] = [];
@@ -645,6 +794,10 @@ function mergeCandidateRows(
       ov?.payMethods || (lr?.payments?.length ? lr.payments.join(", ") : b.payMethods);
 
     const billDriftPct = ov?.billDriftPct ?? null;
+    const enterprise = enterpriseDeliveryByDomain?.[dom] ?? null;
+    const baseContact = ov?.contactOverride ?? b.contact;
+    const resolvedContact =
+      baseContact && baseContact.trim() ? baseContact : formatEnterpriseContactFallback(enterprise?.contacts);
 
     out.push({
       ...b,
@@ -674,7 +827,7 @@ function mergeCandidateRows(
       testKeyGroup: ov?.testKeyGroup ?? b.testKeyGroup,
       minTopupCny,
       payMethods,
-      contact: ov?.contactOverride ?? b.contact,
+      contact: resolvedContact,
       stage,
       effectiveUnitCny,
       effectiveOutputCny,
@@ -691,6 +844,7 @@ function mergeCandidateRows(
       pricingUrl: `https://${dom}/pricing`,
       updatedAt: ov?.updatedAt ?? null,
       publicTelemetry: resolvePublicTelemetryForModel(publicTelemetryByDomain?.[dom], meta.modelSlug),
+      enterprise,
     });
   }
 
@@ -700,6 +854,7 @@ function mergeCandidateRows(
     const lr = liveRates[dom];
     const st = stationsByDomain?.get(dom);
     const ev = evByDomain?.get(dom);
+    const enterprise = enterpriseDeliveryByDomain?.[dom] ?? null;
     const kind: "call" | "token" = ov.kindOverride ?? (meta.category === "text" ? "token" : "call");
     const effectiveUnitCny = ov.verifiedUnitCny ?? null;
     const effectiveOutputCny = ov.verifiedOutputCny ?? null;
@@ -712,6 +867,11 @@ function mergeCandidateRows(
       tokenOutBaseline,
     );
     const billDriftPct = ov.billDriftPct ?? null;
+    const manualBaseContact = ov.contactOverride || (ev?.contactBadges?.length ? ev.contactBadges.join(" · ") : "");
+    const resolvedManualContact =
+      manualBaseContact && manualBaseContact.trim()
+        ? manualBaseContact
+        : formatEnterpriseContactFallback(enterprise?.contacts);
 
     out.push({
       domain: dom,
@@ -753,7 +913,7 @@ function mergeCandidateRows(
       onboardingGate: ev?.turnstile ? "TURNSTILE" : ev?.emailVerify ? "EMAIL_CODE" : "MANUAL",
       minTopupCny: ov.minTopupCny ?? lr?.minTopupCny ?? ev?.minTopupCny ?? null,
       payMethods: ov.payMethods || (lr?.payments?.length ? lr.payments.join(", ") : ev?.payMethods?.length ? ev.payMethods.join(", ") : "人工录入"),
-      contact: ov.contactOverride || (ev?.contactBadges?.length ? ev.contactBadges.join(" · ") : ""),
+      contact: resolvedManualContact,
       notice: ev?.noticeExcerpt || "",
       stage: ov.stage,
       effectiveUnitCny,
@@ -771,6 +931,7 @@ function mergeCandidateRows(
       pricingUrl: `https://${dom}/pricing`,
       updatedAt: ov.updatedAt,
       publicTelemetry: resolvePublicTelemetryForModel(publicTelemetryByDomain?.[dom], meta.modelSlug),
+      enterprise,
     });
   }
 
@@ -867,7 +1028,16 @@ async function loadAllMergedProjects(
   summaries: ProcurementProjectSummary[];
   mergedRowsById: Map<string, ProcurementCandidateRow[]>;
 }> {
-  const [catalog, kvState, rateStore, stationsSnap, modelsSnap, evStations, publicTelemetry] = await Promise.all([
+  const [
+    catalog,
+    kvState,
+    rateStore,
+    stationsSnap,
+    modelsSnap,
+    evStations,
+    publicTelemetry,
+    enterpriseDeliveryByDomain,
+  ] = await Promise.all([
     loadCatalogSnapshot(env),
     loadKvState(env),
     loadLiveRateOverrides(env),
@@ -875,6 +1045,7 @@ async function loadAllMergedProjects(
     loadModelsSnapshot(env).catch(() => null),
     loadEvidenceStations(env).catch(() => null),
     loadPublicTelemetrySnapshot(env),
+    loadEnterpriseDeliverySnapshot(env),
   ]);
 
   const deletedSet = new Set(kvState.deletedProjects);
@@ -964,6 +1135,7 @@ async function loadAllMergedProjects(
       stationsSnap?.byDomain,
       evStations?.byDomain,
       publicTelemetry,
+      enterpriseDeliveryByDomain,
     );
     mergedRowsById.set(pid, merged);
     summaries.push(summarizeProject(bundle.meta, merged));

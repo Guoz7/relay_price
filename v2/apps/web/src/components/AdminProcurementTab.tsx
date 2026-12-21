@@ -130,6 +130,284 @@ function formatCompactCny(n: number): string {
   return n.toFixed(2).replace(/\.?0+$/, "");
 }
 
+interface EnterpriseDeliveryRecord {
+  traffic?: {
+    tier?: "mega" | "large" | "medium" | "small" | "unknown";
+    label?: string;
+    rank?: number | null;
+    reqs24h?: number | null;
+    sr24h?: number | null;
+    weekTokens?: number | null;
+    ageDays?: number | null;
+    clusterSize?: number | null;
+  };
+  antiDowngrade?: {
+    status?: "pass" | "fail" | "suspect" | "untested";
+    model?: string | null;
+    echoModel?: string | null;
+    rtLow?: number | null;
+    rtHigh?: number | null;
+    iqPassed?: number | null;
+    iqTotal?: number | null;
+    source?: string | null;
+    probedAt?: string | null;
+    reason?: string | null;
+  };
+  billing?: {
+    status?: "pass" | "fail" | "untested";
+    ratio?: number | null;
+    errorStillCharged?: boolean | null;
+    context16kOk?: boolean | null;
+    toolCallOk?: boolean | null;
+    promptCacheHit?: boolean | null;
+    probedAt?: string | null;
+  };
+  stress?: {
+    status?: "pass" | "fail" | "untested";
+    maxConcurrencyPassed?: number | null;
+    maxConcurrencyTested?: number | null;
+    rateLimit429At?: number | null;
+    measuredTpm?: number | null;
+    measuredAggTps?: number | null;
+    p50Ms?: number | null;
+    p95Ms?: number | null;
+    ttftP50Ms?: number | null;
+    l1Concurrency?: number | null;
+    channelMonitorCount?: number | null;
+    probedAt?: string | null;
+  };
+  stability?: {
+    status?: "pass" | "fail" | "warn" | "untested";
+    uptime30d?: number | null;
+    peakRate?: number | null;
+    peakMedianMs?: number | null;
+    peakDropPct?: number | null;
+    sr24h?: number | null;
+    statusPage24h?: number | null;
+    priceHikes90d?: number | null;
+  };
+  contacts?: {
+    hasContact?: boolean;
+    wechat?: string[];
+    qq?: string[];
+    telegram?: string[];
+    supportUrl?: string | null;
+    shopUrl?: string | null;
+    docsUrl?: string | null;
+  };
+  delivery?: {
+    score?: number;
+    maxScore?: number;
+    verdict?: "enterprise_ready" | "partial_verified" | "veto_rejected" | "unprobed";
+    passedGates?: string[];
+    failedGates?: string[];
+    vetoReasons?: string[];
+  };
+}
+
+type ProcurementCandidateRowWithEnterprise = ProcurementCandidateRow & {
+  enterprise?: EnterpriseDeliveryRecord | null;
+};
+
+type EnterpriseLensKey =
+  | "enterprise_ready"
+  | "anti_downgrade_pass"
+  | "measured_stress"
+  | "peak_98"
+  | "has_direct_contact"
+  | "veto_rejected";
+
+type ProcurementSortKey =
+  | "enterprise"
+  | "tpm"
+  | "traffic"
+  | "capacity"
+  | "score"
+  | "price"
+  | "sr24h"
+  | "default";
+
+interface DirectContactItem {
+  id: string;
+  kind: "wechat" | "qq" | "telegram" | "shop" | "support" | "docs";
+  label: string;
+  value: string;
+  copyValue?: string;
+  href?: string;
+}
+
+const DELIVERY_VERDICT_ORDER: Record<string, number> = {
+  enterprise_ready: 0,
+  partial_verified: 1,
+  unprobed: 2,
+  veto_rejected: 3,
+};
+
+const TRAFFIC_TIER_ORDER: Record<string, number> = {
+  mega: 0,
+  large: 1,
+  medium: 2,
+  small: 3,
+  unknown: 4,
+};
+
+function formatTpm(tpm: number | null | undefined): string {
+  if (tpm == null || !Number.isFinite(tpm) || tpm <= 0) return "";
+  if (tpm >= 1_000_000) return `${(tpm / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M TPM`;
+  if (tpm >= 10_000) return `${Math.round(tpm / 1_000)}K TPM`;
+  if (tpm >= 1_000) return `${(tpm / 1_000).toFixed(1).replace(/\.0$/, "")}K TPM`;
+  return `${Math.round(tpm)} TPM`;
+}
+
+function formatTopRank(rank: number | null | undefined): string {
+  if (rank == null || !Number.isFinite(rank) || rank <= 0) return "";
+  if (rank >= 10_000) {
+    const wan = rank / 10_000;
+    return `Top ${wan >= 10 ? Math.round(wan) : wan.toFixed(1).replace(/\.0$/, "")}万`;
+  }
+  return `Top ${Math.round(rank).toLocaleString()}`;
+}
+
+function formatTrafficTier(tier?: string, label?: string): string {
+  switch (tier) {
+    case "mega":
+      return "超大盘";
+    case "large":
+      return "大盘";
+    case "medium":
+      return "中盘";
+    case "small":
+      return "小盘";
+    default: {
+      const clean = (label || "").trim();
+      return clean && clean.toLowerCase() !== "unknown" ? clean : "";
+    }
+  }
+}
+
+function formatBillingRatio(ratio: number | null | undefined): string {
+  if (ratio == null || !Number.isFinite(ratio)) return "";
+  if (ratio >= 10) return `${Number.isInteger(ratio) ? ratio : Number(ratio.toFixed(1))}×`;
+  if (Number.isInteger(ratio)) return `${ratio.toFixed(1)}×`;
+  return `${Number(ratio.toFixed(2))}×`;
+}
+
+function formatProbeDate(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const m = iso.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m?.[1] ?? iso;
+}
+
+function safeExternalUrl(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return null;
+}
+
+function formatTelegramContact(raw: string): { display: string; copyValue: string; href?: string } {
+  const trimmed = raw.trim();
+  const safeUrl = safeExternalUrl(trimmed);
+  if (safeUrl) {
+    const m = safeUrl.match(/^https?:\/\/(?:t\.me|telegram\.me)\/([A-Za-z0-9_+]+)$/i);
+    const slug = m?.[1];
+    if (slug) {
+      const handle = slug.startsWith("+") ? slug : `@${slug}`;
+      return { display: handle, copyValue: safeUrl, href: safeUrl };
+    }
+    return { display: trimmed.replace(/^https?:\/\//i, ""), copyValue: safeUrl, href: safeUrl };
+  }
+  const cleanHandle = trimmed.replace(/^@+/, "");
+  const display = trimmed.startsWith("@") ? trimmed : `@${cleanHandle}`;
+  const href = /^[A-Za-z0-9_]{3,}$/.test(cleanHandle) ? `https://t.me/${cleanHandle}` : undefined;
+  return { display, copyValue: display, href };
+}
+
+function extractDirectContacts(contacts: EnterpriseDeliveryRecord["contacts"] | undefined): DirectContactItem[] {
+  if (!contacts) return [];
+  const items: DirectContactItem[] = [];
+  const seen = new Set<string>();
+  const push = (item: DirectContactItem) => {
+    const key = `${item.kind}:${item.value.toLowerCase()}`;
+    if (!item.value || seen.has(key)) return;
+    seen.add(key);
+    items.push(item);
+  };
+
+  for (const [idx, raw] of (contacts.wechat ?? []).entries()) {
+    const v = typeof raw === "string" ? raw.trim() : "";
+    if (!v) continue;
+    push({ id: `wx-${idx}`, kind: "wechat", label: "微信", value: v, copyValue: v });
+  }
+  for (const [idx, raw] of (contacts.qq ?? []).entries()) {
+    const v = typeof raw === "string" ? raw.trim() : "";
+    if (!v) continue;
+    push({ id: `qq-${idx}`, kind: "qq", label: "QQ群", value: v, copyValue: v });
+  }
+  for (const [idx, raw] of (contacts.telegram ?? []).entries()) {
+    const v = typeof raw === "string" ? raw.trim() : "";
+    if (!v) continue;
+    const tg = formatTelegramContact(v);
+    push({
+      id: `tg-${idx}`,
+      kind: "telegram",
+      label: "TG",
+      value: tg.display,
+      copyValue: tg.copyValue,
+      href: tg.href,
+    });
+  }
+  const shopHref = safeExternalUrl(contacts.shopUrl);
+  if (shopHref) {
+    push({ id: "shop", kind: "shop", label: "发卡铺", value: shopHref, copyValue: shopHref, href: shopHref });
+  }
+  const supportHref = safeExternalUrl(contacts.supportUrl);
+  if (supportHref) {
+    push({ id: "support", kind: "support", label: "在线客服", value: supportHref, copyValue: supportHref, href: supportHref });
+  }
+  const docsHref = safeExternalUrl(contacts.docsUrl);
+  if (docsHref) {
+    push({ id: "docs", kind: "docs", label: "官方文档", value: docsHref, copyValue: docsHref, href: docsHref });
+  }
+  return items;
+}
+
+function hasDirectContact(r: ProcurementCandidateRowWithEnterprise): boolean {
+  const c = r.enterprise?.contacts;
+  if (c?.hasContact) return true;
+  if (
+    (c?.wechat && c.wechat.length > 0) ||
+    (c?.qq && c.qq.length > 0) ||
+    (c?.telegram && c.telegram.length > 0) ||
+    Boolean(c?.supportUrl) ||
+    Boolean(c?.shopUrl)
+  ) {
+    return true;
+  }
+  return Boolean(r.contact);
+}
+
+function summarizeVetoText(ent: EnterpriseDeliveryRecord | null | undefined): string {
+  const reasons = (ent?.delivery?.vetoReasons ?? []).map((x) => x.trim()).filter(Boolean);
+  if (reasons.length > 0) return reasons.slice(0, 2).join("/");
+  const derived: string[] = [];
+  if (ent?.antiDowngrade?.status === "fail") derived.push("降智");
+  if (ent?.billing?.status === "fail") {
+    derived.push(ent.billing.ratio != null ? `暗倍${formatBillingRatio(ent.billing.ratio)}` : "暗倍");
+  }
+  if (ent?.billing?.errorStillCharged) derived.push("报错扣钱");
+  if (ent?.stress?.status === "fail" && ent.stress.rateLimit429At != null) {
+    derived.push(`${ent.stress.rateLimit429At}路429`);
+  }
+  return derived.length > 0 ? derived.slice(0, 2).join("/") : "风控未过";
+}
+
+function formatBoolGate(val: boolean | null | undefined, passLabel = "通过 ✓", failLabel = "失败 ✗"): { text: string; tone: "ok" | "fail" | "mute" } {
+  if (val === true) return { text: passLabel, tone: "ok" };
+  if (val === false) return { text: failLabel, tone: "fail" };
+  return { text: "未测", tone: "mute" };
+}
+
 function summarizeProcurementNote(note: string): string {
   const s = note.trim();
   if (!s) return "";
@@ -228,7 +506,8 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
   const [projectSearch, setProjectSearch] = useState("");
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const [stageFilter, setStageFilter] = useState<string>("active");
-  const [sortBy, setSortBy] = useState<"default" | "capacity" | "sr24h" | "price" | "score">("capacity");
+  const [enterpriseLenses, setEnterpriseLenses] = useState<EnterpriseLensKey[]>([]);
+  const [sortBy, setSortBy] = useState<ProcurementSortKey>("capacity");
   const [kindFilter, setKindFilter] = useState<"all" | "call" | "token">("all");
   const [trustedRateOnly, setTrustedRateOnly] = useState(false);
   const [contactOnly, setContactOnly] = useState(false);
@@ -255,8 +534,36 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
   const [assistedSelected, setAssistedSelected] = useState<Record<string, boolean>>({});
   const [assistedStatus, setAssistedStatus] = useState<AssistedQueueStatus | null>(null);
   const [assistedLoading, setAssistedLoading] = useState(false);
-  const [copiedDom, setCopiedDom] = useState<string>("");
+  const [copyState, setCopyState] = useState<Record<string, "ok" | "err">>({});
   const [expandedDomain, setExpandedDomain] = useState<string | null>(null);
+
+  const copyTextHonestly = async (key: string, text: string) => {
+    try {
+      if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+        throw new Error("clipboard_unavailable");
+      }
+      await navigator.clipboard.writeText(text);
+      setCopyState((prev) => ({ ...prev, [key]: "ok" }));
+      window.setTimeout(() => {
+        setCopyState((prev) => {
+          if (prev[key] !== "ok") return prev;
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+      }, 1500);
+    } catch {
+      setCopyState((prev) => ({ ...prev, [key]: "err" }));
+      window.setTimeout(() => {
+        setCopyState((prev) => {
+          if (prev[key] !== "err") return prev;
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+      }, 1800);
+    }
+  };
   const [modelPickQ, setModelPickQ] = useState("");
   const [modelPickHits, setModelPickHits] = useState<RelayCompareModelSearchHit[]>([]);
   const [liveSweepNew, setLiveSweepNew] = useState(false);
@@ -312,13 +619,87 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
     );
   }, [data?.projects, catFilter, projectSearch]);
 
+  const allRows = useMemo(
+    () => (data?.rows ?? []) as ProcurementCandidateRowWithEnterprise[],
+    [data?.rows],
+  );
+
+  const enterpriseCounts = useMemo(() => {
+    let enterpriseReady = 0;
+    let antiDowngradePass = 0;
+    let measuredStress = 0;
+    let peak98 = 0;
+    let directContact = 0;
+    let vetoRejected = 0;
+    for (const r of allRows) {
+      const ent = r.enterprise;
+      if (ent?.delivery?.verdict === "enterprise_ready") enterpriseReady += 1;
+      if (ent?.antiDowngrade?.status === "pass") antiDowngradePass += 1;
+      if (ent?.stress?.measuredTpm != null || ent?.stress?.maxConcurrencyPassed != null) measuredStress += 1;
+      if ((ent?.stability?.peakRate ?? -1) >= 98) peak98 += 1;
+      if (hasDirectContact(r)) directContact += 1;
+      if (ent?.delivery?.verdict === "veto_rejected") vetoRejected += 1;
+    }
+    return {
+      enterprise_ready: enterpriseReady,
+      anti_downgrade_pass: antiDowngradePass,
+      measured_stress: measuredStress,
+      peak_98: peak98,
+      has_direct_contact: directContact,
+      veto_rejected: vetoRejected,
+    };
+  }, [allRows]);
+
+  const toggleEnterpriseLens = (lens: EnterpriseLensKey) => {
+    setEnterpriseLenses((prev) =>
+      prev.includes(lens) ? prev.filter((item) => item !== lens) : [...prev, lens],
+    );
+    setPage(0);
+  };
+
+  const hasActiveFilters = Boolean(
+    enterpriseLenses.length > 0 ||
+      trustedRateOnly ||
+      contactOnly ||
+      kindFilter !== "all" ||
+      search.trim() !== "" ||
+      stageFilter !== "active",
+  );
+
+  const resetAllFilters = () => {
+    setEnterpriseLenses([]);
+    setTrustedRateOnly(false);
+    setContactOnly(false);
+    setKindFilter("all");
+    setSearch("");
+    setStageFilter("active");
+    setPage(0);
+  };
+
   const filteredRows = useMemo(() => {
-    const rows = data?.rows ?? [];
     const q = search.trim().toLowerCase();
-    const list = rows.filter((r) => {
+    const inspectingVeto = enterpriseLenses.includes("veto_rejected");
+    const list = allRows.filter((r) => {
+      const ent = r.enterprise;
       if (kindFilter !== "all" && r.kind !== kindFilter) return false;
       if (trustedRateOnly && !/L-[AB]/i.test(r.rateGrade || "")) return false;
-      if (contactOnly && !r.contact) return false;
+      if (contactOnly && !hasDirectContact(r)) return false;
+
+      for (const lens of enterpriseLenses) {
+        if (lens === "enterprise_ready" && ent?.delivery?.verdict !== "enterprise_ready") return false;
+        if (lens === "anti_downgrade_pass" && ent?.antiDowngrade?.status !== "pass") return false;
+        if (
+          lens === "measured_stress" &&
+          ent?.stress?.measuredTpm == null &&
+          ent?.stress?.maxConcurrencyPassed == null
+        ) {
+          return false;
+        }
+        if (lens === "peak_98" && (ent?.stability?.peakRate ?? -1) < 98) return false;
+        if (lens === "has_direct_contact" && !hasDirectContact(r)) return false;
+        if (lens === "veto_rejected" && ent?.delivery?.verdict !== "veto_rejected") return false;
+      }
+
       if (
         q &&
         ![
@@ -332,6 +713,14 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
           r.adminNote,
           r.productionChannelId,
           r.clusterId,
+          ent?.traffic?.label || "",
+          ent?.antiDowngrade?.model || "",
+          ent?.antiDowngrade?.echoModel || "",
+          ent?.antiDowngrade?.reason || "",
+          ...(ent?.delivery?.vetoReasons ?? []),
+          ...(ent?.contacts?.wechat ?? []),
+          ...(ent?.contacts?.qq ?? []),
+          ...(ent?.contacts?.telegram ?? []),
         ]
           .join(" ")
           .toLowerCase()
@@ -341,7 +730,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
       }
       switch (stageFilter) {
         case "active":
-          return r.stage !== "trap_rejected";
+          return inspectingVeto ? true : r.stage !== "trap_rejected";
         case "big_scale": {
           if (r.stage === "trap_rejected") return false;
           const pt = r.publicTelemetry;
@@ -359,7 +748,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
         case "online":
           return r.stage === "gate3_primary" || r.stage === "gate3_backup";
         case "contact":
-          return Boolean(r.contact) && r.stage !== "trap_rejected";
+          return hasDirectContact(r) && r.stage !== "trap_rejected";
         case "rejected":
           return r.stage === "trap_rejected";
         default:
@@ -367,7 +756,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
       }
     });
     if (sortBy === "default") return list;
-    const throughputTier = (row: ProcurementCandidateRow) => {
+    const throughputTier = (row: ProcurementCandidateRowWithEnterprise) => {
       const daily = row.publicTelemetry?.dailyAvgTokens;
       if (daily != null && daily >= 10e9) return 2;
       if (daily != null && daily < 10e9) return 0;
@@ -375,6 +764,46 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
       return 1;
     };
     return [...list].sort((a, b) => {
+      if (sortBy === "enterprise") {
+        const va = DELIVERY_VERDICT_ORDER[a.enterprise?.delivery?.verdict ?? "unprobed"] ?? 2;
+        const vb = DELIVERY_VERDICT_ORDER[b.enterprise?.delivery?.verdict ?? "unprobed"] ?? 2;
+        if (va !== vb) return va - vb;
+        const sa = a.enterprise?.delivery?.score ?? -1;
+        const sb = b.enterprise?.delivery?.score ?? -1;
+        if (sb !== sa) return sb - sa;
+        const ta = a.enterprise?.stress?.measuredTpm ?? -1;
+        const tb = b.enterprise?.stress?.measuredTpm ?? -1;
+        if (tb !== ta) return tb - ta;
+        const ua = a.effectiveUnitCny ?? 999_999;
+        const ub = b.effectiveUnitCny ?? 999_999;
+        if (ua !== ub) return ua - ub;
+        return b.score - a.score;
+      }
+      if (sortBy === "tpm") {
+        const ta = a.enterprise?.stress?.measuredTpm ?? -1;
+        const tb = b.enterprise?.stress?.measuredTpm ?? -1;
+        if (tb !== ta) return tb - ta;
+        const ca = a.enterprise?.stress?.maxConcurrencyPassed ?? -1;
+        const cb = b.enterprise?.stress?.maxConcurrencyPassed ?? -1;
+        if (cb !== ca) return cb - ca;
+        const la = a.enterprise?.stress?.l1Concurrency ?? -1;
+        const lb = b.enterprise?.stress?.l1Concurrency ?? -1;
+        if (lb !== la) return lb - la;
+        return (a.effectiveUnitCny ?? 999_999) - (b.effectiveUnitCny ?? 999_999);
+      }
+      if (sortBy === "traffic") {
+        const tra = TRAFFIC_TIER_ORDER[a.enterprise?.traffic?.tier ?? "unknown"] ?? 4;
+        const trb = TRAFFIC_TIER_ORDER[b.enterprise?.traffic?.tier ?? "unknown"] ?? 4;
+        if (tra !== trb) return tra - trb;
+        const ra = a.enterprise?.traffic?.rank ?? a.trafficRank ?? 99_999_999;
+        const rb = b.enterprise?.traffic?.rank ?? b.trafficRank ?? 99_999_999;
+        if (ra !== rb) return ra - rb;
+        const qa = a.enterprise?.traffic?.reqs24h ?? a.publicTelemetry?.perf24hReqs ?? -1;
+        const qb = b.enterprise?.traffic?.reqs24h ?? b.publicTelemetry?.perf24hReqs ?? -1;
+        if (qb !== qa) return qb - qa;
+        return (b.enterprise?.traffic?.weekTokens ?? b.publicTelemetry?.weekTokens ?? -1) -
+          (a.enterprise?.traffic?.weekTokens ?? a.publicTelemetry?.weekTokens ?? -1);
+      }
       if (sortBy === "score") {
         if (b.score !== a.score) return b.score - a.score;
         return (a.effectiveUnitCny ?? 999_999) - (b.effectiveUnitCny ?? 999_999);
@@ -406,7 +835,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
       const ub = b.effectiveUnitCny ?? 999_999;
       return ua - ub;
     });
-  }, [data?.rows, search, stageFilter, sortBy, kindFilter, trustedRateOnly, contactOnly]);
+  }, [allRows, search, stageFilter, enterpriseLenses, sortBy, kindFilter, trustedRateOnly, contactOnly]);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["admin-procurement"] });
@@ -1237,17 +1666,20 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
               <select
                 value={sortBy}
                 onChange={(e) => {
-                  setSortBy(e.target.value as "default" | "capacity" | "sr24h" | "price" | "score");
+                  setSortBy(e.target.value as ProcurementSortKey);
                   setPage(0);
                 }}
                 className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 title="切换供应商排序维度"
               >
-                <option value="capacity">🔥 排序：承压吞吐 + 严选优先</option>
-                <option value="score">⭐ 排序：选站综合推荐分</option>
-                <option value="price">💰 排序：核定单价（低→高）</option>
-                <option value="sr24h">✅ 排序：24h成功率（高→低）</option>
-                <option value="default">📋 排序：默认阶段+严选</option>
+                <option value="enterprise">排序：企业交付压测达标优先</option>
+                <option value="tpm">排序：实测并发 / TPM 最高</option>
+                <option value="traffic">排序：站点流量体量最大</option>
+                <option value="capacity">排序：承压吞吐 + 严选优先</option>
+                <option value="score">排序：选站综合推荐分</option>
+                <option value="price">排序：核定单价（低→高）</option>
+                <option value="sr24h">排序：24h成功率（高→低）</option>
+                <option value="default">排序：默认阶段+严选</option>
               </select>
 
               <select
@@ -1263,6 +1695,90 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                 <option value={50}>50条/页</option>
                 <option value={100}>100条/页</option>
               </select>
+            </div>
+
+            {/* Enterprise Delivery Quick-Filter Lens */}
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200/80 pt-2 dark:border-slate-800">
+              <span className="mr-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                企业交付快筛:
+              </span>
+              {(
+                [
+                  {
+                    key: "enterprise_ready" as const,
+                    label: "企业交付达标",
+                    count: enterpriseCounts.enterprise_ready,
+                    activeCls:
+                      "border-emerald-500 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-600",
+                  },
+                  {
+                    key: "anti_downgrade_pass" as const,
+                    label: "过GPT防降智",
+                    count: enterpriseCounts.anti_downgrade_pass,
+                    activeCls:
+                      "border-emerald-500 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-600",
+                  },
+                  {
+                    key: "measured_stress" as const,
+                    label: "实测并发/TPM",
+                    count: enterpriseCounts.measured_stress,
+                    activeCls:
+                      "border-blue-500 bg-blue-600 text-white dark:border-blue-500 dark:bg-blue-600",
+                  },
+                  {
+                    key: "peak_98" as const,
+                    label: "晚高峰 ≥98%",
+                    count: enterpriseCounts.peak_98,
+                    activeCls:
+                      "border-emerald-500 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-600",
+                  },
+                  {
+                    key: "has_direct_contact" as const,
+                    label: "有微信/QQ/TG",
+                    count: enterpriseCounts.has_direct_contact,
+                    activeCls:
+                      "border-blue-500 bg-blue-600 text-white dark:border-blue-500 dark:bg-blue-600",
+                  },
+                  {
+                    key: "veto_rejected" as const,
+                    label: "已抓雷/降智",
+                    count: enterpriseCounts.veto_rejected,
+                    activeCls:
+                      "border-rose-500 bg-rose-600 text-white dark:border-rose-500 dark:bg-rose-600",
+                  },
+                ]
+              ).map((chip) => {
+                const active = enterpriseLenses.includes(chip.key);
+                return (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleEnterpriseLens(chip.key)}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium tabular-nums transition-colors ${
+                      active
+                        ? chip.activeCls
+                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-600"
+                    }`}
+                  >
+                    <span>{chip.label}</span>
+                    <span className={active ? "opacity-90" : "text-slate-400 dark:text-slate-500"}>
+                      ({chip.count})
+                    </span>
+                  </button>
+                );
+              })}
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  重置筛选
+                </button>
+              )}
             </div>
           </div>
 
@@ -1293,7 +1809,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   <th className="w-[215px]">选站身份 · 采购阶段</th>
                   <th className="w-[225px]">实付报价 · 月估 ({simVolume.toLocaleString()})</th>
                   <th className="w-[185px]">汇率 · 起充 &amp; 账号</th>
-                  <th>承压 · 24h 实测 &amp; 选站可信</th>
+                  <th>企业交付 · 防降智 / 并发TPM &amp; 站长直连</th>
                   <th className="w-[240px] text-right">操作 · 备注</th>
                 </tr>
               </thead>
@@ -1320,14 +1836,43 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   const dailyAvg = r.publicTelemetry?.dailyAvgTokens;
                   const mPerf = r.publicTelemetry?.modelPerf24h;
                   const annCount = r.publicTelemetry?.annCount;
+                  const ent = r.enterprise ?? null;
+                  const directContacts = extractDirectContacts(ent?.contacts);
+                  const rowContactChips = directContacts.filter((c) => c.kind !== "docs").slice(0, 2);
+                  const hiddenContactsCount = Math.max(0, directContacts.length - rowContactChips.length);
+                  const trafficTierLabel = formatTrafficTier(ent?.traffic?.tier, ent?.traffic?.label);
+                  const topRankLabel = formatTopRank(ent?.traffic?.rank ?? r.trafficRank);
+                  const peakRate = ent?.stability?.peakRate ?? null;
+                  const clusterSize = ent?.traffic?.clusterSize ?? null;
+                  const priceHikes90d = ent?.stability?.priceHikes90d ?? null;
+                  const ad = ent?.antiDowngrade;
+                  const st = ent?.stress;
+                  const bill = ent?.billing;
+                  const deliv = ent?.delivery;
+                  const hasEnterpriseLine2 = Boolean(
+                    (ad?.status && ad.status !== "untested") ||
+                      st?.maxConcurrencyPassed != null ||
+                      st?.measuredTpm != null ||
+                      st?.rateLimit429At != null ||
+                      st?.l1Concurrency != null ||
+                      st?.channelMonitorCount != null ||
+                      (bill?.status && bill.status !== "untested") ||
+                      bill?.errorStillCharged === true ||
+                      bill?.context16kOk === true ||
+                      bill?.toolCallOk === true ||
+                      bill?.promptCacheHit === true,
+                  );
                   const hasExtraL2 = Boolean(
-                    r.adminNote ||
+                    ent ||
+                      r.adminNote ||
                       (r.verifiedNote && r.verifiedNote !== r.adminNote) ||
                       r.contact ||
                       r.publicTelemetry?.modelWeekTokens != null ||
                       r.trafficRank != null ||
                       mPerf?.recentBars?.length,
                   );
+                  const inquiryCopyKey = `${r.domain}:inquiry`;
+                  const inquiryCopyStatus = copyState[inquiryCopyKey];
 
                   return (
                     <Fragment key={r.domain}>
@@ -1519,10 +2064,86 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                           </div>
                         </td>
 
-                        {/* Col 4: Capacity + Live 24h + Uptime/Trust (compressed from 7 rows to 2 crisp rows) */}
-                        <td className="min-w-[235px] tabular-nums">
+                        {/* Col 4: Enterprise 6-Dim Delivery Status + Measured Anti-Downgrade/TPM + Direct Contacts */}
+                        <td className="min-w-[290px] tabular-nums">
+                          {/* Line 1: Enterprise Delivery Verdict + Traffic Tier + Evening Peak */}
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {capScore != null && (
+                            {deliv?.verdict === "enterprise_ready" && (
+                              <span
+                                className="inline-flex items-center rounded bg-emerald-600 px-1.5 py-[1px] text-[10.5px] font-semibold text-white"
+                                title={
+                                  deliv.passedGates?.length
+                                    ? `通过项: ${deliv.passedGates.join(", ")}`
+                                    : "6 维企业交付实测达标"
+                                }
+                              >
+                                企业交付 {deliv.score ?? 0}/{deliv.maxScore ?? 6} ✓
+                              </span>
+                            )}
+                            {deliv?.verdict === "partial_verified" && (
+                              <span
+                                className="inline-flex items-center rounded bg-blue-50 px-1.5 py-[1px] text-[10.5px] font-semibold text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800"
+                                title={
+                                  deliv.passedGates?.length
+                                    ? `已通过: ${deliv.passedGates.join(", ")}`
+                                    : "已完成部分企业级实测"
+                                }
+                              >
+                                部分实测 {deliv.score ?? 0}/{deliv.maxScore ?? 6}
+                              </span>
+                            )}
+                            {deliv?.verdict === "veto_rejected" && (
+                              <span
+                                className="inline-flex items-center rounded bg-rose-100 px-1.5 py-[1px] text-[10.5px] font-semibold text-rose-700 ring-1 ring-rose-300 dark:bg-rose-950/70 dark:text-rose-300 dark:ring-rose-800"
+                                title={(deliv.vetoReasons ?? []).join("；") || "企业级实测命中一票否决项"}
+                              >
+                                ⚠ 否决: {summarizeVetoText(ent)}
+                              </span>
+                            )}
+
+                            {trafficTierLabel && (
+                              <span className="inline-flex items-center rounded border border-slate-200 bg-slate-50 px-1.5 py-[1px] text-[10.5px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                                {trafficTierLabel}
+                              </span>
+                            )}
+                            {topRankLabel && (
+                              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                                {topRankLabel}
+                              </span>
+                            )}
+                            {peakRate != null && (
+                              <span
+                                className={`inline-flex items-center rounded px-1.5 py-[1px] text-[10.5px] font-semibold ${
+                                  peakRate >= 98
+                                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                    : peakRate < 90
+                                      ? "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                      : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                }`}
+                                title={[
+                                  `晚高峰 20:00–24:00 可用率 ${peakRate}%`,
+                                  ent?.stability?.peakMedianMs != null ? `中位耗时 ${ent.stability.peakMedianMs}ms` : "",
+                                  ent?.stability?.peakDropPct != null ? `高峰回落 ${ent.stability.peakDropPct}%` : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              >
+                                晚20-24点 {peakRate}%
+                              </span>
+                            )}
+                            {clusterSize != null && clusterSize >= 2 && (
+                              <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                                同主 {clusterSize} 站
+                              </span>
+                            )}
+                            {priceHikes90d != null && priceHikes90d > 0 && (
+                              <span className="rounded bg-amber-50 px-1 py-[1px] text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                90天涨价 {priceHikes90d} 次
+                              </span>
+                            )}
+
+                            {/* Fallback / complementary public telemetry when enterprise Line 1 is sparse */}
+                            {!trafficTierLabel && capScore != null && (
                               <span
                                 className={`inline-flex items-center rounded px-1.5 py-[1px] text-[10.5px] font-bold ${
                                   capScore >= 80
@@ -1536,14 +2157,14 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                 {capScore}分·{r.publicTelemetry?.capacityLabel?.replace(/\s*\([^)]+\)/, "")}
                               </span>
                             )}
-                            {dailyAvg != null && (
+                            {!trafficTierLabel && dailyAvg != null && (
                               <span
                                 className={`text-[11px] font-semibold ${
                                   dailyAvg >= 10e9 ? "text-emerald-700 dark:text-emerald-300" : "text-rose-600 dark:text-rose-400"
                                 }`}
                                 title={`周总吞吐 ${formatTokenVol(r.publicTelemetry?.weekTokens)}`}
                               >
-                                {dailyAvg >= 10e9 ? `日${formatTokenVol(dailyAvg)}` : `⚠️${formatTokenVol(dailyAvg)}小盘`}
+                                {dailyAvg >= 10e9 ? `日${formatTokenVol(dailyAvg)}` : `⚠ ${formatTokenVol(dailyAvg)}小盘`}
                               </span>
                             )}
                             {mPerf ? (
@@ -1562,31 +2183,265 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                 {mPerf.reqs ? `·${formatReqVol(mPerf.reqs).replace("次/天", "次")}` : ""}
                                 {mPerf.latMs ? `·${(mPerf.latMs / 1000).toFixed(1)}s` : ""}
                               </span>
-                            ) : r.publicTelemetry?.perf24hSr != null ? (
+                            ) : peakRate == null && r.publicTelemetry?.perf24hSr != null ? (
                               <span className="text-[11px] text-slate-500">
                                 全站24h {r.publicTelemetry.perf24hSr}%
                               </span>
                             ) : null}
                           </div>
 
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                            <span>
-                              30d <b className="text-slate-700 dark:text-slate-200">{r.uptime30d != null ? `${r.uptime30d}%` : "—"}</b>
-                              {r.medianMs != null ? `·${r.medianMs}ms` : ""}
-                            </span>
-                            {annCount != null && (
-                              <span className={annCount === 0 ? "font-semibold text-rose-600 dark:text-rose-400" : ""}>
-                                {annCount === 0 ? "0公告" : `公告${annCount}`}
+                          {/* Line 2: Measured GPT Anti-Downgrade + Concurrency/TPM + Billing Proofs */}
+                          {hasEnterpriseLine2 ? (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                              {ad?.status === "pass" && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-[1px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                  title={[
+                                    ad.model ? `测模型: ${ad.model}` : "",
+                                    ad.echoModel ? `回显: ${ad.echoModel}` : "",
+                                    ad.source ? `来源: ${ad.source}` : "",
+                                    ad.probedAt ? `日期: ${formatProbeDate(ad.probedAt)}` : "",
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                >
+                                  满血不降智
+                                  {(() => {
+                                    const sub: string[] = [];
+                                    if (ad.rtHigh != null && ad.rtLow != null) sub.push(`rt ${ad.rtHigh}>${ad.rtLow}`);
+                                    if (ad.iqPassed != null && ad.iqTotal != null && ad.iqTotal > 0) {
+                                      sub.push(`IQ ${ad.iqPassed}/${ad.iqTotal}`);
+                                    }
+                                    return sub.length > 0 ? (
+                                      <span className="font-normal opacity-90">({sub.join(" · ")})</span>
+                                    ) : null;
+                                  })()}
+                                </span>
+                              )}
+                              {ad?.status === "fail" && (
+                                <span
+                                  className="inline-flex items-center rounded bg-rose-100 px-1.5 py-[1px] font-semibold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                                  title={ad.reason || (ad.echoModel ? `回显模型: ${ad.echoModel}` : "实测未通过防降智校验")}
+                                >
+                                  ⚠ 实锤降智
+                                  {ad.reason
+                                    ? ` · ${ad.reason.slice(0, 14)}`
+                                    : ad.echoModel && ad.model && ad.echoModel !== ad.model
+                                      ? ` · ${ad.echoModel}`
+                                      : ""}
+                                </span>
+                              )}
+                              {ad?.status === "suspect" && (
+                                <span
+                                  className="inline-flex items-center rounded bg-amber-50 px-1.5 py-[1px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                  title={ad.reason || "防降智实测存在疑点"}
+                                >
+                                  ⚠ 疑似降智{ad.reason ? ` · ${ad.reason.slice(0, 12)}` : ""}
+                                </span>
+                              )}
+
+                              {(() => {
+                                const tpmText = formatTpm(st?.measuredTpm);
+                                const stressTooltip = [
+                                  st?.p50Ms != null ? `P50 ${st.p50Ms}ms` : "",
+                                  st?.p95Ms != null ? `P95 ${st.p95Ms}ms` : "",
+                                  st?.ttftP50Ms != null ? `TTFT ${st.ttftP50Ms}ms` : "",
+                                  st?.measuredAggTps != null ? `聚合 ${st.measuredAggTps} TPS` : "",
+                                  st?.rateLimit429At != null ? `429拐点 ${st.rateLimit429At}路` : "",
+                                  st?.probedAt ? `实测 ${formatProbeDate(st.probedAt)}` : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ");
+
+                                if (
+                                  st?.status === "fail" &&
+                                  st.rateLimit429At != null &&
+                                  (st.maxConcurrencyPassed == null || st.maxConcurrencyPassed <= 0)
+                                ) {
+                                  return (
+                                    <span
+                                      className="inline-flex items-center rounded bg-rose-100 px-1.5 py-[1px] font-semibold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                                      title={stressTooltip || undefined}
+                                    >
+                                      ⚠ {st.rateLimit429At}路即429
+                                    </span>
+                                  );
+                                }
+                                if (st?.maxConcurrencyPassed != null || tpmText) {
+                                  const parts: string[] = [];
+                                  if (st?.maxConcurrencyPassed != null && st.maxConcurrencyPassed > 0) {
+                                    parts.push(`${st.maxConcurrencyPassed}并发过`);
+                                  }
+                                  if (tpmText) parts.push(tpmText);
+                                  if (parts.length === 0 && st?.rateLimit429At != null) {
+                                    parts.push(`${st.rateLimit429At}路即429`);
+                                  }
+                                  return (
+                                    <span
+                                      className={`inline-flex items-center rounded px-1.5 py-[1px] font-semibold ${
+                                        st?.status === "pass"
+                                          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                          : st?.status === "fail"
+                                            ? "bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                                            : "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                                      }`}
+                                      title={stressTooltip || undefined}
+                                    >
+                                      {parts.join(" · ")}
+                                    </span>
+                                  );
+                                }
+                                if (st?.rateLimit429At != null) {
+                                  return (
+                                    <span
+                                      className="inline-flex items-center rounded bg-rose-100 px-1.5 py-[1px] font-semibold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                                      title={stressTooltip || undefined}
+                                    >
+                                      ⚠ {st.rateLimit429At}路即429
+                                    </span>
+                                  );
+                                }
+                                if (st?.l1Concurrency != null || st?.channelMonitorCount != null) {
+                                  const l1Parts: string[] = [];
+                                  if (st.l1Concurrency != null) l1Parts.push(`L1并发 ${st.l1Concurrency}`);
+                                  if (st.channelMonitorCount != null) l1Parts.push(`${st.channelMonitorCount}通道`);
+                                  return (
+                                    <span className="inline-flex items-center rounded bg-slate-100 px-1.5 py-[1px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                      {l1Parts.join(" · ")}
+                                    </span>
+                                  );
+                                }
+                                return null;
+                              })()}
+
+                              {bill?.status === "pass" && (
+                                <span className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-[1px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                  扣费准确{bill.ratio != null ? ` ${formatBillingRatio(bill.ratio)}` : ""}
+                                </span>
+                              )}
+                              {bill?.status === "fail" && (
+                                <span className="inline-flex items-center rounded bg-rose-100 px-1.5 py-[1px] font-semibold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
+                                  ⚠ {bill.ratio != null ? `暗倍 ${formatBillingRatio(bill.ratio)}` : "扣费异常"}
+                                </span>
+                              )}
+                              {bill?.errorStillCharged === true && (
+                                <span className="inline-flex items-center rounded bg-rose-100 px-1.5 py-[1px] font-semibold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
+                                  ⚠ 报错扣钱
+                                </span>
+                              )}
+                              {bill?.context16kOk === true && (
+                                <span className="text-emerald-700 dark:text-emerald-300">16K ✓</span>
+                              )}
+                              {bill?.toolCallOk === true && (
+                                <span className="text-emerald-700 dark:text-emerald-300">Tool ✓</span>
+                              )}
+                              {bill?.promptCacheHit === true && (
+                                <span className="text-emerald-700 dark:text-emerald-300">缓存 ✓</span>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                              <span>
+                                30d <b className="text-slate-700 dark:text-slate-200">{r.uptime30d != null ? `${r.uptime30d}%` : "—"}</b>
+                                {r.medianMs != null ? `·${r.medianMs}ms` : ""}
                               </span>
-                            )}
-                            <span>{r.domainAgeDays != null ? `${r.domainAgeDays}天` : "域龄—"}</span>
-                            {r.modelCount != null && <span>{r.modelCount}款</span>}
-                            {r.hasAnthropic && <span className="text-indigo-600 dark:text-indigo-400">Claude</span>}
-                            {r.hasFree && <span className="text-emerald-600 dark:text-emerald-400">免费组</span>}
-                            {r.publicTelemetry?.uptimeKuma && (
-                              <span className="text-teal-600 dark:text-teal-400">Uptime</span>
-                            )}
-                          </div>
+                              {annCount != null && (
+                                <span className={annCount === 0 ? "font-semibold text-rose-600 dark:text-rose-400" : ""}>
+                                  {annCount === 0 ? "0公告" : `公告${annCount}`}
+                                </span>
+                              )}
+                              <span>{r.domainAgeDays != null ? `${r.domainAgeDays}天` : "域龄—"}</span>
+                              {r.modelCount != null && <span>{r.modelCount}款</span>}
+                              {r.hasAnthropic && <span className="text-indigo-600 dark:text-indigo-400">Claude</span>}
+                              {r.hasFree && <span className="text-emerald-600 dark:text-emerald-400">免费组</span>}
+                              {r.publicTelemetry?.uptimeKuma && (
+                                <span className="text-teal-600 dark:text-teal-400">Uptime</span>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Line 3: Direct Owner / Community Contacts with One-Click Copy */}
+                          {(rowContactChips.length > 0 || r.contact) && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                              {rowContactChips.length > 0 ? (
+                                <>
+                                  {rowContactChips.map((item) => {
+                                    const cKey = `${r.domain}:row:${item.id}`;
+                                    const cStatus = copyState[cKey];
+                                    if (item.kind === "shop" || item.kind === "support") {
+                                      return (
+                                        <a
+                                          key={item.id}
+                                          href={item.href}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="inline-flex items-center gap-0.5 rounded border border-slate-200 bg-white px-1.5 py-[1px] font-medium text-blue-700 hover:border-blue-300 hover:underline dark:border-slate-700 dark:bg-slate-900 dark:text-blue-300"
+                                        >
+                                          {item.label} ↗
+                                        </a>
+                                      );
+                                    }
+                                    return (
+                                      <span
+                                        key={item.id}
+                                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50/90 px-1.5 py-[1px] text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
+                                      >
+                                        <span className="text-slate-500 dark:text-slate-400">{item.label}:</span>
+                                        <code className="max-w-[110px] truncate font-mono text-[10.5px]" title={item.value}>
+                                          {item.value}
+                                        </code>
+                                        <button
+                                          type="button"
+                                          onClick={() => copyTextHonestly(cKey, item.copyValue ?? item.value)}
+                                          className={`font-medium hover:underline ${
+                                            cStatus === "ok"
+                                              ? "text-emerald-600 dark:text-emerald-400"
+                                              : cStatus === "err"
+                                                ? "text-rose-600 dark:text-rose-400"
+                                                : "text-blue-600 dark:text-blue-400"
+                                          }`}
+                                        >
+                                          {cStatus === "ok" ? "已复制" : cStatus === "err" ? "复制失败" : "复制"}
+                                        </button>
+                                      </span>
+                                    );
+                                  })}
+                                  {hiddenContactsCount > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedDomain(isExpanded ? null : r.domain)}
+                                      className="text-[10.5px] font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400"
+                                    >
+                                      +{hiddenContactsCount}
+                                    </button>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50/90 px-1.5 py-[1px] text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
+                                  <span className="max-w-[180px] truncate" title={r.contact}>
+                                    {r.contact}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => copyTextHonestly(`${r.domain}:legacy-contact`, r.contact)}
+                                    className={`font-medium hover:underline ${
+                                      copyState[`${r.domain}:legacy-contact`] === "ok"
+                                        ? "text-emerald-600 dark:text-emerald-400"
+                                        : copyState[`${r.domain}:legacy-contact`] === "err"
+                                          ? "text-rose-600 dark:text-rose-400"
+                                          : "text-blue-600 dark:text-blue-400"
+                                    }`}
+                                  >
+                                    {copyState[`${r.domain}:legacy-contact`] === "ok"
+                                      ? "已复制"
+                                      : copyState[`${r.domain}:legacy-contact`] === "err"
+                                        ? "复制失败"
+                                        : "复制"}
+                                  </button>
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
 
                         {/* Col 5: Clean Action Hierarchy + Optional Concise Note */}
@@ -1682,20 +2537,26 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                               </button>
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  try {
-                                    await navigator.clipboard.writeText(
-                                      buildInquiryDraft(activeProject, r, simVolume || 10000),
-                                    );
-                                    setCopiedDom(r.domain);
-                                  } catch {
-                                    setCopiedDom("");
-                                  }
-                                }}
-                                className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                onClick={() =>
+                                  copyTextHonestly(
+                                    inquiryCopyKey,
+                                    buildInquiryDraft(activeProject, r, simVolume || 10000),
+                                  )
+                                }
+                                className={`inline-flex items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                                  inquiryCopyStatus === "ok"
+                                    ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                    : inquiryCopyStatus === "err"
+                                      ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                }`}
                               >
                                 <Copy className="h-3 w-3" />
-                                {copiedDom === r.domain ? "已复制" : "询价"}
+                                {inquiryCopyStatus === "ok"
+                                  ? "已复制"
+                                  : inquiryCopyStatus === "err"
+                                    ? "复制失败"
+                                    : "询价"}
                               </button>
                             </div>
 
@@ -1713,66 +2574,582 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                         </td>
                       </tr>
 
-                      {/* L2 Inline Progressive Disclosure Row (all secondary details, zero truncation/duplication) */}
+                      {/* L2 Inline Progressive Disclosure Row: Flat Hairline 6-Dimension Enterprise Delivery Dossier */}
                       {isExpanded && (
-                        <tr className="border-t border-slate-100 bg-slate-50/75 dark:border-slate-800 dark:bg-slate-950/55">
-                          <td colSpan={6} className="px-4 py-2.5 text-[11.5px] text-slate-600 dark:text-slate-300">
-                            <div className="flex flex-wrap items-start justify-between gap-3">
-                              <div className="min-w-0 flex-1 space-y-1.5">
-                                {r.adminNote && (
-                                  <div className="rounded-md border border-amber-200/70 bg-amber-50/70 px-2.5 py-1.5 text-slate-700 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-slate-200">
-                                    <span className="font-semibold text-amber-800 dark:text-amber-300">核价/入围记录：</span>
-                                    {r.adminNote}
-                                  </div>
-                                )}
-                                {r.verifiedNote && r.verifiedNote !== r.adminNote && (
-                                  <div className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-900">
-                                    <span className="font-semibold">实证备注：</span>
-                                    {r.verifiedNote}
-                                  </div>
-                                )}
-                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
-                                  {r.contact && (
-                                    <span>
-                                      <b>联系线索：</b>
-                                      {r.contact}
-                                    </span>
-                                  )}
-                                  {r.publicTelemetry?.modelWeekTokens != null && (
-                                    <span>
-                                      <b>本模型周吞吐：</b>
-                                      {formatTokenVol(r.publicTelemetry.modelWeekTokens)}
-                                    </span>
-                                  )}
-                                  {r.trafficRank != null && (
-                                    <span>
-                                      <b>Tranco 排名：</b>#{r.trafficRank.toLocaleString()}
-                                    </span>
-                                  )}
-                                  {mPerf?.tps != null && (
-                                    <span>
-                                      <b>实测速率：</b>
-                                      {mPerf.tps} t/s
-                                    </span>
-                                  )}
-                                  {mPerf?.recentBars && mPerf.recentBars.length > 0 && (
-                                    <span className="inline-flex items-center gap-1">
-                                      <b>近期时段：</b>
-                                      <span className="inline-flex items-center gap-0.5">
-                                        {mPerf.recentBars.map((v, idx) => (
-                                          <span
-                                            key={idx}
-                                            className={`inline-block h-2.5 w-1.5 rounded-[1px] ${
-                                              v >= 90 ? "bg-emerald-500" : v >= 50 ? "bg-amber-400" : "bg-rose-500"
-                                            }`}
-                                            title={`${v}%`}
-                                          />
-                                        ))}
+                        <tr className="border-t border-slate-200/80 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/60">
+                          <td colSpan={6} className="px-4 py-3 text-[11.5px] text-slate-600 dark:text-slate-300">
+                            <div className="space-y-2.5">
+                              {ent && (
+                                <div className="overflow-hidden border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/90 px-3.5 py-2 dark:border-slate-800 dark:bg-slate-900">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                                        企业级进货 6 维实测报告
                                       </span>
-                                    </span>
-                                  )}
+                                      {deliv?.verdict === "enterprise_ready" && (
+                                        <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10.5px] font-semibold text-white">
+                                          企业交付达标 {deliv.score ?? 0}/{deliv.maxScore ?? 6}
+                                        </span>
+                                      )}
+                                      {deliv?.verdict === "partial_verified" && (
+                                        <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800">
+                                          部分实测 {deliv.score ?? 0}/{deliv.maxScore ?? 6}
+                                        </span>
+                                      )}
+                                      {deliv?.verdict === "veto_rejected" && (
+                                        <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-700 ring-1 ring-rose-300 dark:bg-rose-950/70 dark:text-rose-300 dark:ring-rose-800">
+                                          一票否决 · {summarizeVetoText(ent)}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                                      {deliv?.passedGates && deliv.passedGates.length > 0 && (
+                                        <span className="text-emerald-700 dark:text-emerald-300">
+                                          通过: {deliv.passedGates.join(" · ")}
+                                        </span>
+                                      )}
+                                      {deliv?.failedGates && deliv.failedGates.length > 0 && (
+                                        <span className="text-rose-600 dark:text-rose-400">
+                                          未过: {deliv.failedGates.join(" · ")}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-1 gap-px bg-slate-200/80 md:grid-cols-2 lg:grid-cols-3 dark:bg-slate-800">
+                                    {/* 1. 流量体量 */}
+                                    <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
+                                      <div className="mb-1.5 text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                                        1. 流量体量
+                                      </div>
+                                      <dl className="space-y-1 text-[11px] tabular-nums">
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">体量档位</dt>
+                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
+                                            {trafficTierLabel || "未测"}
+                                            {ent.traffic?.label && ent.traffic.label !== trafficTierLabel
+                                              ? ` (${ent.traffic.label})`
+                                              : ""}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">全球排名</dt>
+                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
+                                            {ent.traffic?.rank != null
+                                              ? `${formatTopRank(ent.traffic.rank)} (#${ent.traffic.rank.toLocaleString()})`
+                                              : r.trafficRank != null
+                                                ? `#${r.trafficRank.toLocaleString()}`
+                                                : "—"}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">24h 请求 / 成功率</dt>
+                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
+                                            {ent.traffic?.reqs24h != null
+                                              ? formatReqVol(ent.traffic.reqs24h)
+                                              : r.publicTelemetry?.perf24hReqs != null
+                                                ? formatReqVol(r.publicTelemetry.perf24hReqs)
+                                                : "—"}
+                                            {ent.traffic?.sr24h != null ? ` · ${ent.traffic.sr24h}%` : ""}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">站称周耗</dt>
+                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
+                                            {ent.traffic?.weekTokens != null
+                                              ? formatTokenVol(ent.traffic.weekTokens)
+                                              : r.publicTelemetry?.weekTokens != null
+                                                ? formatTokenVol(r.publicTelemetry.weekTokens)
+                                                : "—"}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">域龄 / 同源站</dt>
+                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
+                                            {ent.traffic?.ageDays != null
+                                              ? `${ent.traffic.ageDays} 天`
+                                              : r.domainAgeDays != null
+                                                ? `${r.domainAgeDays} 天`
+                                                : "—"}
+                                            {clusterSize != null && clusterSize > 0 ? ` · 同主 ${clusterSize} 站` : ""}
+                                          </dd>
+                                        </div>
+                                      </dl>
+                                    </div>
+
+                                    {/* 2. GPT 满血防降智 */}
+                                    <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
+                                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                                        <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                                          2. GPT 满血防降智
+                                        </span>
+                                        <span
+                                          className={`text-[10.5px] font-semibold ${
+                                            ad?.status === "pass"
+                                              ? "text-emerald-600 dark:text-emerald-400"
+                                              : ad?.status === "fail"
+                                                ? "text-rose-600 dark:text-rose-400"
+                                                : ad?.status === "suspect"
+                                                  ? "text-amber-600 dark:text-amber-400"
+                                                  : "text-slate-400"
+                                          }`}
+                                        >
+                                          {ad?.status === "pass"
+                                            ? "通过 ✓"
+                                            : ad?.status === "fail"
+                                              ? "实锤降智 ✗"
+                                              : ad?.status === "suspect"
+                                                ? "疑似降智"
+                                                : "未测"}
+                                        </span>
+                                      </div>
+                                      <dl className="space-y-1 text-[11px] tabular-nums">
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">测试模型</dt>
+                                          <dd className="truncate font-mono text-slate-800 dark:text-slate-100" title={ad?.model || undefined}>
+                                            {ad?.model || "—"}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">回显模型</dt>
+                                          <dd
+                                            className={`truncate font-mono ${
+                                              ad?.status === "fail"
+                                                ? "font-semibold text-rose-600 dark:text-rose-400"
+                                                : "text-slate-800 dark:text-slate-100"
+                                            }`}
+                                            title={ad?.echoModel || undefined}
+                                          >
+                                            {ad?.echoModel || "—"}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">Effort 推理 Token</dt>
+                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
+                                            {ad?.rtLow != null || ad?.rtHigh != null
+                                              ? `低 ${ad?.rtLow ?? "—"} → 高 ${ad?.rtHigh ?? "—"}`
+                                              : "—"}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">IQ 实测得分</dt>
+                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
+                                            {ad?.iqPassed != null && ad?.iqTotal != null
+                                              ? `${ad.iqPassed} / ${ad.iqTotal}`
+                                              : "—"}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">来源与日期</dt>
+                                          <dd className="truncate text-slate-600 dark:text-slate-300">
+                                            {[ad?.source, formatProbeDate(ad?.probedAt)].filter(Boolean).join(" · ") || "—"}
+                                          </dd>
+                                        </div>
+                                        {ad?.reason && (
+                                          <div className="pt-0.5 text-[10.5px] text-rose-600 dark:text-rose-400">
+                                            判定说明: {ad.reason}
+                                          </div>
+                                        )}
+                                      </dl>
+                                    </div>
+
+                                    {/* 3. 账单与长文能力 */}
+                                    <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
+                                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                                        <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                                          3. 账单与长文能力
+                                        </span>
+                                        <span
+                                          className={`text-[10.5px] font-semibold ${
+                                            bill?.status === "pass"
+                                              ? "text-emerald-600 dark:text-emerald-400"
+                                              : bill?.status === "fail"
+                                                ? "text-rose-600 dark:text-rose-400"
+                                                : "text-slate-400"
+                                          }`}
+                                        >
+                                          {bill?.status === "pass"
+                                            ? "账单一致 ✓"
+                                            : bill?.status === "fail"
+                                              ? "扣费异常 ✗"
+                                              : "未测"}
+                                        </span>
+                                      </div>
+                                      <dl className="space-y-1 text-[11px] tabular-nums">
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">实测扣费倍率</dt>
+                                          <dd
+                                            className={`font-semibold ${
+                                              bill?.status === "fail"
+                                                ? "text-rose-600 dark:text-rose-400"
+                                                : bill?.status === "pass"
+                                                  ? "text-emerald-600 dark:text-emerald-400"
+                                                  : "text-slate-800 dark:text-slate-100"
+                                            }`}
+                                          >
+                                            {bill?.ratio != null ? formatBillingRatio(bill.ratio) : "未测"}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">报错是否扣费</dt>
+                                          <dd
+                                            className={
+                                              bill?.errorStillCharged === true
+                                                ? "font-semibold text-rose-600 dark:text-rose-400"
+                                                : bill?.errorStillCharged === false
+                                                  ? "font-medium text-emerald-600 dark:text-emerald-400"
+                                                  : "text-slate-400"
+                                            }
+                                          >
+                                            {bill?.errorStillCharged === true
+                                              ? "⚠ 报错仍扣钱"
+                                              : bill?.errorStillCharged === false
+                                                ? "不扣费 ✓"
+                                                : "未测"}
+                                          </dd>
+                                        </div>
+                                        {(
+                                          [
+                                            ["16K 长文", formatBoolGate(bill?.context16kOk)],
+                                            ["Tool Calling", formatBoolGate(bill?.toolCallOk)],
+                                            ["Prompt Cache", formatBoolGate(bill?.promptCacheHit, "命中 ✓", "未命中")],
+                                          ] as const
+                                        ).map(([kLabel, res]) => (
+                                          <div key={kLabel} className="flex justify-between gap-2">
+                                            <dt className="text-slate-500">{kLabel}</dt>
+                                            <dd
+                                              className={
+                                                res.tone === "ok"
+                                                  ? "font-medium text-emerald-600 dark:text-emerald-400"
+                                                  : res.tone === "fail"
+                                                    ? "font-medium text-amber-700 dark:text-amber-300"
+                                                    : "text-slate-400"
+                                              }
+                                            >
+                                              {res.text}
+                                            </dd>
+                                          </div>
+                                        ))}
+                                        {bill?.probedAt && (
+                                          <div className="flex justify-between gap-2">
+                                            <dt className="text-slate-500">实测日期</dt>
+                                            <dd className="text-slate-500">{formatProbeDate(bill.probedAt)}</dd>
+                                          </div>
+                                        )}
+                                      </dl>
+                                    </div>
+
+                                    {/* 4. 阶梯并发与实测 TPM */}
+                                    <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
+                                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                                        <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                                          4. 阶梯并发与实测 TPM
+                                        </span>
+                                        <span
+                                          className={`text-[10.5px] font-semibold ${
+                                            st?.status === "pass"
+                                              ? "text-emerald-600 dark:text-emerald-400"
+                                              : st?.status === "fail"
+                                                ? "text-rose-600 dark:text-rose-400"
+                                                : "text-slate-400"
+                                          }`}
+                                        >
+                                          {st?.status === "pass"
+                                            ? "压测通过 ✓"
+                                            : st?.status === "fail"
+                                              ? "并发受限 ✗"
+                                              : "未测"}
+                                        </span>
+                                      </div>
+                                      <dl className="space-y-1 text-[11px] tabular-nums">
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">最高通过 / 测试并发</dt>
+                                          <dd className="font-semibold text-slate-800 dark:text-slate-100">
+                                            {st?.maxConcurrencyPassed != null || st?.maxConcurrencyTested != null
+                                              ? `${st?.maxConcurrencyPassed ?? "—"} / ${st?.maxConcurrencyTested ?? "—"} 路`
+                                              : "未测"}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">429 限流拐点</dt>
+                                          <dd
+                                            className={
+                                              st?.rateLimit429At != null
+                                                ? "font-semibold text-rose-600 dark:text-rose-400"
+                                                : "text-slate-600 dark:text-slate-300"
+                                            }
+                                          >
+                                            {st?.rateLimit429At != null ? `${st.rateLimit429At} 路触发 429` : "未触发 / 未测"}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">峰值 TPM / 聚合 TPS</dt>
+                                          <dd className="font-semibold text-slate-800 dark:text-slate-100">
+                                            {st?.measuredTpm != null ? formatTpm(st.measuredTpm) : "—"}
+                                            {st?.measuredAggTps != null ? ` · ${st.measuredAggTps} TPS` : ""}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">P50 / P95 / TTFT</dt>
+                                          <dd className="text-slate-700 dark:text-slate-200">
+                                            {st?.p50Ms != null || st?.p95Ms != null || st?.ttftP50Ms != null
+                                              ? `${st?.p50Ms ?? "—"}ms / ${st?.p95Ms ?? "—"}ms / ${st?.ttftP50Ms ?? "—"}ms`
+                                              : "—"}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">L1 并发 / 通道监控</dt>
+                                          <dd className="text-slate-700 dark:text-slate-200">
+                                            {st?.l1Concurrency != null || st?.channelMonitorCount != null
+                                              ? `L1 ${st?.l1Concurrency ?? "—"} · ${st?.channelMonitorCount ?? "—"} 通道`
+                                              : "—"}
+                                          </dd>
+                                        </div>
+                                      </dl>
+                                    </div>
+
+                                    {/* 5. 稳定性与调价史 */}
+                                    <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
+                                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                                        <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                                          5. 稳定性与调价史
+                                        </span>
+                                        <span
+                                          className={`text-[10.5px] font-semibold ${
+                                            ent.stability?.status === "pass"
+                                              ? "text-emerald-600 dark:text-emerald-400"
+                                              : ent.stability?.status === "fail"
+                                                ? "text-rose-600 dark:text-rose-400"
+                                                : ent.stability?.status === "warn"
+                                                  ? "text-amber-600 dark:text-amber-400"
+                                                  : "text-slate-400"
+                                          }`}
+                                        >
+                                          {ent.stability?.status === "pass"
+                                            ? "稳定 ✓"
+                                            : ent.stability?.status === "fail"
+                                              ? "不稳定 ✗"
+                                              : ent.stability?.status === "warn"
+                                                ? "波动关注"
+                                                : "未测"}
+                                        </span>
+                                      </div>
+                                      <dl className="space-y-1 text-[11px] tabular-nums">
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">30 天可达率</dt>
+                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
+                                            {ent.stability?.uptime30d != null
+                                              ? `${ent.stability.uptime30d}%`
+                                              : r.uptime30d != null
+                                                ? `${r.uptime30d}%`
+                                                : "—"}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">晚高峰 (20–24点)</dt>
+                                          <dd
+                                            className={`font-semibold ${
+                                              peakRate != null && peakRate >= 98
+                                                ? "text-emerald-600 dark:text-emerald-400"
+                                                : peakRate != null && peakRate < 90
+                                                  ? "text-amber-700 dark:text-amber-300"
+                                                  : "text-slate-800 dark:text-slate-100"
+                                            }`}
+                                          >
+                                            {peakRate != null ? `${peakRate}%` : "未测"}
+                                            {ent.stability?.peakMedianMs != null ? ` · ${ent.stability.peakMedianMs}ms` : ""}
+                                            {ent.stability?.peakDropPct != null ? ` (降${ent.stability.peakDropPct}%)` : ""}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">24h 成功率</dt>
+                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
+                                            {ent.stability?.sr24h != null
+                                              ? `${ent.stability.sr24h}%`
+                                              : r.publicTelemetry?.perf24hSr != null
+                                                ? `${r.publicTelemetry.perf24hSr}%`
+                                                : "—"}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">独立状态页 24h</dt>
+                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
+                                            {ent.stability?.statusPage24h != null
+                                              ? `${ent.stability.statusPage24h}%`
+                                              : r.publicTelemetry?.uptimeKuma
+                                                ? "已接 Uptime"
+                                                : "—"}
+                                          </dd>
+                                        </div>
+                                        <div className="flex justify-between gap-2">
+                                          <dt className="text-slate-500">90 天涨价次数</dt>
+                                          <dd
+                                            className={
+                                              priceHikes90d != null && priceHikes90d > 0
+                                                ? "font-semibold text-amber-700 dark:text-amber-300"
+                                                : "text-slate-700 dark:text-slate-200"
+                                            }
+                                          >
+                                            {priceHikes90d != null ? `${priceHikes90d} 次` : "—"}
+                                          </dd>
+                                        </div>
+                                      </dl>
+                                    </div>
+
+                                    {/* 6. 站长与商务直连 */}
+                                    <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
+                                      <div className="mb-1.5 text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                                        6. 站长与商务直连
+                                      </div>
+                                      {directContacts.length > 0 ? (
+                                        <div className="space-y-1.5 text-[11px]">
+                                          {directContacts.map((item) => {
+                                            const dKey = `${r.domain}:dossier:${item.id}`;
+                                            const dStatus = copyState[dKey];
+                                            return (
+                                              <div
+                                                key={item.id}
+                                                className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1 last:border-b-0 last:pb-0 dark:border-slate-800"
+                                              >
+                                                <div className="min-w-0 flex items-center gap-1.5">
+                                                  <span className="shrink-0 text-slate-500">{item.label}</span>
+                                                  {item.href && (item.kind === "shop" || item.kind === "support" || item.kind === "docs") ? (
+                                                    <a
+                                                      href={item.href}
+                                                      target="_blank"
+                                                      rel="noreferrer"
+                                                      className="truncate font-medium text-blue-600 hover:underline dark:text-blue-400"
+                                                      title={item.value}
+                                                    >
+                                                      {item.value.replace(/^https?:\/\//i, "")} ↗
+                                                    </a>
+                                                  ) : (
+                                                    <code className="truncate font-mono text-slate-800 dark:text-slate-100" title={item.value}>
+                                                      {item.value}
+                                                    </code>
+                                                  )}
+                                                </div>
+                                                <div className="flex shrink-0 items-center gap-1.5">
+                                                  {item.href && item.kind === "telegram" && (
+                                                    <a
+                                                      href={item.href}
+                                                      target="_blank"
+                                                      rel="noreferrer"
+                                                      className="text-[10.5px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                                                    >
+                                                      直达 ↗
+                                                    </a>
+                                                  )}
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => copyTextHonestly(dKey, item.copyValue ?? item.value)}
+                                                    className={`text-[10.5px] font-medium hover:underline ${
+                                                      dStatus === "ok"
+                                                        ? "text-emerald-600 dark:text-emerald-400"
+                                                        : dStatus === "err"
+                                                          ? "text-rose-600 dark:text-rose-400"
+                                                          : "text-blue-600 dark:text-blue-400"
+                                                    }`}
+                                                  >
+                                                    {dStatus === "ok" ? "已复制" : dStatus === "err" ? "复制失败" : "复制"}
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      ) : r.contact ? (
+                                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                                          <span className="break-all text-slate-700 dark:text-slate-200">{r.contact}</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => copyTextHonestly(`${r.domain}:dossier:legacy`, r.contact)}
+                                            className={`shrink-0 font-medium hover:underline ${
+                                              copyState[`${r.domain}:dossier:legacy`] === "ok"
+                                                ? "text-emerald-600 dark:text-emerald-400"
+                                                : copyState[`${r.domain}:dossier:legacy`] === "err"
+                                                  ? "text-rose-600 dark:text-rose-400"
+                                                  : "text-blue-600 dark:text-blue-400"
+                                            }`}
+                                          >
+                                            {copyState[`${r.domain}:dossier:legacy`] === "ok"
+                                              ? "已复制"
+                                              : copyState[`${r.domain}:dossier:legacy`] === "err"
+                                                ? "复制失败"
+                                                : "复制"}
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <div className="text-[11px] text-slate-400">暂无公开直连联系方式</div>
+                                      )}
+                                    </div>
+                                  </div>
                                 </div>
-                              </div>
+                              )}
+
+                              {(r.adminNote ||
+                                (r.verifiedNote && r.verifiedNote !== r.adminNote) ||
+                                (!ent && r.contact) ||
+                                r.publicTelemetry?.modelWeekTokens != null ||
+                                (!ent && r.trafficRank != null) ||
+                                mPerf?.tps != null ||
+                                (mPerf?.recentBars && mPerf.recentBars.length > 0)) && (
+                                <div className="space-y-1.5">
+                                  {r.adminNote && (
+                                    <div className="border-l-2 border-amber-400 bg-amber-50/60 px-2.5 py-1.5 text-slate-700 dark:border-amber-600 dark:bg-amber-950/30 dark:text-slate-200">
+                                      <span className="font-semibold text-amber-800 dark:text-amber-300">核价/入围记录：</span>
+                                      {r.adminNote}
+                                    </div>
+                                  )}
+                                  {r.verifiedNote && r.verifiedNote !== r.adminNote && (
+                                    <div className="border-l-2 border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-900">
+                                      <span className="font-semibold">实证备注：</span>
+                                      {r.verifiedNote}
+                                    </div>
+                                  )}
+                                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                                    {!ent && r.contact && (
+                                      <span>
+                                        <b>联系线索：</b>
+                                        {r.contact}
+                                      </span>
+                                    )}
+                                    {r.publicTelemetry?.modelWeekTokens != null && (
+                                      <span>
+                                        <b>本模型周吞吐：</b>
+                                        {formatTokenVol(r.publicTelemetry.modelWeekTokens)}
+                                      </span>
+                                    )}
+                                    {!ent && r.trafficRank != null && (
+                                      <span>
+                                        <b>Tranco 排名：</b>#{r.trafficRank.toLocaleString()}
+                                      </span>
+                                    )}
+                                    {mPerf?.tps != null && (
+                                      <span>
+                                        <b>实测速率：</b>
+                                        {mPerf.tps} t/s
+                                      </span>
+                                    )}
+                                    {mPerf?.recentBars && mPerf.recentBars.length > 0 && (
+                                      <span className="inline-flex items-center gap-1">
+                                        <b>近期时段：</b>
+                                        <span className="inline-flex items-center gap-0.5">
+                                          {mPerf.recentBars.map((v, idx) => (
+                                            <span
+                                              key={idx}
+                                              className={`inline-block h-2.5 w-1.5 rounded-[1px] ${
+                                                v >= 90 ? "bg-emerald-500" : v >= 50 ? "bg-amber-400" : "bg-rose-500"
+                                              }`}
+                                              title={`${v}%`}
+                                            />
+                                          ))}
+                                        </span>
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           </td>
                         </tr>
