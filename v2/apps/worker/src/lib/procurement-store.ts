@@ -262,6 +262,25 @@ export interface EnterpriseT3UpgradePlan {
   topQueue: EnterpriseT3QueueItem[];
 }
 
+export interface MarketRowTrustLayer {
+  tier: "T0" | "T1" | "T2" | "T3" | "T4";
+  tierLevel: number;
+  tierLabel: string;
+  antiDowngradeStatus: "pass" | "suspect" | "fail" | null;
+  antiDowngradeReason: string | null;
+  maxConcurrencyPassed: number | null;
+  measuredAggTps: number | null;
+  measuredTpm: number | null;
+  rateLimit429At: number | null;
+  billingRatio: number | null;
+  billingStatus: "pass" | "fail" | null;
+  context32kOk: boolean | null;
+  cacheHitVerified: boolean | null;
+  vetoReasons: string[];
+  headline: string | null;
+  blindspots: string[];
+}
+
 export interface PublicVerificationLayers {
   tier: "T0" | "T1" | "T2" | "T3" | "T4";
   tierLevel: number;
@@ -449,6 +468,7 @@ const EMPTY_KV_STATE: ProcurementAdminKvState = {
 
 interface EnterpriseDeliverySnapshotBundle {
   byDomain: Record<string, EnterpriseDeliveryRecord>;
+  byDomainMap: Map<string, EnterpriseDeliveryRecord>;
   tierFunnel: EnterpriseTierFunnel | null;
   t3UpgradePlan: EnterpriseT3UpgradePlan | null;
   generatedAt?: string;
@@ -479,7 +499,11 @@ const PUBLIC_DOMAIN_SCRUB_RE =
 
 let catalogMemo: { data: ProcurementCatalogSnapshot; loadedAt: number } | null = null;
 let publicTelemetryMemo: { data: Record<string, RawPublicTelemetryEntry>; loadedAt: number } | null = null;
-let enterpriseDeliveryMemo: { data: EnterpriseDeliverySnapshotBundle; loadedAt: number } | null = null;
+let enterpriseDeliveryMemo: {
+  data: EnterpriseDeliverySnapshotBundle;
+  loadedAt: number;
+  assetsRef?: Fetcher;
+} | null = null;
 
 export function resetProcurementCacheForTests(): void {
   catalogMemo = null;
@@ -535,10 +559,19 @@ function parseT3UpgradePlan(raw: unknown): EnterpriseT3UpgradePlan | null {
 }
 
 async function loadEnterpriseDeliverySnapshotDoc(env: Env): Promise<EnterpriseDeliverySnapshotBundle> {
-  if (enterpriseDeliveryMemo && Date.now() - enterpriseDeliveryMemo.loadedAt < 60_000) {
+  if (
+    enterpriseDeliveryMemo &&
+    enterpriseDeliveryMemo.assetsRef === env.ASSETS &&
+    Date.now() - enterpriseDeliveryMemo.loadedAt < 60_000
+  ) {
     return enterpriseDeliveryMemo.data;
   }
-  const empty: EnterpriseDeliverySnapshotBundle = { byDomain: {}, tierFunnel: null, t3UpgradePlan: null };
+  const empty: EnterpriseDeliverySnapshotBundle = {
+    byDomain: {},
+    byDomainMap: new Map(),
+    tierFunnel: null,
+    t3UpgradePlan: null,
+  };
   if (!env.ASSETS) return empty;
   try {
     const res = await env.ASSETS.fetch(new Request(`${INTERNAL_ORIGIN}/_internal_snap/enterprise-delivery.json`));
@@ -556,19 +589,23 @@ async function loadEnterpriseDeliverySnapshotDoc(env: Env): Promise<EnterpriseDe
             ? (parsed.domains as Record<string, unknown>)
             : parsed;
     const normalized: Record<string, EnterpriseDeliveryRecord> = {};
+    const byDomainMap = new Map<string, EnterpriseDeliveryRecord>();
     for (const [key, val] of Object.entries(rawMap)) {
       if (!val || typeof val !== "object" || Array.isArray(val)) continue;
       const dom = key.trim().toLowerCase();
       if (!dom || !dom.includes(".")) continue;
-      normalized[dom] = val as EnterpriseDeliveryRecord;
+      const rec = val as EnterpriseDeliveryRecord;
+      normalized[dom] = rec;
+      byDomainMap.set(dom, rec);
     }
     const bundle: EnterpriseDeliverySnapshotBundle = {
       byDomain: normalized,
+      byDomainMap,
       tierFunnel: parseTierFunnel(parsed.tierFunnel),
       t3UpgradePlan: parseT3UpgradePlan(parsed.t3UpgradePlan),
       generatedAt: typeof parsed.generatedAt === "string" ? parsed.generatedAt : undefined,
     };
-    enterpriseDeliveryMemo = { data: bundle, loadedAt: Date.now() };
+    enterpriseDeliveryMemo = { data: bundle, loadedAt: Date.now(), assetsRef: env.ASSETS };
     return bundle;
   } catch {
     return empty;
@@ -580,6 +617,13 @@ export async function loadEnterpriseDeliverySnapshot(
 ): Promise<Record<string, EnterpriseDeliveryRecord>> {
   const doc = await loadEnterpriseDeliverySnapshotDoc(env);
   return doc.byDomain;
+}
+
+export async function loadMarketTrustMap(
+  env: Env,
+): Promise<Map<string, EnterpriseDeliveryRecord>> {
+  const doc = await loadEnterpriseDeliverySnapshotDoc(env);
+  return doc.byDomainMap;
 }
 
 function escapeRegExpLiteral(value: string): string {
@@ -841,6 +885,62 @@ function buildPublicVerificationLayers(
       cacheHitVerified: boolOrNull(paid?.cacheHitVerified) ?? boolOrNull(rec.billing?.promptCacheHit),
       effectiveTopupRate: finiteOrNull(paid?.effectiveRateCnyPerUsd),
     },
+  };
+}
+
+function normalizeAntiDowngradeStatus(raw: unknown): "pass" | "suspect" | "fail" | null {
+  if (raw === "pass" || raw === "suspect" || raw === "fail") return raw;
+  return null;
+}
+
+function normalizeBillingStatus(raw: unknown): "pass" | "fail" | null {
+  if (raw === "pass" || raw === "fail") return raw;
+  return null;
+}
+
+/**
+ * Public-sanitized compact trust layer attached to each row of `GET /api/v1/market`.
+ * Shares the exact same sanitization rules as `loadPublicVerificationLayers`:
+ * never leaks contacts, clusterId, nextAction, nextCostCny, spendUsd, or raw domains/URLs.
+ */
+export function buildMarketRowTrustLayer(
+  rec: EnterpriseDeliveryRecord | undefined,
+  domainLower = "",
+): MarketRowTrustLayer | null {
+  if (!rec || typeof rec !== "object") return null;
+  const dom = domainLower.trim().toLowerCase();
+  const pub = buildPublicVerificationLayers(rec, dom);
+  const paid = rec.paidVerify;
+  const billingRaw = rec.billing as Record<string, unknown> | undefined;
+  const antiDowngradeStatus =
+    normalizeAntiDowngradeStatus(paid?.antiDowngradeStatus) ??
+    normalizeAntiDowngradeStatus(rec.antiDowngrade?.status);
+  const billingStatus = normalizeBillingStatus(rec.billing?.status);
+  const context32kOk =
+    boolOrNull(paid?.context32kOk) ??
+    boolOrNull(billingRaw?.context32kOk);
+  const cacheHitVerified =
+    boolOrNull(paid?.cacheHitVerified) ??
+    boolOrNull(rec.billing?.promptCacheHit) ??
+    boolOrNull(billingRaw?.cacheHitVerified);
+
+  return {
+    tier: pub.tier,
+    tierLevel: pub.tierLevel,
+    tierLabel: pub.tierLabel,
+    antiDowngradeStatus,
+    antiDowngradeReason: pub.metrics.antiDowngradeReason,
+    maxConcurrencyPassed: pub.metrics.maxConcurrencyPassed,
+    measuredAggTps: pub.metrics.measuredAggTps,
+    measuredTpm: pub.metrics.measuredTpm,
+    rateLimit429At: pub.metrics.rateLimit429At,
+    billingRatio: pub.metrics.billingRatio,
+    billingStatus,
+    context32kOk,
+    cacheHitVerified,
+    vetoReasons: pub.vetoReasons,
+    headline: pub.headline || null,
+    blindspots: pub.blindspots,
   };
 }
 

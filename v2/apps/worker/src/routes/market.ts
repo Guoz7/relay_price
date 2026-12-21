@@ -84,6 +84,13 @@ import {
   priceShieldedJson,
   resolveShieldContext,
 } from "../lib/price-shield.js";
+import {
+  buildMarketRowTrustLayer,
+  isWholesaleTrap,
+  loadMarketTrustMap,
+  type EnterpriseDeliveryRecord,
+  type MarketRowTrustLayer,
+} from "../lib/procurement-store.js";
 
 const FAMILY_LABELS: Record<string, string> = {
   all: "全部品牌",
@@ -412,6 +419,10 @@ export function buildMarketOrderSql(sort: string, dir: "ASC" | "DESC", stAlias: 
 
 const MARKET_LOWER_BETTER = new Set(["price", "cheapest", "input", "output", "cache", "topup", "speed", "traffic"]);
 
+function isHardRedFlagTrustLayer(tl: MarketRowTrustLayer | null | undefined): boolean {
+  return Boolean(tl && (tl.antiDowngradeStatus === "fail" || tl.billingStatus === "fail"));
+}
+
 export const marketRoutes = new Hono<{ Bindings: Env }>();
 
 function withOpenAuthGate<T extends Record<string, unknown>>(
@@ -556,6 +567,9 @@ marketRoutes.get("/market", async (c) => {
     const onlyClaudeCode = c.req.query("onlyClaudeCode") === "1";
     const onlyCapVerifiedRaw = (c.req.query("onlyCapVerified") || "").trim().toLowerCase();
     const onlyCapVerified = onlyCapVerifiedRaw === "1" || onlyCapVerifiedRaw === "true";
+    const onlyAntiDowngrade = c.req.query("onlyAntiDowngrade") === "1";
+    const onlyLiveProbed = c.req.query("onlyLiveProbed") === "1";
+    const hideTrapGroups = c.req.query("hideTrapGroups") === "1";
     const dedup = c.req.query("dedup") !== "0";
 
     const offset = (page - 1) * pageSize;
@@ -742,6 +756,7 @@ marketRoutes.get("/market", async (c) => {
       verifsRes,
       dossierExtraMap,
       stationsSnap,
+      trustMap,
     ] = await Promise.all([
       db
         .prepare(
@@ -898,6 +913,7 @@ marketRoutes.get("/market", async (c) => {
         .catch(() => ({ results: [] })),
       loadStationDossierExtraSnapshot(c.env),
       loadStationsSnapshot(c.env),
+      loadMarketTrustMap(c.env).catch(() => new Map<string, EnterpriseDeliveryRecord>()),
     ]);
 
     const verifsByDomain = new Map<string, CurationVerifRecord[]>();
@@ -992,12 +1008,15 @@ marketRoutes.get("/market", async (c) => {
       /** Gate-3 grade of the rate behind this quote (L-D rows are isolated from `sort=value`). */
       rateGrade: EvidenceGrade;
       gov: StationGovernanceMeta;
+      trustLayer: MarketRowTrustLayer | null;
+      isTrapGroup: boolean;
     }
 
     const enrichedRows: EnrichedD1Row[] = [];
     for (const rawRow of keptRows) {
       const dLow = (rawRow.domain || "").trim().toLowerCase();
       const evSt = lookupEvidenceStation(evidenceStations, dLow);
+      const evModForTrap = lookupEvidenceModel(evidenceModel, dLow);
       const { effectiveTopupPrice, scale: fxScale } = resolveCorrectedTopupScale(rawRow.topup_price, evSt);
       if (maxTopup !== null && (effectiveTopupPrice == null || effectiveTopupPrice > maxTopup)) {
         continue;
@@ -1075,7 +1094,9 @@ marketRoutes.get("/market", async (c) => {
         priceZone,
       });
       const gov = resolveStationGovernanceMeta(r.domain, partnerMap);
-      enrichedRows.push({ r, priceZone, valueScore, rateGrade: rowRateGrade, gov });
+      const trustLayer = buildMarketRowTrustLayer(trustMap.get(dLow), dLow);
+      const isTrapGroup = isWholesaleTrap(r.group_name, evModForTrap?.[0] ?? "");
+      enrichedRows.push({ r, priceZone, valueScore, rateGrade: rowRateGrade, gov, trustLayer, isTrapGroup });
     }
 
     // Compute priceZoneCounts across deduped matched stations BEFORE applying scene filter
@@ -1087,6 +1108,10 @@ marketRoutes.get("/market", async (c) => {
       free: 0,
     };
     const modelCapVerifiedSeen = new Set<string>();
+    const trustSummarySeen = new Set<string>();
+    let liveProbedCount = 0;
+    let antiDowngradePassCount = 0;
+    let caughtRedFlagCount = 0;
     for (const item of enrichedRows) {
       priceZoneCounts[item.priceZone] += 1;
       const dLow = (item.r.domain || "").trim().toLowerCase();
@@ -1094,10 +1119,20 @@ marketRoutes.get("/market", async (c) => {
         const cap = (dossierExtraMap[dLow] ?? dossierExtraMap[item.r.domain])?.capability;
         if (isCapVerifiedPass(cap)) modelCapVerifiedSeen.add(dLow);
       }
+      if (!trustSummarySeen.has(dLow)) {
+        trustSummarySeen.add(dLow);
+        const tl = item.trustLayer;
+        if (tl) {
+          if (tl.tierLevel >= 2) liveProbedCount++;
+          if (tl.antiDowngradeStatus === "pass") antiDowngradePassCount++;
+          if (isHardRedFlagTrustLayer(tl)) caughtRedFlagCount++;
+        }
+      }
     }
+    const trustSummary = { liveProbedCount, antiDowngradePassCount, caughtRedFlagCount };
     const globalProbeStats = computeGlobalProbeHighlights(stationsSnap, dossierExtraMap, shieldCtx, globalShield);
 
-    const sceneFiltered = enrichedRows.filter(({ r, priceZone, gov }) => {
+    const sceneFiltered = enrichedRows.filter(({ r, priceZone, gov, trustLayer, isTrapGroup }) => {
       if (minUptime !== null && minUptime > 0 && (r.uptime_30d == null || r.uptime_30d < minUptime)) {
         return false;
       }
@@ -1111,6 +1146,15 @@ marketRoutes.get("/market", async (c) => {
         const dLow = (r.domain || "").trim().toLowerCase();
         const cap = (dossierExtraMap[dLow] ?? dossierExtraMap[r.domain])?.capability;
         if (!isCapVerifiedPass(cap)) return false;
+      }
+      if (onlyAntiDowngrade && trustLayer?.antiDowngradeStatus !== "pass") {
+        return false;
+      }
+      if (onlyLiveProbed && (trustLayer?.tierLevel ?? 0) < 2) {
+        return false;
+      }
+      if (hideTrapGroups && isTrapGroup) {
+        return false;
       }
       return matchesMarketScene(sceneApplied, {
         uptime30d: r.uptime_30d,
@@ -1204,6 +1248,8 @@ marketRoutes.get("/market", async (c) => {
         return 0;
       };
       tierFiltered.sort((a, b) => {
+        const redDiff = (isHardRedFlagTrustLayer(a.trustLayer) ? 1 : 0) - (isHardRedFlagTrustLayer(b.trustLayer) ? 1 : 0);
+        if (redDiff) return redDiff;
         // Truth rule: L-D (unknown / ambiguous / conflicting rate) rows always rank after valid quotes.
         const ldDiff = (a.rateGrade === "L-D" ? 1 : 0) - (b.rateGrade === "L-D" ? 1 : 0);
         if (ldDiff) return ldDiff;
@@ -1213,6 +1259,12 @@ marketRoutes.get("/market", async (c) => {
           return dir === "ASC" ? a.valueScore - b.valueScore : b.valueScore - a.valueScore;
         }
         return b.r.score - a.r.score || a.r.domain.localeCompare(b.r.domain);
+      });
+    } else if (sort === "recommend" || sort === "score") {
+      tierFiltered.sort((a, b) => {
+        const aRed = isHardRedFlagTrustLayer(a.trustLayer) ? 1 : 0;
+        const bRed = isHardRedFlagTrustLayer(b.trustLayer) ? 1 : 0;
+        return aRed - bRed;
       });
     } else if (
       (sort === "price" || sort === "input" || sort === "output" || sort === "cache") &&
@@ -1250,6 +1302,9 @@ marketRoutes.get("/market", async (c) => {
       maxTopup === null &&
       !requiresInvoice &&
       !onlyCapVerified &&
+      !onlyAntiDowngrade &&
+      !onlyLiveProbed &&
+      !hideTrapGroups &&
       (rowsRes.results ?? []).length >= 2000
         ? Math.max(tierFiltered.length, countRow?.cnt ?? 0)
         : tierFiltered.length;
@@ -1267,7 +1322,7 @@ marketRoutes.get("/market", async (c) => {
     );
 
     const rows = await Promise.all(
-      pageSliceRows.map(async ({ r, priceZone, valueScore, gov, curation, channelTags, modelGroups, dossier }) => {
+      pageSliceRows.map(async ({ r, priceZone, valueScore, gov, curation, channelTags, modelGroups, dossier, trustLayer, isTrapGroup }) => {
         const dims = (r.dims_compact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
         const safeSav = clampPaidSavingsPct(r.savings_pct, r.monthly_cny, safePlan);
         const truth = buildRowTruthExtras(curation, {
@@ -1325,6 +1380,8 @@ marketRoutes.get("/market", async (c) => {
           intelSignals: buildMarketIntelSignals(
             dossierExtraMap[(r.domain || "").trim().toLowerCase()] ?? dossierExtraMap[r.domain],
           ),
+          ...(trustLayer ? { trustLayer } : {}),
+          ...(isTrapGroup ? { isTrapGroup: true } : {}),
           cacheCoverage: r.cache_coverage,
           mirrorCount: dedup ? (r.mirror_count ?? 1) : 1,
           mirrorDomains: [] as string[],
@@ -1445,6 +1502,7 @@ marketRoutes.get("/market", async (c) => {
         modelCapVerified: modelCapVerifiedSeen.size,
         ...globalProbeStats,
       },
+      trustSummary,
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
         lowPriceWatchCount: watchDomains.size,

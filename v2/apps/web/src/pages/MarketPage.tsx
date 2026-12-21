@@ -55,7 +55,6 @@ import {
 } from "@relay/shared";
 import {
   ApiError,
-  fetchMarket,
   fetchPublicAds,
   isMaskedDomain,
   readRowTruth,
@@ -64,6 +63,13 @@ import {
   type CurationTierFilter,
   type RowTruth,
 } from "../lib/api";
+import {
+  fetchMarketWithTrust,
+  formatRowTrustBadge,
+  getVaultRowBadge,
+  isRowTrapGroup,
+  readRowTrustLayer,
+} from "../lib/marketTrust";
 import {
   getGoalModePreset,
   getScenePreset,
@@ -125,6 +131,7 @@ type KindOption = "token" | "call" | "all";
 type SortDir = "asc" | "desc";
 type DensityMode = "compact" | "comfortable";
 type ViewMode = "table" | "cards";
+type VaultScope = "all" | "saved" | "hide_eliminated";
 
 const INTENT_CLIENT: Partial<Record<ToolIntentId, PreferredClientId>> = {
   "claude-code": "claude_code", codex: "codex", cursor: "cursor", chat: "sdk",
@@ -1519,6 +1526,7 @@ function readMarketNav() {
       quickTask: (["code", "chat", "free"] as const).find((v) => v === saved.quickTask) ?? null,
       lane: (["standard", "all", "caveat", "welfare"] as const).find((v) => v === saved.lane),
       kind: (["token", "call", "all"] as const).find((v) => v === saved.kind),
+      vaultScope: (["all", "saved", "hide_eliminated"] as const).find((v) => v === saved.vaultScope) ?? "all",
       highlightZone: PRICE_ZONE_ORDER.find((v) => v === saved.highlightZone) ?? null,
       includeChannels: parseChannelTagCsv(text("includeChannels")), excludeChannels: parseChannelTagCsv(text("excludeChannels")),
       budget: text("budget"), q: text("q"), minPrice: text("minPrice"), maxPrice: text("maxPrice"),
@@ -1773,6 +1781,30 @@ export function MarketPage({
       .toLowerCase();
     return raw === "1" || raw === "true";
   }, [searchStr]);
+  const urlOnlyAntiDowngrade = useMemo(() => {
+    const raw = (
+      new URLSearchParams(searchStr || (typeof window !== "undefined" ? window.location.search : "")).get("onlyAntiDowngrade") || ""
+    )
+      .trim()
+      .toLowerCase();
+    return raw === "1" || raw === "true";
+  }, [searchStr]);
+  const urlOnlyLiveProbed = useMemo(() => {
+    const raw = (
+      new URLSearchParams(searchStr || (typeof window !== "undefined" ? window.location.search : "")).get("onlyLiveProbed") || ""
+    )
+      .trim()
+      .toLowerCase();
+    return raw === "1" || raw === "true";
+  }, [searchStr]);
+  const urlHideTrapGroups = useMemo(() => {
+    const raw = (
+      new URLSearchParams(searchStr || (typeof window !== "undefined" ? window.location.search : "")).get("hideTrapGroups") || ""
+    )
+      .trim()
+      .toLowerCase();
+    return raw === "1" || raw === "true";
+  }, [searchStr]);
   const urlIncludeChannels = useMemo(
     () =>
       parseChannelTagCsv(
@@ -1926,6 +1958,16 @@ export function MarketPage({
   const [onlyCapVerified, setOnlyCapVerified] = useState(
     urlCapVerified || (restoredNav?.flag("onlyCapVerified") ?? false),
   );
+  const [onlyAntiDowngrade, setOnlyAntiDowngrade] = useState(
+    urlOnlyAntiDowngrade || (restoredNav?.flag("onlyAntiDowngrade") ?? false),
+  );
+  const [onlyLiveProbed, setOnlyLiveProbed] = useState(
+    urlOnlyLiveProbed || (restoredNav?.flag("onlyLiveProbed") ?? false),
+  );
+  const [hideTrapGroups, setHideTrapGroups] = useState(
+    urlHideTrapGroups || (restoredNav?.flag("hideTrapGroups") ?? false),
+  );
+  const [vaultScope, setVaultScope] = useState<VaultScope>(restoredNav?.vaultScope ?? "all");
   const [includeChannels, setIncludeChannels] = useState<ChannelTagId[]>(restoredNav?.includeChannels ?? urlIncludeChannels);
   const [excludeChannels, setExcludeChannels] = useState<ChannelTagId[]>(restoredNav?.excludeChannels ?? urlExcludeChannels);
   const [onlyCheckin, setOnlyCheckin] = useState(restoredNav?.flag("onlyCheckin") ?? false);
@@ -1986,6 +2028,9 @@ export function MarketPage({
       onlyLowTrial,
       onlyModelVerified,
       onlyCapVerified,
+      onlyAntiDowngrade,
+      onlyLiveProbed,
+      hideTrapGroups,
       includeChannels,
       excludeChannels,
       onlyCheckin,
@@ -1997,43 +2042,50 @@ export function MarketPage({
       unfilteredMode,
     ],
     queryFn: () =>
-      fetchMarket({
-        scene: scenePreset,
-        tier,
-        model,
-        sort,
-        dir,
-        budget,
-        lane,
-        kind,
-        minPrice: dMinPrice || undefined,
-        maxPrice: dMaxPrice || undefined,
-        maxInput: dMaxInput || undefined,
-        maxOutput: dMaxOutput || undefined,
-        maxCache: dMaxCache || undefined,
-        maxTopup: dMaxTopup || undefined,
-        onlyVerified,
-        onlyPartner,
-        onlyFree,
-        onlyBonus,
-        onlyStable99,
-        onlyClean,
-        onlyCache,
-        onlyClaudeCode,
-        onlyVerifiedRate,
-        onlyHasSupport,
-        onlyLowTrial,
-        onlyModelVerified,
-        onlyCapVerified,
-        channel: includeChannels.length > 0 ? includeChannels : undefined,
-        excludeChannel: excludeChannels.length > 0 ? excludeChannels : undefined,
-        onlyCheckin,
-        onlyOauth,
-        dedup,
-        q: dq,
-        page,
-        pageSize: 20,
-      }),
+      fetchMarketWithTrust(
+        {
+          scene: scenePreset,
+          tier,
+          model,
+          sort,
+          dir,
+          budget,
+          lane,
+          kind,
+          minPrice: dMinPrice || undefined,
+          maxPrice: dMaxPrice || undefined,
+          maxInput: dMaxInput || undefined,
+          maxOutput: dMaxOutput || undefined,
+          maxCache: dMaxCache || undefined,
+          maxTopup: dMaxTopup || undefined,
+          onlyVerified,
+          onlyPartner,
+          onlyFree,
+          onlyBonus,
+          onlyStable99,
+          onlyClean,
+          onlyCache,
+          onlyClaudeCode,
+          onlyVerifiedRate,
+          onlyHasSupport,
+          onlyLowTrial,
+          onlyModelVerified,
+          onlyCapVerified,
+          channel: includeChannels.length > 0 ? includeChannels : undefined,
+          excludeChannel: excludeChannels.length > 0 ? excludeChannels : undefined,
+          onlyCheckin,
+          onlyOauth,
+          dedup,
+          q: dq,
+          page,
+          pageSize: 20,
+        },
+        {
+          onlyAntiDowngrade,
+          onlyLiveProbed,
+          hideTrapGroups,
+        },
+      ),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     retry: (count, err) =>
@@ -2048,7 +2100,7 @@ export function MarketPage({
     key: marketPath, model, tier, toolIntent, goalMode, quickTask, sort, dir, budget, lane, kind, page, q,
     minPrice, maxPrice, maxInput, maxOutput, maxCache, maxTopup,
     onlyVerified, onlyPartner, onlyFree, onlyBonus, onlyStable99, onlyClean, onlyCache, onlyClaudeCode, onlyVerifiedRate,
-    onlyHasSupport, onlyLowTrial, onlyModelVerified, onlyCapVerified, onlyCheckin, onlyOauth, dedup,
+    onlyHasSupport, onlyLowTrial, onlyModelVerified, onlyCapVerified, onlyAntiDowngrade, onlyLiveProbed, hideTrapGroups, vaultScope, onlyCheckin, onlyOauth, dedup,
     includeChannels: includeChannels.join(","), excludeChannels: excludeChannels.join(","),
     showHiddenCosts, highlightZone, showLegend, corpusOpen, usageOpen, showAdvanced, watchOpen,
     comfortable: density === "comfortable", cards: viewMode === "cards",
@@ -2058,6 +2110,32 @@ export function MarketPage({
   const isAuthRequired =
     isError && error instanceof ApiError && (error.status === 401 || error.code === "auth_required");
   const isAnonPreview = Boolean(data?.authGate?.required);
+
+  const hasEliminatedInVault = useMemo(
+    () => vault.some((v) => v.status === "paused" || (v.tag || "").includes("淘汰")),
+    [vault],
+  );
+
+  const effectiveVaultScope: VaultScope = vault.length > 0 ? vaultScope : "all";
+
+  const cycleVaultScope = () => {
+    setVaultScope((prev) => {
+      if (prev === "all") return "saved";
+      if (prev === "saved") return hasEliminatedInVault ? "hide_eliminated" : "all";
+      return "all";
+    });
+    setExpandedRow(null);
+  };
+
+  const visibleRows = useMemo(() => {
+    const rows = data?.rows ?? [];
+    if (effectiveVaultScope === "all") return rows;
+    return rows.filter((row) => {
+      const vb = getVaultRowBadge(vault, siteTokenMap, row.domain, row.siteToken);
+      if (effectiveVaultScope === "saved") return Boolean(vb && vb.status !== "eliminated");
+      return vb?.status !== "eliminated";
+    });
+  }, [data?.rows, effectiveVaultScope, vault, siteTokenMap]);
 
   const savedInput = useMemo(() => {
     if (!vaultDomainSet.size || !currentMarket) return null;
@@ -2317,6 +2395,10 @@ export function MarketPage({
     setOnlyHasSupport(false);
     setOnlyLowTrial(false);
     setOnlyModelVerified(false);
+    setOnlyAntiDowngrade(false);
+    setOnlyLiveProbed(false);
+    setHideTrapGroups(false);
+    setVaultScope("all");
     if (onlyCapVerified || urlCapVerified) {
       lastUrlCapVerifiedRef.current = false;
       setOnlyCapVerified(false);
@@ -2623,7 +2705,10 @@ export function MarketPage({
     (onlyHasSupport ? 1 : 0) +
     (onlyLowTrial ? 1 : 0) +
     (onlyModelVerified ? 1 : 0) +
-    (onlyCapVerified ? 1 : 0);
+    (onlyCapVerified ? 1 : 0) +
+    (onlyAntiDowngrade ? 1 : 0) +
+    (onlyLiveProbed ? 1 : 0) +
+    (hideTrapGroups ? 1 : 0);
   const activeChannelFilterCount =
     includeChannels.length + excludeChannels.length + (onlyCheckin ? 1 : 0) + (onlyOauth ? 1 : 0);
 
@@ -2724,6 +2809,46 @@ export function MarketPage({
         },
       });
     }
+    if (onlyAntiDowngrade) {
+      chips.push({
+        key: "onlyAntiDowngrade",
+        label: "过防降智",
+        clear: () => {
+          setOnlyAntiDowngrade(false);
+          resetPage();
+        },
+      });
+    }
+    if (onlyLiveProbed) {
+      chips.push({
+        key: "onlyLiveProbed",
+        label: "已实压验真",
+        clear: () => {
+          setOnlyLiveProbed(false);
+          resetPage();
+        },
+      });
+    }
+    if (hideTrapGroups) {
+      chips.push({
+        key: "hideTrapGroups",
+        label: "剔除混池/逆向",
+        clear: () => {
+          setHideTrapGroups(false);
+          resetPage();
+        },
+      });
+    }
+    if (effectiveVaultScope !== "all") {
+      chips.push({
+        key: "vaultScope",
+        label: effectiveVaultScope === "saved" ? "我的主力/备选" : "隐藏已淘汰",
+        clear: () => {
+          setVaultScope("all");
+          setExpandedRow(null);
+        },
+      });
+    }
     for (const id of includeChannels) {
       chips.push({
         key: `inc-${id}`,
@@ -2778,6 +2903,10 @@ export function MarketPage({
     onlyLowTrial,
     onlyModelVerified,
     onlyCapVerified,
+    onlyAntiDowngrade,
+    onlyLiveProbed,
+    hideTrapGroups,
+    effectiveVaultScope,
     fromModelsCatalog,
     model,
     includeChannels,
@@ -2837,6 +2966,7 @@ export function MarketPage({
     const truth = readRowTruth(row);
     const modelSlug = row.quote.modelSlug || data?.model.slug || model;
     const shield = marketShield(row, modelSlug, data?.model.canonical);
+    const trustBadge = formatRowTrustBadge(readRowTrustLayer(row));
     const preview = () => appStore.openMiniBrowser(siteId, row.name, row.siteToken, false, buildRowQuoteContext(row, modelSlug, data?.model.displayName));
     return {
       controls, expanded, focus, preview,
@@ -2859,28 +2989,56 @@ export function MarketPage({
         </button>
       ),
       stability: (
-        <StabilityMeter
-          scope="model"
-          marketObservation
-          compact
-          modelSlug={modelSlug}
-          uptime30d={row.uptime30d}
-          uptime7d={row.dossier?.overallStability?.uptime7d}
-          stableDays={row.dossier?.overallStability?.stableDays}
-          medianMs={row.medianMs}
-          p90Ms={row.p90Ms}
-          hbStrip={row.hbStrip}
-          fetchedAt={row.quote.fetchedAt}
-          cacheCoverage={row.cacheCoverage}
-          verifReports={row.verifReports}
-          hasStatusPage={row.passport?.hasStatusPage}
-          statusPageMeta={row.dossier?.statusPageMeta}
-          publicTelemetry={row.publicTelemetry}
-          activity24h={row.activity24h}
-          peakHint={resolveStabilityPeakHint(row.intelSignals)}
-          onOpenVerifReport={() => toggleExpand(siteId, "verif")}
-          truth={truth}
-        />
+        <div className="min-w-0">
+          <StabilityMeter
+            scope="model"
+            marketObservation
+            compact
+            modelSlug={modelSlug}
+            uptime30d={row.uptime30d}
+            uptime7d={row.dossier?.overallStability?.uptime7d}
+            stableDays={row.dossier?.overallStability?.stableDays}
+            medianMs={row.medianMs}
+            p90Ms={row.p90Ms}
+            hbStrip={row.hbStrip}
+            fetchedAt={row.quote.fetchedAt}
+            cacheCoverage={row.cacheCoverage}
+            verifReports={row.verifReports}
+            hasStatusPage={row.passport?.hasStatusPage}
+            statusPageMeta={row.dossier?.statusPageMeta}
+            publicTelemetry={row.publicTelemetry}
+            activity24h={row.activity24h}
+            peakHint={resolveStabilityPeakHint(row.intelSignals)}
+            onOpenVerifReport={() => toggleExpand(siteId, "verif")}
+            truth={truth}
+          />
+          {trustBadge && (
+            <div className="mt-1 flex items-center">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleExpand(siteId, "overview");
+                }}
+                title={trustBadge.title}
+                className={`inline-flex max-w-full items-center gap-0.5 truncate rounded px-1.5 py-[0.5px] text-[10px] font-semibold leading-tight ring-1 transition-colors tnum ${
+                  trustBadge.tone === "danger"
+                    ? "bg-rose-50 text-rose-700 ring-rose-200/90 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/80"
+                    : trustBadge.tone === "pass"
+                      ? "bg-emerald-50 text-emerald-700 ring-emerald-200/85 hover:bg-emerald-100 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/75"
+                      : "bg-blue-50 text-blue-700 ring-blue-200/80 hover:bg-blue-100 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800/75"
+                }`}
+              >
+                {trustBadge.tone === "danger" ? (
+                  <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
+                ) : trustBadge.tone === "pass" ? (
+                  <ShieldCheck className="h-2.5 w-2.5 shrink-0" />
+                ) : null}
+                <span className="truncate">{trustBadge.label}</span>
+              </button>
+            </div>
+          )}
+        </div>
       ),
       evidence: (
         <P0TrialAndPitfallCell
@@ -3353,6 +3511,99 @@ export function MarketPage({
                 className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2 py-1 text-[11.5px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:text-white"
               >
                 3窗试水
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyAntiDowngrade((v) => !v);
+                resetPage();
+              }}
+              aria-pressed={onlyAntiDowngrade}
+              title="只看已通过真调防降智测试的满血站点"
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11.5px] font-medium transition-colors tnum ${
+                onlyAntiDowngrade
+                  ? "border-emerald-600 bg-emerald-600 font-semibold text-white shadow-2xs"
+                  : "border-slate-200/90 bg-white text-slate-600 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              <span>过防降智</span>
+              {(data?.trustSummary?.antiDowngradePassCount ?? 0) > 0 && (
+                <span className={`text-[10px] ${onlyAntiDowngrade ? "text-emerald-100" : "text-slate-400"}`}>
+                  {data!.trustSummary!.antiDowngradePassCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyLiveProbed((v) => !v);
+                resetPage();
+              }}
+              aria-pressed={onlyLiveProbed}
+              title="只看已完成零成本实压或付费深测的站点"
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11.5px] font-medium transition-colors tnum ${
+                onlyLiveProbed
+                  ? "border-blue-600 bg-blue-600 font-semibold text-white shadow-2xs"
+                  : "border-slate-200/90 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              <span>已实压验真</span>
+              {(data?.trustSummary?.liveProbedCount ?? 0) > 0 && (
+                <span className={`text-[10px] ${onlyLiveProbed ? "text-blue-100" : "text-slate-400"}`}>
+                  {data!.trustSummary!.liveProbedCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setHideTrapGroups((v) => !v);
+                resetPage();
+              }}
+              aria-pressed={hideTrapGroups}
+              title="隐藏 Kiro / AWS-Q / 降智 / 逆向等低价混池分组"
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11.5px] font-medium transition-colors ${
+                hideTrapGroups
+                  ? "border-indigo-600 bg-indigo-600 font-semibold text-white shadow-2xs"
+                  : "border-slate-200/90 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              <span>剔除混池/逆向</span>
+            </button>
+
+            {vault.length > 0 && (
+              <button
+                type="button"
+                onClick={cycleVaultScope}
+                aria-pressed={effectiveVaultScope !== "all"}
+                title={
+                  effectiveVaultScope === "all"
+                    ? "点击切换：只看我的主力/备选站点"
+                    : effectiveVaultScope === "saved"
+                      ? hasEliminatedInVault
+                        ? "当前只看我的主力/备选，再点切换为「隐藏已淘汰」"
+                        : "当前只看我的主力/备选，再点恢复全部"
+                      : "当前已隐藏我淘汰的站点，再点恢复全部"
+                }
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11.5px] font-medium transition-colors ${
+                  effectiveVaultScope === "saved"
+                    ? "border-amber-500 bg-amber-500 font-semibold text-white shadow-2xs"
+                    : effectiveVaultScope === "hide_eliminated"
+                      ? "border-slate-700 bg-slate-800 font-semibold text-white shadow-2xs dark:border-slate-500 dark:bg-slate-200 dark:text-slate-900"
+                      : "border-slate-200/90 bg-white text-slate-600 hover:border-amber-300 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                }`}
+              >
+                <span>
+                  {effectiveVaultScope === "saved"
+                    ? "我的主力/备选"
+                    : effectiveVaultScope === "hide_eliminated"
+                      ? "隐藏已淘汰"
+                      : "我的站库"}
+                </span>
               </button>
             )}
 
@@ -3969,6 +4220,57 @@ export function MarketPage({
 
                 <button
                   type="button"
+                  aria-pressed={onlyAntiDowngrade}
+                  onClick={() => { setOnlyAntiDowngrade((v) => !v); resetPage(); }}
+                  title="只看已通过真调防降智测试的满血站点"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors tnum ${
+                    onlyAntiDowngrade
+                      ? "border-emerald-500 bg-emerald-600 text-white shadow-2xs"
+                      : "border-slate-200/90 bg-white text-slate-600 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-300"
+                  }`}
+                >
+                  {onlyAntiDowngrade ? <Check className="h-2.5 w-2.5 shrink-0" /> : <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/75" />}
+                  <span>过防降智</span>
+                  {(data?.trustSummary?.antiDowngradePassCount ?? 0) > 0 && (
+                    <span className="text-[10px] opacity-80">({data!.trustSummary!.antiDowngradePassCount})</span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={onlyLiveProbed}
+                  onClick={() => { setOnlyLiveProbed((v) => !v); resetPage(); }}
+                  title="只看已完成零成本实压或付费深测的站点"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors tnum ${
+                    onlyLiveProbed
+                      ? "border-blue-500 bg-blue-600 text-white shadow-2xs"
+                      : "border-slate-200/90 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-300"
+                  }`}
+                >
+                  {onlyLiveProbed ? <Check className="h-2.5 w-2.5 shrink-0" /> : <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500/75" />}
+                  <span>已实压验真</span>
+                  {(data?.trustSummary?.liveProbedCount ?? 0) > 0 && (
+                    <span className="text-[10px] opacity-80">({data!.trustSummary!.liveProbedCount})</span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={hideTrapGroups}
+                  onClick={() => { setHideTrapGroups((v) => !v); resetPage(); }}
+                  title="隐藏 Kiro / AWS-Q / 降智 / 逆向等低价混池分组"
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    hideTrapGroups
+                      ? "border-indigo-500 bg-indigo-600 text-white shadow-2xs"
+                      : "border-slate-200/90 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-300"
+                  }`}
+                >
+                  {hideTrapGroups ? <Check className="h-2.5 w-2.5 shrink-0" /> : <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500/70" />}
+                  <span>剔除混池/逆向</span>
+                </button>
+
+                <button
+                  type="button"
                   aria-pressed={onlyCapVerified}
                   onClick={() => updateCapVerified(!onlyCapVerified)}
                   title="平台真号测过，扣费与稳定性均正常"
@@ -4062,6 +4364,9 @@ export function MarketPage({
                       setOnlyHasSupport(false);
                       setOnlyLowTrial(false);
                       setOnlyModelVerified(false);
+                      setOnlyAntiDowngrade(false);
+                      setOnlyLiveProbed(false);
+                      setHideTrapGroups(false);
                       if (onlyCapVerified || urlCapVerified) {
                         updateCapVerified(false);
                       } else {
@@ -4790,7 +5095,24 @@ export function MarketPage({
                     </tr>
                   )}
 
-                  {!isError && data?.rows.map((row, idx) => {
+                  {!isLoading && !isError && data && data.rows.length > 0 && visibleRows.length === 0 && (
+                    <tr>
+                      <td colSpan={tableColSpan} className="py-10 text-center text-sm text-slate-400">
+                        <div>当前页暂无符合「我的站库」筛选条件的站点。</div>
+                        <div className="mt-2.5 flex justify-center">
+                          <button
+                            type="button"
+                            onClick={() => setVaultScope("all")}
+                            className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" /> 显示全部站点
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+
+                  {!isError && visibleRows.map((row, idx) => {
                     const rankNum = pageOffset + idx + 1;
                     const siteId = row.siteToken || row.domain;
                     const displayDomain = row.domainMasked || row.domain;
@@ -4802,6 +5124,9 @@ export function MarketPage({
                     const cellPy = isCompact ? "py-3" : "py-4";
                     const isZoneMatch = highlightZone != null && row.quote.priceZone === highlightZone;
                     const isFlaggedRow = row.isFlagged || row.verifLevel === "L2!";
+                    const vaultBadge = getVaultRowBadge(vault, siteTokenMap, row.domain, row.siteToken);
+                    const isEliminatedRow = vaultBadge?.status === "eliminated";
+                    const isTrapGroup = isRowTrapGroup(row);
 
                     const cleanGroup = row.quote.groupName?.trim() || "";
                     const groupRatio = row.quote.groupRatio;
@@ -4830,6 +5155,23 @@ export function MarketPage({
                           </span>
                         </span>
                       ) : undefined;
+                    const trapChip = isTrapGroup ? (
+                      <span
+                        className="inline-flex shrink-0 items-center whitespace-nowrap rounded border border-amber-300/90 bg-amber-50/90 px-1 py-px text-[9.5px] font-semibold text-amber-800 dark:border-amber-700/80 dark:bg-amber-950/55 dark:text-amber-300"
+                        title="该分组名称含混池/逆向/低智商特征，价格虽低但质量风险高"
+                      >
+                        混池/逆向
+                      </span>
+                    ) : undefined;
+                    const domainSuffixNode =
+                      groupChip && trapChip ? (
+                        <span className="inline-flex min-w-0 items-center gap-1">
+                          {groupChip}
+                          {trapChip}
+                        </span>
+                      ) : (
+                        groupChip || trapChip
+                      );
 
                     const partnerTier = resolvePartnerTier(row);
                     const tierRowCls = partnerTierRowClass(partnerTier);
@@ -4843,7 +5185,12 @@ export function MarketPage({
 
                     return (
                       <Fragment key={siteId}>
-                        <tr {...disclosure.record} className={`group/row cursor-pointer transition-colors ${rowHighlightCls}`}>
+                        <tr
+                          {...disclosure.record}
+                          className={`group/row cursor-pointer transition-colors ${rowHighlightCls} ${
+                            isEliminatedRow ? "opacity-55 hover:opacity-90" : ""
+                          }`}
+                        >
                           {/* Col 1: # Rank */}
                           <td className={`${cellPy} pl-2.5 pr-1 text-center align-middle text-[11.5px] font-medium tnum ${tierAccentCls}`}>
                             {rankNum === 1 ? (
@@ -4882,11 +5229,11 @@ export function MarketPage({
                               isAffiliatePartner={row.isAffiliatePartner}
                               supportsInvoice={row.supportsInvoice}
                               compact
-                              domainSuffix={groupChip}
+                              domainSuffix={domainSuffixNode}
                               inlineAction={disclosure.inlineAction}
                             />
                             {(isFlaggedRow ||
-                              isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken) ||
+                              Boolean(vaultBadge) ||
                               Boolean(row.verifReports?.some((rep) => rep.verdict === "fake" || rep.verdict === "downgraded" || rep.verdict === "failed"))) && (
                               <div className="mt-1 flex flex-wrap items-center gap-1 pl-[38px]">
                                 {(() => {
@@ -4937,12 +5284,12 @@ export function MarketPage({
                                     </button>
                                   );
                                 })()}
-                                {isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken) && (
+                                {vaultBadge && (
                                   <span
-                                    className="inline-flex items-center rounded bg-amber-100/90 px-1.5 py-0 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-300/70 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/70"
-                                    title="该站点已在你的本地加密账号/Key 库中"
+                                    className={`inline-flex items-center rounded px-1.5 py-0 text-[10px] font-semibold ${vaultBadge.cls}`}
+                                    title={`个人站点状态：${vaultBadge.label}`}
                                   >
-                                    ★ 我在用
+                                    {vaultBadge.label}
                                   </span>
                                 )}
                               </div>
@@ -5167,9 +5514,24 @@ export function MarketPage({
                   </div>
                 )}
 
-                {!isError && data && data.rows.length > 0 && (
+                {!isLoading && !isError && data && data.rows.length > 0 && visibleRows.length === 0 && (
+                  <div className="px-3 py-10 text-center text-sm text-slate-400">
+                    <div>当前页暂无符合「我的站库」筛选条件的站点。</div>
+                    <div className="mt-2.5 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setVaultScope("all")}
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" /> 显示全部站点
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!isError && visibleRows.length > 0 && (
                   <div className="space-y-4">
-                    {data.rows.map((row, idx) => {
+                    {visibleRows.map((row, idx) => {
                       const rankNum = pageOffset + idx + 1;
                       const siteId = row.siteToken || row.domain;
                       const displayDomain = row.domainMasked || row.domain;
@@ -5182,6 +5544,9 @@ export function MarketPage({
                       const isZoneMatch = highlightZone != null && row.quote.priceZone === highlightZone;
                       const showAlias = isNonStandardAlias(row.quote, data?.model);
                       const isFlaggedRow = row.isFlagged || row.verifLevel === "L2!";
+                      const vaultBadge = getVaultRowBadge(vault, siteTokenMap, row.domain, row.siteToken);
+                      const isEliminatedRow = vaultBadge?.status === "eliminated";
+                      const isTrapGroup = isRowTrapGroup(row);
                       const cleanGroup = row.quote.groupName?.trim() || "";
                       const groupRatio = row.quote.groupRatio;
                       const partnerTier = resolvePartnerTier(row);
@@ -5228,7 +5593,12 @@ export function MarketPage({
 
                       return (
                         <Fragment key={siteId}>
-                          <article {...disclosure.record} className={`min-w-0 cursor-pointer rounded-2xl border p-4 transition-colors ${cardSurfaceCls}`}>
+                          <article
+                            {...disclosure.record}
+                            className={`min-w-0 cursor-pointer rounded-2xl border p-4 transition-colors ${cardSurfaceCls} ${
+                              isEliminatedRow ? "opacity-55 hover:opacity-90" : ""
+                            }`}
+                          >
                             {/* Top Row: Rank + Full Station Name + Domain/Group + Meaningful Alerts */}
                             <div>
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -5292,9 +5662,12 @@ export function MarketPage({
                                     </span>
                                   </button>
                                 )}
-                                {isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken) && (
-                                  <span className="inline-flex shrink-0 items-center rounded bg-amber-100/90 px-1.5 py-[2px] text-[10.5px] font-semibold leading-none text-amber-800 ring-1 ring-amber-300/70 dark:bg-amber-950/60 dark:text-amber-300">
-                                    ★ 我在用
+                                {vaultBadge && (
+                                  <span
+                                    className={`inline-flex shrink-0 items-center rounded px-1.5 py-[2px] text-[10.5px] font-semibold leading-none ${vaultBadge.cls}`}
+                                    title={`个人站点状态：${vaultBadge.label}`}
+                                  >
+                                    {vaultBadge.label}
                                   </span>
                                 )}
                               </div>
@@ -5332,6 +5705,14 @@ export function MarketPage({
                                 {groupRatio != null && Number.isFinite(groupRatio) && (
                                   <span className="shrink-0 font-mono text-[10.5px] text-slate-400 tnum dark:text-slate-500">
                                     ×{Number(groupRatio.toFixed(2))}
+                                  </span>
+                                )}
+                                {isTrapGroup && (
+                                  <span
+                                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded border border-amber-300/90 bg-amber-50/90 px-1 py-px text-[10px] font-semibold text-amber-800 dark:border-amber-700/80 dark:bg-amber-950/55 dark:text-amber-300"
+                                    title="该分组名称含混池/逆向/低智商特征，价格虽低但质量风险高"
+                                  >
+                                    混池/逆向
                                   </span>
                                 )}
                               </div>
@@ -5536,10 +5917,23 @@ export function MarketPage({
                     )}
                   </div>
                 </div>
+              ) : visibleRows.length === 0 ? (
+                <div className="py-10 text-center text-sm text-slate-400">
+                  <div>当前页暂无符合「我的站库」筛选条件的站点。</div>
+                  <div className="mt-2.5 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setVaultScope("all")}
+                      className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> 显示全部站点
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  {data?.rows.map((row, idx) => {
+                  {visibleRows.map((row, idx) => {
                     const rankNum = pageOffset + idx + 1;
                     const siteId = row.siteToken || row.domain;
                     const displayDomain = row.domainMasked || row.domain;
@@ -5554,6 +5948,9 @@ export function MarketPage({
                     const isZoneMatch = highlightZone != null && rowZone === highlightZone;
                     const showAlias = isNonStandardAlias(row.quote, data?.model);
                     const isFlaggedRow = row.isFlagged || row.verifLevel === "L2!";
+                    const vaultBadge = getVaultRowBadge(vault, siteTokenMap, row.domain, row.siteToken);
+                    const isEliminatedRow = vaultBadge?.status === "eliminated";
+                    const isTrapGroup = isRowTrapGroup(row);
                     const cleanGroup = row.quote.groupName?.trim() || "";
                     const groupRatio = row.quote.groupRatio;
                     const partnerTier = resolvePartnerTier(row);
@@ -5576,7 +5973,9 @@ export function MarketPage({
                       <Fragment key={siteId}>
                         <div
                           {...disclosure.record}
-                          className={`flex min-w-0 cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition-colors ${cardSurfaceCls}`}
+                          className={`flex min-w-0 cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition-colors ${cardSurfaceCls} ${
+                            isEliminatedRow ? "opacity-55 hover:opacity-90" : ""
+                          }`}
                         >
                           <div>
                             {/* Card Header: Rank + Compact StationIdentity */}
@@ -5611,11 +6010,31 @@ export function MarketPage({
                               </div>
                             </div>
 
-                            {cleanGroup && (
-                              <div className="mt-1 truncate pl-[26px] text-[11px] leading-[15px] text-slate-500 dark:text-slate-400">
-                                {cleanGroup} ×{groupRatio != null ? Number(groupRatio.toFixed(2)) : "—"}
-                                {row.quote.defaultGroupAvailable === false && (
-                                  <span className="text-slate-400 dark:text-slate-500"> · 需切组</span>
+                            {(cleanGroup || isTrapGroup || vaultBadge) && (
+                              <div className="mt-1 flex flex-wrap items-center gap-1 pl-[26px] text-[11px] leading-[15px] text-slate-500 dark:text-slate-400">
+                                {cleanGroup && (
+                                  <span className="truncate">
+                                    {cleanGroup} ×{groupRatio != null ? Number(groupRatio.toFixed(2)) : "—"}
+                                    {row.quote.defaultGroupAvailable === false && (
+                                      <span className="text-slate-400 dark:text-slate-500"> · 需切组</span>
+                                    )}
+                                  </span>
+                                )}
+                                {isTrapGroup && (
+                                  <span
+                                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded border border-amber-300/90 bg-amber-50/90 px-1 py-px text-[9.5px] font-semibold text-amber-800 dark:border-amber-700/80 dark:bg-amber-950/55 dark:text-amber-300"
+                                    title="该分组名称含混池/逆向/低智商特征，价格虽低但质量风险高"
+                                  >
+                                    混池/逆向
+                                  </span>
+                                )}
+                                {vaultBadge && (
+                                  <span
+                                    className={`inline-flex shrink-0 items-center rounded px-1.5 py-0 text-[10px] font-semibold ${vaultBadge.cls}`}
+                                    title={`个人站点状态：${vaultBadge.label}`}
+                                  >
+                                    {vaultBadge.label}
+                                  </span>
                                 )}
                               </div>
                             )}

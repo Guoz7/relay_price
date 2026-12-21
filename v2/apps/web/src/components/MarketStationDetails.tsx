@@ -38,6 +38,7 @@ import {
   readRowTruth,
   type MarketRowDetailResponse,
 } from "../lib/api";
+import { getVaultRowBadge, readRowTrustLayer } from "../lib/marketTrust";
 import { appStore, useAppStore } from "../lib/store";
 import {
   HeartbeatBarChart,
@@ -290,12 +291,17 @@ export function MarketStationDetails({
   playgroundHref,
   onClose,
 }: Props) {
-  const { authToken, unfilteredMode } = useAppStore();
+  const { authToken, unfilteredMode, vault, siteTokenMap } = useAppStore();
   const siteId = row.siteToken || row.domain;
   const canQuery = Boolean(row.siteToken || !isMaskedDomain(row.domain));
   const modelSlug = row.quote.modelSlug || model.slug;
   const rawModelName = row.quote.rawModelName || modelSlug;
   const truth = readRowTruth(row);
+  const trustLayer = useMemo(() => readRowTrustLayer(row), [row]);
+  const vaultBadge = useMemo(
+    () => getVaultRowBadge(vault, siteTokenMap, row.domain, row.siteToken),
+    [vault, siteTokenMap, row.domain, row.siteToken],
+  );
 
   const [selectedQuoteKey, setSelectedQuoteKey] = useState<string | null>(null);
   const [copiedModel, setCopiedModel] = useState(false);
@@ -885,6 +891,169 @@ export function MarketStationDetails({
       },
     );
 
+  const handleQuickVaultStatus = (target: "saved" | "main" | "eliminated") => {
+    const knownDomain =
+      vaultBadge?.entry?.domain ||
+      (row.siteToken && siteTokenMap[row.siteToken]) ||
+      (row.domain && siteTokenMap[row.domain]) ||
+      (!isMaskedDomain(row.domain) && row.domain.includes(".") ? row.domain : "");
+    if (!knownDomain && !authToken) {
+      appStore.openAuthGate("免费登录后即可标记站点状态并跨设备加密同步", "register");
+      return;
+    }
+    const targetDomain = knownDomain || siteId;
+    const mapped =
+      target === "main"
+        ? { status: "using" as const, tag: "主力" }
+        : target === "eliminated"
+          ? { status: "paused" as const, tag: "已淘汰" }
+          : { status: "registered" as const, tag: "备选" };
+    const existing = vaultBadge?.entry;
+    const defaultNote = [
+      activeGroupName ? `关注分组: ${activeGroupName}` : "",
+      modelSlug ? `关注模型: ${modelSlug}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    appStore.upsertVault({
+      ...(existing ?? {
+        domain: targetDomain,
+        name: row.name || targetDomain,
+        baseUrl: knownDomain ? `https://${knownDomain}` : "",
+        apiKey: "",
+        note: defaultNote,
+        model: modelSlug,
+      }),
+      domain: targetDomain,
+      name: existing?.name || row.name || targetDomain,
+      baseUrl: existing?.baseUrl || (knownDomain ? `https://${knownDomain}` : ""),
+      apiKey: existing?.apiKey || "",
+      note: existing?.note ?? defaultNote,
+      status: mapped.status,
+      tag: mapped.tag,
+    });
+  };
+
+  const trustMetricPills = useMemo(() => {
+    if (!trustLayer) return [];
+    const pills: Array<{ key: string; label: string; title?: string; cls: string }> = [];
+    const emeraldCls =
+      "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300";
+    const roseCls =
+      "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300";
+    const amberCls =
+      "border-amber-200/85 bg-amber-50/85 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300";
+    const blueCls =
+      "border-blue-200/85 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300";
+
+    const swapReason = trustLayer.vetoReasons.find((r) => /偷换|不一致|mismatch/i.test(r));
+    if (swapReason) {
+      pills.push({
+        key: "trust-swap",
+        label: "模型偷换",
+        title: `实测发现模型异常：${swapReason}`,
+        cls: roseCls,
+      });
+    }
+    if (trustLayer.antiDowngradeStatus === "pass") {
+      pills.push({
+        key: "trust-anti",
+        label: "防降智通过",
+        title: trustLayer.antiDowngradeReason || "真调用防降智测试通过",
+        cls: emeraldCls,
+      });
+    } else if (trustLayer.antiDowngradeStatus === "fail") {
+      pills.push({
+        key: "trust-anti",
+        label: "实测降智",
+        title: trustLayer.antiDowngradeReason || "真调用防降智测试未通过",
+        cls: roseCls,
+      });
+    } else if (trustLayer.antiDowngradeStatus === "suspect") {
+      pills.push({
+        key: "trust-anti",
+        label: "降智存疑",
+        title: trustLayer.antiDowngradeReason || "防降智测试存在异常信号",
+        cls: amberCls,
+      });
+    }
+
+    if (trustLayer.maxConcurrencyPassed != null && trustLayer.maxConcurrencyPassed > 0) {
+      const conc = Math.round(trustLayer.maxConcurrencyPassed);
+      const tps =
+        trustLayer.measuredAggTps != null && trustLayer.measuredAggTps > 0
+          ? Math.round(trustLayer.measuredAggTps)
+          : null;
+      const tpm =
+        trustLayer.measuredTpm != null && trustLayer.measuredTpm > 0
+          ? Math.round(trustLayer.measuredTpm)
+          : null;
+      pills.push({
+        key: "trust-conc",
+        label: tps ? `实测 ${conc} 并发 · ${tps} TPS` : `实测 ${conc} 并发`,
+        title: [
+          `并发实压通过 ${conc} 路`,
+          tps ? `聚合出字速度 ${tps} TPS` : "",
+          tpm ? `实测聚合吞吐约 ${tpm.toLocaleString("zh-CN")} TPM` : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        cls: blueCls,
+      });
+    }
+
+    if (trustLayer.billingRatio != null && trustLayer.billingRatio > 0) {
+      const isFail = trustLayer.billingStatus === "fail";
+      pills.push({
+        key: "trust-billing",
+        label: isFail
+          ? `虚扣 ${trustLayer.billingRatio.toFixed(1)}×`
+          : `实扣 ${Number(trustLayer.billingRatio.toFixed(2))}×`,
+        title: isFail
+          ? `实测扣费约为公开标价的 ${trustLayer.billingRatio.toFixed(1)} 倍`
+          : `实测扣费与公开标价比例为 ${Number(trustLayer.billingRatio.toFixed(2))}×`,
+        cls: isFail ? roseCls : emeraldCls,
+      });
+    }
+
+    if (trustLayer.context32kOk === true) {
+      pills.push({
+        key: "trust-32k",
+        label: "32K 长文通过",
+        title: "32K 长上下文真调测试通过",
+        cls: emeraldCls,
+      });
+    } else if (trustLayer.context32kOk === false) {
+      pills.push({
+        key: "trust-32k",
+        label: "32K 长文异常",
+        title: "32K 长上下文真调测试出现截断或报错",
+        cls: roseCls,
+      });
+    }
+
+    if (trustLayer.cacheHitVerified === true) {
+      pills.push({
+        key: "trust-cache",
+        label: "缓存命中已核",
+        title: "实测连续对话成功命中提示词缓存",
+        cls: emeraldCls,
+      });
+    }
+
+    if (trustLayer.rateLimit429At != null && trustLayer.rateLimit429At > 0) {
+      const lim = Math.round(trustLayer.rateLimit429At);
+      pills.push({
+        key: "trust-429",
+        label: `429 限流断点 ${lim} 并发`,
+        title: `压测在 ${lim} 路并发时触发 429 限流`,
+        cls: amberCls,
+      });
+    }
+
+    return pills;
+  }, [trustLayer]);
+
   const obsFreshStrict = classifyTimestampFreshness(row.quote.fetchedAt, {
     staleAfterHours: 12,
     expiredAfterHours: 48,
@@ -1201,6 +1370,75 @@ export function MarketStationDetails({
         </div>
       </div>
 
+      {/* Band 1.5 (Optional): Flat Multi-Tier Verification Overview (zero nested cards) */}
+      {trustLayer && (
+        <div className="space-y-1.5 px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">分层验真</span>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tnum">
+              {(
+                [
+                  { level: 0, label: "公开情报" },
+                  { level: 1, label: "后台核验" },
+                  { level: 2, label: "零成本实压" },
+                  { level: 3, label: "付费深测" },
+                ] as const
+              ).map((step, idx) => {
+                const reached = trustLayer.tierLevel >= step.level;
+                return (
+                  <span key={step.label} className="inline-flex items-center gap-1">
+                    {idx > 0 && <span className="mr-0.5 text-slate-300 dark:text-slate-700">·</span>}
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
+                        reached
+                          ? "bg-emerald-500"
+                          : "border border-slate-300 bg-transparent dark:border-slate-600"
+                      }`}
+                    />
+                    <span
+                      className={
+                        reached
+                          ? "font-medium text-slate-800 dark:text-slate-100"
+                          : "text-slate-400 dark:text-slate-500"
+                      }
+                    >
+                      {step.label}
+                    </span>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+
+          {trustLayer.headline && (
+            <div className="text-[12px] font-semibold leading-snug text-slate-900 dark:text-white">
+              {trustLayer.headline}
+            </div>
+          )}
+
+          {trustMetricPills.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {trustMetricPills.map((pill) => (
+                <span
+                  key={pill.key}
+                  title={pill.title}
+                  className={`inline-flex items-center rounded border px-1.5 py-px text-[10.5px] font-semibold tnum ${pill.cls}`}
+                >
+                  {pill.label}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {trustLayer.blindspots.length > 0 && (
+            <div className="truncate text-[11px] text-slate-400 dark:text-slate-500" title={`未测边界：${trustLayer.blindspots.join(" · ")}`}>
+              未测边界：{trustLayer.blindspots.join(" · ")}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Band 2: Balanced 3-Column Evidence & Station Profile Band (Zero Nested Cards) */}
       <div className="grid grid-cols-1 divide-y divide-slate-100 md:grid-cols-3 md:divide-x md:divide-y-0 dark:divide-slate-800/80">
         {/* Col 1: 30d Stability & Evening Peak */}
@@ -1444,6 +1682,49 @@ export function MarketStationDetails({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            role="group"
+            aria-label="我的站点状态"
+            className="inline-flex min-h-[30px] items-center rounded-lg border border-slate-200/90 bg-slate-50/70 p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+          >
+            {(
+              [
+                {
+                  id: "saved" as const,
+                  label: "备选",
+                  active: vaultBadge?.status === "saved",
+                  activeCls: "bg-blue-600 font-semibold text-white shadow-2xs",
+                },
+                {
+                  id: "main" as const,
+                  label: "主力",
+                  active: vaultBadge?.status === "main",
+                  activeCls: "bg-emerald-600 font-semibold text-white shadow-2xs",
+                },
+                {
+                  id: "eliminated" as const,
+                  label: "淘汰",
+                  active: vaultBadge?.status === "eliminated",
+                  activeCls: "bg-slate-700 font-semibold text-white shadow-2xs dark:bg-slate-600",
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={opt.active}
+                onClick={() => handleQuickVaultStatus(opt.id)}
+                title={`将该站标记为「${opt.label}」并同步到个人站点库`}
+                className={`rounded-md px-2 py-0.5 leading-tight transition-colors ${
+                  opt.active
+                    ? opt.activeCls
+                    : "font-medium text-slate-600 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             onClick={startKeyTest}

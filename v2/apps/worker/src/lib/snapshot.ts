@@ -75,7 +75,15 @@ import {
 } from "./curation.js";
 import { dedupeAndFilterPriceChanges, type PriceChangeRow } from "../routes/signals.js";
 import { clampPaidSavingsPct, dedupeMarqueeStations, dedupeRecentDeals } from "../routes/market.js";
-import { loadPublicTelemetrySnapshot, resolvePublicTelemetryForModel } from "./procurement-store.js";
+import {
+  buildMarketRowTrustLayer,
+  isWholesaleTrap,
+  loadMarketTrustMap,
+  loadPublicTelemetrySnapshot,
+  resolvePublicTelemetryForModel,
+  type EnterpriseDeliveryRecord,
+  type MarketRowTrustLayer,
+} from "./procurement-store.js";
 
 const INTERNAL_ORIGIN = "https://internal.local";
 
@@ -1681,6 +1689,10 @@ function mapVerifTuplesToReports(
   }));
 }
 
+function isHardRedFlagTrustLayer(tl: MarketRowTrustLayer | null | undefined): boolean {
+  return Boolean(tl && (tl.antiDowngradeStatus === "fail" || tl.billingStatus === "fail"));
+}
+
 /**
  * Serves `/api/v1/market` completely from in-memory internal snapshots (0 D1 reads)
  * for all flagship models covered by `market-<slug>.json`. Returns `null` if the requested
@@ -1728,13 +1740,14 @@ export async function queryMarketFromSnapshot(
   ]);
   if (!stations || !mSnap) return null;
 
-  const [partnerMap, evidenceStations, evidenceModel, publicTelemetryByDomain, modelTraffic, dossierExtraMap] = await Promise.all([
+  const [partnerMap, evidenceStations, evidenceModel, publicTelemetryByDomain, modelTraffic, dossierExtraMap, trustMap] = await Promise.all([
     loadPartnerRegistry(env),
     loadEvidenceStations(env),
     loadEvidenceModel(env, activeFlagship.slug),
     loadPublicTelemetrySnapshot(env).catch(() => ({} as Record<string, never>)),
     loadModelTrafficSnapshot(env),
     loadStationDossierExtraSnapshot(env),
+    loadMarketTrustMap(env).catch(() => new Map<string, EnterpriseDeliveryRecord>()),
   ]);
 
   const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
@@ -1783,8 +1796,19 @@ export async function queryMarketFromSnapshot(
   const onlyClaudeCode = query.onlyClaudeCode === "1";
   const onlyCapVerifiedRaw = (query.onlyCapVerified || "").trim().toLowerCase();
   const onlyCapVerified = onlyCapVerifiedRaw === "1" || onlyCapVerifiedRaw === "true";
+  const onlyAntiDowngrade = query.onlyAntiDowngrade === "1";
+  const onlyLiveProbed = query.onlyLiveProbed === "1";
+  const hideTrapGroups = query.hideTrapGroups === "1";
   const dedup = query.dedup !== "0";
   const q = (query.q || "").trim().toLowerCase();
+
+  const trustLayerCache = new Map<string, MarketRowTrustLayer | null>();
+  const getTrustLayer = (domainLower: string): MarketRowTrustLayer | null => {
+    if (trustLayerCache.has(domainLower)) return trustLayerCache.get(domainLower) ?? null;
+    const built = buildMarketRowTrustLayer(trustMap.get(domainLower), domainLower);
+    trustLayerCache.set(domainLower, built);
+    return built;
+  };
 
   // Single pass over compact quote tuples:
   // 1) Collect KPI distinct station stats (matching lane/kind before user sub-filters)
@@ -1794,6 +1818,9 @@ export async function queryMarketFromSnapshot(
   let kpiVerified = 0;
   let kpiFree = 0;
   let modelCapVerified = 0;
+  let liveProbedCount = 0;
+  let antiDowngradePassCount = 0;
+  let caughtRedFlagCount = 0;
   let topTraffic: { name: string; rank: number } | null = null;
 
   const marqueeBest = new Map<number, { s: SnapStation; mon: number; sav: number | null; inCny: number | null; outCny: number | null }>();
@@ -1916,6 +1943,12 @@ export async function queryMarketFromSnapshot(
       if (isCapVerifiedPass(lookupDossierExtra(dossierExtraMap, s.domainLower, s.domain)?.capability)) {
         modelCapVerified++;
       }
+      const tl = getTrustLayer(s.domainLower);
+      if (tl) {
+        if (tl.tierLevel >= 2) liveProbedCount++;
+        if (tl.antiDowngradeStatus === "pass") antiDowngradePassCount++;
+        if (isHardRedFlagTrustLayer(tl)) caughtRedFlagCount++;
+      }
     }
 
     // Full query filters
@@ -1932,6 +1965,13 @@ export async function queryMarketFromSnapshot(
     if (onlyClaudeCode && !s.hasAnthropic) continue;
     if (onlyCapVerified && !isCapVerifiedPass(lookupDossierExtra(dossierExtraMap, s.domainLower, s.domain)?.capability)) {
       continue;
+    }
+    const rowTrustLayer = getTrustLayer(s.domainLower);
+    if (onlyAntiDowngrade && rowTrustLayer?.antiDowngradeStatus !== "pass") continue;
+    if (onlyLiveProbed && (rowTrustLayer?.tierLevel ?? 0) < 2) continue;
+    if (hideTrapGroups) {
+      const evModRow = lookupEvidenceModel(evidenceModel, s.domainLower);
+      if (isWholesaleTrap(row[1], evModRow?.[0] ?? "")) continue;
     }
     if (minPrice !== null && (monCny == null || monCny < minPrice)) continue;
     if (maxPrice !== null && (monCny == null || monCny > maxPrice)) continue;
@@ -2075,6 +2115,8 @@ export async function queryMarketFromSnapshot(
     channelTags: ChannelTagId[];
     modelGroups: ModelGroupOffer[];
     dossier: StationDossier | null;
+    trustLayer: MarketRowTrustLayer | null;
+    isTrapGroup: boolean;
   }> = sceneMatched.map((c) => {
     const evSt = lookupEvidenceStation(evidenceStations, c.s.domainLower);
     const evMod = lookupEvidenceModel(evidenceModel, c.s.domainLower);
@@ -2108,7 +2150,9 @@ export async function queryMarketFromSnapshot(
     });
     const modelGroups = evMod?.[4] ?? [];
     const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), c.s.domain);
-    return { cand: c, curation, channelTags, modelGroups, dossier };
+    const trustLayer = getTrustLayer(c.s.domainLower);
+    const isTrapGroup = isWholesaleTrap(c.groupName, evMod?.[0] ?? "");
+    return { cand: c, curation, channelTags, modelGroups, dossier, trustLayer, isTrapGroup };
   });
 
   const vetoMatched = hasAnyVetoFilter(vetoFilters)
@@ -2144,7 +2188,13 @@ export async function queryMarketFromSnapshot(
     (sort === "price" || sort === "input" || sort === "output" || sort === "cache") && dir === "ASC";
   // `sort=value` always isolates L-D rows after valid quotes (both directions).
   const isolateLd = isPriceAsc || sort === "value";
+  const isDefaultTrustSort = sort === "recommend" || sort === "score" || sort === "value";
   ranked.sort((a, b) => {
+    if (isDefaultTrustSort) {
+      const aRed = isHardRedFlagTrustLayer(a.trustLayer) ? 1 : 0;
+      const bRed = isHardRedFlagTrustLayer(b.trustLayer) ? 1 : 0;
+      if (aRed !== bRed) return aRed - bRed;
+    }
     if (isolateLd) {
       const aLd = a.curation.passport.rateGrade === "L-D" ? 1 : 0;
       const bLd = b.curation.passport.rateGrade === "L-D" ? 1 : 0;
@@ -2258,7 +2308,7 @@ export async function queryMarketFromSnapshot(
 
   const [rows, marqueeStations, recentDeals] = await Promise.all([
     Promise.all(
-      pageSlice.map(async ({ cand: r, curation, channelTags, modelGroups, dossier }) => {
+      pageSlice.map(async ({ cand: r, curation, channelTags, modelGroups, dossier, trustLayer, isTrapGroup }) => {
         const dims = (r.s.dimsCompact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
         const safeSav = clampPaidSavingsPct(r.savingsPct, r.monthlyCny, safePlan);
         const effTopup = resolveCorrectedTopupScale(r.s.topupPrice, lookupEvidenceStation(evidenceStations, r.s.domainLower)).effectiveTopupPrice;
@@ -2346,6 +2396,8 @@ export async function queryMarketFromSnapshot(
           intelSignals: buildMarketIntelSignals(
             dossierExtraMap[r.s.domainLower] ?? dossierExtraMap[r.s.domain],
           ),
+          ...(trustLayer ? { trustLayer } : {}),
+          ...(isTrapGroup ? { isTrapGroup: true } : {}),
           cacheCoverage: r.s.cacheCoverage,
           mirrorCount: dedup ? r.mirrorCount : 1,
           mirrorDomains: [] as string[],
@@ -2441,6 +2493,11 @@ export async function queryMarketFromSnapshot(
     probeHighlights: {
       modelCapVerified,
       ...globalProbeStats,
+    },
+    trustSummary: {
+      liveProbedCount,
+      antiDowngradePassCount,
+      caughtRedFlagCount,
     },
     ...(shieldCtx
       ? {
