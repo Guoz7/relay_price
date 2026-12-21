@@ -279,6 +279,25 @@ export interface MarketRowTrustLayer {
   vetoReasons: string[];
   headline: string | null;
   blindspots: string[];
+  trafficTier?: string | null;
+  trafficLabel?: string | null;
+  deliveryScore?: number;
+  deliveryMaxScore?: number;
+  deliveryVerdict?: "enterprise_ready" | "partial_verified" | "veto_rejected" | "untested";
+  passedGates?: string[];
+  failedGates?: string[];
+  clusterSize?: number;
+  testedModel?: string | null;
+  iqPassed?: number | null;
+  iqTotal?: number | null;
+  p50Ms?: number | null;
+  ttftP50Ms?: number | null;
+  peakRate?: number | null;
+  peakMedianMs?: number | null;
+  sr24h?: number | null;
+  priceHikes90d?: number | null;
+  hasContact?: boolean;
+  contactTypes?: string[];
 }
 
 export interface PublicVerificationLayers {
@@ -924,6 +943,19 @@ export function buildMarketRowTrustLayer(
     boolOrNull(rec.billing?.promptCacheHit) ??
     boolOrNull(billingRaw?.cacheHitVerified);
 
+  const contactTypes: string[] = [];
+  if (Array.isArray(rec.contacts?.wechat) && rec.contacts.wechat.length > 0) contactTypes.push("微信");
+  if (Array.isArray(rec.contacts?.qq) && rec.contacts.qq.length > 0) contactTypes.push("QQ群");
+  if (Array.isArray(rec.contacts?.telegram) && rec.contacts.telegram.length > 0) contactTypes.push("TG");
+  if (rec.contacts?.supportUrl) contactTypes.push("工单");
+  if (rec.contacts?.docsUrl) contactTypes.push("文档");
+  const passedGates = Array.isArray(rec.delivery?.passedGates)
+    ? rec.delivery.passedGates.map((g) => String(g || "").trim()).filter(Boolean)
+    : [];
+  const failedGates = Array.isArray(rec.delivery?.failedGates)
+    ? rec.delivery.failedGates.map((g) => String(g || "").trim()).filter(Boolean)
+    : [];
+
   return {
     tier: pub.tier,
     tierLevel: pub.tierLevel,
@@ -941,6 +973,25 @@ export function buildMarketRowTrustLayer(
     vetoReasons: pub.vetoReasons,
     headline: pub.headline || null,
     blindspots: pub.blindspots,
+    trafficTier: typeof rec.traffic?.tier === "string" && rec.traffic.tier ? rec.traffic.tier : null,
+    trafficLabel: typeof rec.traffic?.label === "string" && rec.traffic.label ? rec.traffic.label : null,
+    deliveryScore: pub.deliveryScore,
+    deliveryMaxScore: pub.deliveryMaxScore,
+    deliveryVerdict: pub.deliveryVerdict,
+    passedGates,
+    failedGates,
+    clusterSize: pub.clusterSize,
+    testedModel: pub.metrics.antiDowngradeModel,
+    iqPassed: finiteOrNull(rec.antiDowngrade?.iqPassed),
+    iqTotal: finiteOrNull(rec.antiDowngrade?.iqTotal),
+    p50Ms: finiteOrNull(rec.stress?.p50Ms),
+    ttftP50Ms: finiteOrNull(rec.stress?.ttftP50Ms),
+    peakRate: pub.metrics.peakRate,
+    peakMedianMs: finiteOrNull(rec.stability?.peakMedianMs),
+    sr24h: finiteOrNull(rec.stability?.sr24h) ?? finiteOrNull(rec.traffic?.sr24h),
+    priceHikes90d: finiteOrNull(rec.stability?.priceHikes90d),
+    hasContact: Boolean(rec.contacts?.hasContact || contactTypes.length > 0),
+    contactTypes,
   };
 }
 

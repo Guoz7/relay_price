@@ -26,6 +26,25 @@ export interface MarketRowTrustLayer {
   vetoReasons: string[];
   headline: string | null;
   blindspots: string[];
+  trafficTier?: string | null;
+  trafficLabel?: string | null;
+  deliveryScore?: number;
+  deliveryMaxScore?: number;
+  deliveryVerdict?: "enterprise_ready" | "partial_verified" | "veto_rejected" | "untested";
+  passedGates?: string[];
+  failedGates?: string[];
+  clusterSize?: number;
+  testedModel?: string | null;
+  iqPassed?: number | null;
+  iqTotal?: number | null;
+  p50Ms?: number | null;
+  ttftP50Ms?: number | null;
+  peakRate?: number | null;
+  peakMedianMs?: number | null;
+  sr24h?: number | null;
+  priceHikes90d?: number | null;
+  hasContact?: boolean;
+  contactTypes?: string[];
 }
 
 export interface MarketTrustSummary {
@@ -113,6 +132,15 @@ export function readRowTrustLayer(row: unknown): MarketRowTrustLayer | null {
           ? "后台核验"
           : "公开情报";
 
+  const rawVerdict = typeof obj.deliveryVerdict === "string" ? obj.deliveryVerdict.trim() : "";
+  const deliveryVerdict: MarketRowTrustLayer["deliveryVerdict"] =
+    rawVerdict === "enterprise_ready" ||
+    rawVerdict === "partial_verified" ||
+    rawVerdict === "veto_rejected" ||
+    rawVerdict === "untested"
+      ? rawVerdict
+      : undefined;
+
   return {
     tier,
     tierLevel,
@@ -130,6 +158,25 @@ export function readRowTrustLayer(row: unknown): MarketRowTrustLayer | null {
     vetoReasons: asStringList(obj.vetoReasons),
     headline: asNonEmptyString(obj.headline),
     blindspots: asStringList(obj.blindspots),
+    trafficTier: asNonEmptyString(obj.trafficTier),
+    trafficLabel: asNonEmptyString(obj.trafficLabel),
+    deliveryScore: asFiniteNumber(obj.deliveryScore) ?? undefined,
+    deliveryMaxScore: asFiniteNumber(obj.deliveryMaxScore) ?? undefined,
+    deliveryVerdict,
+    passedGates: asStringList(obj.passedGates),
+    failedGates: asStringList(obj.failedGates),
+    clusterSize: asFiniteNumber(obj.clusterSize) ?? undefined,
+    testedModel: asNonEmptyString(obj.testedModel),
+    iqPassed: asFiniteNumber(obj.iqPassed),
+    iqTotal: asFiniteNumber(obj.iqTotal),
+    p50Ms: asFiniteNumber(obj.p50Ms),
+    ttftP50Ms: asFiniteNumber(obj.ttftP50Ms),
+    peakRate: asFiniteNumber(obj.peakRate),
+    peakMedianMs: asFiniteNumber(obj.peakMedianMs),
+    sr24h: asFiniteNumber(obj.sr24h),
+    priceHikes90d: asFiniteNumber(obj.priceHikes90d),
+    hasContact: typeof obj.hasContact === "boolean" ? obj.hasContact : undefined,
+    contactTypes: asStringList(obj.contactTypes),
   };
 }
 
