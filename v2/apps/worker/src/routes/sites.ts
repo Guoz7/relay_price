@@ -85,6 +85,71 @@ function sanitizeDeepProfile(rawJson: string): Record<string, unknown> {
   return dp;
 }
 
+function hydrateDeepProfileFromEvidence(
+  dp: Record<string, unknown>,
+  evSt: EvidenceStationRecord | null | undefined,
+): Record<string, unknown> {
+  if (!evSt?.infra && !evSt?.statusPageMeta) return dp;
+  const out: Record<string, unknown> = { ...dp };
+  const rawInfra = out.infra;
+  const infra: Record<string, unknown> =
+    rawInfra && typeof rawInfra === "object" && !Array.isArray(rawInfra)
+      ? { ...(rawInfra as Record<string, unknown>) }
+      : {};
+  let infraChanged = false;
+
+  if (evSt.infra) {
+    if (!infra.cdn && evSt.infra.cdn) {
+      infra.cdn = evSt.infra.cdn;
+      infraChanged = true;
+    }
+    if (!infra.countryLabel && evSt.infra.country) {
+      infra.countryLabel = evSt.infra.country;
+      infraChanged = true;
+    }
+    if (infra.tlsDays == null && evSt.infra.tlsDays != null) {
+      infra.tlsDays = evSt.infra.tlsDays;
+      infraChanged = true;
+    }
+    if (infra.tlsValid == null && evSt.infra.tlsValid != null) {
+      infra.tlsValid = evSt.infra.tlsValid;
+      infraChanged = true;
+    }
+    if (infra.h3 == null && evSt.infra.h3 != null) {
+      infra.h3 = evSt.infra.h3;
+      infraChanged = true;
+    }
+    if (evSt.infra.h3 != null) {
+      const rawCap = out.capabilities;
+      const cap: Record<string, unknown> =
+        rawCap && typeof rawCap === "object" && !Array.isArray(rawCap)
+          ? { ...(rawCap as Record<string, unknown>) }
+          : {};
+      if (cap.http3 == null || (!cap.http3 && evSt.infra.h3 === true)) {
+        cap.http3 = evSt.infra.h3;
+        out.capabilities = cap;
+      }
+    }
+  }
+
+  if (evSt.statusPageMeta && (!infra.statusPage || typeof infra.statusPage !== "object")) {
+    const sp: Record<string, unknown> = {};
+    if (evSt.statusPageMeta.uptime24h != null) sp.uptime24h = evSt.statusPageMeta.uptime24h;
+    if (evSt.statusPageMeta.status) sp.status = evSt.statusPageMeta.status;
+    if (evSt.statusPageMeta.engine) sp.engine = evSt.statusPageMeta.engine;
+    if (evSt.statusPageMeta.checkedAt) sp.checkedAt = evSt.statusPageMeta.checkedAt;
+    if (Object.keys(sp).length > 0) {
+      infra.statusPage = sp;
+      infraChanged = true;
+    }
+  }
+
+  if (infraChanged) {
+    out.infra = infra;
+  }
+  return out;
+}
+
 function schedulePassiveDemandEnrich(
   c: Context<{ Bindings: Env }>,
   domain: string,
@@ -455,7 +520,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
         tags: safeJsonParse<string[]>(st.tags_json, []),
         groups: enrichedGroups,
         dims: safeJsonParse(st.dims_json, []),
-        deepProfile: sanitizeDeepProfile(st.contacts_json),
+        deepProfile: hydrateDeepProfileFromEvidence(sanitizeDeepProfile(st.contacts_json), evSt),
         serverAddress: null,
         docsUrl: null,
         fetchedAt: st.fetched_at,
@@ -572,6 +637,12 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
     const lane = (c.req.query("lane") || "all").trim() || "all";
     const group = (c.req.query("group") || "all").trim() || "all";
     const filters = { q, lane, group };
+    const shardQuotes = await querySiteQuotesFromSnapshot(c.env, dom, page, pageSize, filters, {
+      shardOnly: true,
+    });
+    if (shardQuotes) {
+      return shardQuotes;
+    }
     const db = c.env.DB;
     if (!db) {
       const snapQuotes = await querySiteQuotesFromSnapshot(c.env, dom, page, pageSize, filters);

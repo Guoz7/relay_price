@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useParams, useSearch } from "wouter";
 import {
@@ -40,9 +40,6 @@ import {
   getSelfOperatedProfile,
   isSelfOperatedDomain,
   PRICE_ZONE_META,
-  resolveModelBrand,
-  standardizeGatewayGroup,
-  standardizeModelName,
   type ChannelTagId,
 } from "@relay/shared";
 import { PartnerTierBadge } from "../components/PartnerTierBadge";
@@ -66,7 +63,7 @@ import { appStore, isSiteSavedInVault, useAppStore, type WorkspaceQuoteContext }
 import { buildSelfOpUrl } from "../lib/utm";
 import { usePageSeo } from "../lib/usePageSeo";
 import { ChannelTagBadges } from "../components/ChannelTagBadges";
-import { SevenGateDetailCard, SmartGateActionButton } from "../components/SevenGateStrip";
+import { SevenGateDetailCard } from "../components/SevenGateStrip";
 import {
   SiteCommunityTelemetryCard,
   SiteLoginStabilityBanner,
@@ -75,25 +72,37 @@ import {
 } from "../components/SiteCommunityTelemetryCard";
 import { SiteHistoryCharts } from "../components/SiteHistoryCharts";
 import { SiteShotArchiveCard } from "../components/SiteShotArchiveCard";
-import { SiteModelShowcaseGrid } from "../components/SiteModelShowcaseGrid";
 import { AuthenticityShieldPill, resolveAuthenticityShield } from "../components/StabilityMeter";
 import { getUnifiedRating } from "../components/StationIdentity";
 import {
   CHECKIN_TIP,
   fmtSiteWeekTokens,
+  fmtTokenShort,
   hasDailyCheckin,
   signupBonusFacts,
   SITE_WEEK_TOKENS_TIP,
-  StationZeroOpenDossier,
 } from "../components/StationZeroOpenDossier";
-import { V3PageHeader, V3KpiStrip, V3WorkspaceFrame, V3Toolbar, V3SectionHeader, V3SegmentedControl, V3EmptyState } from "../components/V3Primitives";
-import { ScoreRingGauge, SevenGateBar, SevenDimSparkBars, LatencyBadge, OfficialPriceScaleBar, HeartbeatBarChart } from "../components/MarketDataVisuals";
+import { V3PageHeader, V3SectionHeader, V3SegmentedControl, V3EmptyState } from "../components/V3Primitives";
+import {
+  ScoreRingGauge,
+  SevenDimSparkBars,
+  LatencyBadge,
+  OfficialPriceScaleBar,
+  HeartbeatBarChart,
+} from "../components/MarketDataVisuals";
 import { isRateGuarded } from "../components/PriceDisplay";
 
-function ReferencePrice({pct, guarded = false}: {pct:number | null | undefined; guarded?:boolean}) {
-  if (guarded) return <span className="text-xs text-amber-700 dark:text-amber-300">汇率待核</span>;
-  return pct != null && Number.isFinite(pct) && pct >= 0 ? <OfficialPriceScaleBar compact fold={pct / 10} isFree={pct === 0} /> : "—";
+type SectionId = "sec-dossier" | "sec-quotes" | "sec-evidence" | "sec-history";
+
+function ReferencePrice({ pct, guarded = false }: { pct: number | null | undefined; guarded?: boolean }) {
+  if (guarded) return <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">汇率待核</span>;
+  return pct != null && Number.isFinite(pct) && pct >= 0 ? (
+    <OfficialPriceScaleBar compact fold={pct / 10} isFree={pct === 0} />
+  ) : (
+    <span className="text-slate-400">—</span>
+  );
 }
+
 const PAY_METHOD_ZH: Record<string, string> = {
   alipay: "支付宝",
   ali: "支付宝",
@@ -253,6 +262,56 @@ const CLUSTER_SIGNAL_ZH: Record<string, string> = {
   notice: "同公告",
 };
 
+const VERIF_SRC_LABELS: Record<string, string> = {
+  agentied: "本站探针实测",
+  tokenscanai: "TokenAPI Scan 红黑榜",
+  relaypulse: "RelayPulse 真Token拨测",
+  chunduai: "纯度AI 验真榜",
+  aisuce: "Ai速测 评测榜",
+  apijiance: "绿光API检测",
+  welfare_hub: "公益站 6h 巡检",
+  hvoyai: "HvoyAI 禾维实测",
+  aiapipk: "AIAPIPK 盲测",
+  routerhubs: "RouterHubs 监测",
+  helpaio: "HelpAIO 实测",
+  veridrop: "Veridrop 检测",
+};
+
+const VERIF_VERDICT_ZH: Record<string, { label: string; cls: string }> = {
+  authentic: {
+    label: "验真通过",
+    cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/55 dark:text-emerald-300",
+  },
+  verified_live: {
+    label: "实测可用",
+    cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/55 dark:text-emerald-300",
+  },
+  pass: {
+    label: "通过",
+    cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/55 dark:text-emerald-300",
+  },
+  fake: {
+    label: "疑似套壳",
+    cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+  },
+  downgraded: {
+    label: "疑似降智",
+    cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+  },
+  suspect: {
+    label: "存疑",
+    cls: "border-amber-200/85 bg-amber-50/85 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300",
+  },
+  fail: {
+    label: "未通过",
+    cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+  },
+  failed: {
+    label: "未通过",
+    cls: "border-rose-200/85 bg-rose-50/85 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/55 dark:text-rose-300",
+  },
+};
+
 function fmtShortMonthDay(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const trimmed = iso.trim();
@@ -316,28 +375,6 @@ async function copyTextStrict(txt: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/**
- * Re-bases the server's savings percentage onto a simulated monthly cost.
- * The reference price is inferred from the same row (`origMon / (1 - savings%)`), i.e. the official API monthly cost
- * the server compared against. When that reference cannot be inferred we return null instead of falling back to a
- * fixed subscription price (the old ¥133 plan), which produced bogus "省98%" labels.
- */
-function calcSimulatedSavingsPct(
-  origMon: number | null,
-  origSavingsPct: number | null,
-  simMon: number | null,
-): number | null {
-  if (simMon == null || !Number.isFinite(simMon) || simMon < 0) return null;
-  if (simMon === 0) return 100;
-  if (origMon == null || !(origMon > 0) || origSavingsPct == null || !Number.isFinite(origSavingsPct) || origSavingsPct >= 99) {
-    return null;
-  }
-  const refMonthly = origMon / (1 - origSavingsPct / 100);
-  if (!Number.isFinite(refMonthly) || refMonthly <= 0) return null;
-  const raw = Math.round((1 - simMon / refMonthly) * 100);
-  return raw >= 100 ? 99 : raw;
 }
 
 function formatCnyQuotaAmount(rawVal: unknown, unitCnyRate: number): string | null {
@@ -444,10 +481,12 @@ export function SiteDetailPage() {
     useAppStore();
   const qc = useQueryClient();
 
-  const [tab, setTab] = useState<"quotes" | "evidence" | "dossier" | "history">("quotes");
-  const [quotesView, setQuotesView] = useState<"showcase" | "table">("showcase");
+  const [activeSection, setActiveSection] = useState<SectionId>("sec-dossier");
   const [setupClientTab, setSetupClientTab] = useState<"gui" | "cli">("gui");
   const [selectedGroupName, setSelectedGroupName] = useState<string | null>(urlGroupParam || null);
+  const [groupsExpanded, setGroupsExpanded] = useState(false);
+  const [perfModelsExpanded, setPerfModelsExpanded] = useState(false);
+  const [verifsExpanded, setVerifsExpanded] = useState(false);
   const [qSearch, setQSearch] = useState("");
   const [qLane, setQLane] = useState("all");
   const [quoteChannels, setQuoteChannels] = useState<ChannelTagId[]>([]);
@@ -462,6 +501,7 @@ export function SiteDetailPage() {
   const [quickKeyBusy, setQuickKeyBusy] = useState(false);
   const [noticeExpanded, setNoticeExpanded] = useState(false);
   const [contactCopyState, setContactCopyState] = useState<{ key: string; ok: boolean } | null>(null);
+  const moreMenuRef = useRef<HTMLDetailsElement>(null);
 
   const [revealed, setRevealed] = useState<RevealSiteResponse | null>(() =>
     rawParam ? getCachedReveal(rawParam) : null,
@@ -509,7 +549,11 @@ export function SiteDetailPage() {
   });
 
   useEffect(() => {
+    setActiveSection("sec-dossier");
     setSelectedGroupName(urlGroupParam || null);
+    setGroupsExpanded(false);
+    setPerfModelsExpanded(false);
+    setVerifsExpanded(false);
     setQuoteChannels([]);
     setQPage(1);
     setExpandedQuoteKey(null);
@@ -534,6 +578,50 @@ export function SiteDetailPage() {
     setQuickKeyGroup(selectedGroupName || "");
   }, [selectedGroupName]);
 
+  // Close the "更多操作" menu on outside click or Escape
+  useEffect(() => {
+    const onDocPointer = (e: MouseEvent) => {
+      const el = moreMenuRef.current;
+      if (el?.open && !el.contains(e.target as Node)) {
+        el.open = false;
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && moreMenuRef.current?.open) {
+        moreMenuRef.current.open = false;
+      }
+    };
+    document.addEventListener("mousedown", onDocPointer);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocPointer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  // Gentle scroll-spy to keep sticky anchor bar highlighted as the user scrolls
+  useEffect(() => {
+    if (!detailQ.data?.ok || typeof IntersectionObserver === "undefined") return;
+    const ids: SectionId[] = ["sec-dossier", "sec-quotes", "sec-evidence", "sec-history"];
+    const elements = ids
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => el !== null);
+    if (elements.length === 0) return;
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((en) => en.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        const topId = visible[0]?.target.id as SectionId | undefined;
+        if (topId) setActiveSection(topId);
+      },
+      { rootMargin: "-120px 0px -58% 0px", threshold: 0 },
+    );
+    elements.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [detailQ.data?.ok, rawParam]);
+
   const toggleQuoteChannel = (tag: ChannelTagId) => {
     setQuoteChannels((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
     setQPage(1);
@@ -549,19 +637,19 @@ export function SiteDetailPage() {
         channel: quoteChannels.length > 0 ? quoteChannels : undefined,
         page: qPage,
       }),
-    enabled: !!rawParam && tab === "quotes",
+    enabled: !!rawParam,
   });
 
   const historyQ = useQuery({
     queryKey: ["site-history", rawParam, Boolean(authToken)],
     queryFn: () => fetchSiteHistory(rawParam),
-    enabled: !!rawParam && tab === "history",
+    enabled: !!rawParam,
   });
 
   const reviewsQ = useQuery({
     queryKey: ["site-reviews", rawParam],
     queryFn: () => fetchSiteReviews(rawParam),
-    enabled: !!rawParam && tab === "history",
+    enabled: !!rawParam,
   });
 
   const reviewMut = useMutation({
@@ -583,6 +671,16 @@ export function SiteDetailPage() {
       }
     },
   });
+
+  const scrollToSection = (id: SectionId) => {
+    setActiveSection(id);
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const closeMoreMenu = () => {
+    if (moreMenuRef.current) moreMenuRef.current.open = false;
+  };
 
   if (detailQ.isLoading) {
     return <div className="py-16 text-center text-sm text-slate-400">正在加载站点实时档案…</div>;
@@ -614,22 +712,25 @@ export function SiteDetailPage() {
   const verifiedCount = verifiedModels?.count ?? 0;
   const coverageLow = verifiedCount > 0 && station.modelCount > 0 && verifiedCount < station.modelCount * 0.5;
   const verifiedProtocolNames: Record<string, string> = {
-    anthropic: "Claude 原生", "openai-response": "Codex Responses", gemini: "Gemini 原生", "image-generation": "图像生成",
+    anthropic: "Claude 原生",
+    "openai-response": "Codex Responses",
+    gemini: "Gemini 原生",
+    "image-generation": "图像生成",
   };
   const protocolList = verifiedModels?.protocols.map((p) => verifiedProtocolNames[p] ?? p).join(" / ");
   const coverageTitle = [
     "默认 Key 的模型目录，非逐款调用测试",
     protocolList && `实测协议：${protocolList}`,
     verifiedModels?.probedAt && `实测时间：${verifiedModels.probedAt}`,
-  ].filter(Boolean).join(" · ");
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const siteId = station.siteToken || rawParam;
   const isStationMasked = Boolean(station.isDomainMasked || isMaskedDomain(station.domain));
   const showMaskUnlock = isStationMasked && !revealed;
   const effectiveDomain = revealed?.domain || station.domain;
 
-  const selfProfile =
-    resolveSelfOpProfile(effectiveDomain) ||
-    resolveSelfOpProfile(station.domain);
+  const selfProfile = resolveSelfOpProfile(effectiveDomain) || resolveSelfOpProfile(station.domain);
   const isSelfOperated = Boolean(station.isSelfOperated || selfProfile || isSelfOperatedDomain(effectiveDomain));
   const stationPartnerTier = resolvePartnerTier({
     domain: effectiveDomain,
@@ -679,7 +780,6 @@ export function SiteDetailPage() {
     }
   };
 
-  const isProbed = station.verifLevel === "L2+" || station.verifLevel === "L4+";
   const isWarn = station.verifLevel === "L2!" || station.isFlagged;
 
   const rawBaseUrl = revealed?.baseUrl
@@ -869,7 +969,7 @@ export function SiteDetailPage() {
   const totalChecks = recentHealthDays.reduce((s, d) => s + d.checksTotal, 0);
   const okChecks = recentHealthDays.reduce((s, d) => s + d.checksOk, 0);
 
-  // Extract human-friendly onboarding & payment facts (RMB-unified) + raw developer profile
+  // Extract structured dossier & infrastructure facts
   const dp = (station.deepProfile || {}) as Record<string, any>;
   const eng = dp.engine || {};
   const onb = dp.onboarding || {};
@@ -885,7 +985,6 @@ export function SiteDetailPage() {
     ...(Array.isArray(bil.payMethods) ? bil.payMethods : []),
   ]);
   const unitCnyRate = station.topupPrice != null && station.topupPrice > 0 ? station.topupPrice : 1;
-  // Legacy public quota is a declaration in station credits, never an observed balance.
   const legacyDeclaredUsd = typeof onb.newUserQuota === "number" ? onb.newUserQuota / 500_000 : undefined;
   const { observed, declared, primary: gift } = signupBonusFacts(station.dossier?.signupBonus, legacyDeclaredUsd);
   const observedBonusUsd =
@@ -925,6 +1024,10 @@ export function SiteDetailPage() {
     station.dossier?.registrationEnabled ??
     passport?.registrationEnabled ??
     (typeof onb.registerEnabled === "boolean" ? onb.registerEnabled : null);
+  const effectiveEmailVerify: boolean | null =
+    station.dossier?.emailVerify ??
+    passport?.emailVerify ??
+    (typeof onb.emailVerif === "boolean" ? onb.emailVerif : null);
   const hasTurnstile = Boolean(
     station.dossier?.turnstile === true || passport?.turnstile === true || onb.turnstile === true,
   );
@@ -980,28 +1083,6 @@ export function SiteDetailPage() {
   ].filter(Boolean);
   const showQuickKeyForm = quickKeyOpen || quickKeyInput.length > 0 || quickKeyMsg !== null;
 
-  const headerProtocols = (() => {
-    const rawProtos: string[] = [];
-    const epLower = (station.endpoints || []).map((e) => e.toLowerCase());
-    if (cap.responsesApi || epLower.some((e) => e.includes("responses"))) rawProtos.push("responses");
-    if (cap.anthropicApi || epLower.some((e) => e.includes("messages") || e.includes("anthropic"))) {
-      rawProtos.push("anthropic");
-    }
-    if (mods.chat > 0 || station.modelCount > 0 || epLower.some((e) => e.includes("chat"))) {
-      rawProtos.push("openai");
-    }
-    if (cap.geminiApi || epLower.some((e) => e.includes("gemini"))) rawProtos.push("gemini");
-    const seen = new Set<string>();
-    const out: Array<{ key: string; label: string; cls: string; tip: string }> = [];
-    for (const p of rawProtos) {
-      const chip = normalizeSiteProtocolChip(p);
-      if (seen.has(chip.key)) continue;
-      seen.add(chip.key);
-      out.push(chip);
-    }
-    return out;
-  })();
-
   const orderedFlagshipQuotes = urlModelParam
     ? [...flagshipQuotes].sort((a, b) => {
         const am =
@@ -1035,8 +1116,9 @@ export function SiteDetailPage() {
   const focusedFlagship = urlModelParam ? matchedUrlFlagship : primaryFlagship;
   const focusedSlug = matchedUrlQuoteRow?.model_slug || focusedFlagship?.modelSlug || urlModelParam;
   const focusedCanonical = matchedUrlQuoteRow?.canonical || focusedFlagship?.canonical;
-  const hasModelFocus = [focusedSlug, focusedCanonical].some((value) => value?.trim() && value.trim().toLowerCase() !== "unknown");
-  // The tester's starter model is not evidence that the station actually offers it.
+  const hasModelFocus = [focusedSlug, focusedCanonical].some(
+    (value) => value?.trim() && value.trim().toLowerCase() !== "unknown",
+  );
   const primaryModelSlug = focusedSlug || "deepseek-v4.1-flash";
   const primaryRawModel = urlModelParam
     ? matchedUrlQuoteRow?.raw_model_name ||
@@ -1247,92 +1329,89 @@ export function SiteDetailPage() {
     }, ok ? 1800 : 2800);
   };
 
-  const intelNotice = dossierExtra
-    ? (dossierExtra.fullNotice || "").trim() || (station.dossier?.noticeExcerpt || "").trim()
-    : "";
-  const intelNoticeLocked = Boolean(
-    dossierExtra && !intelNotice && dossierExtra.hasFullNotice && !hasUnlockedDomain,
+  // Single deduplicated announcement source (fullNotice is server-omitted before unlock)
+  const intelNotice =
+    (dossierExtra?.fullNotice || "").trim() ||
+    (station.dossier?.noticeExcerpt || "").trim() ||
+    (typeof sup.noticeExcerpt === "string" ? sup.noticeExcerpt.trim() : "");
+  const intelNoticeLocked = Boolean(!intelNotice && dossierExtra?.hasFullNotice && !hasUnlockedDomain);
+  const noticeMentionsBonus = Boolean(
+    intelNotice && /赠|送\s*\$|体验金|首充|福利/.test(intelNotice),
   );
-  const intelLoginMethods = dossierExtra ? translateLoginMethods(dossierExtra.loginMethods) : [];
+
+  // Privacy-gated contacts & links (appear ONCE in Band A Col 3)
   const intelLinks: Array<{ key: string; label: string; href: string }> = [];
   const intelCopyContacts: Array<{ key: string; label: string; value: string }> = [];
-  if (dossierExtra && hasUnlockedDomain) {
-    const docsHref = safeExternalUrl(dossierExtra.docsUrl);
+  if (hasUnlockedDomain) {
+    const docsHref = safeExternalUrl(dossierExtra?.docsUrl) || safeExternalUrl(station.docsUrl);
     if (docsHref) intelLinks.push({ key: "docs", label: "站方文档", href: docsHref });
-    const shopHref = safeExternalUrl(dossierExtra.shopUrl);
+    const shopHref = safeExternalUrl(dossierExtra?.shopUrl);
     if (shopHref) intelLinks.push({ key: "shop", label: "充值 / 发卡入口", href: shopHref });
-    const supportHref = safeExternalUrl(dossierExtra.supportUrl);
+    const supportHref = safeExternalUrl(dossierExtra?.supportUrl);
     if (supportHref) intelLinks.push({ key: "support", label: "客服 / 工单", href: supportHref });
-    const discordRaw = (dossierExtra.discord || "").trim();
+    const discordRaw = (dossierExtra?.discord || "").trim();
     const discordHref = safeExternalUrl(discordRaw);
     if (discordHref) {
       intelLinks.push({ key: "discord", label: "Discord", href: discordHref });
     } else if (discordRaw && !isMaskedDomain(discordRaw)) {
       intelCopyContacts.push({ key: "discord:0", label: "Discord", value: discordRaw });
     }
-    (dossierExtra.qqGroups ?? []).forEach((item, idx) => {
+    (dossierExtra?.qqGroups ?? []).forEach((item, idx) => {
       const val = item.trim();
       if (val && !isMaskedDomain(val)) {
         intelCopyContacts.push({ key: `qq:${idx}`, label: "QQ 群", value: val });
       }
     });
-    (dossierExtra.telegram ?? []).forEach((item, idx) => {
+    const seenTg = new Set<string>();
+    (dossierExtra?.telegram ?? []).forEach((item, idx) => {
       const val = item.trim();
       if (val && !isMaskedDomain(val)) {
+        seenTg.add(val.replace(/^@/, "").toLowerCase());
         intelCopyContacts.push({ key: `tg:${idx}`, label: "Telegram", value: val });
       }
     });
-    (dossierExtra.wechat ?? []).forEach((item, idx) => {
+    const tgBot = typeof sup.telegramBot === "string" ? sup.telegramBot.trim().replace(/^@/, "") : "";
+    if (tgBot && !isMaskedDomain(tgBot) && !seenTg.has(tgBot.toLowerCase())) {
+      intelCopyContacts.push({ key: "tg:bot", label: "Telegram", value: `@${tgBot}` });
+    }
+    (dossierExtra?.wechat ?? []).forEach((item, idx) => {
       const val = item.trim();
       if (val && !isMaskedDomain(val)) {
         intelCopyContacts.push({ key: `wx:${idx}`, label: "微信", value: val });
       }
     });
   }
-  const intelCounts = dossierExtra
-    ? {
-        docs: dossierExtra.contactCounts?.docs ?? (dossierExtra.docsUrl?.trim() ? 1 : 0),
-        shop: dossierExtra.contactCounts?.shop ?? (dossierExtra.shopUrl?.trim() ? 1 : 0),
-        support: dossierExtra.contactCounts?.support ?? (dossierExtra.supportUrl?.trim() ? 1 : 0),
-        community:
-          dossierExtra.contactCounts?.community ??
-          (dossierExtra.qqGroups?.filter((s) => s.trim()).length ?? 0) +
-            (dossierExtra.telegram?.filter((s) => s.trim()).length ?? 0) +
-            (dossierExtra.wechat?.filter((s) => s.trim()).length ?? 0) +
-            (dossierExtra.discord?.trim() ? 1 : 0),
-      }
-    : null;
-  const maskedContactParts = intelCounts
-    ? [
-        intelCounts.docs > 0 ? "站方文档" : "",
-        intelCounts.shop > 0 ? "充值/发卡入口" : "",
-        intelCounts.support > 0 ? "客服/工单" : "",
-        intelCounts.community > 0
-          ? intelCounts.community > 1
-            ? `${intelCounts.community} 个客服/社区群`
-            : "客服/社区群"
-          : "",
-      ].filter(Boolean)
-    : [];
+  const intelCounts = {
+    docs: dossierExtra?.contactCounts?.docs ?? (dossierExtra?.docsUrl?.trim() || station.docsUrl?.trim() ? 1 : 0),
+    shop: dossierExtra?.contactCounts?.shop ?? (dossierExtra?.shopUrl?.trim() ? 1 : 0),
+    support: dossierExtra?.contactCounts?.support ?? (dossierExtra?.supportUrl?.trim() ? 1 : 0),
+    community:
+      dossierExtra?.contactCounts?.community ??
+      (dossierExtra?.qqGroups?.filter((s) => s.trim()).length ?? 0) +
+        (dossierExtra?.telegram?.filter((s) => s.trim()).length ?? 0) +
+        (dossierExtra?.wechat?.filter((s) => s.trim()).length ?? 0) +
+        (dossierExtra?.discord?.trim() ? 1 : 0) +
+        (typeof sup.telegramBot === "string" && sup.telegramBot.trim() ? 1 : 0),
+  };
+  const maskedContactParts = [
+    intelCounts.docs > 0 ? "站方文档" : "",
+    intelCounts.shop > 0 ? "充值/发卡入口" : "",
+    intelCounts.support > 0 ? "客服/工单" : "",
+    intelCounts.community > 0
+      ? intelCounts.community > 1
+        ? `${intelCounts.community} 个客服/社区群`
+        : "客服/社区群"
+      : "",
+  ].filter(Boolean);
   const maskedContactSummary = maskedContactParts.join("、");
-  const hasIntelContactsRow = Boolean(
-    dossierExtra &&
-      (!hasUnlockedDomain
-        ? maskedContactParts.length > 0
-        : intelLinks.length > 0 || intelCopyContacts.length > 0 || maskedContactParts.length > 0),
-  );
-  const hasIntelSection = Boolean(
-    dossierExtra &&
-      (intelNotice || intelNoticeLocked || intelLoginMethods.length > 0 || hasIntelContactsRow),
-  );
 
-  // Four-dimensional pitfall radar & verified capabilities (consumed from dossierExtra; hidden completely when empty)
+  // Four-dimensional pitfall radar & verified capabilities
   const capFp = dossierExtra?.capability ?? null;
   const billingRatioTxt =
     capFp?.billingRatio != null && Number.isFinite(capFp.billingRatio) && capFp.billingRatio > 0
       ? Number(capFp.billingRatio.toFixed(1)).toString()
       : "";
-  const radarCapBadges: Array<{ key: string; label: string; cls: string; title?: string }> = [];
+  const radarCapBadges: Array<{ key: string; label: string; cls: string; title?: string; isFail?: boolean }> = [];
   if (capFp) {
     const emeraldBadgeCls =
       "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300";
@@ -1343,61 +1422,65 @@ export function SiteDetailPage() {
     const blueBadgeCls =
       "border-blue-200/85 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300";
 
-    // Fail pills first
     if (capFp.errorStillCharged === true) {
       radarCapBadges.push({
         key: "error-charge",
-        label: "⚠ 失败也扣钱",
+        label: "失败也扣钱",
         cls: roseBadgeCls,
         title: "实测请求失败时账户余额仍被扣减",
+        isFail: true,
       });
     }
     if (capFp.billingConsistent === false) {
       radarCapBadges.push({
         key: "billing",
-        label: billingRatioTxt ? `⚠ 多扣 ${billingRatioTxt} 倍` : "⚠ 多扣钱",
+        label: billingRatioTxt ? `多扣 ${billingRatioTxt} 倍` : "多扣钱",
         cls: roseBadgeCls,
         title: billingRatioTxt ? `实测扣费约为公开标价的 ${billingRatioTxt} 倍` : "实测扣费高于公开标价",
+        isFail: true,
       });
     }
     if (capFp.modelMatch === false) {
       radarCapBadges.push({
         key: "model",
-        label: "⚠ 疑似换模型",
+        label: "疑似换模型",
         cls: roseBadgeCls,
         title: "实测返回模型与请求模型不一致",
+        isFail: true,
       });
     }
     if (capFp.toolCallOk === false) {
       radarCapBadges.push({
         key: "tool",
-        label: "⚠ 调工具失败",
+        label: "调工具失败",
         cls: roseBadgeCls,
         title: "实测工具调用未正常返回",
+        isFail: true,
       });
     }
     if (capFp.rateLimited429 === true) {
       radarCapBadges.push({
         key: "concurrency",
-        label: "⚠ 并发易限流",
+        label: "并发易限流",
         cls: roseBadgeCls,
         title: "实测同时发起多路请求时触发限流",
+        isFail: true,
       });
     }
     if (capFp.context16kOk === false) {
       radarCapBadges.push({
         key: "context16k",
-        label: "⚠ 长文会截断",
+        label: "长文会截断",
         cls: roseBadgeCls,
         title: "实测长对话内容发生截断或异常",
+        isFail: true,
       });
     }
 
-    // Pass pills
     if (capFp.billingConsistent === true) {
       radarCapBadges.push({
         key: "billing",
-        label: "扣费准确 ✓",
+        label: "扣费准确",
         cls: emeraldBadgeCls,
         title: "实测扣费与公开标价一致",
       });
@@ -1405,7 +1488,7 @@ export function SiteDetailPage() {
     if (capFp.modelMatch === true) {
       radarCapBadges.push({
         key: "model",
-        label: "模型对版 ✓",
+        label: "模型对版",
         cls: emeraldBadgeCls,
         title: "实测返回模型与标称一致",
       });
@@ -1413,7 +1496,7 @@ export function SiteDetailPage() {
     if (capFp.toolCallOk === true) {
       radarCapBadges.push({
         key: "tool",
-        label: "工具可用 ✓",
+        label: "工具可用",
         cls: emeraldBadgeCls,
         title: "实测工具调用正常",
       });
@@ -1421,7 +1504,7 @@ export function SiteDetailPage() {
     if (capFp.promptCacheHit === true) {
       radarCapBadges.push({
         key: "cache",
-        label: "有缓存 ✓",
+        label: "支持缓存省钱",
         cls: emeraldBadgeCls,
         title: "实测重复对话可命中缓存省钱",
       });
@@ -1429,7 +1512,7 @@ export function SiteDetailPage() {
     if (capFp.concurrencyOk === true && capFp.rateLimited429 !== true) {
       radarCapBadges.push({
         key: "concurrency",
-        label: "并发稳 ✓",
+        label: "并发稳定",
         cls: emeraldBadgeCls,
         title: "实测多路并发稳定通过",
       });
@@ -1437,7 +1520,7 @@ export function SiteDetailPage() {
     if (capFp.context16kOk === true) {
       radarCapBadges.push({
         key: "context16k",
-        label: "长文可用 ✓",
+        label: "长文可用",
         cls: emeraldBadgeCls,
         title: "实测长对话内容完整通过",
       });
@@ -1445,7 +1528,7 @@ export function SiteDetailPage() {
     if (capFp.thinkingOk === true) {
       radarCapBadges.push({
         key: "thinking",
-        label: "支持思考 ✓",
+        label: "支持深度思考",
         cls: blueBadgeCls,
         title: "实测支持深度思考输出",
       });
@@ -1495,8 +1578,7 @@ export function SiteDetailPage() {
   const offpeakValid = Boolean(
     tod && (tod.offpeakSamples ?? 0) >= 3 && tod.offpeakRate != null && Number.isFinite(tod.offpeakRate),
   );
-  const peakDropVsOffpeak =
-    peakValid && offpeakValid ? tod!.offpeakRate! - tod!.peakRate! : null;
+  const peakDropVsOffpeak = peakValid && offpeakValid ? tod!.offpeakRate! - tod!.peakRate! : null;
   const peakSamplesCount = tod?.peakSamples ?? 0;
   const peakStatusBadge = peakValid
     ? peakDropVsOffpeak != null && peakDropVsOffpeak >= 10
@@ -1529,7 +1611,7 @@ export function SiteDetailPage() {
     const peakRateVal = tod!.peakRate!;
     todSlots.push({
       key: "peak",
-      label: "晚高峰 (20–24点)",
+      label: "晚高峰 20–24点",
       rateText: `${fmtRateCompact(peakRateVal)}%`,
       msText:
         tod!.peakMedianMs != null && Number.isFinite(tod!.peakMedianMs) && tod!.peakMedianMs > 0
@@ -1549,19 +1631,15 @@ export function SiteDetailPage() {
     const dayRateVal = tod!.dayRate!;
     todSlots.push({
       key: "day",
-      label: "白天 (09–20点)",
+      label: "白天 09–20点",
       rateText: `${fmtRateCompact(dayRateVal)}%`,
       msText:
-        todWithMs?.dayMedianMs != null &&
-        Number.isFinite(todWithMs.dayMedianMs) &&
-        todWithMs.dayMedianMs > 0
+        todWithMs?.dayMedianMs != null && Number.isFinite(todWithMs.dayMedianMs) && todWithMs.dayMedianMs > 0
           ? `${Math.round(todWithMs.dayMedianMs)}ms`
           : null,
       samplesText: tod!.daySamples && tod!.daySamples > 0 ? `${tod!.daySamples} 次实测` : null,
       rateTone:
-        dayRateVal < 90
-          ? "text-amber-700 dark:text-amber-300"
-          : "text-slate-900 dark:text-slate-100",
+        dayRateVal < 90 ? "text-amber-700 dark:text-amber-300" : "text-slate-900 dark:text-slate-100",
       status: null,
     });
   }
@@ -1569,7 +1647,7 @@ export function SiteDetailPage() {
     const offpeakRateVal = tod!.offpeakRate!;
     todSlots.push({
       key: "offpeak",
-      label: "凌晨 (00–09点)",
+      label: "凌晨 00–09点",
       rateText: `${fmtRateCompact(offpeakRateVal)}%`,
       msText:
         todWithMs?.offpeakMedianMs != null &&
@@ -1577,12 +1655,9 @@ export function SiteDetailPage() {
         todWithMs.offpeakMedianMs > 0
           ? `${Math.round(todWithMs.offpeakMedianMs)}ms`
           : null,
-      samplesText:
-        tod!.offpeakSamples && tod!.offpeakSamples > 0 ? `${tod!.offpeakSamples} 次实测` : null,
+      samplesText: tod!.offpeakSamples && tod!.offpeakSamples > 0 ? `${tod!.offpeakSamples} 次实测` : null,
       rateTone:
-        offpeakRateVal < 90
-          ? "text-amber-700 dark:text-amber-300"
-          : "text-slate-900 dark:text-slate-100",
+        offpeakRateVal < 90 ? "text-amber-700 dark:text-amber-300" : "text-slate-900 dark:text-slate-100",
       status: null,
     });
   }
@@ -1628,14 +1703,18 @@ export function SiteDetailPage() {
     policyPerkSet.add(k);
     policyPerkItems.push({ key: k, label: meta.label, tone: meta.tone });
   }
+  const extraPolicyTags: string[] = Array.isArray(sup.policyTags)
+    ? (sup.policyTags as unknown[])
+        .map((t) => String(t || "").trim())
+        .filter((t) => Boolean(t) && !policyRedlineItems.some((r) => r.label === t) && !policyPerkItems.some((p) => p.label === t))
+    : [];
   const rawPolicyExcerpt = (policyFlags?.excerpt || "").trim();
   const policyExcerpt =
-    hasUnlockedDomain && rawPolicyExcerpt && !isMaskedDomain(rawPolicyExcerpt)
-      ? rawPolicyExcerpt
-      : "";
+    hasUnlockedDomain && rawPolicyExcerpt && !isMaskedDomain(rawPolicyExcerpt) ? rawPolicyExcerpt : "";
   const hasPolicyRow = Boolean(
-    policyRedlineItems.length > 0 || policyPerkItems.length > 0 || policyExcerpt,
+    policyRedlineItems.length > 0 || policyPerkItems.length > 0 || extraPolicyTags.length > 0 || policyExcerpt,
   );
+  const hasNoticeOrPolicyBand = Boolean(intelNotice || intelNoticeLocked || hasPolicyRow);
 
   const ownerCluster =
     dossierExtra?.ownerCluster &&
@@ -1643,21 +1722,29 @@ export function SiteDetailPage() {
     dossierExtra.ownerCluster.size >= 2
       ? dossierExtra.ownerCluster
       : null;
-  const clusterSignalLabels: string[] = [];
-  if (ownerCluster) {
-    for (const raw of ownerCluster.signals ?? []) {
-      const label = CLUSTER_SIGNAL_ZH[raw.trim().toLowerCase()];
-      if (label && !clusterSignalLabels.includes(label)) {
-        clusterSignalLabels.push(label);
-      }
+  const cluster = inf.ownerCluster as
+    | { id?: string; count?: number; siblings?: string[]; signals?: string[] }
+    | null
+    | undefined;
+  const effectiveClusterSize =
+    ownerCluster?.size ??
+    (cluster && typeof cluster.count === "number" && cluster.count >= 2 ? cluster.count : null);
+  const effectiveClusterSignals: string[] = (() => {
+    const out: string[] = [];
+    for (const raw of ownerCluster?.signals ?? cluster?.signals ?? []) {
+      const k = String(raw || "").trim().toLowerCase();
+      const label = CLUSTER_SIGNAL_ZH[k] || String(raw || "").trim();
+      if (label && !out.includes(label)) out.push(label);
     }
-  }
-  const unlockedClusterSiblings: string[] = [];
-  if (ownerCluster && hasUnlockedDomain) {
+    return out;
+  })();
+  const unlockedClusterSiblings: string[] = (() => {
+    if (!hasUnlockedDomain || !effectiveClusterSize) return [];
     const selfDomainLow = effectiveDomain.trim().toLowerCase();
     const seenSib = new Set<string>();
-    for (const raw of ownerCluster.siblings ?? []) {
-      const clean = raw.trim();
+    const out: string[] = [];
+    for (const raw of ownerCluster?.siblings ?? cluster?.siblings ?? []) {
+      const clean = String(raw || "").trim();
       const low = clean.toLowerCase();
       if (
         !clean ||
@@ -1670,16 +1757,17 @@ export function SiteDetailPage() {
         continue;
       }
       seenSib.add(low);
-      unlockedClusterSiblings.push(clean);
+      out.push(clean);
     }
-  }
+    return out;
+  })();
 
   const scenarioNotes: Array<{ key: string; text: string; tone: "emerald" | "amber" | "rose" | "blue" }> = [];
   const probeFails = [
     capFp?.errorStillCharged === true ? "失败也扣钱" : "",
     capFp?.billingConsistent === false
       ? billingRatioTxt
-        ? `多扣了 ${billingRatioTxt} 倍`
+        ? `多扣 ${billingRatioTxt} 倍`
         : "多扣钱"
       : "",
     capFp?.modelMatch === false ? "疑似换模型" : "",
@@ -1773,14 +1861,6 @@ export function SiteDetailPage() {
   }
   const topScenarioNotes = scenarioNotes.slice(0, 2);
 
-  const hasRadarSection = Boolean(
-    radarCapBadges.length > 0 ||
-      todSlots.length > 0 ||
-      history90dItems.length > 0 ||
-      hasPolicyRow ||
-      ownerCluster,
-  );
-
   const buildSiteSetupHref = (modelSlug?: string, rawModel?: string | null, groupName?: string | null) => {
     const qs = new URLSearchParams();
     qs.set("mode", isSelfOperated ? "onekey" : "custom");
@@ -1833,10 +1913,6 @@ export function SiteDetailPage() {
     ]),
   );
 
-  const cluster = inf.ownerCluster as
-    | { id?: string; count?: number; siblings?: string[]; signals?: string[] }
-    | null
-    | undefined;
   const statusPage = inf.statusPage as
     | {
         url?: string;
@@ -1850,9 +1926,69 @@ export function SiteDetailPage() {
       }
     | null
     | undefined;
+  const statusPageUptime24h = statusPage?.uptime24h ?? station.dossier?.statusPageMeta?.uptime24h ?? null;
+  const statusPageMonitors = statusPage?.monitorCount ?? null;
+  const statusPageHref = hasUnlockedDomain
+    ? safeExternalUrl(statusPage?.url || sup.statusPageUrl || station.dossier?.statusPageUrl)
+    : null;
+  const hasAnyStatusPage = Boolean(
+    statusPage?.url ||
+      sup.statusPageUrl ||
+      station.dossier?.statusPageUrl ||
+      statusPageUptime24h != null ||
+      statusPageMonitors,
+  );
+
+  const cdnLabel =
+    typeof inf.cdn === "string" && inf.cdn.trim() ? inf.cdn.trim() : station.dossier?.infra?.cdn || null;
+  const countryLabel =
+    typeof inf.countryLabel === "string" && inf.countryLabel.trim()
+      ? inf.countryLabel.trim()
+      : station.dossier?.infra?.country || null;
+  const asnLabel = typeof inf.asn === "string" && inf.asn.trim() ? inf.asn.trim() : null;
+  const tlsDays =
+    typeof inf.tlsDays === "number" && Number.isFinite(inf.tlsDays)
+      ? inf.tlsDays
+      : station.dossier?.infra?.tlsDays ?? null;
+  const hasHttp3 = Boolean(cap.http3 || station.dossier?.infra?.h3);
+  const hasCors = Boolean(cap.corsEnabled);
+  const rawMirrors = Array.isArray(inf.mirrorDomains)
+    ? (inf.mirrorDomains as unknown[]).map((m) => String(m || "").trim()).filter(Boolean)
+    : [];
+  const unlockedMirrors = hasUnlockedDomain
+    ? rawMirrors.filter((m) => !isMaskedDomain(m) && !m.startsWith("rp_"))
+    : [];
+  const engineLabel = eng.system
+    ? `${eng.system}${eng.version ? ` ${eng.version}` : ""}`
+    : station.dossier?.systemLabel || null;
+
   const verifList = (verifications || (latestVerification ? [latestVerification] : [])) as SiteVerifItem[];
   const observations = (detailQ.data as { observations?: Evidence } | undefined)?.observations ?? null;
+  const perfByModel = observations?.publicTelemetry?.perfByModel ?? [];
+  const perf24hSr = observations?.publicTelemetry?.perf24hSr ?? observations?.summary?.perf24hSr ?? null;
+  const perf24hReqs = observations?.publicTelemetry?.perf24hReqs ?? observations?.summary?.perf24hReqs ?? null;
+  const totalUsers: number | null = (() => {
+    const raw =
+      (observations?.publicTelemetry as { totalUsers?: number | null } | null | undefined)?.totalUsers ??
+      (typeof eng.totalUsers === "number" ? eng.totalUsers : typeof dp.totalUsers === "number" ? dp.totalUsers : null);
+    return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.round(raw) : null;
+  })();
   const weekTokInfo = fmtSiteWeekTokens(observations?.publicTelemetry?.weekTokens);
+  const ageText =
+    station.domainAgeDays != null && Number.isFinite(station.domainAgeDays) && station.domainAgeDays >= 0
+      ? fmtAgeShort(station.domainAgeDays)
+      : null;
+  const rankText =
+    station.trafficRank != null && Number.isFinite(station.trafficRank) && station.trafficRank > 0
+      ? fmtRank(station.trafficRank)
+      : null;
+  const evidenceCount = perfByModel.length + verifList.length;
+  const hasChannelMonitors = Boolean(
+    (observations?.l1?.channels && observations.l1.channels.length > 0) ||
+      (observations?.spots && observations.spots.length > 0) ||
+      (observations?.procurement && observations.procurement.length > 0),
+  );
+
   const unifiedRating = getUnifiedRating(station.score, station.verifLevel, station.grade);
   const resolvedShield = resolveAuthenticityShield({
     verifLevel: station.verifLevel,
@@ -1874,16 +2010,17 @@ export function SiteDetailPage() {
       verifiedAt: v.verifiedAt,
     })),
   });
-  const shieldState = !hasModelFocus && resolvedShield.isAlert
-    ? {
-        ...resolvedShield,
-        tone: "alert_suspect" as const,
-        label: "站内有预警",
-        title: "部分型号或站级记录存在风险，不代表全站型号。点击查看验证证据",
-      }
-    : !hasModelFocus && resolvedShield.isVerified
-      ? { ...resolvedShield, label: "站级记录", title: "站点内有测试记录，但未能确定其覆盖型号。点击查看验证证据" }
-    : resolvedShield;
+  const shieldState =
+    !hasModelFocus && resolvedShield.isAlert
+      ? {
+          ...resolvedShield,
+          tone: "alert_suspect" as const,
+          label: "站内有预警",
+          title: "部分型号或站级记录存在风险，不代表全站型号。点击查看验证证据",
+        }
+      : !hasModelFocus && resolvedShield.isVerified
+        ? { ...resolvedShield, label: "站级记录", title: "站点内有测试记录，但未能确定其覆盖型号。点击查看验证证据" }
+        : resolvedShield;
 
   type ModelKeyProof = {
     status: "passed" | "failed" | "http_only";
@@ -1906,11 +2043,7 @@ export function SiteDetailPage() {
     const key = (s.model_slug || "").trim().toLowerCase();
     if (!key) continue;
     const status: ModelKeyProof["status"] =
-      s.ok === 0 || s.passed === 0
-        ? "failed"
-        : s.passed === 1
-          ? "passed"
-          : "http_only";
+      s.ok === 0 || s.passed === 0 ? "failed" : s.passed === 1 ? "passed" : "http_only";
     pushKeyProof(key, {
       status,
       groupName: s.group_name || "default",
@@ -1938,12 +2071,11 @@ export function SiteDetailPage() {
     });
   }
   const getModelPerf = (slug?: string | null, canonical?: string | null) => {
-    const perfList = observations?.publicTelemetry?.perfByModel ?? [];
-    if (!perfList.length) return null;
+    if (!perfByModel.length) return null;
     const s1 = (slug || "").trim().toLowerCase();
     const s2 = (canonical || "").trim().toLowerCase();
     return (
-      perfList.find((m) => {
+      perfByModel.find((m) => {
         const mk = m.model.trim().toLowerCase();
         return Boolean(mk) && (mk === s1 || mk === s2);
       }) ?? null
@@ -1974,7 +2106,7 @@ export function SiteDetailPage() {
         className="inline-block max-w-full truncate rounded bg-blue-50 px-1.5 py-[1px] font-mono text-[10px] font-semibold text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/80 tnum"
         title={`本模型 24h 公开调用记录：${bits}${hit.reqs != null && hit.reqs > 0 ? ` · ${hit.reqs} 次样本` : ""}`}
       >
-        本模型 24h {bits}
+        24h {bits}
       </span>
     );
   };
@@ -2006,7 +2138,9 @@ export function SiteDetailPage() {
           title="检测到该模型实测未通过、疑似降智或套壳异常"
         >
           <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
-          <span>{proof.verdict === "fake" ? "✕ 疑似套壳" : proof.verdict === "downgraded" ? "✕ 疑似降智" : "✕ 验真未通过"}</span>
+          <span>
+            {proof.verdict === "fake" ? "疑似套壳" : proof.verdict === "downgraded" ? "疑似降智" : "验真未通过"}
+          </span>
         </span>
       );
     }
@@ -2017,7 +2151,7 @@ export function SiteDetailPage() {
           title="仅接口请求返回正常，尚未通过智商或真伪指纹核验"
         >
           <KeyRound className="h-2.5 w-2.5 shrink-0" />
-          <span>○ 仅HTTP连通·待验真</span>
+          <span>仅HTTP连通·待验真</span>
         </span>
       );
     }
@@ -2039,12 +2173,14 @@ export function SiteDetailPage() {
           {isCrossGroup
             ? `他组真模型(${proof.groupName})`
             : iqTxt
-              ? `✓ 真模型 · ${iqTxt}`
-              : "✓ 真模型 · 指纹已验"}
+              ? `真模型 · ${iqTxt}`
+              : "真模型 · 指纹已验"}
         </span>
       </span>
     );
   };
+
+  // Flat hairline 3-col expanded details inside quote rows (zero nested cards)
   const renderQuoteExpandedPanel = (
     r: {
       model_slug: string;
@@ -2071,684 +2207,543 @@ export function SiteDetailPage() {
     const matchedGroup =
       station.groups.find((g) => g.name.trim().toLowerCase() === r.group_name.trim().toLowerCase()) ?? null;
     return (
-      <div className="space-y-2.5 rounded-lg border border-blue-100/90 bg-slate-50/90 p-3 text-[11px] text-slate-600 dark:border-blue-900/50 dark:bg-slate-950/70 dark:text-slate-300 tnum">
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
-          {/* Col 1: Group Policy, Alias & Protocol Support */}
-          <div className="space-y-1 rounded-md border border-slate-200/80 bg-white px-2.5 py-2 dark:border-slate-800 dark:bg-slate-900">
-            <div className="font-bold text-slate-800 dark:text-slate-100">分组规则与接口契约</div>
-            <div>
-              分组：<span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{r.group_name || "default"}</span>
-              {matchedGroup ? ` · 倍率 ×${matchedGroup.ratio}` : ""}
-              {r.lane === "caveat" ? " · 特惠/限流提示组" : " · 常规主力组"}
+      <div className="grid grid-cols-1 gap-px bg-slate-200/75 text-[11px] text-slate-600 md:grid-cols-3 dark:bg-slate-800 dark:text-slate-300 tnum">
+        {/* Col 1: Group Policy, Alias & Protocol Support */}
+        <div className="space-y-1 bg-slate-50/90 px-3 py-2.5 dark:bg-slate-950/70">
+          <div className="font-semibold text-slate-800 dark:text-slate-100">分组规则与接口契约</div>
+          <div>
+            分组：<span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{r.group_name || "default"}</span>
+            {matchedGroup ? ` · 倍率 ×${matchedGroup.ratio}` : ""}
+            {r.lane === "caveat" ? " · 特惠/限流提示组" : " · 常规主力组"}
+          </div>
+          <div>
+            接口调用 ID：
+            <span className={`font-mono font-semibold ${isAliasDiff ? "text-amber-700 dark:text-amber-300" : "text-slate-800 dark:text-slate-200"}`}>
+              {copyModelId}
+            </span>
+            {isAliasDiff ? "（与标准名不同，已自动带入原站ID）" : ""}
+          </div>
+          {matchedGroup?.desc && (
+            <div className="text-[10.5px] text-slate-500 dark:text-slate-400">分组说明：{matchedGroup.desc}</div>
+          )}
+          {matchedGroup?.caveats && matchedGroup.caveats.length > 0 && (
+            <div className="text-[10.5px] font-medium text-amber-800 dark:text-amber-300">
+              留意限制：{matchedGroup.caveats.join("；")}
             </div>
-            <div>
-              接口调用 ID：
-              <span className={`font-mono font-semibold ${isAliasDiff ? "text-amber-700 dark:text-amber-300" : "text-slate-800 dark:text-slate-200"}`}>
-                {copyModelId}
-              </span>
-              {isAliasDiff ? "（与标准名不同，已自动带入原站ID）" : ""}
+          )}
+          {rowProtos.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+              <span className="text-[10px] text-slate-400">协议：</span>
+              {rowProtos.map((p) => (
+                <span key={p.key} className={`rounded px-1 py-0.5 text-[9.5px] font-semibold ${p.cls}`}>
+                  {p.label}
+                </span>
+              ))}
             </div>
-            {matchedGroup?.desc && (
-              <div className="text-[10.5px] text-slate-500">分组说明：{matchedGroup.desc}</div>
-            )}
-            {matchedGroup?.caveats && matchedGroup.caveats.length > 0 && (
-              <div className="rounded bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                留意限制：{matchedGroup.caveats.join("；")}
-              </div>
-            )}
-            {rowProtos.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                <span className="text-[10px] text-slate-400">协议：</span>
-                {rowProtos.map((p) => (
-                  <span key={p.key} className={`rounded px-1 py-0.5 text-[9.5px] font-semibold ${p.cls}`}>
-                    {p.label}
+          )}
+        </div>
+
+        {/* Col 2: 24h Model Telemetry */}
+        <div className="space-y-1 bg-slate-50/90 px-3 py-2.5 dark:bg-slate-950/70">
+          <div className="font-semibold text-slate-800 dark:text-slate-100">24h 模型实况承载</div>
+          {perf ? (
+            <>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                {perf.sr != null && (
+                  <span className={perf.sr >= 90 ? "font-bold text-emerald-700 dark:text-emerald-400" : "font-bold text-amber-700 dark:text-amber-300"}>
+                    成功率 {Math.round(perf.sr * 10) / 10}%
                   </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Col 2: 24h Model Telemetry */}
-          <div className="space-y-1 rounded-md border border-slate-200/80 bg-white px-2.5 py-2 dark:border-slate-800 dark:bg-slate-900">
-            <div className="font-bold text-slate-800 dark:text-slate-100">24h 模型实况承载</div>
-            {perf ? (
-              <>
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                  {perf.sr != null && (
-                    <span className={perf.sr >= 90 ? "font-bold text-emerald-700 dark:text-emerald-400" : "font-bold text-amber-700"}>
-                      成功率 {Math.round(perf.sr * 10) / 10}%
-                    </span>
-                  )}
-                  {perf.ttftSec != null && <span>首字 {perf.ttftSec}s</span>}
-                  {perf.tps != null && <span>速度 {perf.tps} t/s</span>}
-                  {perf.reqs != null && <span className="text-slate-400">样本 {perf.reqs} 次</span>}
-                </div>
-                {perf.recentBars && perf.recentBars.length > 0 && (
-                  <div className="pt-1">
-                    <div className="mb-0.5 text-[10px] text-slate-400">最近时段成功率脉冲</div>
-                    <div className="flex items-end gap-[2px]">
-                      {perf.recentBars.slice(-16).map((val, bi) => (
-                        <span
-                          key={bi}
-                          title={`${val}%`}
-                          className={`h-3.5 w-1.5 rounded-full ${
-                            val >= 90 ? "bg-emerald-500" : val >= 60 ? "bg-amber-400" : "bg-rose-500"
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </div>
                 )}
-              </>
-            ) : (
-              <div className="text-slate-400">
-                暂无单模型 24h 实况聚合流；可参考上方站级 12 次心跳或直接点「实测」发起请求探测。
+                {perf.ttftSec != null && <span>首字 {perf.ttftSec}s</span>}
+                {perf.tps != null && <span>速度 {perf.tps} t/s</span>}
+                {perf.reqs != null && <span className="text-slate-400">样本 {perf.reqs} 次</span>}
               </div>
-            )}
-          </div>
-
-          {/* Col 3: Key IQ, Fingerprint & Multi-Source Probes */}
-          <div className="space-y-1 rounded-md border border-slate-200/80 bg-white px-2.5 py-2 dark:border-slate-800 dark:bg-slate-900">
-            <div className="font-bold text-slate-800 dark:text-slate-100">
-              Key 智商指纹 &amp; 多源探针 ({rowSpots.length + rowVerifs.length} 条)
+              {perf.recentBars && perf.recentBars.length > 0 && (
+                <div className="pt-1">
+                  <div className="mb-0.5 text-[10px] text-slate-400">最近时段成功率脉冲</div>
+                  <div className="flex items-end gap-[2px]">
+                    {perf.recentBars.slice(-16).map((val, bi) => (
+                      <span
+                        key={bi}
+                        title={`${val}%`}
+                        className={`h-3.5 w-1.5 rounded-full ${
+                          val >= 90 ? "bg-emerald-500" : val >= 60 ? "bg-amber-400" : "bg-rose-500"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="text-slate-400">
+              暂无单模型 24h 实况记录；可参考站级心跳或点「实测」发起探测。
             </div>
-            {rowSpots.length > 0 || rowVerifs.length > 0 ? (
-              <div className="space-y-1">
-                {rowSpots.slice(0, 2).map((s, si) => {
-                  const ok = s.ok === 0 ? false : s.passed === 1 || (s.ok === 1 && s.passed !== 0);
-                  return (
-                    <div key={`qs-${si}`} className="flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
-                      <span className={ok ? "font-semibold text-emerald-700 dark:text-emerald-400" : "font-semibold text-rose-600"}>
-                        {ok ? "✓ 请求通过" : "✕ 未通过"} · {s.source_kind}
-                      </span>
-                      <span>
-                        {s.iq_score != null ? `IQ ${s.iq_score}` : ""}
-                        {s.authenticity_score != null ? ` · 真伪 ${s.authenticity_score}` : ""}
-                        {s.ttft_ms != null ? ` · ${s.ttft_ms}ms` : ""}
-                      </span>
-                    </div>
-                  );
-                })}
-                {rowVerifs.slice(0, 2).map((v, vi) => (
+          )}
+        </div>
+
+        {/* Col 3: Key IQ, Fingerprint & Multi-Source Probes */}
+        <div className="space-y-1 bg-slate-50/90 px-3 py-2.5 dark:bg-slate-950/70">
+          <div className="font-semibold text-slate-800 dark:text-slate-100">
+            Key 指纹 &amp; 外部实测 ({rowSpots.length + rowVerifs.length} 条)
+          </div>
+          {rowSpots.length > 0 || rowVerifs.length > 0 ? (
+            <div className="space-y-1">
+              {rowSpots.slice(0, 2).map((s, si) => {
+                const ok = s.ok === 0 ? false : s.passed === 1 || (s.ok === 1 && s.passed !== 0);
+                return (
+                  <div key={`qs-${si}`} className="flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
+                    <span className={ok ? "font-semibold text-emerald-700 dark:text-emerald-400" : "font-semibold text-rose-600"}>
+                      {ok ? "通过" : "未通过"} · {s.source_kind}
+                    </span>
+                    <span>
+                      {s.iq_score != null ? `IQ ${s.iq_score}` : ""}
+                      {s.authenticity_score != null ? ` · 真伪 ${s.authenticity_score}` : ""}
+                      {s.ttft_ms != null ? ` · ${s.ttft_ms}ms` : ""}
+                    </span>
+                  </div>
+                );
+              })}
+              {rowVerifs.slice(0, 2).map((v, vi) => {
+                const vm = VERIF_VERDICT_ZH[(v.verdict || "").toLowerCase()];
+                return (
                   <div key={`qv-${vi}`} className="text-[10.5px]">
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      {verifSrcLabels[v.sourceName] || v.sourceName}
+                      {VERIF_SRC_LABELS[v.sourceName] || v.sourceName}
                     </span>
-                    {v.verdict}
+                    {" · "}
+                    <span>{vm?.label || v.verdict}</span>
                     {v.iqPassed != null && v.iqTotal != null ? ` · IQ ${v.iqPassed}/${v.iqTotal}` : ""}
                     {v.cacheHitRate != null ? ` · 缓存 ${Math.round(v.cacheHitRate * 100)}%` : ""}
                     {v.summary ? <div className="truncate text-slate-400">{v.summary}</div> : null}
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="text-slate-400">
-                暂缺该模型的独立 Key 指纹记录，建议在上方工具栏使用「测 Key」进行 4 维智商检验。
-              </div>
-            )}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="text-slate-400">
+              暂缺该模型的独立 Key 指纹记录，可在顶部使用「测 Key」进行实时检验。
+            </div>
+          )}
         </div>
       </div>
     );
   };
-  const verifSrcLabels: Record<string, string> = {
-    agentied: "本站探针实测",
-    tokenscanai: "TokenAPI Scan 红黑榜",
-    relaypulse: "RelayPulse 真Token拨测",
-    chunduai: "纯度AI 验真榜",
-    aisuce: "Ai速测 评测榜",
-    apijiance: "绿光API检测",
-    welfare_hub: "公益站 6h 巡检",
-    hvoyai: "HvoyAI 禾维实测",
-    aiapipk: "AIAPIPK 盲测",
-    routerhubs: "RouterHubs 监测",
-    helpaio: "HelpAIO 实测",
-    veridrop: "Veridrop 检测",
-  };
+
+  // Top KPI strip computed concrete facts (zero cryptic jargon, zero "1/7" red boxes)
+  const kpiUptimeHint = peakValid
+    ? `晚20-24点 ${fmtRateCompact(tod!.peakRate!)}%${tod!.peakMedianMs ? ` · ${Math.round(tod!.peakMedianMs)}ms` : ""}`
+    : statusPageUptime24h != null
+      ? `状态页 24h ${fmtRateCompact(statusPageUptime24h)}%`
+      : totalChecks > 0
+        ? `近7天 ${okChecks}/${totalChecks} 次`
+        : "巡检持续采样中";
+
+  const kpiModelHint = [
+    station.modelCount > 0 ? `公开 ${station.modelCount} 款` : "",
+    verifiedCount > 0
+      ? `实测可调 ${verifiedCount} 款`
+      : station.groupCount > 0
+        ? `${station.groupCount} 个分组`
+        : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const kpiMoneyPrimary = (() => {
+    if (observedBonusUsd != null) {
+      return {
+        kind: "bonus" as const,
+        node: (
+          <span className="text-emerald-700 dark:text-emerald-300">
+            注册送 ${usdCreditFmt.format(observedBonusUsd)}
+          </span>
+        ),
+      };
+    }
+    if (declaredBonusUsd != null) {
+      return {
+        kind: "bonus" as const,
+        node: (
+          <span className="text-amber-700 dark:text-amber-300">
+            标称送 ${usdCreditFmt.format(declaredBonusUsd)}
+          </span>
+        ),
+      };
+    }
+    if (effectiveMinTopupCny != null) {
+      return {
+        kind: "minTopup" as const,
+        node: (
+          <span
+            className={
+              effectiveMinTopupCny <= 10
+                ? "text-emerald-700 dark:text-emerald-300"
+                : effectiveMinTopupCny >= 50
+                  ? "text-amber-700 dark:text-amber-300"
+                  : "text-slate-900 dark:text-white"
+            }
+          >
+            最低 ¥{Number(effectiveMinTopupCny.toFixed(2))} 起充
+          </span>
+        ),
+      };
+    }
+    if (station.topupPrice != null && Number.isFinite(station.topupPrice) && station.topupPrice > 0) {
+      return {
+        kind: "rate" as const,
+        node: (
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <span className="font-mono">¥{Number(station.topupPrice.toFixed(2))} = $1</span>
+            <span className={`inline-flex items-center rounded border px-1.5 py-px text-[10px] font-medium ${rateVerifBadge.cls}`}>
+              {rateVerifBadge.label}
+            </span>
+          </span>
+        ),
+      };
+    }
+    if (station.hasFree) {
+      return {
+        kind: "free" as const,
+        node: <span className="text-sky-700 dark:text-sky-300">含免费模型可试</span>,
+      };
+    }
+    if (noticeMentionsBonus) {
+      return {
+        kind: "notice" as const,
+        node: <span className="text-[14px] text-slate-700 dark:text-slate-200">详见下方站方公告</span>,
+      };
+    }
+    return {
+      kind: "none" as const,
+      node: <span className="text-[14px] text-slate-400">以官网充值页为准</span>,
+    };
+  })();
+
+  const kpiMoneyHint = [
+    kpiMoneyPrimary.kind !== "minTopup" && effectiveMinTopupCny != null
+      ? `最低 ¥${Number(effectiveMinTopupCny.toFixed(2))} 起充`
+      : "",
+    kpiMoneyPrimary.kind !== "rate" && station.topupPrice != null && station.topupPrice > 0
+      ? `¥${Number(station.topupPrice.toFixed(2))} = $1`
+      : "",
+    allPayChips.length > 0 ? allPayChips.slice(0, 3).join(" / ") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const kpiInfraHint = [
+    ageText,
+    rankText,
+    !ageText || !rankText ? cdnLabel : null,
+    !ageText && !rankText ? countryLabel : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  // Group matrix pagination (compact wrapping, up to 8 by default)
+  const selectedGroupIdx = selectedGroupName
+    ? station.groups.findIndex((g) => g.name === selectedGroupName)
+    : -1;
+  const showAllGroups = groupsExpanded || selectedGroupIdx >= 8;
+  const visibleGroups = showAllGroups ? station.groups : station.groups.slice(0, 8);
+  const activeGroupObj = selectedGroupName
+    ? station.groups.find((g) => g.name === selectedGroupName) ?? null
+    : null;
+
+  // Evidence table / verification list slicing
+  const visiblePerfModels = perfModelsExpanded ? perfByModel : perfByModel.slice(0, 10);
+  const visibleVerifs = verifsExpanded ? verifList : verifList.slice(0, 6);
+  const hasCoreEvidenceBands = Boolean(
+    radarCapBadges.length > 0 ||
+      topScenarioNotes.length > 0 ||
+      todSlots.length > 0 ||
+      history90dItems.length > 0 ||
+      perfByModel.length > 0 ||
+      verifList.length > 0 ||
+      effectiveClusterSize ||
+      hasChannelMonitors,
+  );
+
+  const enterpriseSupportText =
+    [
+      hiddenCosts.hasInvoice && "发票",
+      hiddenCosts.hasContract && "合同",
+      hiddenCosts.hasSla && "服务协议",
+    ]
+      .filter(Boolean)
+      .join(" / ") || "暂无登记";
+
+  const anchorItems: Array<{ id: SectionId; label: string; count?: number }> = [
+    { id: "sec-dossier", label: "站点档案与线路" },
+    { id: "sec-quotes", label: "模型报价", count: quotesQ.data?.pagination.total || station.modelCount },
+    { id: "sec-evidence", label: "实测与 24h 表现", count: evidenceCount },
+    { id: "sec-history", label: "走势与平替评价", count: reviewSummary.count },
+  ];
 
   return (
-    <div className="min-w-0 max-w-full [overflow-wrap:anywhere] space-y-3 pb-10">
-      {/* Unified SelfApiPage-Aligned Command Header + Necessary First-Hand Bar */}
-      <div className="space-y-1.5">
-        <V3PageHeader title={station.name} className="[&>div>div]:max-w-full" leading={<ScoreRingGauge score={station.score} isWarn={isWarn} title={unifiedRating.tooltip} />} subtitle={
-          <span className="tnum">
-            更新 {formatRelativeTime(station.fetchedAt)}
-            {loginGroupsCount > 0 && ` · 登录可选 ${loginGroupsCount} 组`}
-            {verifiedCount > 0 && ` · Key 实测可调 ${verifiedCount} 款`}
-            {weekTokInfo && (
-              <span
-                className={`whitespace-nowrap ${weekTokInfo.outlier ? "text-slate-400 dark:text-slate-500" : ""}`}
-                title={SITE_WEEK_TOKENS_TIP}
-              >
-                {" · "}
-                {weekTokInfo.outlier ? "站方自报周量异常（未采信）" : `站称周用 ${weekTokInfo.text} Token`}
-              </span>
-            )}
-          </span>
-        } meta={<>
-            <PartnerTierBadge tier={stationPartnerTier} />
-            <span
-              className={`inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11.5px] font-medium ${
-                station.status === "active"
-                  ? "border-emerald-200/80 bg-emerald-50/80 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
-                  : station.status === "gateway"
-                    ? "border-blue-200/80 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300"
-                    : "border-rose-200/80 bg-rose-50/80 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-300"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                  station.status === "active" ? "bg-emerald-500" : station.status === "gateway" ? "bg-blue-500" : "bg-rose-500"
-                }`}
-              />
-              <span className="min-w-0 truncate font-mono">{effectiveDomain}</span>
-              {showMaskUnlock && (
-                <button
-                  type="button"
-                  disabled={revealing}
-                  onClick={() => void handleUnlockDomain()}
-                  title="为防抓取仅展示脱敏域名，点击可解锁完整真实地址"
-                  className="inline-flex items-center gap-0.5 font-sans font-semibold text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-300"
+    <div className="min-w-0 max-w-full [overflow-wrap:anywhere] space-y-3 pb-12">
+      {/* Unified Top Command Header + On-Demand Inline Quick-Key Form + 4-Col Concrete KPI Strip */}
+      <section className="min-w-0 overflow-visible rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <V3PageHeader
+          title={station.name}
+          className="[&>div>div]:max-w-full"
+          leading={
+            <ScoreRingGauge score={station.score} isWarn={isWarn} size={34} title={unifiedRating.tooltip} />
+          }
+          subtitle={
+            <span className="tnum">
+              更新 {formatRelativeTime(station.fetchedAt)}
+              {loginGroupsCount > 0 && ` · 登录可选 ${loginGroupsCount} 组`}
+              {verifiedCount > 0 && ` · 实测可调 ${verifiedCount} 款`}
+              {weekTokInfo && (
+                <span
+                  className={`whitespace-nowrap ${weekTokInfo.outlier ? "text-slate-400 dark:text-slate-500" : ""}`}
+                  title={SITE_WEEK_TOKENS_TIP}
                 >
-                  <Unlock className="h-2.5 w-2.5" />
-                  {revealing ? "解锁中" : "解锁"}
-                </button>
+                  {" · "}
+                  {weekTokInfo.outlier ? "站方自报周量异常（未采信）" : `站称周用 ${weekTokInfo.text} Token`}
+                </span>
               )}
             </span>
-            {station.priceZone === "extreme-low-risk" && (
+          }
+          meta={
+            <>
               <span
-                className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-300/70 dark:bg-amber-950/60 dark:text-amber-300"
-                title={PRICE_ZONE_META["extreme-low-risk"].description}
+                className={`inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11.5px] font-medium ${
+                  station.status === "active"
+                    ? "border-emerald-200/80 bg-emerald-50/80 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
+                    : station.status === "gateway"
+                      ? "border-blue-200/80 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300"
+                      : "border-rose-200/80 bg-rose-50/80 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-300"
+                }`}
               >
-                <AlertTriangle className="h-2.5 w-2.5" /> 极低价需核实
-              </span>
-            )}
-            {isWarn && (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-50 px-2 py-0.5 text-[10.5px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                <ShieldAlert className="h-2.5 w-2.5" /> 风险预警
-              </span>
-            )}
-            <AuthenticityShieldPill state={shieldState} compact onClick={() => setTab("evidence")} />
-            {gift && <span title={gift.title} className={`max-w-full truncate rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ring-1 tnum ${gift.chipCls}`}>{gift.label}</span>}
-          </>} actions={<>
-            <SmartGateActionButton
-              passport={passport}
-              domain={effectiveDomain}
-              siteToken={station.siteToken}
-              name={station.name}
-              compact
-              className="shrink-0 whitespace-nowrap !rounded-full !px-2.5 !py-1 !text-[11.5px]"
-              onOpenPreview={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
-              onOpenCompanion={() => appStore.openMiniBrowser(siteId, station.name, station.siteToken)}
-              onOpenOutbound={() => void handleOutboundVisit("visit")}
-            />
-            <button
-              type="button"
-              onClick={openFocusedKeyTester}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-slate-900 px-2.5 py-1 sm:py-0.5 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
-            >
-              <ShieldCheck className="h-3 w-3 shrink-0" /> 测 Key
-            </button>
-            <details className="relative"><summary className="cursor-pointer text-xs">更多操作</summary><div className="absolute right-0 z-20 mt-1 grid w-32 gap-1 rounded-md border bg-white p-2 shadow dark:border-slate-700 dark:bg-slate-900">
-            <Link
-              href={buildSiteSetupHref(primaryModelSlug, primaryRawModel, selectedGroupName)}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-200/90 bg-emerald-50/80 px-2.5 py-1 sm:py-0.5 text-[11.5px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-            >
-              <Wrench className="h-3 w-3 shrink-0" /> 配客户端
-            </Link>
-            <Link
-              href={buildSitePlaygroundHref(primaryModelSlug, primaryRawModel, selectedGroupName)}
-              title={`带入「${station.name}」此线路到实测沙盒`}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-1 sm:py-0.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <FlaskConical className="h-3 w-3 shrink-0" /> 实测
-            </Link>
-            <button
-              type="button"
-              onClick={() =>
-                appStore.saveQuickSiteToVault({
-                  domain: siteId,
-                  name: station.name,
-                  siteToken: station.siteToken,
-                  baseUrl: showMaskUnlock || isMaskedDomain(baseUrl) ? undefined : baseUrl,
-                  model: primaryModelSlug || undefined,
-                  group: selectedGroupName || undefined,
-                })
-              }
-              title={isSavedInVault ? "已存入我的站点库（在「密码本与工具」管理账号与多 Key）" : "一键收藏到我的站点库，记住这家和当前关注分组"}
-              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 sm:py-0.5 text-[11.5px] font-medium ${
-                isSavedInVault
-                  ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
-                  : "border-slate-200/90 bg-white text-slate-700 hover:border-amber-300 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              }`}
-            >
-              <Star className={`h-3 w-3 shrink-0 ${isSavedInVault ? "fill-amber-500 text-amber-500" : ""}`} />{" "}
-              {isSavedInVault ? "已存" : "存这家"}
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleCompare}
-              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 sm:py-0.5 text-[11.5px] font-medium ${
-                isCmp
-                  ? "border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                  : "border-slate-200/90 bg-white text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              }`}
-            >
-              <Scale className="h-3 w-3 shrink-0" /> {isCmp ? "已对比" : "+对比"}
-            </button>
-            <button
-              type="button"
-              disabled={revealing}
-              onClick={() => void handleOutboundVisit("visit")}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-1 sm:py-0.5 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              去官网 <ArrowUpRight className="h-3 w-3 shrink-0" />
-            </button>
-              </div></details>
-          </>} />
-          <V3KpiStrip items={[
-            {label: "30 天抓价可达率", value: <button className="inline-flex items-center gap-2" onClick={() => setTab("evidence")}>{station.uptime30d == null ? "待采样" : Math.round(station.uptime30d) + "%"}<HeartbeatBarChart hbStrip={station.hbStrip || ""} muted={isStaleSnapshot} /></button>, hint: totalChecks ? `近 7 天成功 ${okChecks}/${totalChecks} 次` : undefined},
-            {label:"站级响应",value:station.medianMs ? <LatencyBadge medianMs={station.medianMs} muted={isStaleSnapshot} /> : "待采样"},
-            {label:"七项体检",value:<SevenGateBar passport={passport} onClick={() => setTab("evidence")} />,hidden:!passport},
-            {label:"相对官网价",value:<ReferencePrice pct={station.offPct} guarded={isRateGuarded(passport) || !!passport?.gates?.find(g => g.key === "rate")?.expired} />}
-          ]} />
-      </div>
-
-      {revealErr && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/85 bg-amber-50/85 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
-          <span>{revealErr}</span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => appStore.setAuthModalOpen(true)}
-              className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700"
-            >
-              免费登录提额
-            </button>
-            <button
-              type="button"
-              onClick={() => setRevealErr("")}
-              className="rounded p-1 text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900/50"
-              aria-label="关闭提示"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Screen-1 Core Onboarding, Bonus, Min Top-Up, Payment & Rate Overview (flat single-layer hairline grid) */}
-      <section
-        aria-label="开户与充值一览"
-        className="min-w-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/55 px-3.5 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
-          <h2 className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
-            开户 · 赠金 · 充值一览
-          </h2>
-          <button
-            type="button"
-            onClick={() => setTab("dossier")}
-            className="text-[11.5px] font-medium text-blue-600 hover:underline dark:text-blue-400"
-          >
-            查看站方档案 →
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 gap-px bg-slate-100 sm:grid-cols-2 lg:grid-cols-3 dark:bg-slate-800">
-          {/* 1) Signup Bonus & Trial Credit */}
-          <div className="min-w-0 bg-white px-3.5 py-2.5 sm:px-4 dark:bg-slate-900">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              注册赠金与试用额度
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] tnum">
-              {observedBonusUsd != null && (
                 <span
-                  title={observed?.title}
-                  className="inline-flex items-center rounded-md border border-emerald-200/85 bg-emerald-50/80 px-2 py-0.5 font-mono text-[11.5px] font-semibold text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/55 dark:text-emerald-300"
-                >
-                  注册送 ${usdCreditFmt.format(observedBonusUsd)}（实测）
-                </span>
-              )}
-              {showSeparateDeclaredBonus && declaredBonusUsd != null && (
-                <span
-                  title={declared?.title}
-                  className="inline-flex items-center rounded-md border border-amber-200/85 bg-amber-50/85 px-2 py-0.5 font-mono text-[11.5px] font-semibold text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300"
-                >
-                  标称送 ${usdCreditFmt.format(declaredBonusUsd)}
-                </span>
-              )}
-              {hasCheckin && (
-                <span
-                  title={CHECKIN_TIP}
-                  className="inline-flex items-center rounded-md border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
-                >
-                  每日签到可领
-                </span>
-              )}
-              {station.hasFree && (
-                <span className="inline-flex items-center rounded-md border border-sky-200/85 bg-sky-50/80 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:border-sky-800/75 dark:bg-sky-950/50 dark:text-sky-300">
-                  含免费模型可 0 元试
-                </span>
-              )}
-              {observedBonusUsd == null && !showSeparateDeclaredBonus && !hasCheckin && !station.hasFree && (
-                <span className="text-[12px] text-slate-400 dark:text-slate-500">
-                  暂未收录赠金（建议先小额充值试跑）
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* 2) Minimum Top-Up Threshold */}
-          <div className="min-w-0 bg-white px-3.5 py-2.5 sm:px-4 dark:bg-slate-900">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              最低起充门槛
-            </div>
-            <div className="mt-1 space-y-0.5 text-[12px] tnum">
-              {effectiveMinTopupCny != null ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`font-semibold ${
-                      effectiveMinTopupCny <= 10
-                        ? "text-emerald-700 dark:text-emerald-300"
-                        : effectiveMinTopupCny >= 50
-                          ? "text-amber-700 dark:text-amber-300"
-                          : "text-slate-900 dark:text-slate-100"
-                    }`}
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    station.status === "active"
+                      ? "bg-emerald-500"
+                      : station.status === "gateway"
+                        ? "bg-blue-500"
+                        : "bg-rose-500"
+                  }`}
+                />
+                <span className="min-w-0 truncate font-mono">{effectiveDomain}</span>
+                {showMaskUnlock && (
+                  <button
+                    type="button"
+                    disabled={revealing}
+                    onClick={() => void handleUnlockDomain()}
+                    title="为防抓取仅展示脱敏域名，点击可解锁完整真实地址"
+                    className="inline-flex items-center gap-0.5 font-sans font-semibold text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-300"
                   >
-                    最低 ¥{Number(effectiveMinTopupCny.toFixed(2))} 起充
-                  </span>
-                  {effectiveMinTopupCny >= 50 && (
-                    <span className="inline-flex items-center rounded border border-amber-200/90 bg-amber-50/85 px-1.5 py-px text-[10.5px] font-medium text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300">
-                      门槛偏高
-                    </span>
-                  )}
-                </div>
-              ) : minTopupText ? (
-                <div className="font-semibold text-slate-900 dark:text-slate-100">
-                  最低 {minTopupText} 起充
-                </div>
-              ) : (
-                <div className="text-slate-400 dark:text-slate-500">
-                  站方未公开起充额（进充值页确认）
-                </div>
-              )}
-              {minTopupExtraNote && (
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {minTopupExtraNote}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* 3) Supported Payment Methods & Refund Policy */}
-          <div className="min-w-0 bg-white px-3.5 py-2.5 sm:px-4 dark:bg-slate-900">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              支持支付方式
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px]">
-              {allPayChips.length > 0 ? (
-                allPayChips.map((chip) => (
-                  <span
-                    key={chip}
-                    className="inline-flex items-center rounded-md border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
-                  >
-                    {chip}
-                  </span>
-                ))
-              ) : (
-                <span className="text-slate-400 dark:text-slate-500">
-                  暂未收录（建议进官网充值页确认）
-                </span>
-              )}
-              {bil.refundPolicy === "refundable" && (
-                <span className="inline-flex items-center rounded-md border border-emerald-200/85 bg-emerald-50/80 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/55 dark:text-emerald-300">
-                  支持退款
-                </span>
-              )}
-              {(policyRedlineSet.has("no_refund") || bil.refundPolicy === "no_refund") && (
-                <span className="inline-flex items-center rounded-md border border-rose-200/85 bg-rose-50/85 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:border-rose-800/75 dark:bg-rose-950/55 dark:text-rose-300">
-                  站方明示不退款
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* 4) Top-Up Exchange Rate & Billing Terms */}
-          <div className="min-w-0 bg-white px-3.5 py-2.5 sm:px-4 dark:bg-slate-900">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              充值汇率与计费口径
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] tnum">
-              {station.topupPrice != null && Number.isFinite(station.topupPrice) && station.topupPrice > 0 ? (
-                <>
-                  <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                    ¥{Number(station.topupPrice.toFixed(2))} = $1 额度
-                  </span>
-                  <span
-                    title={passport?.rateEvidence || station.topupNote || undefined}
-                    className={`inline-flex items-center rounded border px-1.5 py-px text-[10.5px] font-medium ${rateVerifBadge.cls}`}
-                  >
-                    {rateVerifBadge.label}
-                  </span>
-                </>
-              ) : (
-                <span className="text-slate-400 dark:text-slate-500">
-                  未公开汇率（进官网充值页确认）
-                </span>
-              )}
-              {supportsInvoice && (
-                <span className="inline-flex items-center rounded border border-emerald-200/85 bg-emerald-50/80 px-1.5 py-px text-[10.5px] font-medium text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/55 dark:text-emerald-300">
-                  支持对公开票
-                </span>
-              )}
-              {bil.transferEnabled && (
-                <span className="inline-flex items-center rounded border border-slate-200/85 bg-slate-50/80 px-1.5 py-px text-[10.5px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
-                  支持转额度
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* 5) Onboarding Threshold & Login Methods */}
-          <div className="min-w-0 bg-white px-3.5 py-2.5 sm:px-4 dark:bg-slate-900">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              开户门槛与登录方式
-            </div>
-            <div className="mt-1 space-y-1 text-[12px]">
-              {(effectiveRegistrationEnabled !== null ||
-                requiresInviteCode ||
-                station.dossier?.selfUseMode ||
-                onb.affEnabled ||
-                hasTurnstile) && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {effectiveRegistrationEnabled === true && (
-                    <span className="inline-flex items-center rounded-md border border-emerald-200/85 bg-emerald-50/80 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/55 dark:text-emerald-300">
-                      开放注册
-                    </span>
-                  )}
-                  {effectiveRegistrationEnabled === false && (
-                    <span className="inline-flex items-center rounded-md border border-rose-200/85 bg-rose-50/85 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:border-rose-800/75 dark:bg-rose-950/55 dark:text-rose-300">
-                      暂停注册
-                    </span>
-                  )}
-                  {requiresInviteCode && (
-                    <span className="inline-flex items-center rounded-md border border-amber-200/90 bg-amber-50/85 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300">
-                      需邀请码
-                    </span>
-                  )}
-                  {station.dossier?.selfUseMode && (
-                    <span className="inline-flex items-center rounded-md border border-rose-200/85 bg-rose-50/85 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:border-rose-800/75 dark:bg-rose-950/55 dark:text-rose-300">
-                      自用站
-                    </span>
-                  )}
-                  {onb.affEnabled && (
-                    <span className="inline-flex items-center rounded-md border border-blue-200/85 bg-blue-50/80 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:border-blue-800/75 dark:bg-blue-950/50 dark:text-blue-300">
-                      邀请返佣
-                    </span>
-                  )}
-                  {hasTurnstile && (
-                    <span className="inline-flex items-center rounded-md border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
-                      人机校验
-                    </span>
-                  )}
-                </div>
-              )}
-              {displayLoginMethods.length > 0 ? (
-                <div className="text-[11.5px] leading-snug text-slate-600 dark:text-slate-300">
-                  {displayLoginMethods.join(" · ")}
-                </div>
-              ) : (
-                effectiveRegistrationEnabled === null &&
-                !requiresInviteCode &&
-                !station.dossier?.selfUseMode &&
-                !onb.affEnabled &&
-                !hasTurnstile && (
-                  <div className="text-slate-400 dark:text-slate-500">
-                    未公开注册说明（进官网确认）
-                  </div>
-                )
-              )}
-            </div>
-          </div>
-
-          {/* 6) Model Coverage & Protocol Compatibility */}
-          <div className="min-w-0 bg-white px-3.5 py-2.5 sm:px-4 dark:bg-slate-900">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              模型覆盖与协议兼容
-            </div>
-            <div className="mt-1 space-y-1 text-[12px] tnum">
-              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 leading-snug">
-                <span className="font-semibold text-slate-900 dark:text-slate-100">
-                  公开 {station.modelCount} 款模型
-                </span>
-                {verifiedCount > 0 && (
-                  <span
-                    title={coverageTitle}
-                    className={`text-[11px] font-medium ${
-                      coverageLow
-                        ? "text-amber-700 dark:text-amber-300"
-                        : "text-emerald-700 dark:text-emerald-300"
-                    }`}
-                  >
-                    （Key 实测可调 {verifiedCount} 款）
-                  </span>
+                    <Unlock className="h-2.5 w-2.5" />
+                    {revealing ? "解锁中" : "解锁"}
+                  </button>
                 )}
-                {loginGroupsCount > 0 && (
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    · 登录可选 {loginGroupsCount} 组
-                  </span>
-                )}
-              </div>
-              {overviewModalityParts.length > 0 && (
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {overviewModalityParts.join(" · ")}
-                </div>
+              </span>
+              <PartnerTierBadge tier={stationPartnerTier} />
+              <AuthenticityShieldPill
+                state={shieldState}
+                compact
+                onClick={() => scrollToSection("sec-evidence")}
+              />
+              {ageText && (
+                <span className="inline-flex items-center whitespace-nowrap rounded-full border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+                  {ageText}
+                </span>
               )}
-              {(hasAnthropicProto ||
-                hasResponsesProto ||
-                hasGeminiProto ||
-                (cap.cacheReadCov != null && cap.cacheReadCov > 0)) && (
-                <div className="flex flex-wrap items-center gap-1">
-                  {hasAnthropicProto && (
-                    <span className="inline-flex items-center rounded border border-indigo-200/85 bg-indigo-50/80 px-1.5 py-px font-mono text-[10.5px] font-medium text-indigo-700 dark:border-indigo-800/75 dark:bg-indigo-950/55 dark:text-indigo-300">
-                      Anthropic /v1/messages
-                    </span>
-                  )}
-                  {hasResponsesProto && (
-                    <span className="inline-flex items-center rounded border border-violet-200/85 bg-violet-50/80 px-1.5 py-px font-mono text-[10.5px] font-medium text-violet-700 dark:border-violet-800/75 dark:bg-violet-950/55 dark:text-violet-300">
-                      OpenAI /v1/responses
-                    </span>
-                  )}
-                  {hasGeminiProto && (
-                    <span className="inline-flex items-center rounded border border-sky-200/85 bg-sky-50/80 px-1.5 py-px text-[10.5px] font-medium text-sky-700 dark:border-sky-800/75 dark:bg-sky-950/55 dark:text-sky-300">
-                      Gemini 原生
-                    </span>
-                  )}
-                  {cap.cacheReadCov != null && cap.cacheReadCov > 0 && (
-                    <span className="inline-flex items-center rounded border border-emerald-200/85 bg-emerald-50/80 px-1.5 py-px text-[10.5px] font-medium text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/55 dark:text-emerald-300">
-                      缓存读 {cap.cacheReadCov}%
-                    </span>
-                  )}
-                </div>
+              {rankText && (
+                <span className="inline-flex items-center whitespace-nowrap rounded-full border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+                  全球 {rankText}
+                </span>
               )}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Top In-Place Action Bar: Get Key & Connect Client (compact by default so facts dominate Screen 1) */}
-      <section
-        aria-label="快速拿 Key 并接入客户端"
-        className="min-w-0 rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900"
-      >
-        <div className="flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4">
-          <h2 className="text-[13px] font-semibold text-slate-900 dark:text-white">
-            快速拿 Key 并接入客户端
-          </h2>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleOpenWindowForKey}
-              className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
-            >
-              <Zap className="h-3.5 w-3.5 shrink-0" />
-              <span>站内开窗建 Key</span>
-            </button>
-            {hasUnlockedDomain && deepTokenUrl ? (
-              <a
-                href={deepTokenUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:text-blue-300"
-              >
-                <span>直达令牌页建 Key</span>
-                <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
-              </a>
-            ) : (
+              {gift && (
+                <span
+                  title={gift.title}
+                  className={`max-w-full truncate rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ring-1 tnum ${gift.chipCls}`}
+                >
+                  {gift.label}
+                </span>
+              )}
+              {station.priceZone === "extreme-low-risk" && (
+                <span
+                  className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-amber-300/70 dark:bg-amber-950/60 dark:text-amber-300"
+                  title={PRICE_ZONE_META["extreme-low-risk"].description}
+                >
+                  <AlertTriangle className="h-2.5 w-2.5" /> 极低价需核实
+                </span>
+              )}
+              {isWarn && (
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-50 px-2 py-0.5 text-[10.5px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                  <ShieldAlert className="h-2.5 w-2.5" /> 风险预警
+                </span>
+              )}
+              {probeFails.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => scrollToSection("sec-evidence")}
+                  className="inline-flex items-center gap-0.5 rounded-full border border-rose-200/90 bg-rose-50/85 px-2 py-0.5 text-[10.5px] font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-300"
+                >
+                  <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                  <span>{probeFails[0]}</span>
+                </button>
+              )}
+            </>
+          }
+          actions={
+            <>
               <button
                 type="button"
-                disabled={revealing}
-                onClick={() => void handleUnlockDomain()}
-                className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                onClick={handleOpenWindowForKey}
+                className="inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700"
               >
-                <Unlock className="h-3.5 w-3.5 shrink-0" />
-                <span>{revealing ? "解锁中…" : "解锁直达令牌页"}</span>
+                <Zap className="h-3.5 w-3.5 shrink-0" />
+                <span>站内开窗建 Key</span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                if (showQuickKeyForm) {
-                  setQuickKeyOpen(false);
-                  if (quickKeyMsg) setQuickKeyMsg(null);
-                } else {
-                  setQuickKeyOpen(true);
-                }
-              }}
-              aria-expanded={showQuickKeyForm}
-              className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-slate-200/90 bg-slate-50/80 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:text-blue-300"
-            >
-              <span>贴入已有 Key 验真配端</span>
-              {showQuickKeyForm ? (
-                <ChevronUp className="h-3.5 w-3.5 shrink-0" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-              )}
-            </button>
-          </div>
-        </div>
+              <button
+                type="button"
+                onClick={openFocusedKeyTester}
+                className="inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                <span>测 Key</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (showQuickKeyForm) {
+                    setQuickKeyOpen(false);
+                    if (quickKeyMsg) setQuickKeyMsg(null);
+                  } else {
+                    setQuickKeyOpen(true);
+                  }
+                }}
+                aria-expanded={showQuickKeyForm}
+                className={`inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                  showQuickKeyForm
+                    ? "border-blue-300 bg-blue-50/80 text-blue-700 dark:border-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
+                    : "border-slate-200/90 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                }`}
+              >
+                <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                <span>贴 Key 配端</span>
+                {showQuickKeyForm ? (
+                  <ChevronUp className="h-3 w-3 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-3 w-3 shrink-0" />
+                )}
+              </button>
+              <details ref={moreMenuRef} className="relative">
+                <summary className="inline-flex min-h-[32px] cursor-pointer list-none items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[12px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 [&::-webkit-details-marker]:hidden">
+                  <span>更多操作</span>
+                  <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
+                </summary>
+                <div className="absolute right-0 z-30 mt-1.5 w-44 divide-y divide-slate-100 rounded-xl border border-slate-200/95 bg-white py-1 text-[12px] shadow-lg dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
+                  <div className="py-0.5">
+                    {hasUnlockedDomain && deepTokenUrl ? (
+                      <a
+                        href={deepTokenUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={closeMoreMenu}
+                        className="flex w-full items-center justify-between gap-2 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <span>直达令牌页</span>
+                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={revealing}
+                        onClick={() => {
+                          closeMoreMenu();
+                          void handleUnlockDomain();
+                        }}
+                        className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <span>{revealing ? "解锁中…" : "直达令牌页"}</span>
+                        <Unlock className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                      </button>
+                    )}
+                    <Link
+                      href={buildSiteSetupHref(primaryModelSlug, primaryRawModel, selectedGroupName)}
+                      onClick={closeMoreMenu}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 font-medium text-emerald-700 hover:bg-emerald-50/70 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                    >
+                      <Wrench className="h-3.5 w-3.5 shrink-0" />
+                      <span>配客户端</span>
+                    </Link>
+                    <Link
+                      href={buildSitePlaygroundHref(primaryModelSlug, primaryRawModel, selectedGroupName)}
+                      onClick={closeMoreMenu}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      <FlaskConical className="h-3.5 w-3.5 shrink-0" />
+                      <span>实测</span>
+                    </Link>
+                  </div>
+                  <div className="py-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        appStore.saveQuickSiteToVault({
+                          domain: siteId,
+                          name: station.name,
+                          siteToken: station.siteToken,
+                          baseUrl: showMaskUnlock || isMaskedDomain(baseUrl) ? undefined : baseUrl,
+                          model: primaryModelSlug || undefined,
+                          group: selectedGroupName || undefined,
+                        });
+                        closeMoreMenu();
+                      }}
+                      className={`flex w-full items-center gap-2 px-3 py-1.5 text-left font-medium hover:bg-slate-50 dark:hover:bg-slate-800 ${
+                        isSavedInVault
+                          ? "text-amber-700 dark:text-amber-300"
+                          : "text-slate-700 dark:text-slate-200"
+                      }`}
+                    >
+                      <Star className={`h-3.5 w-3.5 shrink-0 ${isSavedInVault ? "fill-amber-500 text-amber-500" : ""}`} />
+                      <span>{isSavedInVault ? "已存这家" : "存这家"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleToggleCompare();
+                        closeMoreMenu();
+                      }}
+                      className={`flex w-full items-center gap-2 px-3 py-1.5 text-left font-medium hover:bg-slate-50 dark:hover:bg-slate-800 ${
+                        isCmp
+                          ? "text-blue-700 dark:text-blue-300"
+                          : "text-slate-700 dark:text-slate-200"
+                      }`}
+                    >
+                      <Scale className="h-3.5 w-3.5 shrink-0" />
+                      <span>{isCmp ? "已加入对比" : "+对比"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={revealing}
+                      onClick={() => {
+                        closeMoreMenu();
+                        void handleOutboundVisit("visit");
+                      }}
+                      className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      <span>去官网</span>
+                      <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                    </button>
+                  </div>
+                </div>
+              </details>
+            </>
+          }
+        />
 
+        {/* On-Demand Compact 1-Line Quick-Key Form (inside header block, zero extra page box) */}
         {showQuickKeyForm && (
-          <>
-            <form
-              onSubmit={(e) => void handleQuickKeyIngest(e)}
-              className="border-t border-slate-100 bg-slate-50/45 px-3.5 py-2.5 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35"
-            >
-              <div className="mb-2 text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
-                刚在对方站建好 Key？直接贴入 → 3 秒验真 + 生成配端命令 + 加密存入密码本
-              </div>
+          <div className="border-b border-slate-100 bg-slate-50/55 px-3.5 py-2.5 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
+            <form onSubmit={(e) => void handleQuickKeyIngest(e)} className="space-y-1.5">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <div className="relative min-w-0 flex-1">
                   <input
@@ -2760,7 +2755,7 @@ export function SiteDetailPage() {
                     }}
                     autoComplete="off"
                     spellCheck={false}
-                    placeholder="贴入 sk-... 仅存本地加密密码本，不上传明文"
+                    placeholder="贴入你在该站创建的 API Key（sk-...），仅存本地加密密码本并 3 秒验真配端"
                     aria-label="贴入站点 API Key"
                     className="min-h-[34px] w-full rounded-lg border border-slate-200/90 bg-white py-1.5 pl-3 pr-9 font-mono text-xs text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   />
@@ -2800,7 +2795,7 @@ export function SiteDetailPage() {
               {quickKeyMsg && (
                 <p
                   role={quickKeyMsg.tone === "error" ? "alert" : "status"}
-                  className={`mt-1.5 text-[11.5px] ${
+                  className={`text-[11.5px] ${
                     quickKeyMsg.tone === "error"
                       ? "text-rose-600 dark:text-rose-400"
                       : "text-emerald-700 dark:text-emerald-300"
@@ -2809,1233 +2804,905 @@ export function SiteDetailPage() {
                   {quickKeyMsg.text}
                 </p>
               )}
+              {!companionExtVersion && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <span>安装 60KB 中转雷达伴侣，可免切站直接在站内一键建 Key 并同步余额</span>
+                  <button
+                    type="button"
+                    onClick={() => appStore.setExtInstallModalOpen(true)}
+                    className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                  >
+                    安装伴侣 →
+                  </button>
+                </div>
+              )}
             </form>
-
-            {!companionExtVersion && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3.5 py-2 text-[11.5px] text-slate-500 sm:px-4 dark:border-slate-800 dark:text-slate-400">
-                <span className="min-w-0">
-                  安装 60KB 中转雷达伴侣，可免切站直接在站内一键建 Key 并同步余额
-                </span>
-                <button
-                  type="button"
-                  onClick={() => appStore.setExtInstallModalOpen(true)}
-                  className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                >
-                  安装伴侣 →
-                </button>
-              </div>
-            )}
-          </>
+          </div>
         )}
+
+        {/* 4-Column Concrete KPI Strip (flat hairline cells, plain Chinese, zero 1/7 red boxes) */}
+        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-b-xl bg-slate-100 lg:grid-cols-4 dark:bg-slate-800 tnum">
+          {/* KPI 1: 30-Day Uptime & Evening Peak */}
+          <div className="min-w-0 bg-white px-3.5 py-2.5 sm:px-4 dark:bg-slate-900">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              30 天可达率 &amp; 晚高峰
+            </div>
+            <div className="mt-1 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => scrollToSection("sec-evidence")}
+                className="inline-flex items-center gap-2 text-left text-[16px] font-semibold leading-tight text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
+              >
+                <span>{station.uptime30d == null ? "待采样" : `${Math.round(station.uptime30d)}%`}</span>
+                <HeartbeatBarChart hbStrip={station.hbStrip || ""} muted={isStaleSnapshot} />
+              </button>
+            </div>
+            <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400" title={kpiUptimeHint}>
+              {kpiUptimeHint}
+            </div>
+          </div>
+
+          {/* KPI 2: Response Speed & Model Scale */}
+          <div className="min-w-0 bg-white px-3.5 py-2.5 sm:px-4 dark:bg-slate-900">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              响应速度 &amp; 模型规模
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[15px] font-semibold leading-tight text-slate-900 dark:text-white">
+              {station.medianMs ? (
+                <LatencyBadge medianMs={station.medianMs} muted={isStaleSnapshot} />
+              ) : station.verifTtftMs ? (
+                <LatencyBadge medianMs={null} ttftMs={station.verifTtftMs} tps={station.verifTps} />
+              ) : (
+                <span className="text-[14px] text-slate-400">待采样</span>
+              )}
+              {station.p90Ms != null && Number.isFinite(station.p90Ms) && station.p90Ms > 0 && (
+                <span className="font-mono text-[11px] font-normal text-slate-400">
+                  P90 {Math.round(station.p90Ms)}ms
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400" title={kpiModelHint || undefined}>
+              {kpiModelHint || "模型目录监测中"}
+            </div>
+          </div>
+
+          {/* KPI 3: Bonus, Min Top-up & Exchange Rate */}
+          <div className="min-w-0 bg-white px-3.5 py-2.5 sm:px-4 dark:bg-slate-900">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              赠金 · 起充 · 汇率
+            </div>
+            <div className="mt-1 truncate text-[15px] font-semibold leading-tight text-slate-900 dark:text-white">
+              {kpiMoneyPrimary.node}
+            </div>
+            <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400" title={kpiMoneyHint || undefined}>
+              {kpiMoneyHint || (noticeMentionsBonus ? "活动细则见下方站方公告" : "支付方式见下方开户底细")}
+            </div>
+          </div>
+
+          {/* KPI 4: Price Level & Tenure/Infra */}
+          <div className="min-w-0 bg-white px-3.5 py-2.5 sm:px-4 dark:bg-slate-900">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              价格水平 &amp; 资历线路
+            </div>
+            <div className="mt-1 flex items-center text-[15px] font-semibold leading-tight">
+              <ReferencePrice pct={station.offPct} guarded={rateGuardedOrExpired} />
+            </div>
+            <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400" title={kpiInfraHint || undefined}>
+              {kpiInfraHint || "资历与线路持续收录中"}
+            </div>
+          </div>
+        </div>
       </section>
 
-      {/* Station Complete Intelligence (hairline strip consuming dossierExtra; hidden completely when empty) */}
-      {hasIntelSection && (
-        <section
-          aria-label="站方完整情报"
-          className="min-w-0 rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/55 px-3.5 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
-            <h2 className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
-              站方完整情报
-            </h2>
-            {station.dossier?.lastAnnouncementAt && (
+      {revealErr && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/85 bg-amber-50/85 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <span>{revealErr}</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => appStore.setAuthModalOpen(true)}
+              className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700"
+            >
+              免费登录提额
+            </button>
+            <button
+              type="button"
+              onClick={() => setRevealErr("")}
+              className="rounded p-1 text-amber-700 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900/50"
+              aria-label="关闭提示"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Sticky Clean Section Anchor Bar (all 4 sections stay rendered, smooth-scroll on click) */}
+      <nav aria-label="档案目录" className="rp-no-print sticky top-[56px] z-20">
+        <div className="rp-no-scrollbar flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/90 bg-white/95 px-2 py-1.5 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95">
+          {anchorItems.map((item) => {
+            const active = activeSection === item.id;
+            const showCount = typeof item.count === "number" && item.count > 0;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => scrollToSection(item.id)}
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-[12px] transition-colors tnum ${
+                  active
+                    ? "bg-blue-50 font-semibold text-blue-700 dark:bg-blue-950/65 dark:text-blue-300"
+                    : "font-medium text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-white"
+                }`}
+              >
+                <span>{item.label}</span>
+                {showCount && (
+                  <span
+                    className={`rounded px-1 text-[10px] font-mono leading-tight ${
+                      active
+                        ? "bg-blue-100/90 text-blue-700 dark:bg-blue-900/70 dark:text-blue-200"
+                        : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                    }`}
+                  >
+                    {item.count!.toLocaleString()}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* ===================================================================== */}
+      {/* SECTION 1: 站点完整档案与技术底细 (Single flat panel, ZERO nested cards) */}
+      {/* ===================================================================== */}
+      <section
+        id="sec-dossier"
+        aria-label="站点完整档案与技术底细"
+        className="scroll-mt-[112px] min-w-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900"
+      >
+        <V3SectionHeader
+          title="站点完整档案与技术底细"
+          right={
+            station.dossier?.lastAnnouncementAt ? (
               <span className="text-[11px] text-slate-400 tnum">
                 公告更新 {station.dossier.lastAnnouncementAt}
               </span>
-            )}
-          </div>
+            ) : null
+          }
+        />
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {(intelNotice || intelNoticeLocked) && (
-              <div className="px-3.5 py-2.5 sm:px-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
-                    站方公告与活动
-                  </span>
-                  {intelNotice && intelNotice.length > 140 && (
-                    <button
-                      type="button"
-                      onClick={() => setNoticeExpanded((v) => !v)}
-                      aria-expanded={noticeExpanded}
-                      className="inline-flex shrink-0 items-center gap-0.5 text-[11.5px] font-medium text-blue-600 hover:underline dark:text-blue-400"
-                    >
-                      <span>{noticeExpanded ? "收起" : "展开完整公告"}</span>
-                      {noticeExpanded ? (
-                        <ChevronUp className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  )}
-                </div>
-                {intelNotice ? (
-                  <p
-                    className={`mt-1 whitespace-pre-line break-words text-[12px] leading-relaxed text-slate-600 dark:text-slate-300 ${
-                      intelNotice.length > 140 && !noticeExpanded ? "line-clamp-3" : ""
-                    }`}
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {/* Band A: Money, Onboarding & Support (3-col hairline grid) */}
+          <div className="grid grid-cols-1 gap-px bg-slate-100 lg:grid-cols-3 dark:bg-slate-800">
+            {/* Band A Col 1: Bonus & Trial */}
+            <div className="min-w-0 space-y-1.5 bg-white px-3.5 py-3 sm:px-4 dark:bg-slate-900">
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                赠金与试用
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[12px] tnum">
+                {observedBonusUsd != null && (
+                  <span
+                    title={observed?.title}
+                    className="inline-flex items-center rounded-md border border-emerald-200/85 bg-emerald-50/80 px-2 py-0.5 font-mono text-[11.5px] font-semibold text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/55 dark:text-emerald-300"
                   >
-                    {intelNotice}
-                  </p>
-                ) : (
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-slate-500 dark:text-slate-400">
-                    <span>已收录完整站方公告，解锁站点后可查看全文</span>
+                    注册送 ${usdCreditFmt.format(observedBonusUsd)}（实测）
+                  </span>
+                )}
+                {showSeparateDeclaredBonus && declaredBonusUsd != null && (
+                  <span
+                    title={declared?.title}
+                    className="inline-flex items-center rounded-md border border-amber-200/85 bg-amber-50/85 px-2 py-0.5 font-mono text-[11.5px] font-semibold text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300"
+                  >
+                    标称送 ${usdCreditFmt.format(declaredBonusUsd)}
+                  </span>
+                )}
+                {hasCheckin && (
+                  <span
+                    title={CHECKIN_TIP}
+                    className="inline-flex items-center rounded-md border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
+                  >
+                    每日签到可领
+                  </span>
+                )}
+                {station.hasFree && (
+                  <span className="inline-flex items-center rounded-md border border-sky-200/85 bg-sky-50/80 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:border-sky-800/75 dark:bg-sky-950/50 dark:text-sky-300">
+                    含免费模型可 0 元试
+                  </span>
+                )}
+                {station.dossier?.subscriptionEnabled && (
+                  <span className="inline-flex items-center rounded-md border border-violet-200/85 bg-violet-50/75 px-2 py-0.5 text-[11px] font-medium text-violet-700 dark:border-violet-800/75 dark:bg-violet-950/50 dark:text-violet-300">
+                    支持包月/周卡
+                  </span>
+                )}
+                {observedBonusUsd == null && !showSeparateDeclaredBonus && !hasCheckin && !station.hasFree && (
+                  noticeMentionsBonus ? (
                     <button
                       type="button"
-                      disabled={revealing}
-                      onClick={() => void handleUnlockDomain()}
-                      className="font-semibold text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400"
+                      onClick={() =>
+                        document.getElementById("sec-dossier-notice")?.scrollIntoView({ behavior: "smooth", block: "center" })
+                      }
+                      className="text-left text-[12px] font-medium text-blue-600 hover:underline dark:text-blue-400"
                     >
-                      {revealing ? "解锁中…" : "解锁查看"}
+                      站方公告提及活动，见下方公告
                     </button>
-                  </div>
+                  ) : intelNoticeLocked ? (
+                    <span className="text-[12px] text-slate-500 dark:text-slate-400">
+                      详见下方站方公告（解锁后可查看全文）
+                    </span>
+                  ) : (
+                    <span className="text-[12px] text-slate-400 dark:text-slate-500">
+                      暂未收录赠金（建议先小额充值试跑）
+                    </span>
+                  )
                 )}
               </div>
-            )}
+            </div>
 
-            {intelLoginMethods.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5 sm:px-4">
-                <span className="shrink-0 text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
-                  支持登录方式
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {intelLoginMethods.map((label) => (
-                    <span
-                      key={label}
-                      className="inline-flex items-center rounded-md border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
-                    >
-                      {label}
-                    </span>
-                  ))}
-                </div>
+            {/* Band A Col 2: Min Top-up, Exchange Rate & Payments */}
+            <div className="min-w-0 space-y-1.5 bg-white px-3.5 py-3 sm:px-4 dark:bg-slate-900 tnum">
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                起充、汇率与支付
               </div>
-            )}
-
-            {hasIntelContactsRow && (
-              <div className="space-y-2 px-3.5 py-2.5 sm:px-4">
-                <div className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
-                  官方直达与社区客服
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+                {effectiveMinTopupCny != null ? (
+                  <span
+                    className={`font-semibold ${
+                      effectiveMinTopupCny <= 10
+                        ? "text-emerald-700 dark:text-emerald-300"
+                        : effectiveMinTopupCny >= 50
+                          ? "text-amber-700 dark:text-amber-300"
+                          : "text-slate-900 dark:text-slate-100"
+                    }`}
+                  >
+                    最低 ¥{Number(effectiveMinTopupCny.toFixed(2))} 起充
+                    {effectiveMinTopupCny >= 50 ? "（门槛偏高）" : ""}
+                  </span>
+                ) : minTopupText ? (
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    最低 {minTopupText} 起充
+                  </span>
+                ) : (
+                  <span className="text-slate-400 dark:text-slate-500">起充额未公开</span>
+                )}
+                {station.topupPrice != null && Number.isFinite(station.topupPrice) && station.topupPrice > 0 && (
+                  <>
+                    <span className="text-slate-300 dark:text-slate-700">·</span>
+                    <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                      ¥{Number(station.topupPrice.toFixed(2))} = $1
+                    </span>
+                    <span
+                      title={passport?.rateEvidence || station.topupNote || undefined}
+                      className={`inline-flex items-center rounded border px-1.5 py-px text-[10.5px] font-medium ${rateVerifBadge.cls}`}
+                    >
+                      {rateVerifBadge.label}
+                    </span>
+                  </>
+                )}
+              </div>
+              {(minTopupExtraNote || bil.stripeUnitPrice != null || bil.usdtRate != null) && (
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {minTopupExtraNote && <span>{minTopupExtraNote}</span>}
+                  {bil.stripeUnitPrice != null && <span>Stripe ¥{bil.stripeUnitPrice}/额度</span>}
+                  {bil.usdtRate != null && <span>USDT 汇率 {bil.usdtRate}</span>}
                 </div>
-                {!hasUnlockedDomain ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-slate-600 dark:text-slate-300">
-                    <span>已收录 {maskedContactSummary}，解锁后可直达</span>
+              )}
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                {allPayChips.length > 0 ? (
+                  allPayChips.map((chip) => (
+                    <span
+                      key={chip}
+                      className="inline-flex items-center rounded-md border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
+                    >
+                      {chip}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-slate-400 dark:text-slate-500">
+                    支付方式未收录（进官网充值页确认）
+                  </span>
+                )}
+                {bil.refundPolicy === "refundable" && (
+                  <span className="inline-flex items-center rounded-md border border-emerald-200/85 bg-emerald-50/80 px-2 py-0.5 font-semibold text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/55 dark:text-emerald-300">
+                    支持退款
+                  </span>
+                )}
+                {(policyRedlineSet.has("no_refund") || bil.refundPolicy === "no_refund") && (
+                  <span className="inline-flex items-center rounded-md border border-rose-200/85 bg-rose-50/85 px-2 py-0.5 font-semibold text-rose-700 dark:border-rose-800/75 dark:bg-rose-950/55 dark:text-rose-300">
+                    站方明示不退款
+                  </span>
+                )}
+                {supportsInvoice && (
+                  <span className="inline-flex items-center rounded-md border border-emerald-200/85 bg-emerald-50/80 px-2 py-0.5 font-medium text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/55 dark:text-emerald-300">
+                    支持开票
+                  </span>
+                )}
+                {bil.transferEnabled && (
+                  <span className="inline-flex items-center rounded-md border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
+                    支持转额度
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Band A Col 3: Registration, SINGLE Deduplicated Login Methods & Support Contacts */}
+            <div className="min-w-0 space-y-1.5 bg-white px-3.5 py-3 sm:px-4 dark:bg-slate-900">
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                开户门槛、登录与客服直达
+              </div>
+              {(effectiveRegistrationEnabled !== null ||
+                requiresInviteCode ||
+                station.dossier?.selfUseMode ||
+                onb.affEnabled ||
+                effectiveEmailVerify !== null ||
+                hasTurnstile) && (
+                <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                  {effectiveRegistrationEnabled === true && (
+                    <span className="inline-flex items-center rounded-md border border-emerald-200/85 bg-emerald-50/80 px-2 py-0.5 font-semibold text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/55 dark:text-emerald-300">
+                      开放注册
+                    </span>
+                  )}
+                  {effectiveRegistrationEnabled === false && (
+                    <span className="inline-flex items-center rounded-md border border-rose-200/85 bg-rose-50/85 px-2 py-0.5 font-semibold text-rose-700 dark:border-rose-800/75 dark:bg-rose-950/55 dark:text-rose-300">
+                      暂停注册
+                    </span>
+                  )}
+                  {requiresInviteCode && (
+                    <span className="inline-flex items-center rounded-md border border-amber-200/90 bg-amber-50/85 px-2 py-0.5 font-semibold text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300">
+                      需邀请码
+                    </span>
+                  )}
+                  {station.dossier?.selfUseMode && (
+                    <span className="inline-flex items-center rounded-md border border-rose-200/85 bg-rose-50/85 px-2 py-0.5 font-semibold text-rose-700 dark:border-rose-800/75 dark:bg-rose-950/55 dark:text-rose-300">
+                      自用站
+                    </span>
+                  )}
+                  {onb.affEnabled && (
+                    <span className="inline-flex items-center rounded-md border border-blue-200/85 bg-blue-50/80 px-2 py-0.5 font-medium text-blue-700 dark:border-blue-800/75 dark:bg-blue-950/50 dark:text-blue-300">
+                      邀请返佣
+                    </span>
+                  )}
+                  {effectiveEmailVerify === true && (
+                    <span className="inline-flex items-center rounded-md border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
+                      需邮箱验证
+                    </span>
+                  )}
+                  {effectiveEmailVerify === false && (
+                    <span className="inline-flex items-center rounded-md border border-emerald-200/80 bg-emerald-50/60 px-2 py-0.5 font-medium text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300">
+                      免邮箱验证
+                    </span>
+                  )}
+                  {hasTurnstile && (
+                    <span className="inline-flex items-center rounded-md border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
+                      人机校验
+                    </span>
+                  )}
+                </div>
+              )}
+              {displayLoginMethods.length > 0 && (
+                <div className="text-[11.5px] leading-snug text-slate-600 dark:text-slate-300">
+                  <span className="text-slate-400">登录：</span>
+                  {displayLoginMethods.join(" · ")}
+                </div>
+              )}
+              {/* Direct links & copy contacts (privacy-gated before unlock) */}
+              {!hasUnlockedDomain ? (
+                maskedContactParts.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-slate-500 dark:text-slate-400">
+                    <span>已收录 {maskedContactSummary}</span>
                     <button
                       type="button"
                       disabled={revealing}
                       onClick={() => void handleUnlockDomain()}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-blue-200 bg-blue-50/75 px-2.5 py-1 text-[11.5px] font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                      className="inline-flex items-center gap-0.5 font-semibold text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400"
                     >
                       <Unlock className="h-3 w-3" />
                       <span>{revealing ? "解锁中…" : "解锁直达"}</span>
                     </button>
                   </div>
-                ) : intelLinks.length > 0 || intelCopyContacts.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {intelLinks.map((lnk) => (
-                      <a
-                        key={lnk.key}
-                        href={lnk.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-300 dark:hover:border-blue-700"
-                      >
-                        <span>{lnk.label}</span>
-                        <ArrowUpRight className="h-3 w-3 shrink-0" />
-                      </a>
-                    ))}
-                    {intelCopyContacts.map((item) => {
-                      const isThisCopied = contactCopyState?.key === item.key && contactCopyState.ok;
-                      const isThisFailed = contactCopyState?.key === item.key && !contactCopyState.ok;
-                      return (
-                        <span
-                          key={item.key}
-                          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-slate-200/85 bg-slate-50/75 px-2.5 py-1 text-[11.5px] text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200"
-                        >
-                          <span className="shrink-0 text-slate-500 dark:text-slate-400">{item.label}</span>
-                          <span className="min-w-0 break-all font-mono font-medium select-all">{item.value}</span>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyContact(item.key, item.value)}
-                            title={isThisFailed ? "浏览器拒绝剪贴板写入，请手动选中复制" : `复制 ${item.label}`}
-                            className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] font-semibold transition-colors ${
-                              isThisCopied
-                                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                : isThisFailed
-                                  ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
-                                  : "text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/50"
-                            }`}
-                          >
-                            {isThisCopied ? (
-                              <>
-                                <Check className="h-3 w-3 shrink-0" />
-                                <span>已复制</span>
-                              </>
-                            ) : isThisFailed ? (
-                              <span>复制失败</span>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3 shrink-0" />
-                                <span>复制</span>
-                              </>
-                            )}
-                          </button>
-                        </span>
-                      );
-                    })}
+                ) : station.dossier?.supportGrade === "NONE" ? (
+                  <div className="text-[11.5px] font-medium text-rose-600 dark:text-rose-400">
+                    未探测到客服群、工单或文档
                   </div>
-                ) : (
-                  <p className="text-[12px] text-slate-500 dark:text-slate-400">
-                    已收录 {maskedContactSummary}，可在对方官网控制台查看
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* Four-Dimensional Pitfall Radar & Verified Capabilities (single-layer hairline panel; hidden when empty) */}
-      {hasRadarSection && (
-        <section
-          aria-label="实测避坑报告"
-          className="min-w-0 rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/55 px-3.5 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
-            <h2 className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
-              实测避坑报告
-            </h2>
-            {capProbeMeta && radarCapBadges.length > 0 && (
-              <span className="max-w-full truncate font-mono text-[11px] text-slate-400 tnum dark:text-slate-500">
-                {capProbeMeta}
-              </span>
-            )}
-          </div>
-
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {radarCapBadges.length > 0 && (
-              <div className="space-y-1.5 px-3.5 py-2.5 sm:px-4">
-                <div className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
-                  平台真号实测
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {radarCapBadges.map((item) => (
-                    <span
-                      key={item.key}
-                      title={item.title}
-                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium tnum ${item.cls}`}
+                ) : null
+              ) : intelLinks.length > 0 || intelCopyContacts.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {intelLinks.map((lnk) => (
+                    <a
+                      key={lnk.key}
+                      href={lnk.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-0.5 rounded-md border border-slate-200/90 bg-white px-2 py-0.5 text-[11px] font-medium text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-300"
                     >
-                      {item.label}
-                    </span>
+                      <span>{lnk.label}</span>
+                      <ArrowUpRight className="h-3 w-3 shrink-0" />
+                    </a>
                   ))}
-                </div>
-              </div>
-            )}
-
-            {(todSlots.length > 0 || history90dItems.length > 0) && (
-              <div className="space-y-2.5 px-3.5 py-2.5 sm:px-4">
-                {todSlots.length > 0 && (
-                  <div>
-                    <div className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
-                      分时段稳定性（北京时间）
-                    </div>
-                    <div
-                      className={`mt-2 grid divide-y divide-slate-100 dark:divide-slate-800 ${
-                        todSlots.length === 1
-                          ? "grid-cols-1"
-                          : todSlots.length === 2
-                            ? "grid-cols-1 sm:grid-cols-2 sm:divide-x sm:divide-y-0"
-                            : "grid-cols-1 sm:grid-cols-3 sm:divide-x sm:divide-y-0"
-                      }`}
-                    >
-                      {todSlots.map((slot) => (
-                        <div
-                          key={slot.key}
-                          className="min-w-0 py-2 first:pt-0 last:pb-0 sm:px-3 sm:py-0 sm:first:pl-0 sm:last:pr-0"
+                  {intelCopyContacts.map((item) => {
+                    const isThisCopied = contactCopyState?.key === item.key && contactCopyState.ok;
+                    const isThisFailed = contactCopyState?.key === item.key && !contactCopyState.ok;
+                    return (
+                      <span
+                        key={item.key}
+                        className="inline-flex max-w-full items-center gap-1 rounded-md border border-slate-200/85 bg-slate-50/75 px-2 py-0.5 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200"
+                      >
+                        <span className="shrink-0 text-slate-500 dark:text-slate-400">{item.label}</span>
+                        <span className="min-w-0 break-all font-mono font-medium select-all">{item.value}</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyContact(item.key, item.value)}
+                          title={isThisFailed ? "浏览器拒绝剪贴板写入，请手动选中复制" : `复制 ${item.label}`}
+                          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-px text-[10px] font-semibold transition-colors ${
+                            isThisCopied
+                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                              : isThisFailed
+                                ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                : "text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/50"
+                          }`}
                         >
-                          <div className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                            {slot.label}
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tnum">
-                            <span className={`text-[15px] font-bold leading-tight ${slot.rateTone}`}>
-                              {slot.rateText}
-                            </span>
-                            {slot.msText && (
-                              <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                                中位 {slot.msText}
-                              </span>
-                            )}
-                            {!slot.status && slot.samplesText && (
-                              <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                                {slot.samplesText}
-                              </span>
-                            )}
-                          </div>
-                          {slot.status && (
-                            <span
-                              className={`mt-1 inline-flex max-w-full flex-wrap items-center rounded border px-1.5 py-0.5 text-[10.5px] font-medium leading-snug tnum ${slot.status.cls}`}
-                            >
-                              {slot.status.label}
-                            </span>
+                          {isThisCopied ? (
+                            <>
+                              <Check className="h-2.5 w-2.5 shrink-0" />
+                              <span>已复制</span>
+                            </>
+                          ) : isThisFailed ? (
+                            <span>失败</span>
+                          ) : (
+                            <>
+                              <Copy className="h-2.5 w-2.5 shrink-0" />
+                              <span>复制</span>
+                            </>
                           )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {history90dItems.length > 0 && (
-                  <div
-                    className={`flex flex-wrap items-center gap-1.5 ${
-                      todSlots.length > 0
-                        ? "border-t border-slate-100 pt-2 dark:border-slate-800"
-                        : ""
-                    }`}
-                  >
-                    <span className="shrink-0 text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                      近 90 天调价记录
-                    </span>
-                    {history90dItems.map((item) => (
-                      <span
-                        key={item.key}
-                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium tnum ${item.cls}`}
-                      >
-                        {item.label}
+                        </button>
                       </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {hasPolicyRow && (
-              <div className="space-y-2 px-3.5 py-2.5 sm:px-4">
-                <div className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
-                  封号红线与政策边界
+                    );
+                  })}
                 </div>
-                {(policyRedlineItems.length > 0 || policyPerkItems.length > 0) && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {policyRedlineItems.map((item) => (
-                      <span
-                        key={item.key}
-                        className="inline-flex items-center rounded-md border border-amber-200/90 bg-amber-50/85 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300"
-                      >
-                        {item.label}
-                      </span>
-                    ))}
-                    {policyPerkItems.map((item) => (
-                      <span
-                        key={item.key}
-                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                          item.tone === "emerald"
-                            ? "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
-                            : "border-blue-200/85 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300"
-                        }`}
-                      >
-                        {item.label}
-                      </span>
-                    ))}
-                  </div>
+              ) : maskedContactParts.length > 0 ? (
+                <div className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                  已收录 {maskedContactSummary}（可在官网控制台查看）
+                </div>
+              ) : station.dossier?.supportGrade === "NONE" ? (
+                <div className="text-[11.5px] font-medium text-rose-600 dark:text-rose-400">
+                  未探测到客服群、工单或文档
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Band B: Tenure, Infra & Protocols (3-col hairline grid) */}
+          <div className="grid grid-cols-1 gap-px bg-slate-100 lg:grid-cols-3 dark:bg-slate-800 tnum">
+            {/* Band B Col 1: Tenure, Scale & Engine */}
+            <div className="min-w-0 space-y-1.5 bg-white px-3.5 py-3 sm:px-4 dark:bg-slate-900">
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                资历、体量与引擎
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-slate-800 dark:text-slate-100">
+                {ageText && <span className="font-semibold">{ageText}</span>}
+                {rankText && (
+                  <>
+                    {ageText && <span className="text-slate-300 dark:text-slate-700">·</span>}
+                    <span className="font-semibold">全球 {rankText}</span>
+                  </>
                 )}
-                {policyExcerpt && (
-                  <p className="border-l-2 border-slate-200 pl-2.5 text-[11.5px] leading-relaxed text-slate-500 break-words dark:border-slate-700 dark:text-slate-400">
-                    “{policyExcerpt}”
-                  </p>
+                {engineLabel && (
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    {engineLabel}
+                  </span>
+                )}
+                {!ageText && !rankText && !engineLabel && (
+                  <span className="text-slate-400">资历与引擎持续收录中</span>
                 )}
               </div>
-            )}
-
-            {ownerCluster && (
-              <div className="space-y-2 px-3.5 py-2.5 sm:px-4">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
-                    同主关联图谱
-                  </span>
-                  <span className="text-[12px] font-semibold text-slate-800 tnum dark:text-slate-100">
-                    同源关联共 {ownerCluster.size} 个域名
-                  </span>
-                  {clusterSignalLabels.map((sig) => (
+              {(perf24hSr != null || perf24hReqs != null || totalUsers != null || weekTokInfo) && (
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-slate-600 dark:text-slate-300">
+                  {perf24hSr != null && perf24hSr > 0 && (
+                    <span>
+                      24h 成功率{" "}
+                      <strong className={perf24hSr >= 95 ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-300"}>
+                        {fmtRateCompact(perf24hSr)}%
+                      </strong>
+                    </span>
+                  )}
+                  {perf24hReqs != null && perf24hReqs > 0 && (
+                    <span>24h 请求 {fmtTokenShort(perf24hReqs) || perf24hReqs.toLocaleString()}</span>
+                  )}
+                  {totalUsers != null && (
+                    <span>用户 {fmtTokenShort(totalUsers) || totalUsers.toLocaleString()}</span>
+                  )}
+                  {weekTokInfo && (
                     <span
-                      key={sig}
-                      className="inline-flex items-center rounded border border-slate-200/85 bg-slate-50/80 px-1.5 py-px text-[10.5px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
+                      title={SITE_WEEK_TOKENS_TIP}
+                      className={weekTokInfo.outlier ? "text-slate-400 dark:text-slate-500" : ""}
                     >
-                      {sig}
+                      {weekTokInfo.outlier ? "自报周量异常（未采信）" : `站称周用 ${weekTokInfo.text} Token`}
                     </span>
-                  ))}
+                  )}
                 </div>
-                {!hasUnlockedDomain ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-slate-500 dark:text-slate-400">
-                    <span>解锁后可查看关联域名，防同一运营方连坐</span>
+              )}
+              {(inf.registrar || inf.expiresAt) && (
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {inf.registrar && (
+                    <span className="truncate max-w-full" title={inf.registrar}>
+                      注册商：{inf.registrar}
+                    </span>
+                  )}
+                  {inf.expiresAt && <span>到期：{inf.expiresAt}</span>}
+                </div>
+              )}
+            </div>
+
+            {/* Band B Col 2: Server Network, TLS & Status Page */}
+            <div className="min-w-0 space-y-1.5 bg-white px-3.5 py-3 sm:px-4 dark:bg-slate-900">
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                服务器线路与证书
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                {cdnLabel && (
+                  <span className="rounded bg-blue-50 px-1.5 py-0.5 font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                    {cdnLabel}
+                  </span>
+                )}
+                {countryLabel && (
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    {countryLabel}
+                  </span>
+                )}
+                {asnLabel && (
+                  <span
+                    className="font-mono text-[10.5px] text-slate-500 dark:text-slate-400"
+                    title={inf.asnOrg || undefined}
+                  >
+                    {asnLabel}
+                  </span>
+                )}
+                {hasHttp3 && (
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    HTTP/3
+                  </span>
+                )}
+                {hasCors && (
+                  <span
+                    className="rounded bg-teal-50 px-1.5 py-0.5 font-medium text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
+                    title="允许浏览器跨域直连"
+                  >
+                    支持跨域直连
+                  </span>
+                )}
+                {!cdnLabel && !countryLabel && !asnLabel && !hasHttp3 && !hasCors && !inf.tlsIssuer && (
+                  <span className="text-[12px] text-slate-400">线路底细采集整理中</span>
+                )}
+              </div>
+              {(inf.tlsIssuer || tlsDays != null) && (
+                <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  TLS：{inf.tlsIssuer || "已启用"}
+                  {tlsDays != null && (
+                    <span className={tlsDays <= 14 ? " font-semibold text-amber-600 dark:text-amber-400" : ""}>
+                      {" · "}剩 {tlsDays} 天
+                    </span>
+                  )}
+                </div>
+              )}
+              {hasAnyStatusPage && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {statusPageHref ? (
+                    <a
+                      href={statusPageHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                      title={statusPage?.title || "独立公开状态监控页"}
+                    >
+                      <span>独立状态页</span>
+                      <ArrowUpRight className="h-3 w-3 shrink-0" />
+                    </a>
+                  ) : (
+                    <span className="font-medium text-slate-600 dark:text-slate-300">独立状态页</span>
+                  )}
+                  {statusPageUptime24h != null && (
+                    <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                      24h {fmtRateCompact(statusPageUptime24h)}%
+                    </span>
+                  )}
+                  {statusPageMonitors != null && statusPageMonitors > 0 && (
+                    <span className="text-slate-500 dark:text-slate-400">{statusPageMonitors} 节点</span>
+                  )}
+                  {!statusPageHref && !hasUnlockedDomain && (
                     <button
                       type="button"
                       disabled={revealing}
                       onClick={() => void handleUnlockDomain()}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-blue-200 bg-blue-50/75 px-2.5 py-1 text-[11.5px] font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                      className="text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400"
                     >
-                      <Unlock className="h-3 w-3" />
-                      <span>{revealing ? "解锁中…" : "解锁查看"}</span>
+                      解锁查看
                     </button>
-                  </div>
-                ) : unlockedClusterSiblings.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {unlockedClusterSiblings.map((sib) => (
-                      <Link
-                        key={sib}
-                        href={`/site/${encodeURIComponent(sib)}`}
-                        className="inline-flex max-w-full items-center gap-1 rounded-md border border-slate-200/90 bg-slate-50/75 px-2 py-0.5 font-mono text-[11px] font-medium text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-700 dark:bg-slate-800/70 dark:text-blue-300 dark:hover:border-blue-700"
-                      >
-                        <span className="truncate">{sib}</span>
-                        <ArrowUpRight className="h-3 w-3 shrink-0" />
-                      </Link>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            )}
+                  )}
+                </div>
+              )}
+              {rawMirrors.length > 0 && (
+                <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  {hasUnlockedDomain && unlockedMirrors.length > 0
+                    ? `备用镜像：${unlockedMirrors.slice(0, 3).join(", ")}`
+                    : `备用镜像：共 ${rawMirrors.length} 个（解锁后查看）`}
+                </div>
+              )}
+            </div>
 
-            {topScenarioNotes.length > 0 && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-slate-50/45 px-3.5 py-2 text-[11.5px] sm:px-4 dark:bg-slate-950/30">
-                {topScenarioNotes.map((note) => (
+            {/* Band B Col 3: Model Ecosystem & Native Protocols */}
+            <div className="min-w-0 space-y-1.5 bg-white px-3.5 py-3 sm:px-4 dark:bg-slate-900">
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                模型生态与原生协议
+              </div>
+              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[12px] leading-snug">
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  公开 {station.modelCount} 款
+                </span>
+                {verifiedCount > 0 && (
                   <span
-                    key={note.key}
-                    className={`font-medium ${
-                      note.tone === "rose"
-                        ? "text-rose-700 dark:text-rose-300"
-                        : note.tone === "amber"
-                          ? "text-amber-800 dark:text-amber-300"
-                          : note.tone === "blue"
-                            ? "text-blue-700 dark:text-blue-300"
-                            : "text-emerald-700 dark:text-emerald-300"
+                    title={coverageTitle}
+                    className={`text-[11px] font-medium ${
+                      coverageLow
+                        ? "text-amber-700 dark:text-amber-300"
+                        : "text-emerald-700 dark:text-emerald-300"
                     }`}
                   >
-                    {note.text}
+                    （实测可调 {verifiedCount} 款）
                   </span>
-                ))}
+                )}
+                {loginGroupsCount > 0 && (
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    · 登录可选 {loginGroupsCount} 组
+                  </span>
+                )}
               </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* Unified Tabbed Workspace (Exact SelfApiPage structure: Tabs -> Toolbar & Alerts FIRST -> 3 Showcase Cards + Full Quotes Table) */}
-      <V3WorkspaceFrame overflowVisible><div id="site-quotes-section" className="min-w-0">
-        <V3Toolbar><V3SegmentedControl<typeof tab> ariaLabel="站点档案" value={tab} onChange={setTab} options={[
-          {value:"quotes",label:"模型报价",count:station.modelCount},{value:"evidence",label:"实测记录"},{value:"dossier",label:"站方档案"},{value:"history",label:"历史与评价",count:reviewSummary.count}
-        ]} /></V3Toolbar>
-
-        {/* Tab 1: Toolbar FIRST -> Warnings -> 3-Card Flagship Showcase -> Full Searchable Table */}
-        {tab === "quotes" && (
-          <>
-            {/* Row A: Full Coverage Group Filter Pills + View Switch */}
-            <V3Toolbar>
-              <V3SegmentedControl ariaLabel="报价分组" value={selectedGroupName ?? ""} options={[{value:"",label:"全部分组"},...station.groups.map(g => ({value:g.name,label:g.name + " ×" + g.ratio,title:g.desc || g.caveats.join("；")}))]} onChange={name => {setSelectedGroupName(name === selectedGroupName ? null : name || null); setQPage(1); setExpandedQuoteKey(null);}} />
-              <V3SegmentedControl<typeof quotesView> ariaLabel="报价视图" value={quotesView} onChange={setQuotesView} options={[{value:"showcase",label:"精选 + 全表"},{value:"table",label:"仅全表"}]} />
-            </V3Toolbar>
-
-            {/* Row B: Search + Lane + Channel Filter + Live Check + Stale Warning BEFORE Cards & Table */}
-            <V3Toolbar className="!block space-y-2">
-              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                  <div className="relative w-full sm:w-auto">
-                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={qSearch}
-                      onChange={(e) => {
-                        setQSearch(e.target.value);
-                        setQPage(1);
-                      }}
-                      placeholder="搜模型名，如 claude / gpt / deepseek"
-                      className="min-h-[34px] sm:min-h-0 w-full sm:w-64 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
-                    />
-                  </div>
-                  {urlModelParam && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQSearch(qSearch.toLowerCase() === urlModelParam.toLowerCase() ? "" : urlModelParam);
-                        setQPage(1);
-                      }}
-                      className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
-                        qSearch.toLowerCase() === urlModelParam.toLowerCase()
-                          ? "border-blue-600 bg-blue-600 text-white"
-                          : "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
-                      }`}
-                    >
-                      {qSearch.toLowerCase() === urlModelParam.toLowerCase()
-                        ? `✓ 只看选中: ${urlModelParam}`
-                        : `聚焦选中: ${urlModelParam}`}
-                    </button>
-                  )}
-                  <select
-                    value={qLane}
-                    onChange={(e) => {
-                      setQLane(e.target.value);
-                      setQPage(1);
-                    }}
-                    className="min-h-[34px] sm:min-h-0 w-full sm:w-auto rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-950"
-                  >
-                    <option value="all">全部分组类型</option>
-                    <option value="standard">仅常规主力线路</option>
-                    <option value="caveat">低价 / 特惠分组</option>
-                  </select>
-                </div>
-                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
-                  <button
-                    type="button"
-                    disabled={liveChecking}
-                    onClick={() => void handleLivePriceCheck()}
-                    className="inline-flex min-h-[32px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-60 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${liveChecking ? "animate-spin" : ""}`} />
-                    {liveChecking ? "直连官网核对中…" : "实时核对官网最新价"}
-                  </button>
-                  {quotesQ.data && (
-                    <span className="text-xs text-slate-500 tnum">
-                      共 {quotesQ.data.pagination.total} 条 · 第 {quotesQ.data.pagination.page}/{quotesQ.data.pagination.totalPages} 页
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {(bil.modelPlazaQuotaDisplay ||
-                (station.topupNote && /配额|未改|发卡|套餐/.test(station.topupNote)) ||
-                isStaleSnapshot) && (
-                <div className="flex items-start gap-2 rounded-lg border border-amber-200/80 bg-amber-50/75 px-3 py-1.5 text-[11.5px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-200">
-                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                  <div className="space-y-0.5 leading-snug">
-                    {bil.modelPlazaQuotaDisplay && (
-                      <div className="font-semibold">
-                        原站使用站内余额计价，下表已换算为人民币。
-                      </div>
-                    )}
-                    {station.topupNote && /配额|未改|发卡|套餐/.test(station.topupNote) && (
-                      <div>计价口径：{station.topupNote}</div>
-                    )}
-                    {isStaleSnapshot && (
-                      <div>当前快照已超 48 小时，可点击上方「实时核对官网最新价」直连该站公开接口复核最新价格。</div>
-                    )}
-                  </div>
+              {overviewModalityParts.length > 0 && (
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {overviewModalityParts.join(" · ")}
                 </div>
               )}
-            </V3Toolbar>
+              <div className="flex flex-wrap items-center gap-1">
+                {hasAnthropicProto && (
+                  <span className="inline-flex items-center rounded border border-indigo-200/85 bg-indigo-50/80 px-1.5 py-px font-mono text-[10.5px] font-medium text-indigo-700 dark:border-indigo-800/75 dark:bg-indigo-950/55 dark:text-indigo-300">
+                    Anthropic
+                  </span>
+                )}
+                {hasResponsesProto && (
+                  <span className="inline-flex items-center rounded border border-violet-200/85 bg-violet-50/80 px-1.5 py-px font-mono text-[10.5px] font-medium text-violet-700 dark:border-violet-800/75 dark:bg-violet-950/55 dark:text-violet-300">
+                    Responses
+                  </span>
+                )}
+                {hasGeminiProto && (
+                  <span className="inline-flex items-center rounded border border-sky-200/85 bg-sky-50/80 px-1.5 py-px text-[10.5px] font-medium text-sky-700 dark:border-sky-800/75 dark:bg-sky-950/55 dark:text-sky-300">
+                    Gemini
+                  </span>
+                )}
+                {cap.cacheReadCov != null && cap.cacheReadCov > 0 && (
+                  <span className="inline-flex items-center rounded border border-emerald-200/85 bg-emerald-50/80 px-1.5 py-px text-[10.5px] font-medium text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/55 dark:text-emerald-300">
+                    缓存读 {cap.cacheReadCov}%
+                  </span>
+                )}
+                {cap.cacheWriteCov != null && cap.cacheWriteCov > 0 && (
+                  <span className="inline-flex items-center rounded border border-blue-200/85 bg-blue-50/80 px-1.5 py-px text-[10.5px] font-medium text-blue-700 dark:border-blue-800/75 dark:bg-blue-950/55 dark:text-blue-300">
+                    缓存写 {cap.cacheWriteCov}%
+                  </span>
+                )}
+                {(cap.webPlayground || station.dossier?.webPlayground || station.hasWebChat) && (
+                  <span className="inline-flex items-center rounded border border-slate-200/85 bg-slate-50/80 px-1.5 py-px text-[10.5px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
+                    网页试测
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
 
-            {quotesView === "showcase" && !qSearch && qLane === "all" && quoteChannels.length === 0 && qPage === 1 && (
-              <div className="px-4 pt-3.5">
-                <SiteModelShowcaseGrid
-                  flagshipQuotes={orderedFlagshipQuotes}
-                  groupQuoteRows={quotesQ.data?.rows}
-                  quotesLoading={quotesQ.isLoading}
-                  station={station}
-                  passport={passport}
-                  selectedGroupName={selectedGroupName}
-                  urlModelParam={urlModelParam}
-                  copiedIdx={copiedIdx}
-                  observations={observations}
-                  verifList={verifList}
-                  onCopyId={(k, txt) => void handleCopyModelId(k, txt)}
-                  buildSetupHref={(slug, raw) => buildSiteSetupHref(slug, raw, selectedGroupName)}
-                  buildPlaygroundHref={(slug, raw) => buildSitePlaygroundHref(slug, raw, selectedGroupName)}
-                  onInspectRow={(item) => {
-                    setQSearch(item.canonical);
-                    setQPage(1);
-                    setExpandedQuoteKey(`q:${item.modelSlug}:${item.lane}:${item.groupName}`);
-                    const el = document.getElementById("site-all-quotes-table");
-                    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }}
-                />
+          {/* Band C: 7-Dim Score Breakdown + Hidden Cost Quick Summary */}
+          <div className="space-y-2 bg-slate-50/40 px-3.5 py-2.5 sm:px-4 dark:bg-slate-950/25 tnum">
+            {station.dims.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11.5px]">
+                <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+                  <span>七维评分</span>
+                  <SevenDimSparkBars compact dims={station.dims.map((d) => d.score)} />
+                </span>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-slate-600 dark:text-slate-300">
+                  {station.dims.map((d) => (
+                    <span key={d.key} title={d.note || undefined} className="whitespace-nowrap">
+                      <span className="text-slate-500 dark:text-slate-400">{d.label}</span>{" "}
+                      <strong className="font-mono font-semibold text-slate-900 dark:text-white">
+                        {Math.round(d.score)}
+                      </strong>
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
-            <div id="site-all-quotes-table">
-              <V3SectionHeader title="模型报价" count={quotesQ.data?.pagination.total} right={verifiedCount > 0 ? (
-                <span
-                  title={coverageTitle}
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium tnum ${coverageLow
-                    ? "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
-                    : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"}`}
-                >
-                  实测可调 {verifiedCount}{coverageLow && ` / 公开 ${station.modelCount}`} 款
-                </span>
-              ) : null} />
-              <div className="p-4">
 
-            {availableQuoteChannels.length > 0 && (
-              <div className="mb-3 flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto rp-no-scrollbar rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-[11.5px] dark:border-slate-800 dark:bg-slate-950/40">
-                <span className="shrink-0 whitespace-nowrap font-semibold text-slate-500 dark:text-slate-400">渠道来源筛选：</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuoteChannels([]);
-                    setQPage(1);
-                  }}
-                  className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                    quoteChannels.length === 0
-                      ? "border-slate-900 bg-slate-900 text-white dark:border-blue-600 dark:bg-blue-600"
-                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/60 pt-2 text-[11.5px] text-slate-600 dark:border-slate-800 dark:text-slate-300">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>
+                  <span className="text-slate-400">停服风险：</span>
+                  <strong className="font-semibold text-slate-800 dark:text-slate-100">
+                    {hiddenCosts.retryLabel}
+                  </strong>
+                </span>
+                <span>
+                  <span className="text-slate-400">首字体验：</span>
+                  <strong className="font-semibold text-slate-800 dark:text-slate-100">
+                    {hiddenCosts.ttftLabel}
+                  </strong>
+                </span>
+                <span title={hiddenCosts.billingLabel}>
+                  <span className="text-slate-400">计费透明度：</span>
+                  <strong className="font-semibold text-slate-800 dark:text-slate-100">
+                    {hiddenCosts.billingStars}/5
+                  </strong>
+                </span>
+                <span title={hiddenCosts.missingCompliance.join(" · ") || undefined}>
+                  <span className="text-slate-400">企业采购：</span>
+                  <strong className="font-semibold text-slate-800 dark:text-slate-100">
+                    {enterpriseSupportText}
+                  </strong>
+                </span>
+              </div>
+              <Link
+                href="/governance"
+                className="shrink-0 text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+              >
+                评分与透明治理规则 →
+              </Link>
+            </div>
+          </div>
+
+          {/* Band D: Single Announcement + Policy Redlines & Perks (only when present) */}
+          {hasNoticeOrPolicyBand && (
+            <div id="sec-dossier-notice" className="space-y-2.5 px-3.5 py-3 sm:px-4">
+              {(intelNotice || intelNoticeLocked) && (
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+                      站方公告与活动
+                    </span>
+                    {intelNotice && intelNotice.length > 140 && (
+                      <button
+                        type="button"
+                        onClick={() => setNoticeExpanded((v) => !v)}
+                        aria-expanded={noticeExpanded}
+                        className="inline-flex shrink-0 items-center gap-0.5 text-[11.5px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                      >
+                        <span>{noticeExpanded ? "收起" : "展开完整公告"}</span>
+                        {noticeExpanded ? (
+                          <ChevronUp className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                  {intelNotice ? (
+                    <p
+                      className={`mt-1 whitespace-pre-line break-words text-[12px] leading-relaxed text-slate-600 dark:text-slate-300 ${
+                        intelNotice.length > 140 && !noticeExpanded ? "line-clamp-3" : ""
+                      }`}
+                    >
+                      {intelNotice}
+                    </p>
+                  ) : (
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-slate-500 dark:text-slate-400">
+                      <span>已收录完整站方公告，解锁站点后可查看全文</span>
+                      <button
+                        type="button"
+                        disabled={revealing}
+                        onClick={() => void handleUnlockDomain()}
+                        className="font-semibold text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400"
+                      >
+                        {revealing ? "解锁中…" : "解锁查看"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {hasPolicyRow && (
+                <div
+                  className={`space-y-1.5 ${
+                    intelNotice || intelNoticeLocked
+                      ? "border-t border-slate-100 pt-2.5 dark:border-slate-800"
+                      : ""
                   }`}
                 >
-                  全部渠道
-                </button>
-                {availableQuoteChannels.map((tagId) => {
-                  const meta = CHANNEL_TAG_MAP[tagId];
-                  const active = quoteChannels.includes(tagId);
-                  return (
-                    <button
-                      key={tagId}
-                      type="button"
-                      onClick={() => toggleQuoteChannel(tagId)}
-                      title={meta ? `${meta.label}（点击切换该渠道模型筛选）` : tagId}
-                      className={`shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                        active
-                          ? "border-blue-600 bg-blue-600 text-white shadow-2xs"
-                          : "border-slate-200/90 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                      }`}
-                    >
-                      {meta?.shortLabel || tagId}
-                    </button>
-                  );
-                })}
-                {quoteChannels.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuoteChannels([]);
-                      setQPage(1);
-                    }}
-                    className="ml-auto shrink-0 whitespace-nowrap inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
-                  >
-                    <X className="h-3 w-3" /> 清空
-                  </button>
-                )}
-              </div>
-            )}
-
-            {liveCheckErr && (
-              <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50/80 px-3.5 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
-                实时核对未完成：{liveCheckErr}
-              </div>
-            )}
-
-            {liveCheck && (
-              <div
-                className={`mb-3 rounded-xl border p-3.5 text-xs ${
-                  liveCheck.wafBlocked || !liveCheck.reachable
-                    ? "border-amber-200 bg-amber-50/75 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-200"
-                    : liveCheck.hasDrift
-                      ? "border-rose-200 bg-rose-50/75 text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-200"
-                      : "border-emerald-200 bg-emerald-50/75 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/35 dark:text-emerald-200"
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
-                  <span>{liveCheck.summary}</span>
-                  <span className="font-mono text-[11px] font-normal opacity-80">
-                    核对时间 {formatRelativeTime(liveCheck.checkedAt)}
-                    {liveCheck.cached ? "（60s 内缓存）" : "（刚刚直连）"}
-                  </span>
-                </div>
-                {liveCheck.reachable && (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] opacity-90 tnum">
-                    <span>实时公开模型：{liveCheck.live.modelCount ?? "—"} 款</span>
-                    <span>
-                      折算比例：¥{liveCheck.live.effectiveTopupPrice ?? "—"}
-                      {liveCheck.live.topupAdjustedFrom73 ? "（已修正未改默认 7.3 → 1:1 账面）" : ""}
-                    </span>
-                    {liveCheck.live.modelPlazaQuotaDisplay && (
-                      <span className="font-bold">原站以站内余额显示价格</span>
-                    )}
+                  <div className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+                    封号红线与政策边界
                   </div>
-                )}
-                {liveCheck.live.samples.length > 0 && (
-                  <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3 tnum">
-                    {liveCheck.live.samples.map((s) => {
-                      const liveCopyKey = `live:${s.model}:${s.group}`;
-                      return (
-                        <div
-                          key={`${s.model}-${s.group}`}
-                          className="min-w-0 rounded-lg bg-white/85 px-2.5 py-1.5 text-[11px] text-slate-700 dark:bg-slate-950/70 dark:text-slate-200"
-                        >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void handleCopyModelId(liveCopyKey, s.model)}
-                              title={`点击一键复制原站实时调用名：${s.model}`}
-                              className="inline-flex min-w-0 items-center gap-1 truncate font-mono font-bold hover:text-blue-600 dark:hover:text-blue-400"
-                            >
-                              <span className="truncate">{s.model}</span>
-                              {copiedIdx === liveCopyKey ? (
-                                <Check className="h-3 w-3 shrink-0 text-emerald-600" />
-                              ) : (
-                                <Copy className="h-2.5 w-2.5 shrink-0 opacity-65" />
-                              )}
-                            </button>
-                            <Link
-                              href={buildSiteSetupHref(s.model, s.model)}
-                              className="shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white dark:bg-emerald-950/60 dark:text-emerald-300"
-                            >
-                              配客户端
-                            </Link>
-                          </div>
-                          <div className="mt-0.5 flex items-center justify-between gap-2">
-                            <span className="text-slate-500">
-                              {s.group} ×{s.groupRatio}
-                            </span>
-                            <span className="font-mono font-bold tnum text-slate-900 dark:text-white">
-                              {s.kind === "call"
-                                ? `${fmtMoney(s.callCny)}/次`
-                                : `${fmtMoney(s.inputCny)} / ${fmtMoney(s.outputCny)}`}
-                            </span>
-                          </div>
-                          {s.quotaDisplayText && (
-                            <div className="text-[10px] text-slate-400">原站显示：{s.quotaDisplayText}</div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Mobile Model Quote Cards (< md, eliminates 777px sideways table drag) */}
-            <div className="space-y-2.5 md:hidden tnum">
-              {quotesQ.isLoading && (
-                <div className="py-10 text-center text-xs text-slate-400">正在加载价目表…</div>
-              )}
-              {quotesQ.data?.rows.map((r) => {
-                const rowRawModel = r.raw_model_name || r.rawModelName || null;
-                const copyModelId = rowRawModel || r.canonical;
-                const isAliasDiff =
-                  Boolean(rowRawModel) && rowRawModel!.toLowerCase() !== r.canonical.toLowerCase();
-                const isNonDefaultGroup =
-                  r.group_name.trim() !== "" && r.group_name.trim().toLowerCase() !== "default";
-                const rowCopyKey = `q:${r.model_slug}:${r.lane}:${r.group_name}`;
-                const rowProtos = (r.protocols || []).map(normalizeSiteProtocolChip);
-                return (
-                  <div
-                    key={`m-${r.model_slug}-${r.lane}-${r.group_name}`}
-                    className="min-w-0 rounded-xl border border-slate-200/85 bg-white p-3 space-y-2 dark:border-slate-800 dark:bg-slate-950/60"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <Link
-                          href={`/model/${encodeURIComponent(r.model_slug)}`}
-                          className="block font-mono text-[13px] font-bold leading-snug text-slate-900 hover:text-blue-600 break-all dark:text-slate-100 dark:hover:text-blue-400"
-                        >
-                          {r.canonical}
-                        </Link>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                          {renderModelKeyBadge(r.model_slug, r.canonical, r.group_name)}
-                          {renderModelPerfBadge(r.model_slug, r.canonical)}
-                          {isAliasDiff && (
-                            <div className="inline-flex max-w-full items-center rounded border border-amber-300/90 bg-amber-50/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
-                              <span className="truncate">改名/前缀: {copyModelId}</span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <div className="text-[13.5px] font-mono font-extrabold whitespace-nowrap text-slate-900 dark:text-white">
-                          {r.kind === "call"
-                            ? `${fmtMoney(r.call_cny)}/次`
-                            : r.monthly_cny != null
-                              ? `${fmtMoney(r.monthly_cny)}/月`
-                              : "—"}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          {r.kind === "call" ? "按次计费" : "估算月费"}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1">
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[11px] font-medium break-all ${
-                          r.lane === "caveat"
-                            ? "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                            : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                        }`}
-                      >
-                        {r.group_name}
-                      </span>
-                      {isNonDefaultGroup && (
-                        <span className="rounded bg-amber-50 px-1 py-0.5 text-[9.5px] font-semibold text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/60 dark:text-amber-300">
-                          非默认组
-                        </span>
-                      )}
-                      <ChannelTagBadges
-                        tags={r.channelTags}
-                        max={2}
-                        compact
-                        activeTags={quoteChannels}
-                        onTagClick={toggleQuoteChannel}
-                      />
-                      {rowProtos.map((proto) => (
+                  {(policyRedlineItems.length > 0 || policyPerkItems.length > 0 || extraPolicyTags.length > 0) && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {policyRedlineItems.map((item) => (
                         <span
-                          key={proto.key}
-                          className={`inline-flex items-center rounded px-1 py-0.5 text-[9.5px] font-semibold leading-tight ${proto.cls}`}
+                          key={item.key}
+                          className="inline-flex items-center rounded-md border border-amber-200/90 bg-amber-50/85 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300"
                         >
-                          {proto.label}
+                          {item.label}
+                        </span>
+                      ))}
+                      {policyPerkItems.map((item) => (
+                        <span
+                          key={item.key}
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                            item.tone === "emerald"
+                              ? "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
+                              : "border-blue-200/85 bg-blue-50/80 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300"
+                          }`}
+                        >
+                          {item.label}
+                        </span>
+                      ))}
+                      {extraPolicyTags.map((t) => (
+                        <span
+                          key={t}
+                          className="inline-flex items-center rounded-md border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
+                        >
+                          {t}
                         </span>
                       ))}
                     </div>
-
-                    <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50/90 px-2.5 py-1.5 text-[11px] dark:bg-slate-900/70">
-                      <div className="min-w-0">
-                        <div className="text-[10px] text-slate-400">按量单价 (输入/输出)</div>
-                        <div className="font-semibold text-slate-700 dark:text-slate-200 truncate">
-                          {r.kind === "token" ? `${fmtMoney(r.input_cny)} / ${fmtMoney(r.output_cny)}` : "按次计费"}
-                        </div>
-                      </div>
-                      <div className="min-w-0 text-right">
-                        <div className="text-[10px] text-slate-400">缓存读 (每百万)</div>
-                        <div className="font-semibold text-slate-600 dark:text-slate-300">
-                          {r.cache_cny != null ? fmtMoney(r.cache_cny) : "—"}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyModelId(rowCopyKey, copyModelId)}
-                        className={`inline-flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
-                          copiedIdx === rowCopyKey
-                            ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                            : "border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                        }`}
-                      >
-                        {copiedIdx === rowCopyKey ? (
-                          <>
-                            <Check className="h-3 w-3 shrink-0" /> 已复制 ID
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3 w-3 shrink-0 opacity-75" /> 复制 ID
-                          </>
-                        )}
-                      </button>
-                      <Link
-                        href={buildSiteSetupHref(r.model_slug, copyModelId, r.group_name)}
-                        className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-200/90 bg-emerald-50/80 px-2 py-1 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/55 dark:text-emerald-300"
-                      >
-                        <Wrench className="h-3 w-3 shrink-0" /> 配端
-                      </Link>
-                      <Link
-                        href={buildSitePlaygroundHref(r.model_slug, copyModelId, r.group_name)}
-                        className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                      >
-                        <FlaskConical className="h-3 w-3 shrink-0" /> 实测
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => setExpandedQuoteKey((prev) => (prev === rowCopyKey ? null : rowCopyKey))}
-                        aria-expanded={expandedQuoteKey === rowCopyKey}
-                        className="inline-flex min-h-[34px] items-center justify-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                      >
-                        {expandedQuoteKey === rowCopyKey ? (
-                          <>
-                            收起 <ChevronUp className="h-3 w-3" />
-                          </>
-                        ) : (
-                          <>
-                            详情 <ChevronDown className="h-3 w-3" />
-                          </>
-                        )}
-                      </button>
-                    </div>
-                    {expandedQuoteKey === rowCopyKey && (
-                      <div className="pt-1">
-                        {renderQuoteExpandedPanel(r, rowProtos, copyModelId, isAliasDiff)}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-              {!quotesQ.isLoading && quotesQ.data && quotesQ.data.rows.length === 0 && (
-                <div className="py-10 text-center text-xs text-slate-400">
-                  <V3EmptyState title="当前筛选条件下暂无匹配模型报价" />
-                  {quoteChannels.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuoteChannels([]);
-                        setQPage(1);
-                      }}
-                      className="mt-2 inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
-                    >
-                      清空渠道来源筛选
-                    </button>
+                  )}
+                  {policyExcerpt && (
+                    <p className="border-l-2 border-slate-200 pl-2.5 text-[11.5px] leading-relaxed text-slate-500 break-words dark:border-slate-700 dark:text-slate-400">
+                      “{policyExcerpt}”
+                    </p>
                   )}
                 </div>
               )}
             </div>
+          )}
+        </div>
+      </section>
 
-            {/* Desktop Model Quotes Table (>= md, untouched) */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-xs tnum">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800">
-                    <th className="py-2 pr-3">模型名称 / 调用名</th>
-                    <th className="px-3 py-2">分组</th>
-                    <th className="px-3 py-2 text-right">月估 / 按次</th>
-                    <th className="px-3 py-2 text-right">按量单价（输入 / 输出·每百万）</th>
-                    <th className="px-3 py-2 text-right">缓存读</th>
-                    <th className="py-2 pl-3 text-right whitespace-nowrap">10秒直用</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                  {quotesQ.isLoading && (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-slate-400">
-                        正在加载价目表…
-                      </td>
-                    </tr>
-                  )}
-                  {quotesQ.data?.rows.map((r) => {
-                    const rowRawModel = r.raw_model_name || r.rawModelName || null;
-                    const copyModelId = rowRawModel || r.canonical;
-                    const isAliasDiff =
-                      Boolean(rowRawModel) && rowRawModel!.toLowerCase() !== r.canonical.toLowerCase();
-                    const isNonDefaultGroup =
-                      r.group_name.trim() !== "" && r.group_name.trim().toLowerCase() !== "default";
-                    const rowCopyKey = `q:${r.model_slug}:${r.lane}:${r.group_name}`;
-                    const rowProtos = (r.protocols || []).map(normalizeSiteProtocolChip);
-                    const isRowExpanded = expandedQuoteKey === rowCopyKey;
-                    return (
-                      <Fragment key={`${r.model_slug}-${r.lane}-${r.group_name}`}>
-                        <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                        <td className="py-2.5 pr-3">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Link
-                              href={`/model/${encodeURIComponent(r.model_slug)}`}
-                              className="font-mono font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
-                            >
-                              {r.canonical}
-                            </Link>
-                            {renderModelKeyBadge(r.model_slug, r.canonical, r.group_name)}
-                            {renderModelPerfBadge(r.model_slug, r.canonical)}
-                            <button
-                              type="button"
-                              onClick={() => void handleCopyModelId(rowCopyKey, copyModelId)}
-                              title={
-                                isAliasDiff
-                                  ? `该站修改了调用名/前缀：${copyModelId}（点击一键复制）`
-                                  : `点击一键复制调用名：${copyModelId}`
-                              }
-                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-[1px] font-mono text-[10px] leading-tight transition-colors ${
-                                copiedIdx === rowCopyKey
-                                  ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                  : isAliasDiff
-                                    ? "border-amber-300/90 bg-amber-50/90 font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
-                                    : "border-slate-200 bg-slate-50 text-slate-500 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
-                              }`}
-                            >
-                              <span className="max-w-[180px] truncate">
-                                {copiedIdx === rowCopyKey
-                                  ? "已复制"
-                                  : isAliasDiff
-                                    ? `改名/前缀: ${copyModelId}`
-                                    : `调用名: ${copyModelId}`}
-                              </span>
-                              {copiedIdx === rowCopyKey ? (
-                                <Check className="h-2.5 w-2.5 shrink-0" />
-                              ) : (
-                                <Copy className="h-2.5 w-2.5 shrink-0 opacity-75" />
-                              )}
-                            </button>
-                          </div>
-                          {rowProtos.length > 0 && (
-                            <div className="mt-1 flex flex-wrap items-center gap-1">
-                              {rowProtos.map((proto) => (
-                                <span
-                                  key={proto.key}
-                                  className={`inline-flex items-center rounded px-1 py-[1px] text-[9.5px] font-semibold leading-tight ${proto.cls}`}
-                                  title={proto.tip}
-                                >
-                                  {proto.label}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap">
-                          <div className="flex flex-wrap items-center gap-1">
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                                r.lane === "caveat"
-                                  ? "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                                  : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                              }`}
-                            >
-                              {r.group_name}
-                            </span>
-                            {isNonDefaultGroup && (
-                              <span
-                                className="rounded bg-amber-50 px-1 py-[1px] text-[9.5px] font-semibold text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/60 dark:text-amber-300"
-                                title={`该模型位于 ${r.group_name} 分组（非 default），创建令牌时需手动绑定该分组`}
-                              >
-                                非默认组
-                              </span>
-                            )}
-                            <ChannelTagBadges
-                              tags={r.channelTags}
-                              max={2}
-                              compact
-                              activeTags={quoteChannels}
-                              onTagClick={toggleQuoteChannel}
-                            />
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono font-extrabold whitespace-nowrap text-slate-900 dark:text-white">
-                          {r.kind === "call"
-                            ? `${fmtMoney(r.call_cny)}/次`
-                            : r.monthly_cny != null
-                              ? `${fmtMoney(r.monthly_cny)}/月`
-                              : "—"}
-                        </td>
-                        <td className="px-3 py-2.5 text-right whitespace-nowrap text-slate-600 dark:text-slate-300">
-                          {r.kind === "token" ? `${fmtMoney(r.input_cny)} / ${fmtMoney(r.output_cny)}` : "按次计费"}
-                        </td>
-                        <td className="px-3 py-2.5 text-right whitespace-nowrap text-slate-500">
-                          {r.cache_cny != null ? fmtMoney(r.cache_cny) : "—"}
-                        </td>
-                        <td className="py-2.5 pl-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center justify-end gap-1">
-                            <Link
-                              href={buildSiteSetupHref(r.model_slug, copyModelId, r.group_name)}
-                              className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200/90 bg-emerald-50/75 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/55 dark:text-emerald-300"
-                              title={`带入 ${station.name} + ${copyModelId}，10 秒复制客户端配置`}
-                            >
-                              <Wrench className="h-2.5 w-2.5" /> 配客户端
-                            </Link>
-                            <Link
-                              href={buildSitePlaygroundHref(r.model_slug, copyModelId, r.group_name)}
-                              className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                              title={`带入 ${station.name} (${r.group_name}) 到实测沙盒`}
-                            >
-                              <FlaskConical className="h-2.5 w-2.5" /> 实测
-                            </Link>
-                            <button
-                              type="button"
-                              onClick={() => setExpandedQuoteKey((prev) => (prev === rowCopyKey ? null : rowCopyKey))}
-                              aria-expanded={isRowExpanded}
-                              className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                              title="展开该模型分组倍率、24h实况与 Key 指纹实测明细"
-                            >
-                              {isRowExpanded ? (
-                                <>
-                                  收起 <ChevronUp className="h-2.5 w-2.5" />
-                                </>
-                              ) : (
-                                <>
-                                  详情 <ChevronDown className="h-2.5 w-2.5" />
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                      {isRowExpanded && (
-                        <tr className="bg-slate-50/50 dark:bg-slate-900/40">
-                          <td colSpan={6} className="px-3 py-2.5">
-                            {renderQuoteExpandedPanel(r, rowProtos, copyModelId, isAliasDiff)}
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                    );
-                  })}
-                  {!quotesQ.isLoading && quotesQ.data && quotesQ.data.rows.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-slate-400">
-                        <V3EmptyState title="当前筛选条件下暂无匹配模型报价" />
-                        {quoteChannels.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setQuoteChannels([]);
-                              setQPage(1);
-                            }}
-                            className="mt-2 inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
-                          >
-                            清空渠道来源筛选
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {quotesQ.data && quotesQ.data.pagination.totalPages > 1 && (
-              <div className="mt-3 flex items-center justify-between sm:justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={qPage <= 1}
-                  onClick={() => setQPage((p) => Math.max(1, p - 1))}
-                  className="min-h-[36px] sm:min-h-0 rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold disabled:opacity-40 dark:border-slate-700"
-                >
-                  上一页
-                </button>
-                <button
-                  type="button"
-                  disabled={qPage >= quotesQ.data.pagination.totalPages}
-                  onClick={() => setQPage((p) => p + 1)}
-                  className="min-h-[36px] sm:min-h-0 rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold disabled:opacity-40 dark:border-slate-700"
-                >
-                  下一页
-                </button>
-              </div>
-            )}
-          </div>
-            </div>
-          </>
-        )}
-        {/* Tab 2: Dedicated first-hand evidence and channel checks */}
-        {tab === "evidence" && (
-          <div className="space-y-4 p-4 sm:p-5">
-            <V3SectionHeader title="实测与稳定性" />
-            <div id="site-login-stability">
-              <SiteLoginStabilityBanner
-                data={observations}
-                verifications={verifList}
-                defaultExpanded
-                onOpenKeyTester={openFocusedKeyTester}
-              />
-            </div>
-            {passport && <SevenGateDetailCard passport={passport} defaultExpanded />}
-            <div id="site-shots-section" className="space-y-2">
-              <SiteShotArchiveCard domainParam={siteId} stationName={station.name} />
-            </div>
-            <SiteCommunityTelemetryCard domainParam={siteId} hideObservations />
-          </div>
-        )}
-
-        {/* Tab 3: Full Dossier, 7-Dim Breakdown, Hidden Costs & 3-Step Onboarding */}
-        {tab === "dossier" && (
-          <div className="space-y-5 p-4 sm:p-5">
-            <details className="border-b border-slate-200 py-2 dark:border-slate-800">
-              <summary className="cursor-pointer text-sm font-semibold">客户端接入指引</summary>
-              <V3Toolbar><V3SegmentedControl<typeof setupClientTab> value={setupClientTab} onChange={setSetupClientTab} ariaLabel="接入方式" options={[{value:"gui",label:"图形客户端"},{value:"cli",label:"命令行 / IDE"}]} />
-                <Link className="text-xs text-blue-600 dark:text-blue-400" href={buildSiteSetupHref(primaryModelSlug, primaryRawModel, selectedGroupName)}>打开配置中心 →</Link>
-              </V3Toolbar>
-              {setupClientTab === "gui" ? (
-                <div className="space-y-2 py-2 text-xs">
-                  <p>在官网创建 API Key，然后在 Cherry Studio 或 ChatBox 添加兼容服务，填入接口地址与密钥。</p>
-                  <div className="flex flex-wrap gap-3 text-blue-600 dark:text-blue-400">
-                    <button disabled={revealing} onClick={() => void handleOutboundVisit("register")}>去官网创建 Key</button>
-                    <button disabled={revealing} onClick={() => void handleCopyEndpoint("gui-base","base")}>{copiedIdx === "gui-base" ? "已复制" : "复制接口地址"}</button>
-                    <button disabled={revealing} onClick={() => void handleCopyEndpoint("gui-base-v1","v1")}>{copiedIdx === "gui-base-v1" ? "已复制" : "复制带 /v1 地址"}</button>
-                    <button onClick={openFocusedKeyTester}>测 Key</button>
-                  </div>
-                </div>
-        ) : (
-          <div className="mt-4 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-            {(
-              [
-                {
-                  id: "claude-cli",
-                  mode: "claude-cli" as const,
-                  title: "Claude Code 命令行环境变量",
-                  code: `export ANTHROPIC_BASE_URL="${baseUrl}"\nexport ANTHROPIC_AUTH_TOKEN="sk-替换成你在该站创建的令牌"`,
-                },
-                {
-                  id: "cursor-openai",
-                  mode: "cursor-openai" as const,
-                  title: "Cursor / OpenAI SDK 兼容接入参数",
-                  code: `Base URL: ${baseUrlV1}\nAPI Key:  sk-替换成你在该站创建的令牌`,
-                },
-              ] as const
-            ).map((snip) => (
-              <div
-                key={snip.id}
-                className="min-w-0 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-950"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
-                  <span>{snip.title}</span>
-                  <button
-                    type="button"
-                    disabled={revealing}
-                    onClick={() => void handleCopyEndpoint(snip.id, snip.mode)}
-                    className="inline-flex items-center gap-1 rounded-md bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200 hover:text-blue-600 disabled:opacity-60 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
-                  >
-                    {copiedIdx === snip.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                    {copiedIdx === snip.id ? "已复制" : "一键复制"}
-                  </button>
-                </div>
-                <pre className="mt-2 max-w-full overflow-x-auto font-mono text-[11.5px] text-slate-700 dark:text-slate-300">
-                  {snip.code}
-                </pre>
-              </div>
-            ))}
-          </div>
-        )}
-            </details>
-
-            <StationZeroOpenDossier
-              dossier={station.dossier}
-              channelTags={station.channelTags}
-              siteId={station.siteToken || station.domain}
-              mode="full-card"
-              onTagClick={(tag) => {
-                toggleQuoteChannel(tag);
-                setTab("quotes");
-              }}
-              onOpenShots={() => setTab("evidence")}
-            />
-
-            {station.dims.length > 0 && (
-              <section>
-                <V3SectionHeader title="七维评分" right={<span aria-hidden="true" className="pointer-events-none"><SevenDimSparkBars compact dims={station.dims.map(d => d.score)} /></span>} />
-                <dl className="flex flex-wrap gap-x-4 gap-y-1 p-3 text-xs tnum">{station.dims.map(d => <div key={d.key} title={d.note || undefined}><dt className="inline text-slate-500 dark:text-slate-400">{d.label} </dt><dd className="inline">{Math.round(d.score)}</dd></div>)}</dl>
-              </section>
-            )}
-
-            <section>
-              <V3SectionHeader title="隐性成本与风险" />
-              <V3KpiStrip items={[
-                {label:"停服与重试风险",value:hiddenCosts.retryLabel},
-                {label:"首字等待体验",value:hiddenCosts.ttftLabel},
-                {label:"计费透明度",value:hiddenCosts.billingStars + "/5",hint:hiddenCosts.billingLabel},
-                {label:"企业采购",value:[hiddenCosts.hasInvoice && "发票",hiddenCosts.hasContract && "合同",hiddenCosts.hasSla && "服务协议"].filter(Boolean).join(" / ") || "暂无登记",hint:hiddenCosts.missingCompliance.join(" · ")}
-              ]} />
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-              <span>隐性成本模型对平台自营与所有第三方中转站采用完全一致的公开指标，零差异化豁免。</span>
-              <Link href="/governance" className="font-medium text-blue-600 hover:underline dark:text-blue-400">
-                查看评分与透明治理规则 →
-              </Link>
-            </div>
-            </section>
-
-      {/* Verified Self-Operated Commitment Card (strictly real verified facts + live metrics, zero fabricated SLA) */}
+      {/* Verified Self-Operated Commitment Flat Hairline Band (only when self-operated) */}
       {isSelfOperated && selfProfile && (
-        <section className="min-w-0 overflow-hidden rounded-xl border border-blue-200/85 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-blue-900/60 dark:bg-slate-900">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white">
-                  <FileCheck2 className="h-3 w-3" />
-                  平台自营 · 履约承诺卡
-                </span>
-                <span className="text-sm font-bold text-slate-900 dark:text-white">{selfProfile.brand}</span>
-                <span className="text-xs text-slate-500 dark:text-slate-400">{selfProfile.tagline}</span>
-              </div>
-              <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
-                {selfProfile.pricingModelSummary}
-              </p>
+        <section
+          aria-label="平台自营履约承诺"
+          className="min-w-0 overflow-hidden rounded-xl border border-blue-200/85 bg-white dark:border-blue-900/60 dark:bg-slate-900"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-100/90 bg-blue-50/45 px-3.5 py-2.5 sm:px-4 dark:border-blue-900/50 dark:bg-blue-950/30">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                <FileCheck2 className="h-3 w-3" />
+                平台自营 · 履约承诺
+              </span>
+              <span className="text-[13px] font-bold text-slate-900 dark:text-white">{selfProfile.brand}</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">{selfProfile.tagline}</span>
             </div>
-
-            <V3KpiStrip items={[{label:"30 天可达率",value:station.uptime30d == null ? "待采样" : station.uptime30d + "%"}, {label:"接口中位响应",value:<LatencyBadge medianMs={station.medianMs} muted={isStaleSnapshot} />}]} />
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={buildSelfOpUrl(`https://${selfProfile.canonicalDomain}/`, "site_detail_fulfillment", {
+                  content: selfProfile.canonicalDomain,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                <span>直达官网</span>
+                <ExternalLink className="h-3 w-3 shrink-0" />
+              </a>
+              <button
+                type="button"
+                onClick={() => appStore.openInquiryModal("enterprise", `site-self:${effectiveDomain}`)}
+                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-950/60"
+              >
+                <Building2 className="h-3 w-3 shrink-0" />
+                <span>团队开票对接</span>
+              </button>
+            </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="border-b border-blue-100/80 px-3.5 py-2 text-xs text-slate-600 sm:px-4 dark:border-blue-900/50 dark:text-slate-300">
+            {selfProfile.pricingModelSummary}
+          </div>
+
+          <div className="grid grid-cols-1 gap-px bg-blue-100/75 sm:grid-cols-2 dark:bg-blue-900/40">
             {selfProfile.verifiedCommitments.map((item) => (
-              <div
-                key={item.title}
-                className="rounded-xl border border-blue-100/90 bg-white/90 p-3 dark:border-blue-900/50 dark:bg-slate-950/60"
-              >
+              <div key={item.title} className="bg-white px-3.5 py-2.5 sm:px-4 dark:bg-slate-900">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
                     <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
                     {item.title}
                   </span>
@@ -4055,328 +3722,1061 @@ export function SiteDetailPage() {
             ))}
           </div>
 
-          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-blue-100/80 pt-3 text-xs dark:border-blue-900/50">
-            <div className="flex flex-wrap items-center gap-3">
-              <Link href="/governance" className="font-semibold text-blue-700 hover:underline dark:text-blue-300">
-                算法透明与零加权声明 →
-              </Link>
-              <Link href="/business" className="font-semibold text-blue-700 hover:underline dark:text-blue-300">
-                企业采购：统一账单与开票说明 →
-              </Link>
-            </div>
-            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-              <a
-                href={buildSelfOpUrl(`https://${selfProfile.canonicalDomain}/`, "site_detail_fulfillment", {
-                  content: selfProfile.canonicalDomain,
-                })}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[36px] flex-1 sm:min-h-0 sm:flex-initial items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-              >
-                <span>直达 {selfProfile.brand} 官网</span>
-                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-              </a>
-              <button
-                type="button"
-                onClick={() => appStore.openInquiryModal("enterprise", `site-self:${effectiveDomain}`)}
-                className="inline-flex min-h-[36px] flex-1 sm:min-h-0 sm:flex-initial items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-950/60"
-              >
-                <Building2 className="h-3.5 w-3.5 shrink-0" />
-                预约团队开票对接
-              </button>
-            </div>
+          <div className="flex flex-wrap items-center gap-4 border-t border-blue-100/80 bg-slate-50/40 px-3.5 py-2 text-[11.5px] sm:px-4 dark:border-blue-900/50 dark:bg-slate-950/30">
+            <Link href="/governance" className="font-semibold text-blue-700 hover:underline dark:text-blue-300">
+              算法透明与零加权声明 →
+            </Link>
+            <Link href="/business" className="font-semibold text-blue-700 hover:underline dark:text-blue-300">
+              企业采购：统一账单与开票说明 →
+            </Link>
           </div>
         </section>
       )}
 
-            <section id="dev-tech-dossier" className="rounded-xl border border-slate-200/85 bg-white p-4 space-y-3 dark:border-slate-800 dark:bg-slate-900">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">开发者与服务器线路底细</h3>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* ===================================================================== */}
+      {/* SECTION 2: 全站分组与模型报价 (Full table immediately, ZERO duplicate cards) */}
+      {/* ===================================================================== */}
+      <section
+        id="sec-quotes"
+        aria-label="全站分组与模型报价"
+        className="scroll-mt-[112px] min-w-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900"
+      >
+        <V3SectionHeader
+          title="全站分组与模型报价"
+          count={quotesQ.data?.pagination.total || station.modelCount}
+          right={
             <div className="flex flex-wrap items-center gap-2">
-              {eng.system && (
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                  接口服务软件：{eng.system}
-                  {eng.version ? ` ${eng.version}` : ""}
-                </span>
-              )}
-              {cluster && cluster.count && cluster.count >= 2 && (
+              {verifiedCount > 0 && (
                 <span
-                  className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
-                  title={cluster.signals?.length ? `归因依据：${cluster.signals.join(" / ")}` : undefined}
+                  title={coverageTitle}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium tnum ${
+                    coverageLow
+                      ? "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                      : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  }`}
                 >
-                  同源运营集群 · 关联 {cluster.count} 站
-                  {cluster.signals && cluster.signals.length > 0 ? `（${cluster.signals.slice(0, 2).join("·")}）` : ""}
+                  Key 实测可调 {verifiedCount}
+                  {coverageLow ? ` / 公开 ${station.modelCount}` : ""} 款
                 </span>
               )}
+              <button
+                type="button"
+                disabled={liveChecking}
+                onClick={() => void handleLivePriceCheck()}
+                className="inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-[11.5px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-60 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60"
+              >
+                <RefreshCw className={`h-3 w-3 ${liveChecking ? "animate-spin" : ""}`} />
+                <span>{liveChecking ? "直连核对中…" : "实时核对官网最新价"}</span>
+              </button>
             </div>
-          </div>
+          }
+        />
 
-          <div className="grid grid-cols-1 gap-3 text-xs md:grid-cols-2 lg:grid-cols-4">
-            {/* Col 1: Onboarding & Registration */}
-            <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/70 p-3 space-y-1.5 dark:border-slate-800 dark:bg-slate-950/40">
-              <div className="text-[11px] font-bold text-slate-500">注册机制与登录支持</div>
-              <div className="flex flex-wrap gap-1">
-                {onb.registerEnabled === true && (
-                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                    开放注册
-                  </span>
-                )}
-                {onb.registerEnabled === false && (
-                  <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-700">暂停注册</span>
-                )}
-                {(hasDailyCheckin(station.dossier) || onb.checkinEnabled === true) && (
-                  <span title={CHECKIN_TIP} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                    可日签
-                  </span>
-                )}
-                {onb.affEnabled && (
-                  <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                    邀请返佣
-                  </span>
-                )}
-                {onb.emailVerif && (
-                  <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                    需邮箱验证
-                  </span>
-                )}
-                {onb.turnstile && (
-                  <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                    人机校验
+        {/* Compact Wrapping Group Matrix (max 8 visible + expand toggle) */}
+        {station.groups.length > 0 && (
+          <div className="space-y-1.5 border-b border-slate-100 px-3.5 py-2.5 sm:px-4 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] tnum">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedGroupName(null);
+                  setQPage(1);
+                  setExpandedQuoteKey(null);
+                }}
+                className={`inline-flex items-center rounded-md border px-2 py-0.5 font-medium transition-colors ${
+                  !selectedGroupName
+                    ? "border-slate-900 bg-slate-900 text-white dark:border-blue-600 dark:bg-blue-600"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                }`}
+              >
+                全部分组
+              </button>
+              {visibleGroups.map((g) => {
+                const active = selectedGroupName === g.name;
+                return (
+                  <button
+                    key={g.name}
+                    type="button"
+                    title={g.desc || g.caveats.join("；") || undefined}
+                    onClick={() => {
+                      setSelectedGroupName(active ? null : g.name);
+                      setQPage(1);
+                      setExpandedQuoteKey(null);
+                    }}
+                    className={`inline-flex max-w-full items-center gap-1 rounded-md border px-2 py-0.5 font-medium transition-colors ${
+                      active
+                        ? "border-blue-600 bg-blue-600 text-white"
+                        : "border-slate-200/90 bg-slate-50/75 text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/75 dark:text-slate-200"
+                    }`}
+                  >
+                    <span className="truncate max-w-[160px]">{g.name}</span>
+                    <span className={`font-mono text-[10.5px] ${active ? "text-blue-100" : "text-slate-400"}`}>
+                      ×{g.ratio}
+                    </span>
+                  </button>
+                );
+              })}
+              {station.groups.length > 8 && (
+                <button
+                  type="button"
+                  onClick={() => setGroupsExpanded((v) => !v)}
+                  className="inline-flex items-center gap-0.5 rounded-md px-2 py-0.5 text-[11px] font-semibold text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/50"
+                >
+                  <span>{showAllGroups ? "收起分组" : `展开全部 ${station.groups.length} 个分组`}</span>
+                  {showAllGroups ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                </button>
+              )}
+            </div>
+            {activeGroupObj && (activeGroupObj.desc || activeGroupObj.caveats.length > 0) && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                {activeGroupObj.desc && <span>当前分组说明：{activeGroupObj.desc}</span>}
+                {activeGroupObj.caveats.length > 0 && (
+                  <span className="font-medium text-amber-700 dark:text-amber-300">
+                    限制提示：{activeGroupObj.caveats.join("；")}
                   </span>
                 )}
               </div>
-              {Array.isArray(onb.oauth) && onb.oauth.length > 0 && (
-                <div className="text-[11px] text-slate-500">快捷登录：{onb.oauth.join(" / ")}</div>
-              )}
-              {gift && (
-                <div className="text-[11px] text-slate-500 tnum dark:text-slate-400">
-                  体验金：
-                  {observed && <span title={observed.title} className={`font-mono font-semibold ${observed.textCls}`}>{observed.label}</span>}
-                  {observed && declared && " · "}
-                  {declared && <span title={declared.title} className={`font-mono font-medium ${declared.textCls}`}>{declared.label}</span>}
-                </div>
+            )}
+          </div>
+        )}
+
+        {/* Single Crisp Filter Line: Search + Lane + Channel Chips + Page Info */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/45 px-3.5 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
+          <div className="flex flex-1 flex-wrap items-center gap-2 min-w-0">
+            <div className="relative w-full sm:w-56">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={qSearch}
+                onChange={(e) => {
+                  setQSearch(e.target.value);
+                  setQPage(1);
+                }}
+                placeholder="搜模型名，如 claude / gpt / deepseek"
+                className="min-h-[32px] w-full rounded-lg border border-slate-200 bg-white py-1 pl-8 pr-7 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+              />
+              {qSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQSearch("");
+                    setQPage(1);
+                  }}
+                  aria-label="清空搜索"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               )}
             </div>
 
-            {/* Col 2: Payments & Billing */}
-            <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/70 p-3 space-y-1.5 dark:border-slate-800 dark:bg-slate-950/40">
-              <div className="text-[11px] font-bold text-slate-500">支付渠道与资金政策</div>
-              <div className="flex flex-wrap gap-1">
-                {allPayChips.length > 0 ? (
-                  allPayChips.map((p) => (
-                    <span
-                      key={p}
-                      className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+            {urlModelParam && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQSearch(qSearch.toLowerCase() === urlModelParam.toLowerCase() ? "" : urlModelParam);
+                  setQPage(1);
+                }}
+                className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  qSearch.toLowerCase() === urlModelParam.toLowerCase()
+                    ? "border-blue-600 bg-blue-600 text-white"
+                    : "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                }`}
+              >
+                {qSearch.toLowerCase() === urlModelParam.toLowerCase()
+                  ? `只看：${urlModelParam}`
+                  : `聚焦：${urlModelParam}`}
+              </button>
+            )}
+
+            <select
+              value={qLane}
+              onChange={(e) => {
+                setQLane(e.target.value);
+                setQPage(1);
+              }}
+              aria-label="筛选分组类型"
+              className="min-h-[32px] rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <option value="all">全部分组类型</option>
+              <option value="standard">仅常规主力线路</option>
+              <option value="caveat">低价 / 特惠分组</option>
+            </select>
+
+            {availableQuoteChannels.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1">
+                {availableQuoteChannels.map((tagId) => {
+                  const meta = CHANNEL_TAG_MAP[tagId];
+                  const active = quoteChannels.includes(tagId);
+                  return (
+                    <button
+                      key={tagId}
+                      type="button"
+                      onClick={() => toggleQuoteChannel(tagId)}
+                      title={meta ? `${meta.label}（点击切换该渠道筛选）` : tagId}
+                      className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                        active
+                          ? "border-blue-600 bg-blue-600 text-white"
+                          : "border-slate-200/90 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                      }`}
                     >
-                      {p}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-[11px] text-slate-400">建议进官网充值页确认是否支持微信/支付宝</span>
-                )}
-                {bil.refundPolicy === "refundable" && (
-                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-bold text-emerald-700">支持退款</span>
-                )}
-                {bil.transferEnabled && (
-                  <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                    支持转额度
-                  </span>
+                      {meta?.shortLabel || tagId}
+                    </button>
+                  );
+                })}
+                {quoteChannels.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuoteChannels([]);
+                      setQPage(1);
+                    }}
+                    className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                  >
+                    <X className="h-3 w-3" /> 清空
+                  </button>
                 )}
               </div>
-              {(effectiveMinTopupCny != null || minTopupText) && (
-                <div className="text-[11px] text-slate-600 dark:text-slate-300 tnum">
-                  最低起充：
-                  {effectiveMinTopupCny != null
-                    ? `¥${Number(effectiveMinTopupCny.toFixed(2))}`
-                    : minTopupText}
-                </div>
-              )}
-              {bil.stripeUnitPrice != null && (
-                <div className="text-[11px] text-slate-500 tnum">银行卡 / Stripe 折算：¥{bil.stripeUnitPrice}/额度单位</div>
-              )}
-              {bil.usdtRate != null && <div className="text-[11px] text-slate-500 tnum">加密货币 USDT 汇率：{bil.usdtRate}</div>}
-            </div>
-
-            {/* Col 3: Modalities & Technical Capabilities */}
-            <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/70 p-3 space-y-1.5 dark:border-slate-800 dark:bg-slate-950/40">
-              <div className="text-[11px] font-bold text-slate-500">多模态与原生接口协议</div>
-              <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 tnum">
-                {mods.chat > 0 && <span>对话 {mods.chat}</span>}
-                {mods.image > 0 && <span>生图 {mods.image}</span>}
-                {mods.video > 0 && <span>视频 {mods.video}</span>}
-                {mods.audio > 0 && <span>语音 {mods.audio}</span>}
-                {mods.embedding > 0 && <span>向量 {mods.embedding}</span>}
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {cap.cacheReadCov != null && (
-                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 tnum">
-                    缓存读 {cap.cacheReadCov}%
-                  </span>
-                )}
-                {cap.cacheWriteCov != null && cap.cacheWriteCov > 0 && (
-                  <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 tnum">
-                    缓存写 {cap.cacheWriteCov}%
-                  </span>
-                )}
-                {cap.webPlayground && (
-                  <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                    网页试测
-                  </span>
-                )}
-                {cap.responsesApi && (
-                  <span
-                    className="rounded bg-violet-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-violet-700 dark:bg-violet-950/60 dark:text-violet-300"
-                    title="支持 OpenAI /v1/responses 新协议"
-                  >
-                    Responses
-                  </span>
-                )}
-                {cap.anthropicApi && (
-                  <span
-                    className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
-                    title="支持 Anthropic /v1/messages 原生协议"
-                  >
-                    Claude 原生
-                  </span>
-                )}
-                {cap.geminiApi && (
-                  <span
-                    className="rounded bg-sky-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
-                    title="支持 Google Gemini /v1beta 原生协议"
-                  >
-                    Gemini 原生
-                  </span>
-                )}
-                {cap.corsEnabled && (
-                  <span
-                    className="rounded bg-teal-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
-                    title="允许浏览器跨域直连"
-                  >
-                    CORS 直连
-                  </span>
-                )}
-                {cap.http3 && (
-                  <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                    HTTP/3
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Col 4: Infra, Network/CDN/ASN/TLS */}
-            <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/70 p-3 space-y-1.5 dark:border-slate-800 dark:bg-slate-950/40">
-              <div className="text-[11px] font-bold text-slate-500">网络线路与证书底细</div>
-              {(inf.cdn || inf.countryLabel || inf.asn) && (
-                <div className="flex flex-wrap items-center gap-1">
-                  {inf.cdn && (
-                    <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                      {inf.cdn}
-                    </span>
-                  )}
-                  {inf.countryLabel && (
-                    <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10.5px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                      {inf.countryLabel}
-                    </span>
-                  )}
-                  {inf.asn && (
-                    <span className="font-mono text-[10px] text-slate-400" title={inf.asnOrg || undefined}>
-                      网络编号 {inf.asn}
-                    </span>
-                  )}
-                </div>
-              )}
-              {inf.tlsIssuer && (
-                <div className="truncate text-[11px] text-slate-500 tnum">
-                  TLS：{inf.tlsIssuer}
-                  {typeof inf.tlsDays === "number" && (
-                    <span className={inf.tlsDays <= 14 ? " font-bold text-amber-600" : ""}> · 剩 {inf.tlsDays} 天</span>
-                  )}
-                </div>
-              )}
-              {inf.registrar && (
-                <div className="truncate text-[11px] text-slate-600 dark:text-slate-300" title={inf.registrar}>
-                  注册商：{inf.registrar}
-                </div>
-              )}
-              {inf.expiresAt && <div className="text-[11px] text-slate-500 tnum">域名到期：{inf.expiresAt}</div>}
-              {Array.isArray(inf.mirrorDomains) && inf.mirrorDomains.length > 0 && (
-                <div className="truncate text-[11px] text-slate-500">备用镜像：{inf.mirrorDomains.slice(0, 3).join(", ")}</div>
-              )}
-              <div className="flex flex-wrap gap-2 pt-0.5 text-[11px] font-semibold">
-                {station.docsUrl && !isMaskedDomain(station.docsUrl) && (
-                  <a href={station.docsUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
-                    官方文档 ↗
-                  </a>
-                )}
-                {(statusPage?.url || sup.statusPageUrl) && !isMaskedDomain(statusPage?.url || sup.statusPageUrl) && (
-                  <a
-                    href={statusPage?.url || sup.statusPageUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-emerald-600 hover:underline"
-                    title={statusPage?.title || "独立公开状态监控页"}
-                  >
-                    独立状态页 ↗
-                    {statusPage?.uptime24h != null
-                      ? ` (${statusPage.uptime24h}%)`
-                      : statusPage?.monitorCount
-                        ? ` (${statusPage.monitorCount}节点)`
-                        : ""}
-                  </a>
-                )}
-                {sup.telegramBot && <span className="text-slate-500">TG @{sup.telegramBot}</span>}
-              </div>
-            </div>
+            )}
           </div>
 
-          {verifList.length > 0 && (
-            <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
-              <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                <span className="font-bold text-slate-600 dark:text-slate-300">
-                  多源实测与第三方监测记录（{verifList.length} 源）
+          {quotesQ.data && (
+            <span className="shrink-0 text-[11.5px] text-slate-500 tnum dark:text-slate-400">
+              共 {quotesQ.data.pagination.total} 条 · 第 {quotesQ.data.pagination.page}/{quotesQ.data.pagination.totalPages} 页
+            </span>
+          )}
+        </div>
+
+        {/* Concise Amber Banner (flat hairline strip, only when caveat/stale applies) */}
+        {(bil.modelPlazaQuotaDisplay ||
+          (station.topupNote && /配额|未改|发卡|套餐/.test(station.topupNote)) ||
+          isStaleSnapshot) && (
+          <div className="flex items-start gap-2 border-b border-amber-200/75 bg-amber-50/70 px-3.5 py-2 text-[11.5px] text-amber-900 sm:px-4 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div className="space-y-0.5 leading-snug">
+              {bil.modelPlazaQuotaDisplay && (
+                <div className="font-semibold">原站使用站内余额计价，下表已换算为人民币。</div>
+              )}
+              {station.topupNote && /配额|未改|发卡|套餐/.test(station.topupNote) && (
+                <div>计价口径：{station.topupNote}</div>
+              )}
+              {isStaleSnapshot && (
+                <div>当前快照已超 48 小时，可点击右上角「实时核对官网最新价」直连复核。</div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Live Price Check Error / Result (flat hairline strip) */}
+        {liveCheckErr && (
+          <div className="border-b border-rose-200/80 bg-rose-50/80 px-3.5 py-2 text-xs text-rose-700 sm:px-4 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+            实时核对未完成：{liveCheckErr}
+          </div>
+        )}
+
+        {liveCheck && (
+          <div
+            className={`border-b text-xs ${
+              liveCheck.wafBlocked || !liveCheck.reachable
+                ? "border-amber-200/80 bg-amber-50/65 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-200"
+                : liveCheck.hasDrift
+                  ? "border-rose-200/80 bg-rose-50/65 text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-200"
+                  : "border-emerald-200/80 bg-emerald-50/65 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/35 dark:text-emerald-200"
+            }`}
+          >
+            <div className="px-3.5 py-2.5 sm:px-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                <span>{liveCheck.summary}</span>
+                <span className="font-mono text-[11px] font-normal opacity-80">
+                  核对时间 {formatRelativeTime(liveCheck.checkedAt)}
+                  {liveCheck.cached ? "（60s 内缓存）" : "（刚刚直连）"}
                 </span>
-                <span className="text-slate-400">独立来源交叉印证</span>
               </div>
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                {verifList.slice(0, 4).map((v, idx) => {
-                  const ok = v.verdict === "authentic" || v.verdict === "verified_live";
-                  const bad = v.verdict === "fake" || v.verdict === "downgraded";
+              {liveCheck.reachable && (
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] opacity-90 tnum">
+                  <span>实时公开模型：{liveCheck.live.modelCount ?? "—"} 款</span>
+                  <span>
+                    折算比例：¥{liveCheck.live.effectiveTopupPrice ?? "—"}
+                    {liveCheck.live.topupAdjustedFrom73 ? "（已修正未改默认 7.3 → 1:1 账面）" : ""}
+                  </span>
+                  {liveCheck.live.modelPlazaQuotaDisplay && <span className="font-semibold">原站以站内余额显示价格</span>}
+                </div>
+              )}
+            </div>
+            {liveCheck.live.samples.length > 0 && (
+              <div className="grid grid-cols-1 gap-px border-t border-slate-200/70 bg-slate-200/70 sm:grid-cols-2 lg:grid-cols-3 dark:border-slate-800 dark:bg-slate-800 tnum">
+                {liveCheck.live.samples.map((s) => {
+                  const liveCopyKey = `live:${s.model}:${s.group}`;
                   return (
                     <div
-                      key={`${v.sourceName}-${idx}`}
-                      className="flex items-start justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-[11px] dark:border-slate-800 dark:bg-slate-950/40"
+                      key={`${s.model}-${s.group}`}
+                      className="min-w-0 bg-white/95 px-3 py-2 text-[11px] text-slate-700 dark:bg-slate-900/95 dark:text-slate-200"
                     >
-                      <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyModelId(liveCopyKey, s.model)}
+                          title={`点击一键复制原站实时调用名：${s.model}`}
+                          className="inline-flex min-w-0 items-center gap-1 truncate font-mono font-semibold hover:text-blue-600 dark:hover:text-blue-400"
+                        >
+                          <span className="truncate">{s.model}</span>
+                          {copiedIdx === liveCopyKey ? (
+                            <Check className="h-3 w-3 shrink-0 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-2.5 w-2.5 shrink-0 opacity-65" />
+                          )}
+                        </button>
+                        <Link
+                          href={buildSiteSetupHref(s.model, s.model)}
+                          className="shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white dark:bg-emerald-950/60 dark:text-emerald-300"
+                        >
+                          配客户端
+                        </Link>
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between gap-2">
+                        <span className="text-slate-500">
+                          {s.group} ×{s.groupRatio}
+                        </span>
+                        <span className="font-mono font-bold text-slate-900 dark:text-white">
+                          {s.kind === "call"
+                            ? `${fmtMoney(s.callCny)}/次`
+                            : `${fmtMoney(s.inputCny)} / ${fmtMoney(s.outputCny)}`}
+                        </span>
+                      </div>
+                      {s.quotaDisplayText && (
+                        <div className="text-[10px] text-slate-400">原站显示：{s.quotaDisplayText}</div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Mobile Flat Hairline Model List (< md, ZERO nested cards) */}
+        <div className="divide-y divide-slate-100 md:hidden dark:divide-slate-800 tnum">
+          {quotesQ.isLoading && (
+            <div className="py-10 text-center text-xs text-slate-400">正在加载价目表…</div>
+          )}
+          {quotesQ.data?.rows.map((r) => {
+            const rowRawModel = r.raw_model_name || r.rawModelName || null;
+            const copyModelId = rowRawModel || r.canonical;
+            const isAliasDiff =
+              Boolean(rowRawModel) && rowRawModel!.toLowerCase() !== r.canonical.toLowerCase();
+            const isNonDefaultGroup =
+              r.group_name.trim() !== "" && r.group_name.trim().toLowerCase() !== "default";
+            const rowCopyKey = `q:${r.model_slug}:${r.lane}:${r.group_name}`;
+            const rowProtos = (r.protocols || []).map(normalizeSiteProtocolChip);
+            const isRowExpanded = expandedQuoteKey === rowCopyKey;
+            return (
+              <div key={`m-${r.model_slug}-${r.lane}-${r.group_name}`} className="min-w-0 space-y-2 px-3.5 py-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      href={`/model/${encodeURIComponent(r.model_slug)}`}
+                      className="block font-mono text-[13px] font-bold leading-snug text-slate-900 hover:text-blue-600 break-all dark:text-slate-100 dark:hover:text-blue-400"
+                    >
+                      {r.canonical}
+                    </Link>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                      {renderModelKeyBadge(r.model_slug, r.canonical, r.group_name)}
+                      {renderModelPerfBadge(r.model_slug, r.canonical)}
+                      {isAliasDiff && (
+                        <span className="inline-flex max-w-full items-center rounded border border-amber-300/90 bg-amber-50/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                          <span className="truncate">改名/前缀: {copyModelId}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <div className="font-mono text-[13.5px] font-extrabold whitespace-nowrap text-slate-900 dark:text-white">
+                      {r.kind === "call"
+                        ? `${fmtMoney(r.call_cny)}/次`
+                        : r.monthly_cny != null
+                          ? `${fmtMoney(r.monthly_cny)}/月`
+                          : "—"}
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      {r.kind === "call" ? "按次计费" : "估算月费"}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1">
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[11px] font-medium break-all ${
+                      r.lane === "caveat"
+                        ? "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                        : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                    }`}
+                  >
+                    {r.group_name}
+                  </span>
+                  {isNonDefaultGroup && (
+                    <span className="rounded bg-amber-50 px-1 py-0.5 text-[9.5px] font-semibold text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/60 dark:text-amber-300">
+                      非默认组
+                    </span>
+                  )}
+                  <ChannelTagBadges
+                    tags={r.channelTags}
+                    max={2}
+                    compact
+                    activeTags={quoteChannels}
+                    onTagClick={toggleQuoteChannel}
+                  />
+                  {rowProtos.map((proto) => (
+                    <span
+                      key={proto.key}
+                      className={`inline-flex items-center rounded px-1 py-0.5 text-[9.5px] font-semibold leading-tight ${proto.cls}`}
+                    >
+                      {proto.label}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-600 dark:text-slate-300">
+                  <span>
+                    <span className="text-slate-400">输入/输出：</span>
+                    <strong className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                      {r.kind === "token" ? `${fmtMoney(r.input_cny)} / ${fmtMoney(r.output_cny)}` : "按次计费"}
+                    </strong>
+                  </span>
+                  <span>
+                    <span className="text-slate-400">缓存读：</span>
+                    <strong className="font-mono font-semibold">
+                      {r.cache_cny != null ? fmtMoney(r.cache_cny) : "—"}
+                    </strong>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyModelId(rowCopyKey, copyModelId)}
+                    className={`inline-flex min-h-[32px] flex-1 items-center justify-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                      copiedIdx === rowCopyKey
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    }`}
+                  >
+                    {copiedIdx === rowCopyKey ? (
+                      <>
+                        <Check className="h-3 w-3 shrink-0" /> 已复制 ID
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3 shrink-0 opacity-75" /> 复制 ID
+                      </>
+                    )}
+                  </button>
+                  <Link
+                    href={buildSiteSetupHref(r.model_slug, copyModelId, r.group_name)}
+                    className="inline-flex min-h-[32px] flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-200/90 bg-emerald-50/80 px-2 py-1 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/55 dark:text-emerald-300"
+                  >
+                    <Wrench className="h-3 w-3 shrink-0" /> 配端
+                  </Link>
+                  <Link
+                    href={buildSitePlaygroundHref(r.model_slug, copyModelId, r.group_name)}
+                    className="inline-flex min-h-[32px] items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  >
+                    <FlaskConical className="h-3 w-3 shrink-0" /> 实测
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedQuoteKey((prev) => (prev === rowCopyKey ? null : rowCopyKey))}
+                    aria-expanded={isRowExpanded}
+                    className="inline-flex min-h-[32px] items-center justify-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                  >
+                    {isRowExpanded ? (
+                      <>
+                        收起 <ChevronUp className="h-3 w-3" />
+                      </>
+                    ) : (
+                      <>
+                        详情 <ChevronDown className="h-3 w-3" />
+                      </>
+                    )}
+                  </button>
+                </div>
+                {isRowExpanded && (
+                  <div className="-mx-3.5 mt-2 border-t border-slate-200/80 dark:border-slate-800">
+                    {renderQuoteExpandedPanel(r, rowProtos, copyModelId, isAliasDiff)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {!quotesQ.isLoading && quotesQ.data && quotesQ.data.rows.length === 0 && (
+            <div className="py-10 text-center text-xs text-slate-400">
+              <V3EmptyState title="当前筛选条件下暂无匹配模型报价" />
+              {quoteChannels.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuoteChannels([]);
+                    setQPage(1);
+                  }}
+                  className="mt-2 inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                >
+                  清空渠道来源筛选
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Model Quotes Table (>= md) */}
+        <div className="hidden overflow-x-auto md:block">
+          <table className="w-full text-left text-xs tnum">
+            <thead>
+              <tr className="border-b border-slate-100 bg-slate-50/40 text-slate-500 dark:border-slate-800 dark:bg-slate-950/25">
+                <th className="py-2 pl-4 pr-3 font-medium">模型名称 / 调用名</th>
+                <th className="px-3 py-2 font-medium">分组</th>
+                <th className="px-3 py-2 text-right font-medium">月估 / 按次</th>
+                <th className="px-3 py-2 text-right font-medium">按量单价（输入 / 输出·每百万）</th>
+                <th className="px-3 py-2 text-right font-medium">缓存读</th>
+                <th className="py-2 pl-3 pr-4 text-right font-medium whitespace-nowrap">操作</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+              {quotesQ.isLoading && (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
+                    正在加载价目表…
+                  </td>
+                </tr>
+              )}
+              {quotesQ.data?.rows.map((r) => {
+                const rowRawModel = r.raw_model_name || r.rawModelName || null;
+                const copyModelId = rowRawModel || r.canonical;
+                const isAliasDiff =
+                  Boolean(rowRawModel) && rowRawModel!.toLowerCase() !== r.canonical.toLowerCase();
+                const isNonDefaultGroup =
+                  r.group_name.trim() !== "" && r.group_name.trim().toLowerCase() !== "default";
+                const rowCopyKey = `q:${r.model_slug}:${r.lane}:${r.group_name}`;
+                const rowProtos = (r.protocols || []).map(normalizeSiteProtocolChip);
+                const isRowExpanded = expandedQuoteKey === rowCopyKey;
+                return (
+                  <Fragment key={`${r.model_slug}-${r.lane}-${r.group_name}`}>
+                    <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/35">
+                      <td className="py-2.5 pl-4 pr-3">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                              ok
-                                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                : bad
-                                  ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
-                                  : "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                          <Link
+                            href={`/model/${encodeURIComponent(r.model_slug)}`}
+                            className="font-mono font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+                          >
+                            {r.canonical}
+                          </Link>
+                          {renderModelKeyBadge(r.model_slug, r.canonical, r.group_name)}
+                          {renderModelPerfBadge(r.model_slug, r.canonical)}
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyModelId(rowCopyKey, copyModelId)}
+                            title={
+                              isAliasDiff
+                                ? `该站修改了调用名/前缀：${copyModelId}（点击一键复制）`
+                                : `点击一键复制调用名：${copyModelId}`
+                            }
+                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-[1px] font-mono text-[10px] leading-tight transition-colors ${
+                              copiedIdx === rowCopyKey
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                : isAliasDiff
+                                  ? "border-amber-300/90 bg-amber-50/90 font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                                  : "border-slate-200 bg-slate-50 text-slate-500 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
                             }`}
                           >
-                            {verifSrcLabels[v.sourceName] || v.sourceName}
-                          </span>
-                          {v.uptime24h != null && (
-                            <span className="font-semibold text-slate-700 dark:text-slate-200 tnum">{v.uptime24h}%</span>
-                          )}
-                          {v.ttftMs != null && <span className="text-slate-500 tnum">{fmtSecZh(v.ttftMs)}</span>}
-                          {v.tps != null && <span className="text-slate-500 tnum">{v.tps} 字/秒</span>}
+                            <span className="max-w-[180px] truncate">
+                              {copiedIdx === rowCopyKey
+                                ? "已复制"
+                                : isAliasDiff
+                                  ? `改名/前缀: ${copyModelId}`
+                                  : `调用名: ${copyModelId}`}
+                            </span>
+                            {copiedIdx === rowCopyKey ? (
+                              <Check className="h-2.5 w-2.5 shrink-0" />
+                            ) : (
+                              <Copy className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                            )}
+                          </button>
                         </div>
-                        {v.summary && (
-                          <div className="truncate text-slate-500 dark:text-slate-400" title={v.summary}>
-                            {v.summary}
+                        {rowProtos.length > 0 && (
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
+                            {rowProtos.map((proto) => (
+                              <span
+                                key={proto.key}
+                                className={`inline-flex items-center rounded px-1 py-[1px] text-[9.5px] font-semibold leading-tight ${proto.cls}`}
+                                title={proto.tip}
+                              >
+                                {proto.label}
+                              </span>
+                            ))}
                           </div>
                         )}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                              r.lane === "caveat"
+                                ? "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                            }`}
+                          >
+                            {r.group_name}
+                          </span>
+                          {isNonDefaultGroup && (
+                            <span
+                              className="rounded bg-amber-50 px-1 py-[1px] text-[9.5px] font-semibold text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/60 dark:text-amber-300"
+                              title={`该模型位于 ${r.group_name} 分组（非 default），创建令牌时需手动绑定该分组`}
+                            >
+                              非默认组
+                            </span>
+                          )}
+                          <ChannelTagBadges
+                            tags={r.channelTags}
+                            max={2}
+                            compact
+                            activeTags={quoteChannels}
+                            onTagClick={toggleQuoteChannel}
+                          />
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono font-bold whitespace-nowrap text-slate-900 dark:text-white">
+                        {r.kind === "call"
+                          ? `${fmtMoney(r.call_cny)}/次`
+                          : r.monthly_cny != null
+                            ? `${fmtMoney(r.monthly_cny)}/月`
+                            : "—"}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap text-slate-600 dark:text-slate-300">
+                        {r.kind === "token" ? `${fmtMoney(r.input_cny)} / ${fmtMoney(r.output_cny)}` : "按次计费"}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap text-slate-500">
+                        {r.cache_cny != null ? fmtMoney(r.cache_cny) : "—"}
+                      </td>
+                      <td className="py-2.5 pl-3 pr-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Link
+                            href={buildSiteSetupHref(r.model_slug, copyModelId, r.group_name)}
+                            className="inline-flex items-center gap-0.5 rounded-md border border-emerald-200/90 bg-emerald-50/75 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/55 dark:text-emerald-300"
+                            title={`带入 ${station.name} + ${copyModelId}，10 秒复制客户端配置`}
+                          >
+                            <Wrench className="h-2.5 w-2.5" /> 配端
+                          </Link>
+                          <Link
+                            href={buildSitePlaygroundHref(r.model_slug, copyModelId, r.group_name)}
+                            className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                            title={`带入 ${station.name} (${r.group_name}) 到实测沙盒`}
+                          >
+                            <FlaskConical className="h-2.5 w-2.5" /> 实测
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedQuoteKey((prev) => (prev === rowCopyKey ? null : rowCopyKey))}
+                            aria-expanded={isRowExpanded}
+                            className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                            title="展开该模型分组倍率、24h实况与 Key 指纹实测明细"
+                          >
+                            {isRowExpanded ? (
+                              <>
+                                收起 <ChevronUp className="h-2.5 w-2.5" />
+                              </>
+                            ) : (
+                              <>
+                                详情 <ChevronDown className="h-2.5 w-2.5" />
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                    {isRowExpanded && (
+                      <tr>
+                        <td colSpan={6} className="p-0">
+                          {renderQuoteExpandedPanel(r, rowProtos, copyModelId, isAliasDiff)}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+              {!quotesQ.isLoading && quotesQ.data && quotesQ.data.rows.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
+                    <V3EmptyState title="当前筛选条件下暂无匹配模型报价" />
+                    {quoteChannels.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuoteChannels([]);
+                          setQPage(1);
+                        }}
+                        className="mt-2 inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                      >
+                        清空渠道来源筛选
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {quotesQ.data && quotesQ.data.pagination.totalPages > 1 && (
+          <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-3.5 py-2.5 sm:justify-end sm:px-4 dark:border-slate-800">
+            <button
+              type="button"
+              disabled={qPage <= 1}
+              onClick={() => setQPage((p) => Math.max(1, p - 1))}
+              className="min-h-[34px] rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 sm:min-h-0 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              上一页
+            </button>
+            <span className="text-xs text-slate-500 tnum">
+              {quotesQ.data.pagination.page} / {quotesQ.data.pagination.totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={qPage >= quotesQ.data.pagination.totalPages}
+              onClick={() => setQPage((p) => p + 1)}
+              className="min-h-[34px] rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 sm:min-h-0 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              下一页
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* ===================================================================== */}
+      {/* SECTION 3: 实测稳定性、24h 模型表现与避坑证据 (Single flat container)     */}
+      {/* ===================================================================== */}
+      <section
+        id="sec-evidence"
+        aria-label="实测稳定性、24h 模型表现与避坑证据"
+        className="scroll-mt-[112px] min-w-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900"
+      >
+        <V3SectionHeader
+          title="实测稳定性、24h 模型表现与避坑证据"
+          count={evidenceCount}
+          right={
+            <button
+              type="button"
+              onClick={openFocusedKeyTester}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200/90 bg-emerald-50/75 px-2.5 py-1 text-[11.5px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span>测我的 Key</span>
+            </button>
+          }
+        />
+
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {/* 1) Platform Truth Probes + Concise Scenario Notes */}
+          {(radarCapBadges.length > 0 || topScenarioNotes.length > 0) && (
+            <div className="space-y-2 px-3.5 py-3 sm:px-4">
+              {radarCapBadges.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+                      平台真号实测结论
+                    </span>
+                    {capProbeMeta && (
+                      <span className="font-mono text-[11px] text-slate-400 tnum">{capProbeMeta}</span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {radarCapBadges.map((item) => (
+                      <span
+                        key={item.key}
+                        title={item.title}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11.5px] font-medium tnum ${item.cls}`}
+                      >
+                        {item.isFail && <AlertTriangle className="h-3 w-3 shrink-0" />}
+                        <span>{item.label}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {topScenarioNotes.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px]">
+                  {topScenarioNotes.map((note) => (
+                    <span
+                      key={note.key}
+                      className={`font-medium ${
+                        note.tone === "rose"
+                          ? "text-rose-700 dark:text-rose-300"
+                          : note.tone === "amber"
+                            ? "text-amber-800 dark:text-amber-300"
+                            : note.tone === "blue"
+                              ? "text-blue-700 dark:text-blue-300"
+                              : "text-emerald-700 dark:text-emerald-300"
+                      }`}
+                    >
+                      {note.text}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 2) Time-of-Day Stability 3-Col Strip + 90d Price Changes */}
+          {(todSlots.length > 0 || history90dItems.length > 0) && (
+            <div className="space-y-2.5 px-3.5 py-3 sm:px-4">
+              {todSlots.length > 0 && (
+                <div>
+                  <div className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+                    分时段稳定性（北京时间）
+                  </div>
+                  <div
+                    className={`mt-2 grid divide-y divide-slate-100 dark:divide-slate-800 ${
+                      todSlots.length === 1
+                        ? "grid-cols-1"
+                        : todSlots.length === 2
+                          ? "grid-cols-1 sm:grid-cols-2 sm:divide-x sm:divide-y-0"
+                          : "grid-cols-1 sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+                    }`}
+                  >
+                    {todSlots.map((slot) => (
+                      <div
+                        key={slot.key}
+                        className="min-w-0 py-2 first:pt-0 last:pb-0 sm:px-3.5 sm:py-0 sm:first:pl-0 sm:last:pr-0"
+                      >
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">{slot.label}</div>
+                        <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tnum">
+                          <span className={`text-[16px] font-bold leading-tight ${slot.rateTone}`}>
+                            {slot.rateText}
+                          </span>
+                          {slot.msText && (
+                            <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                              中位 {slot.msText}
+                            </span>
+                          )}
+                          {!slot.status && slot.samplesText && (
+                            <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                              {slot.samplesText}
+                            </span>
+                          )}
+                        </div>
+                        {slot.status && (
+                          <span
+                            className={`mt-1 inline-flex max-w-full flex-wrap items-center rounded border px-1.5 py-0.5 text-[10.5px] font-medium leading-snug tnum ${slot.status.cls}`}
+                          >
+                            {slot.status.label}
+                          </span>
+                        )}
                       </div>
-                      {v.proofUrl && (
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {history90dItems.length > 0 && (
+                <div
+                  className={`flex flex-wrap items-center gap-1.5 ${
+                    todSlots.length > 0 ? "border-t border-slate-100 pt-2.5 dark:border-slate-800" : ""
+                  }`}
+                >
+                  <span className="shrink-0 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    近 90 天调价记录
+                  </span>
+                  {history90dItems.map((item) => (
+                    <span
+                      key={item.key}
+                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium tnum ${item.cls}`}
+                    >
+                      {item.label}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3) NEW: 24h Per-Model Live Performance Table */}
+          {perfByModel.length > 0 && (
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4">
+                <div className="flex items-center gap-2">
+                  <span className="text-[12px] font-semibold text-slate-800 dark:text-slate-100">
+                    24h 单模型实况表现
+                  </span>
+                  <span className="rounded bg-slate-100 px-1.5 py-px font-mono text-[10.5px] font-semibold text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
+                    {perfByModel.length} 款
+                  </span>
+                </div>
+                {perfByModel.length > 10 && (
+                  <button
+                    type="button"
+                    onClick={() => setPerfModelsExpanded((v) => !v)}
+                    className="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                  >
+                    <span>{perfModelsExpanded ? "收起至前 10 款" : `展开全部 ${perfByModel.length} 款`}</span>
+                    {perfModelsExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  </button>
+                )}
+              </div>
+              <div className="overflow-x-auto border-t border-slate-100 dark:border-slate-800">
+                <table className="w-full text-left text-[11.5px] tnum">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/45 text-slate-500 dark:border-slate-800 dark:bg-slate-950/30 dark:text-slate-400">
+                      <th className="py-1.5 pl-4 pr-3 font-medium">模型</th>
+                      <th className="px-3 py-1.5 text-right font-medium">24h 成功率</th>
+                      <th className="px-3 py-1.5 text-right font-medium">首字耗时</th>
+                      <th className="px-3 py-1.5 text-right font-medium">速度 t/s</th>
+                      <th className="px-3 py-1.5 text-right font-medium">样本数</th>
+                      <th className="py-1.5 pl-3 pr-4 text-right font-medium">近期脉冲</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {visiblePerfModels.map((m) => {
+                      const srCls =
+                        m.sr == null
+                          ? "text-slate-400"
+                          : m.sr >= 95
+                            ? "font-bold text-emerald-700 dark:text-emerald-400"
+                            : m.sr >= 80
+                              ? "font-bold text-amber-700 dark:text-amber-300"
+                              : "font-bold text-rose-600 dark:text-rose-400";
+                      return (
+                        <tr key={m.model} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/35">
+                          <td className="py-2 pl-4 pr-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQSearch(m.model);
+                                setQPage(1);
+                                scrollToSection("sec-quotes");
+                              }}
+                              title={`点击在报价表中筛选 ${m.model}`}
+                              className="max-w-[260px] truncate text-left font-mono font-semibold text-slate-800 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+                            >
+                              {m.model}
+                            </button>
+                          </td>
+                          <td className={`px-3 py-2 text-right font-mono whitespace-nowrap ${srCls}`}>
+                            {m.sr != null && Number.isFinite(m.sr) ? `${fmtRateCompact(m.sr)}%` : "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono whitespace-nowrap text-slate-700 dark:text-slate-200">
+                            {m.ttftSec != null && m.ttftSec > 0 ? `${m.ttftSec}s` : "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono whitespace-nowrap text-slate-700 dark:text-slate-200">
+                            {m.tps != null && m.tps > 0 ? `${Number(m.tps.toFixed(1))} t/s` : "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono whitespace-nowrap text-slate-500 dark:text-slate-400">
+                            {m.reqs != null && m.reqs > 0 ? `${m.reqs.toLocaleString()} 次` : "—"}
+                          </td>
+                          <td className="py-2 pl-3 pr-4 text-right whitespace-nowrap">
+                            {m.recentBars && m.recentBars.length > 0 ? (
+                              <span
+                                className="inline-flex items-end gap-[2px] align-middle"
+                                title={`最近时段成功率：${m.recentBars.slice(-12).map((v) => `${v}%`).join(" / ")}`}
+                              >
+                                {m.recentBars.slice(-12).map((val, bi) => (
+                                  <span
+                                    key={bi}
+                                    className={`h-3.5 w-1.5 rounded-[1.5px] ${
+                                      val >= 90 ? "bg-emerald-500" : val >= 60 ? "bg-amber-400" : "bg-rose-500"
+                                    }`}
+                                  />
+                                ))}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* 4) Multi-Source Independent Verifications (2-col hairline grid, top 6 + expand toggle) */}
+          {verifList.length > 0 && (
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4">
+                <div className="flex items-center gap-2">
+                  <span className="text-[12px] font-semibold text-slate-800 dark:text-slate-100">
+                    多源独立监测与验真记录
+                  </span>
+                  <span className="rounded bg-slate-100 px-1.5 py-px font-mono text-[10.5px] font-semibold text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
+                    {verifList.length} 条
+                  </span>
+                </div>
+                {verifList.length > 6 && (
+                  <button
+                    type="button"
+                    onClick={() => setVerifsExpanded((v) => !v)}
+                    className="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                  >
+                    <span>{verifsExpanded ? "收起至前 6 条" : `展开全部 ${verifList.length} 条`}</span>
+                    {verifsExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 gap-px border-t border-slate-100 bg-slate-100 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-800 tnum">
+                {visibleVerifs.map((v, idx) => {
+                  const vKey = (v.verdict || "").trim().toLowerCase();
+                  const vMeta = VERIF_VERDICT_ZH[vKey] ?? {
+                    label: "待核实",
+                    cls: "border-slate-200/85 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
+                  };
+                  const proofHref = safeExternalUrl(v.proofUrl);
+                  return (
+                    <div
+                      key={`${v.sourceName}-${v.modelSlug || "site"}-${idx}`}
+                      className="flex min-w-0 items-start justify-between gap-2 bg-white px-3.5 py-2.5 sm:px-4 dark:bg-slate-900"
+                    >
+                      <div className="min-w-0 space-y-1 text-[11.5px]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-slate-800 dark:text-slate-100">
+                            {VERIF_SRC_LABELS[v.sourceName] || v.sourceName}
+                          </span>
+                          <span className={`inline-flex items-center rounded border px-1.5 py-px text-[10px] font-semibold ${vMeta.cls}`}>
+                            {vMeta.label}
+                          </span>
+                          {v.modelSlug && v.modelSlug.toLowerCase() !== "unknown" && (
+                            <span className="font-mono text-[10.5px] text-slate-500 dark:text-slate-400">
+                              {v.modelSlug}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                          {v.uptime24h != null && (
+                            <span className="font-semibold text-slate-800 dark:text-slate-100">
+                              24h {fmtRateCompact(v.uptime24h)}%
+                            </span>
+                          )}
+                          {v.ttftMs != null && v.ttftMs > 0 && <span>首字 {fmtSecZh(v.ttftMs)}</span>}
+                          {v.tps != null && v.tps > 0 && <span>{Number(v.tps.toFixed(1))} t/s</span>}
+                          {v.iqPassed != null && v.iqTotal != null && v.iqTotal > 0 && (
+                            <span>推理 {v.iqPassed}/{v.iqTotal}</span>
+                          )}
+                          {v.cacheHitRate != null && v.cacheHitRate > 0 && (
+                            <span>缓存 {Math.round(v.cacheHitRate * 100)}%</span>
+                          )}
+                          {v.verifiedAt && (
+                            <span className="text-slate-400">{formatRelativeTime(v.verifiedAt)}</span>
+                          )}
+                        </div>
+                        {v.summary && (
+                          <p className="line-clamp-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400" title={v.summary}>
+                            {v.summary}
+                          </p>
+                        )}
+                      </div>
+                      {proofHref && (
                         <a
-                          href={v.proofUrl}
+                          href={proofHref}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="shrink-0 text-[10.5px] font-semibold text-blue-600 hover:underline"
+                          className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
                         >
                           溯源 ↗
                         </a>
@@ -4388,426 +4788,579 @@ export function SiteDetailPage() {
             </div>
           )}
 
-          {(sup.noticeExcerpt ||
-            (cluster && cluster.siblings && cluster.siblings.length > 0) ||
-            (Array.isArray(sup.policyTags) && sup.policyTags.length > 0)) && (
-            <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
-              {Array.isArray(sup.policyTags) && sup.policyTags.length > 0 && (
+          {/* 5) Same-Owner Cluster (privacy-safe: NEVER leaks raw siblings before unlock) */}
+          {effectiveClusterSize != null && (
+            <div className="space-y-2 px-3.5 py-3 sm:px-4">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[12px] font-semibold text-slate-800 dark:text-slate-100">
+                  同主关联图谱
+                </span>
+                <span className="text-[12px] font-semibold text-slate-700 tnum dark:text-slate-200">
+                  同源关联共 {effectiveClusterSize} 个域名
+                </span>
+                {effectiveClusterSignals.map((sig) => (
+                  <span
+                    key={sig}
+                    className="inline-flex items-center rounded border border-slate-200/85 bg-slate-50/80 px-1.5 py-px text-[10.5px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
+                  >
+                    {sig}
+                  </span>
+                ))}
+              </div>
+              {!hasUnlockedDomain ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-slate-500 dark:text-slate-400">
+                  <span>解锁后可查看关联域名，防同一运营方连坐</span>
+                  <button
+                    type="button"
+                    disabled={revealing}
+                    onClick={() => void handleUnlockDomain()}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-blue-200 bg-blue-50/75 px-2.5 py-1 text-[11.5px] font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                  >
+                    <Unlock className="h-3 w-3" />
+                    <span>{revealing ? "解锁中…" : "解锁查看"}</span>
+                  </button>
+                </div>
+              ) : unlockedClusterSiblings.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-bold text-slate-500">公告提取特征：</span>
-                  {sup.policyTags.map((t: string) => (
-                    <span
-                      key={t}
-                      className="rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                  {unlockedClusterSiblings.map((sib) => (
+                    <Link
+                      key={sib}
+                      href={`/site/${encodeURIComponent(sib)}`}
+                      className="inline-flex max-w-full items-center gap-1 rounded-md border border-slate-200/90 bg-slate-50/75 px-2 py-0.5 font-mono text-[11px] font-medium text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-700 dark:bg-slate-800/70 dark:text-blue-300 dark:hover:border-blue-700"
                     >
-                      {t}
-                    </span>
+                      <span className="truncate">{sib}</span>
+                      <ArrowUpRight className="h-3 w-3 shrink-0" />
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          )}
+
+          {/* 6) Compact Station Channel Monitors (only when channel/spot/procurement observations exist) */}
+          {hasChannelMonitors && (
+            <div className="px-3.5 py-3 sm:px-4">
+              <SiteLoginStabilityBanner
+                data={observations}
+                verifications={verifList}
+                defaultExpanded={false}
+                onOpenKeyTester={openFocusedKeyTester}
+              />
+            </div>
+          )}
+
+          {/* Calm honest empty fallback when no active evidence exists yet */}
+          {!hasCoreEvidenceBands && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3 text-xs text-slate-500 sm:px-4 dark:text-slate-400">
+              <span>暂未收录该站的独立实测或 24h 模型表现记录，可使用自己的 Key 快速实测验真。</span>
+              <button
+                type="button"
+                onClick={openFocusedKeyTester}
+                className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
+              >
+                立即测 Key →
+              </button>
+            </div>
+          )}
+
+          {/* 7) Clean Hairline Disclosures: Seven-Gate Audit, Screenshot Archive, Client CLI/GUI Snippets */}
+          {passport && (
+            <details className="group px-3.5 py-2.5 sm:px-4">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[12.5px] font-semibold text-slate-700 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400 [&::-webkit-details-marker]:hidden">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>七项公开核验明细</span>
+                  <span className="font-normal text-[11px] text-slate-400 tnum">
+                    通过 {passport.passCount} 项
+                    {passport.failCount > 0 ? ` · ${passport.failCount} 项预警` : ""}
+                  </span>
+                </div>
+                <ChevronDown className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="mt-2.5">
+                <SevenGateDetailCard passport={passport} defaultExpanded />
+              </div>
+            </details>
+          )}
+
+          <details id="site-shots-section" className="group px-3.5 py-2.5 sm:px-4">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[12.5px] font-semibold text-slate-700 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400 [&::-webkit-details-marker]:hidden">
+              <div className="flex flex-wrap items-center gap-2">
+                <span>站方页面截图存档</span>
+                <span className="font-normal text-[11px] text-slate-400">
+                  {station.dossier?.hasShot ? "已收录脱敏实拍" : "查看覆盖状态"}
+                </span>
+              </div>
+              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="mt-2.5">
+              <SiteShotArchiveCard domainParam={siteId} stationName={station.name} />
+            </div>
+          </details>
+
+          <details className="group px-3.5 py-2.5 sm:px-4">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[12.5px] font-semibold text-slate-700 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400 [&::-webkit-details-marker]:hidden">
+              <span>客户端 CLI / GUI 接入代码</span>
+              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="mt-2.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <V3SegmentedControl<typeof setupClientTab>
+                  value={setupClientTab}
+                  onChange={setSetupClientTab}
+                  ariaLabel="接入方式"
+                  options={[
+                    { value: "gui", label: "图形客户端" },
+                    { value: "cli", label: "命令行 / IDE" },
+                  ]}
+                />
+                <Link
+                  className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                  href={buildSiteSetupHref(primaryModelSlug, primaryRawModel, selectedGroupName)}
+                >
+                  打开配置中心 →
+                </Link>
+              </div>
+              {setupClientTab === "gui" ? (
+                <div className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
+                  <p>在官网创建 API Key，然后在 Cherry Studio 或 ChatBox 添加兼容服务，填入接口地址与密钥。</p>
+                  <div className="flex flex-wrap gap-3 font-semibold text-blue-600 dark:text-blue-400">
+                    <button type="button" disabled={revealing} onClick={() => void handleOutboundVisit("register")} className="hover:underline disabled:opacity-50">
+                      去官网创建 Key
+                    </button>
+                    <button type="button" disabled={revealing} onClick={() => void handleCopyEndpoint("gui-base", "base")} className="hover:underline disabled:opacity-50">
+                      {copiedIdx === "gui-base" ? "已复制接口地址" : "复制接口地址"}
+                    </button>
+                    <button type="button" disabled={revealing} onClick={() => void handleCopyEndpoint("gui-base-v1", "v1")} className="hover:underline disabled:opacity-50">
+                      {copiedIdx === "gui-base-v1" ? "已复制带 /v1 地址" : "复制带 /v1 地址"}
+                    </button>
+                    <button type="button" onClick={openFocusedKeyTester} className="hover:underline">
+                      测 Key
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-px border-y border-slate-200/85 bg-slate-200/75 lg:grid-cols-2 dark:border-slate-800 dark:bg-slate-800">
+                  {(
+                    [
+                      {
+                        id: "claude-cli",
+                        mode: "claude-cli" as const,
+                        title: "Claude Code 命令行环境变量",
+                        code: `export ANTHROPIC_BASE_URL="${baseUrl}"\nexport ANTHROPIC_AUTH_TOKEN="sk-替换成你在该站创建的令牌"`,
+                      },
+                      {
+                        id: "cursor-openai",
+                        mode: "cursor-openai" as const,
+                        title: "Cursor / OpenAI SDK 兼容接入参数",
+                        code: `Base URL: ${baseUrlV1}\nAPI Key:  sk-替换成你在该站创建的令牌`,
+                      },
+                    ] as const
+                  ).map((snip) => (
+                    <div key={snip.id} className="min-w-0 bg-slate-50/75 p-3 dark:bg-slate-950/60">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                        <span>{snip.title}</span>
+                        <button
+                          type="button"
+                          disabled={revealing}
+                          onClick={() => void handleCopyEndpoint(snip.id, snip.mode)}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-600 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        >
+                          {copiedIdx === snip.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                          <span>{copiedIdx === snip.id ? "已复制" : "一键复制"}</span>
+                        </button>
+                      </div>
+                      <pre className="mt-2 max-w-full overflow-x-auto font-mono text-[11.5px] text-slate-700 dark:text-slate-300">
+                        {snip.code}
+                      </pre>
+                    </div>
                   ))}
                 </div>
               )}
-              {sup.noticeExcerpt && (
-                <p className="break-words rounded-lg bg-slate-50 px-3 py-2 text-[11.5px] leading-relaxed text-slate-600 dark:bg-slate-950/50 dark:text-slate-300">
-                  <strong className="text-slate-800 dark:text-slate-100">站内公开公告：</strong>
-                  {sup.noticeExcerpt}
-                </p>
-              )}
-              {cluster && cluster.siblings && cluster.siblings.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <span className="font-bold text-indigo-700 dark:text-indigo-300">同源运营关联站：</span>
-                  {cluster.siblings.slice(0, 6).map((sib) =>
-                    isMaskedDomain(sib) ? (
-                      <span
-                        key={sib}
-                        className="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
-                      >
-                        {sib}
-                      </span>
-                    ) : (
-                      <Link
-                        key={sib}
-                        href={`/s/${encodeURIComponent(sib)}`}
-                        className="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-indigo-700 hover:underline dark:bg-indigo-950/60 dark:text-indigo-300"
-                      >
-                        {sib}
-                      </Link>
-                    ),
-                  )}
-                </div>
-              )}
             </div>
-          )}
-            </section>
+          </details>
+        </div>
+      </section>
+
+      {/* ===================================================================== */}
+      {/* SECTION 4: 30 天走势、同稳平替与社区评价 (Clean flat panels, ZERO nesting) */}
+      {/* ===================================================================== */}
+      <section id="sec-history" aria-label="30 天走势、同稳平替与社区评价" className="scroll-mt-[112px] space-y-3">
+        {/* 1) 30-Day Price & Health Trend Charts */}
+        {historyQ.isLoading && (
+          <div className="rounded-xl border border-slate-200/90 bg-white py-8 text-center text-xs text-slate-400 dark:border-slate-800 dark:bg-slate-900">
+            加载 30 天历史走势与同行对比…
+          </div>
+        )}
+        {historyQ.data && <SiteHistoryCharts history={historyQ.data} />}
+
+        {/* 2) Steady Alternatives Reference (flat hairline 2-col panel, zero card-in-card) */}
+        {showSteadyAlternatives && (
+          <div className="min-w-0 overflow-hidden rounded-xl border border-amber-200/85 bg-white dark:border-amber-900/60 dark:bg-slate-900">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-amber-100/90 bg-amber-50/45 px-3.5 py-2.5 sm:px-4 dark:border-amber-900/50 dark:bg-amber-950/25">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded bg-amber-100/90 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/70 dark:text-amber-200">
+                    <Scale className="h-3 w-3" />
+                    稳健对照参考
+                  </span>
+                  <h2 className="text-[13px] font-semibold text-slate-900 dark:text-white">
+                    生产流量对照（1 个自营推荐位 + 1 个自然高稳推荐）
+                  </h2>
+                </div>
+                <p className="text-[11.5px] text-slate-600 dark:text-slate-300">
+                  当前站点{steadyReasonParts.join("、")}。您仍可自由访问或小额测试；以下提供同源监控近 30 天高稳对照。
+                </p>
+              </div>
+              <Link
+                href="/?scene=production"
+                className="shrink-0 whitespace-nowrap text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+              >
+                查看生产稳态全榜 →
+              </Link>
+            </div>
+
+            {steadyAlternatives.length > 0 && (
+              <div className="grid grid-cols-1 gap-px bg-slate-100 md:grid-cols-2 dark:bg-slate-800 tnum">
+                {(["self", "organic"] as const).map((col) => {
+                  const colItems = (steadyAlternatives as SteadyAlternative[])
+                    .filter((a) => Boolean(a.isSelfOpPlacement ?? a.isSelfOperated) === (col === "self"))
+                    .slice(0, 1);
+                  return (
+                    <div key={col} className="min-w-0 space-y-2 bg-white px-3.5 py-3 sm:px-4 dark:bg-slate-900">
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        {col === "self"
+                          ? "自营推荐位（固定展示位，非自然排名）"
+                          : "自然高稳推荐（按公开指标自然排序）"}
+                      </div>
+                      {colItems.length === 0 ? (
+                        <p className="py-2 text-[11.5px] text-slate-400">
+                          暂无可展示的{col === "self" ? "自营推荐位" : "自然高稳站点"}
+                        </p>
+                      ) : (
+                        colItems.map((alt) => {
+                          const altHref = `/s/${encodeURIComponent(alt.siteToken || alt.domain)}`;
+                          const altSelfProfile = resolveSelfOpProfile(alt.domain);
+                          const altSelfUrl = altSelfProfile
+                            ? buildSelfOpUrl(`https://${altSelfProfile.canonicalDomain}/`, "steady_alt_card", {
+                                content: altSelfProfile.canonicalDomain,
+                              })
+                            : null;
+                          return (
+                            <div key={alt.siteToken || alt.domain} className="space-y-2">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <Link
+                                      href={altHref}
+                                      className="truncate text-[13.5px] font-bold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
+                                    >
+                                      {alt.name}
+                                    </Link>
+                                    <span
+                                      className={`rounded px-1.5 py-px text-[10px] font-semibold ${
+                                        alt.isSelfOpPlacement ?? alt.isSelfOperated
+                                          ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800"
+                                          : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800"
+                                      }`}
+                                    >
+                                      {alt.isSelfOpPlacement ?? alt.isSelfOperated ? "自营推荐位" : "自然高稳"}
+                                    </span>
+                                    {alt.supportsInvoice && (
+                                      <span className="rounded bg-teal-50 px-1.5 py-px text-[10px] font-medium text-teal-700 ring-1 ring-teal-200/75 dark:bg-teal-950/60 dark:text-teal-300">
+                                        可开票
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                                    {alt.domain}
+                                  </div>
+                                </div>
+                                <ScoreRingGauge score={alt.score} />
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-slate-600 dark:text-slate-300">
+                                <span>
+                                  30天可达{" "}
+                                  <strong className="text-emerald-700 dark:text-emerald-400">
+                                    {alt.uptime30d != null
+                                      ? `${alt.uptime30d >= 99.95 ? "100" : Number(alt.uptime30d.toFixed(1))}%`
+                                      : "—"}
+                                  </strong>
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  响应 {alt.medianMs ? <LatencyBadge medianMs={alt.medianMs} muted /> : "—"}
+                                </span>
+                                <span>
+                                  参考月估{" "}
+                                  <strong className="font-mono text-slate-900 dark:text-white">
+                                    {alt.monthlyCny != null ? `${fmtMoney(alt.monthlyCny)}/月` : "按量公开价"}
+                                  </strong>
+                                </span>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
+                                <span className="truncate text-slate-400">
+                                  {alt.modelSlug ? `参考模型：${alt.modelSlug}` : `核验级别：${alt.verifLevel}`}
+                                </span>
+                                <div className="flex shrink-0 items-center gap-2.5">
+                                  {altSelfUrl && altSelfProfile && (
+                                    <a
+                                      href={altSelfUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-0.5 font-semibold text-blue-700 hover:underline dark:text-blue-300"
+                                    >
+                                      <span>直达官网</span>
+                                      <ExternalLink className="h-3 w-3" />
+                                    </a>
+                                  )}
+                                  <Link
+                                    href={altHref}
+                                    className="font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                                  >
+                                    查看档案 →
+                                  </Link>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Tab 4: History Charts, Peer Matrix, Steady Alternatives & Reviews */}
-        {tab === "history" && (
-          <div className="space-y-5 p-4 sm:p-5">
-      {/* Calm Non-Blocking Steady Alternatives Reference Card (1 Self-Operated + 1 Top Organic Third-Party) */}
-      {showSteadyAlternatives && (
-        <section className="min-w-0 overflow-hidden rounded-xl border border-amber-200/85 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] dark:border-amber-900/60 dark:bg-slate-900">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-md bg-amber-100/90 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/70 dark:text-amber-200">
-                  <Scale className="h-3 w-3" />
-                  稳健对照参考卡
-                </span>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  生产流量对照参考（1 个自营推荐位 + 1 个自然高稳推荐）
-                </h2>
-              </div>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                当前站点{steadyReasonParts.join("、")}。您仍可自由访问或小额测试该站；以下提供同源监控近 30 天高稳对照，供生产选型客观对比。
-              </p>
-            </div>
-            <Link
-              href="/?scene=production"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-emerald-700 dark:hover:text-emerald-300"
-            >
-              <span>查看生产稳态全榜 →</span>
-            </Link>
-          </div>
+        {/* 3) Peer Horizontal Comparison (flat single-layer container) */}
+        {historyQ.data && historyQ.data.peers.length > 0 && (
+          <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900">
+            <V3SectionHeader title="同级别同行横向对比" count={historyQ.data.peers.length} />
 
-          {steadyAlternatives.length > 0 && (
-            <div className="mt-3.5 grid grid-cols-1 gap-3 md:grid-cols-2 tnum">
-              {(["self", "organic"] as const).map((col) => {
-                const colItems = (steadyAlternatives as SteadyAlternative[])
-                  .filter((a) => Boolean(a.isSelfOpPlacement ?? a.isSelfOperated) === (col === "self"))
-                  .slice(0, 1);
+            {/* Mobile Peer Flat Rows (< sm) */}
+            <div className="divide-y divide-slate-100 sm:hidden dark:divide-slate-800 tnum">
+              {historyQ.data.peers.map((p) => {
+                const pToken = "siteToken" in p && typeof p.siteToken === "string" ? p.siteToken : undefined;
+                const pHref = `/s/${encodeURIComponent(pToken || p.domain)}`;
                 return (
-                  <div key={col} className="min-w-0 space-y-1.5">
-                    <div className="text-[11.5px] font-bold text-slate-700 dark:text-slate-200">
-                      {col === "self"
-                        ? "自营推荐位（平台自营站点的固定展示位，不是自然排名）"
-                        : "自然高稳推荐（按公开指标自然排序）"}
-                    </div>
-                    {colItems.length === 0 && (
-                      <p className="rounded-xl border border-dashed border-slate-200 px-3 py-4 text-[11.5px] text-slate-400 dark:border-slate-800">
-                        暂无可展示的{col === "self" ? "自营推荐位" : "自然高稳站点"}
-                      </p>
-                    )}
-                    {colItems.map((alt) => {
-                const altHref = `/s/${encodeURIComponent(alt.siteToken || alt.domain)}`;
-                const altSelfProfile = resolveSelfOpProfile(alt.domain);
-                const altSelfUrl = altSelfProfile
-                  ? buildSelfOpUrl(`https://${altSelfProfile.canonicalDomain}/`, "steady_alt_card", {
-                      content: altSelfProfile.canonicalDomain,
-                    })
-                  : null;
-                return (
-                  <div
-                    key={alt.siteToken || alt.domain}
-                    className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-slate-200/85 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-950/60"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <Link
-                            href={altHref}
-                            className="truncate text-sm font-bold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
-                          >
-                            {alt.name}
-                          </Link>
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10.5px] font-semibold ${
-                              alt.isSelfOpPlacement ?? alt.isSelfOperated
-                                ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/70 dark:text-blue-300 dark:ring-blue-800"
-                                : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800"
-                            }`}
-                          >
-                            {alt.isSelfOpPlacement ?? alt.isSelfOperated ? "自营推荐位" : "自然高稳推荐"}
-                          </span>
-                          {alt.supportsInvoice && (
-                            <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10.5px] font-medium text-teal-700 ring-1 ring-teal-200/75 dark:bg-teal-950/60 dark:text-teal-300">
-                              可开票
-                            </span>
-                          )}
-                        </div>
-                        <ScoreRingGauge score={alt.score} />
-                      </div>
-                      <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">{alt.domain}</div>
-
-                      <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg bg-slate-50/85 px-2.5 py-2 text-[11.5px] dark:bg-slate-900/70">
-                        <div className="min-w-0">
-                          <div className="text-[10.5px] text-slate-400">30 天抓价可达</div>
-                          <div className="font-bold text-emerald-700 dark:text-emerald-400">
-                            {alt.uptime30d != null
-                              ? `${alt.uptime30d >= 99.95 ? "100" : Number(alt.uptime30d.toFixed(1))}%`
-                              : "—"}
-                          </div>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[10.5px] text-slate-400">抓价响应</div>
-                          <div className="font-bold text-slate-800 dark:text-slate-100">
-                            {alt.medianMs ? <LatencyBadge medianMs={alt.medianMs} muted /> : "—"}
-                          </div>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[10.5px] text-slate-400">参考月估</div>
-                          <div className="font-bold text-slate-900 dark:text-white">
-                            {alt.monthlyCny != null ? `${fmtMoney(alt.monthlyCny)}/月` : "按量公开价"}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className="text-slate-400 truncate">
-                        {alt.modelSlug ? `参考模型：${alt.modelSlug}` : `核验级别：${alt.verifLevel}`}
-                      </span>
-                      <div className="flex shrink-0 items-center gap-2">
-                        {altSelfUrl && altSelfProfile && (
-                          <a
-                            href={altSelfUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 font-semibold text-blue-700 transition-colors hover:bg-blue-600 hover:text-white dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white"
-                          >
-                            <span>直达官网</span>
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
-                        )}
-                        <Link
-                          href={altHref}
-                          className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                        >
-                          查看完整档案 →
+                  <div key={`m-${pToken || p.domain}`} className="space-y-1.5 px-3.5 py-2.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <Link href={pHref} className="font-bold text-blue-600 hover:underline break-words dark:text-blue-400">
+                          {p.name}
                         </Link>
+                        <div className="truncate font-mono text-[11px] text-slate-400">{p.domain}</div>
                       </div>
+                      <ScoreRingGauge score={p.score} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                      <span className="inline-flex items-center gap-1">
+                        <ReferencePrice pct={p.off_pct} />
+                      </span>
+                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                        {p.uptime_30d != null ? `${Math.round(p.uptime_30d)}%` : "—"}
+                        {p.median_ms ? ` · ${fmtSecZh(p.median_ms)}` : ""}
+                      </span>
+                      <span className="text-slate-500">
+                        {fmtAgeShort(p.domain_age_days)}
+                        {p.traffic_rank ? ` · ${fmtRank(p.traffic_rank)}` : ""}
+                      </span>
                     </div>
                   </div>
                 );
               })}
-                  </div>
-                );
-              })}
             </div>
-          )}
-        </section>
-      )}
-            {historyQ.isLoading && <div className="py-8 text-center text-xs text-slate-400">加载历史走势与同行对比…</div>}
-            {historyQ.data && (
-              <>
-                <SiteHistoryCharts history={historyQ.data} />
 
-                <div>
-                  <V3SectionHeader title="同级别同行横向对比" />
-                  {/* Mobile Peer Cards (< sm) */}
-                  <div className="mt-2 space-y-2 sm:hidden tnum">
-                    {historyQ.data.peers.map((p) => {
-                      const pToken =
-                        "siteToken" in p && typeof p.siteToken === "string" ? p.siteToken : undefined;
-                      const pHref = `/s/${encodeURIComponent(pToken || p.domain)}`;
-                      return (
-                        <div
-                          key={`m-${pToken || p.domain}`}
-                          className="rounded-xl border border-slate-200/85 bg-slate-50/50 p-3 text-xs dark:border-slate-800 dark:bg-slate-950/50"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <Link href={pHref} className="font-bold text-blue-600 hover:underline break-words">
-                                {p.name}
-                              </Link>
-                              <div className="truncate font-mono text-[11px] text-slate-400">{p.domain}</div>
-                            </div>
-                            <ScoreRingGauge score={p.score} />
-                          </div>
-                          <div className="mt-2 grid grid-cols-3 gap-2 rounded-lg bg-white px-2.5 py-1.5 text-[11px] dark:bg-slate-900">
-                            <div className="min-w-0">
-                              <div className="text-[10px] text-slate-400">相对官网价</div>
-                              <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                                <ReferencePrice pct={p.off_pct} />
-                              </div>
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-[10px] text-slate-400">30 天在线</div>
-                              <div className="font-semibold text-emerald-700 dark:text-emerald-400 truncate">
-                                {p.uptime_30d != null ? `${Math.round(p.uptime_30d)}%` : "—"}
-                                {p.median_ms ? ` · ${fmtSecZh(p.median_ms)}` : ""}
-                              </div>
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-[10px] text-slate-400">资历 / 热度</div>
-                              <div className="font-medium text-slate-500 truncate">
-                                {fmtAgeShort(p.domain_age_days)}
-                                {p.traffic_rank ? ` · ${fmtRank(p.traffic_rank)}` : ""}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+            {/* Desktop Peer Table (>= sm) */}
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="w-full text-left text-xs tnum">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-slate-50/40 text-slate-500 dark:border-slate-800 dark:bg-slate-950/25">
+                    <th className="py-2 pl-4 pr-3 font-medium">站点</th>
+                    <th className="px-3 py-2 font-medium">综合分</th>
+                    <th className="px-3 py-2 font-medium">相对官网价</th>
+                    <th className="px-3 py-2 font-medium">近 30 天在线</th>
+                    <th className="py-2 pl-3 pr-4 font-medium">资历 / 热度</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {historyQ.data.peers.map((p) => {
+                    const pToken = "siteToken" in p && typeof p.siteToken === "string" ? p.siteToken : undefined;
+                    const pHref = `/s/${encodeURIComponent(pToken || p.domain)}`;
+                    return (
+                      <tr key={pToken || p.domain} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/35">
+                        <td className="py-2.5 pl-4 pr-3 font-semibold">
+                          <Link href={pHref} className="text-blue-600 hover:underline dark:text-blue-400">
+                            {p.name}
+                          </Link>
+                          <span className="ml-1.5 font-mono text-[11px] font-normal text-slate-400">
+                            {p.domain}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 font-bold">
+                          <ScoreRingGauge score={p.score} />
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <ReferencePrice pct={p.off_pct} />
+                        </td>
+                        <td className="px-3 py-2.5 font-medium text-emerald-700 dark:text-emerald-400">
+                          {p.uptime_30d != null ? `${Math.round(p.uptime_30d)}%` : "—"}
+                          {p.median_ms ? ` · ${fmtSecZh(p.median_ms)}` : ""}
+                        </td>
+                        <td className="py-2.5 pl-3 pr-4 text-slate-500 dark:text-slate-400">
+                          {fmtAgeShort(p.domain_age_days)}
+                          {p.traffic_rank ? ` · ${fmtRank(p.traffic_rank)}` : ""}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
-                  {/* Desktop Peer Table (>= sm) */}
-                  <div className="mt-2 hidden sm:block overflow-x-auto">
-                    <table className="w-full text-left text-xs tnum">
-                      <thead>
-                        <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800">
-                          <th className="py-2 pr-3">站点</th>
-                          <th className="px-3 py-2">综合分</th>
-                          <th className="px-3 py-2">相对官网价</th>
-                          <th className="px-3 py-2">近 30 天在线</th>
-                          <th className="px-3 py-2">资历 / 热度</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {historyQ.data.peers.map((p) => {
-                          const pToken =
-                            "siteToken" in p && typeof p.siteToken === "string" ? p.siteToken : undefined;
-                          const pHref = `/s/${encodeURIComponent(pToken || p.domain)}`;
-                          return (
-                            <tr key={pToken || p.domain}>
-                              <td className="py-2.5 pr-3 font-semibold">
-                                <Link href={pHref} className="text-blue-600 hover:underline">
-                                  {p.name}
-                                </Link>
-                                <span className="ml-1.5 font-mono text-[11px] text-slate-400">{p.domain}</span>
-                              </td>
-                              <td className="px-3 py-2.5 font-bold">
-                                <ScoreRingGauge score={p.score} />
-                              </td>
-                              <td className="px-3 py-2.5"><ReferencePrice pct={p.off_pct} /></td>
-                              <td className="px-3 py-2.5 text-emerald-700 dark:text-emerald-400">
-                                {p.uptime_30d != null ? `${Math.round(p.uptime_30d)}%` : "—"}
-                                {p.median_ms ? ` · ${fmtSecZh(p.median_ms)}` : ""}
-                              </td>
-                              <td className="px-3 py-2.5 text-slate-500 dark:text-slate-400">
-                                {fmtAgeShort(p.domain_age_days)}
-                                {p.traffic_rank ? ` · ${fmtRank(p.traffic_rank)}` : ""}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+        {/* 4) Community BYOK Telemetry */}
+        <SiteCommunityTelemetryCard domainParam={siteId} hideObservations />
+
+        {/* 5) Community Reviews & Submission Form (flat 2-col hairline container, ZERO card-in-card) */}
+        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <V3SectionHeader
+            title="社区评价与真实反馈"
+            count={reviewSummary.count}
+            right={
+              <span className="text-[11px] text-slate-400 tnum">
+                系统综合口碑 {reputationScore ?? "—"}/100（独立于站内评价）
+              </span>
+            }
+          />
+          <div className="grid grid-cols-1 gap-px bg-slate-100 lg:grid-cols-2 dark:bg-slate-800">
+            {/* Left Col: Review Form */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!authToken) {
+                  appStore.openAuthGate("免费登录后即可发布你的真实使用评价", "register");
+                  return;
+                }
+                if (comment.trim().length >= 4) reviewMut.mutate();
+              }}
+              className="min-w-0 space-y-2.5 bg-white p-3.5 sm:p-4 dark:bg-slate-900"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
+                  <span>发布真实使用评价</span>
                 </div>
-              </>
-            )}
-            <div className="border-t border-slate-100 pt-5 dark:border-slate-800">
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <div className="min-w-0 space-y-3">
-              <div>
-                <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800 dark:text-slate-100">
-                  <MessageSquare className="h-4 w-4 text-blue-600" /> 发布我的真实使用评价
-                </h3>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  站内用户评价（当前 {reviewSummary.count} 条）独立于系统综合口碑分（{reputationScore ?? "—"}/100），实时写入数据库公开展示。
-                </p>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setRating(n)}
+                      aria-label={`${n} 星`}
+                      className={`p-0.5 ${n <= rating ? "text-amber-500" : "text-slate-300 dark:text-slate-700"}`}
+                    >
+                      <Star className="h-4 w-4 fill-current" />
+                    </button>
+                  ))}
+                </div>
               </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!authToken) {
-                    appStore.openAuthGate("免费登录后即可发布你的真实使用评价", "register");
-                    return;
-                  }
-                  if (comment.trim().length >= 4) reviewMut.mutate();
-                }}
-                className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5 dark:border-slate-800 dark:bg-slate-950"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1">
-                    {[1, 2, 3, 4, 5].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => setRating(n)}
-                        className={`p-0.5 ${n <= rating ? "text-amber-500" : "text-slate-300 dark:text-slate-700"}`}
-                      >
-                        <Star className="h-4 w-4 fill-current" />
-                      </button>
-                    ))}
-                  </div>
-                  <input
-                    type="text"
-                    value={authorLabel}
-                    onChange={(e) => setAuthorLabel(e.target.value)}
-                    placeholder="昵称（可选）"
-                    className="min-h-[36px] sm:min-h-0 w-full sm:w-36 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
-                  />
-                </div>
-                <textarea
-                  rows={3}
-                  required
-                  minLength={4}
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                  placeholder="说说你用这家站点的真实体验：稳不稳、掉不掉线、客服响应快不快…"
-                  className="w-full rounded-lg border border-slate-200 bg-white p-2.5 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+              <textarea
+                rows={3}
+                required
+                minLength={4}
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder="说说用这家站的真实体验：稳不稳、扣费准不准、客服响应快不快…"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 text-xs focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:focus:bg-slate-900"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <input
+                  type="text"
+                  value={authorLabel}
+                  onChange={(e) => setAuthorLabel(e.target.value)}
+                  placeholder="昵称（可选）"
+                  className="min-h-[32px] w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs sm:w-40 dark:border-slate-700 dark:bg-slate-900"
                 />
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] text-slate-400">最少 4 个字，提交后立即生效</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-400">最少 4 字</span>
                   <button
                     type="submit"
                     disabled={reviewMut.isPending || comment.trim().length < 4}
-                    className="min-h-[36px] sm:min-h-0 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                    className="min-h-[32px] rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                   >
                     {reviewMut.isPending ? "提交中…" : "发布评价"}
                   </button>
                 </div>
-              </form>
-            </div>
+              </div>
+            </form>
 
-            <div className="min-w-0 space-y-2.5">
-              <h3 className="text-sm font-bold">站内用户评价列表（{reviewSummary.count} 条）</h3>
-              {reviewsQ.data?.reviews.map((rv) => (
-                <div key={rv.id} className="rounded-xl border border-slate-100 bg-white p-3 text-xs dark:border-slate-800 dark:bg-slate-950">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold truncate">{rv.authorLabel}</span>
-                    <span className="shrink-0 text-amber-500">{"★".repeat(rv.rating)}</span>
-                  </div>
-                  <p className="mt-1 break-words text-slate-600 dark:text-slate-300">{rv.comment}</p>
-                  <div className="mt-1 text-[10.5px] text-slate-400">{formatRelativeTime(rv.createdAt)}</div>
+            {/* Right Col: Review List (flat divide-y, zero nested boxes) */}
+            <div className="min-w-0 bg-white dark:bg-slate-900">
+              {reviewsQ.data && reviewsQ.data.reviews.length > 0 ? (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {reviewsQ.data.reviews.map((rv) => (
+                    <div key={rv.id} className="px-3.5 py-3 text-xs sm:px-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                          {rv.authorLabel}
+                        </span>
+                        <span className="shrink-0 text-amber-500">{"★".repeat(rv.rating)}</span>
+                      </div>
+                      <p className="mt-1 break-words leading-relaxed text-slate-600 dark:text-slate-300">
+                        {rv.comment}
+                      </p>
+                      <div className="mt-1 text-[10.5px] text-slate-400">{formatRelativeTime(rv.createdAt)}</div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-              {reviewsQ.data && reviewsQ.data.reviews.length === 0 && (
-                <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400 dark:border-slate-800">
-                  暂缺站内用户评价（0 条），欢迎分享你的真实使用体验。
+              ) : (
+                <div className="flex h-full items-center justify-center p-6 text-center text-xs text-slate-400">
+                  暂缺站内用户评价，欢迎分享你的真实使用体验。
                 </div>
               )}
             </div>
           </div>
+        </div>
+
+        {/* 6) Clean Bottom Enterprise Strip when station does not support enterprise invoicing */}
+        {!supportsInvoice && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-1 pt-3 dark:border-slate-800">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-800">
+                <Building2 className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  1–20 人研发团队需要统一账单与增值税专票？
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  当前站点暂未登记开票支持，有团队对公与开票需求可查看自营通道实时报价。
+                </p>
+              </div>
+            </div>
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center shrink-0">
+              <Link
+                href="/api#team-billing"
+                className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 sm:min-h-0"
+              >
+                自营 API：团队对公与开票 →
+              </Link>
+              <button
+                type="button"
+                onClick={() => appStore.openInquiryModal("enterprise", `site-no-invoice:${effectiveDomain}`)}
+                className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-50 sm:min-h-0 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
+              >
+                <Building2 className="h-3.5 w-3.5 shrink-0" />
+                <span>预约开票对接</span>
+              </button>
             </div>
           </div>
         )}
-      </div></V3WorkspaceFrame>
-      {/* Clean Bottom Strip when station does not support enterprise invoicing */}
-      {!supportsInvoice && (
-        <section className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-3 py-2 dark:border-slate-800">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-800">
-              <Building2 className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                1–20 人研发团队 / 工作室需要统一账单与增值税专票？
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                当前站点暂未登记增值税开票支持。有团队统一账单与开票需求时，可查看自营通道实时报价并对接对公方案。
-              </p>
-            </div>
-          </div>
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center shrink-0">
-            <Link
-              href="/api#team-billing"
-              className="inline-flex min-h-[38px] sm:min-h-0 items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-indigo-700"
-            >
-              自营 API：团队对公与开票 →
-            </Link>
-            <button
-              type="button"
-              onClick={() => appStore.openInquiryModal("enterprise", `site-no-invoice:${effectiveDomain}`)}
-              className="inline-flex min-h-[38px] sm:min-h-0 items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
-            >
-              <Building2 className="h-3.5 w-3.5 shrink-0" />
-              预约开票对接
-            </button>
-          </div>
-        </section>
-      )}
+      </section>
     </div>
   );
 }

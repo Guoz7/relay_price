@@ -1441,13 +1441,13 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                 }`}
                                 title={
                                   activeProject.category === "text" && activeProject.officialInputCny != null
-                                    ? `对比官方基准（入 ¥${Number(activeProject.officialInputCny.toFixed(2))} / 出 ¥${Number((activeProject.officialOutputCny ?? activeProject.officialInputCny).toFixed(2))}，按 8:2 折算）`
+                                    ? `对比模型官网价（入 ¥${Number(activeProject.officialInputCny.toFixed(2))} / 出 ¥${Number((activeProject.officialOutputCny ?? activeProject.officialInputCny).toFixed(2))}，按 8:2 折算）`
                                     : activeProject.officialCallCny != null
                                       ? `对比官方/现网基准 ¥${activeProject.officialCallCny}`
                                       : undefined
                                 }
                               >
-                                {r.discountPct >= 0 ? `较官方省${r.discountPct}%` : `较官方高${Math.abs(r.discountPct)}%`}
+                                {r.discountPct >= 0 ? `较官网省${r.discountPct}%` : `较官网高${Math.abs(r.discountPct)}%`}
                               </span>
                             )}
                             {(() => {

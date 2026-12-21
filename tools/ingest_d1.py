@@ -964,7 +964,7 @@ def _records(doc, name):
 
 def _domain(row):
     domain = _label(row.get("domain")).lower()
-    if not re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9-]{1,63}\.)+[a-z]{2,63}", domain):
+    if not re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9-]{1,63}\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})", domain):
         raise ValueError("invalid observation domain")
     return domain
 

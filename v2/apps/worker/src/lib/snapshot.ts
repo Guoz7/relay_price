@@ -293,6 +293,46 @@ export interface MarketQuotesSnapshot {
   rows: SnapQuoteTuple[];
 }
 
+export type SiteQuoteTuple = [
+  number,
+  string,
+  number,
+  number,
+  number,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  number | null,
+  number,
+];
+
+export interface SiteQuotesShardSnapshot {
+  schema: number;
+  shard: string;
+  byDomain: Record<string, SiteQuoteTuple[]>;
+}
+
+const UTF8_ENCODER = new TextEncoder();
+const SITE_QUOTES_SHARD_COUNT = 32;
+export const MAX_SITE_QUOTE_SHARDS = 6;
+
+export function fnv1a32(input: string): number {
+  const bytes = UTF8_ENCODER.encode(input);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) {
+    h = Math.imul(h ^ bytes[i]!, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+export function siteQuotesShardName(domain: string): string {
+  const dom = domain.trim().toLowerCase();
+  const idx = fnv1a32(dom) & (SITE_QUOTES_SHARD_COUNT - 1);
+  return `site-quotes-${idx.toString(16).padStart(2, "0")}.json`;
+}
+
 // Per-isolate singleton cache (only populated when env.ASSETS returns 200 OK).
 let cachedCore: CoreSnapshot | null = null;
 let cachedStations: StationsSnapshot | null = null;
@@ -305,6 +345,7 @@ export interface RawStationDossierExtra extends StationDossierExtra {
 }
 
 const cachedMarkets = new Map<string, MarketQuotesSnapshot>();
+const cachedSiteQuoteShards = new Map<string, SiteQuotesShardSnapshot>();
 let cachedAssetsRef: Fetcher | null = null;
 let cachedModelTraffic: { loadedAt: number; bySlug: Record<string, ModelTrafficMetrics> } | null = null;
 let cachedStationDossierExtra: { loadedAt: number; byDomain: Record<string, RawStationDossierExtra> } | null = null;
@@ -317,6 +358,7 @@ function ensureAssetsContext(env: Env): Fetcher | null {
     cachedStations = null;
     cachedModels = null;
     cachedMarkets.clear();
+    cachedSiteQuoteShards.clear();
     cachedModelTraffic = null;
     cachedStationDossierExtra = null;
   }
@@ -329,6 +371,7 @@ export function resetSnapshotCacheForTests(): void {
   cachedStations = null;
   cachedModels = null;
   cachedMarkets.clear();
+  cachedSiteQuoteShards.clear();
   cachedAssetsRef = null;
   cachedModelTraffic = null;
   cachedStationDossierExtra = null;
@@ -1168,6 +1211,38 @@ export async function loadMarketQuotesSnapshot(env: Env, slug: string): Promise<
   const parsed = await fetchInternalJson<MarketQuotesSnapshot>(env, `market-${clean}.json`);
   if (!parsed || !Array.isArray(parsed.rows)) return null;
   cachedMarkets.set(clean, parsed);
+  return parsed;
+}
+
+/**
+ * Loads the deterministic FNV-1a per-station quotes shard (`site-quotes-00.json`..`site-quotes-1f.json`)
+ * with a bounded LRU cache (`MAX_SITE_QUOTE_SHARDS = 6`) to stay well within isolate memory limits.
+ */
+export async function loadSiteQuotesShard(env: Env, domain: string): Promise<SiteQuotesShardSnapshot | null> {
+  const assets = ensureAssetsContext(env);
+  if (!assets) return null;
+  const dom = domain.trim().toLowerCase();
+  if (!dom) return null;
+  const filename = siteQuotesShardName(dom);
+  const hit = cachedSiteQuoteShards.get(filename);
+  if (hit) {
+    cachedSiteQuoteShards.delete(filename);
+    cachedSiteQuoteShards.set(filename, hit);
+    return hit;
+  }
+  const parsed = await fetchInternalJson<SiteQuotesShardSnapshot>(env, filename);
+  if (!parsed || !parsed.byDomain || typeof parsed.byDomain !== "object" || Array.isArray(parsed.byDomain)) {
+    return null;
+  }
+  if (cachedAssetsRef === assets) {
+    cachedSiteQuoteShards.delete(filename);
+    cachedSiteQuoteShards.set(filename, parsed);
+    while (cachedSiteQuoteShards.size > MAX_SITE_QUOTE_SHARDS) {
+      const oldestKey = cachedSiteQuoteShards.keys().next().value;
+      if (oldestKey === undefined) break;
+      cachedSiteQuoteShards.delete(oldestKey);
+    }
+  }
   return parsed;
 }
 
@@ -3922,6 +3997,71 @@ export async function querySiteDetailFromSnapshot(
     }
   }
 
+  if (flagshipQuotes.length < 6) {
+    const [shard, mSnap] = await Promise.all([
+      loadSiteQuotesShard(env, st.domain),
+      loadModelsSnapshot(env),
+    ]);
+    const shardRows =
+      shard && mSnap
+        ? Object.prototype.hasOwnProperty.call(shard.byDomain, st.domainLower)
+          ? shard.byDomain[st.domainLower]
+          : Object.prototype.hasOwnProperty.call(shard.byDomain, st.domain)
+            ? shard.byDomain[st.domain]
+            : undefined
+        : undefined;
+    if (mSnap && Array.isArray(shardRows) && shardRows.length > 0) {
+      const seenSlugs = new Set(flagshipQuotes.map((fq) => fq.modelSlug.toLowerCase()));
+      const bestByModel = new Map<string, { m: SnapModel; t: SiteQuoteTuple; order: number }>();
+      let order = 0;
+      for (const t of shardRows) {
+        if (t[3] !== 0) continue; // standard lane only
+        if (t[4] === 1) {
+          const scaledCall = scaleOptCny(t[8], siteFxScale, 4);
+          if (scaledCall != null && (fallbackCallCny == null || scaledCall < fallbackCallCny)) {
+            fallbackCallCny = scaledCall;
+            fallbackCallIsFree = t[11] === 1;
+          }
+          continue;
+        }
+        if (t[4] !== 0) continue; // token kind only
+        const m = mSnap.list[t[0]];
+        if (!m) continue;
+        const slugLower = m.slug.toLowerCase();
+        if (m.medianMonthlyCny != null && !medianBySlug.has(slugLower)) {
+          medianBySlug.set(slugLower, m.medianMonthlyCny);
+        }
+        if (seenSlugs.has(slugLower)) continue;
+        const prev = bestByModel.get(slugLower);
+        if (!prev) {
+          bestByModel.set(slugLower, { m, t, order: order++ });
+        } else if ((t[9] ?? 999999) < (prev.t[9] ?? 999999)) {
+          prev.t = t;
+        }
+      }
+      const candidates = Array.from(bestByModel.values()).sort(
+        (a, b) =>
+          b.m.isFlagship - a.m.isFlagship ||
+          b.m.stationCount - a.m.stationCount ||
+          a.order - b.order,
+      );
+      for (const { m, t } of candidates) {
+        if (flagshipQuotes.length >= 6) break;
+        flagshipQuotes.push({
+          modelSlug: m.slug,
+          canonical: m.canonical,
+          displayName: m.displayName,
+          groupName: String(t[1] || "default"),
+          inputCny: scaleOptCny(t[5], siteFxScale, 4),
+          outputCny: scaleOptCny(t[6], siteFxScale, 4),
+          cacheCny: scaleOptCny(t[7], siteFxScale, 4),
+          monthlyCny: scaleOptCny(t[9], siteFxScale, 2),
+          savingsPct: t[10],
+        });
+      }
+    }
+  }
+
   if (flagshipQuotes.length === 0) {
     if (st.claudeMon != null) {
       flagshipQuotes.push({
@@ -4086,28 +4226,50 @@ export async function querySiteDetailFromSnapshot(
         }));
       })(),
       deepProfile: evSt
-        ? {
-            engine: evSt.systemLabel ? { system: evSt.systemLabel } : undefined,
-            onboarding: {
-              registerEnabled: evSt.registrationEnabled,
-              emailVerif: evSt.emailVerify,
-              turnstile: evSt.turnstile,
-              checkinEnabled: Boolean(dossier?.checkinEnabled),
-            },
-            billing: {
-              payMethods: evSt.payMethods,
-              minTopup: evSt.minTopupCny,
-            },
-            capabilities: {
-              anthropicApi: st.hasAnthropic,
-              cacheReadCov: st.cacheCoverage,
-              webPlayground: Boolean(dossier?.webPlayground),
-            },
-            support: {
-              noticeExcerpt: dossier?.noticeExcerpt ?? null,
-              statusPageUrl: dossier?.statusPageUrl ?? null,
-            },
-          }
+        ? (() => {
+            const infraObj: Record<string, unknown> = {};
+            if (evSt.infra) {
+              if (evSt.infra.country) infraObj.countryLabel = evSt.infra.country;
+              if (evSt.infra.cdn) infraObj.cdn = evSt.infra.cdn;
+              if (evSt.infra.tlsValid != null) infraObj.tlsValid = evSt.infra.tlsValid;
+              if (evSt.infra.tlsDays != null) infraObj.tlsDays = evSt.infra.tlsDays;
+              if (evSt.infra.h3 != null) infraObj.h3 = evSt.infra.h3;
+            }
+            if (evSt.statusPageMeta) {
+              const sp: Record<string, unknown> = {};
+              if (evSt.statusPageMeta.uptime24h != null) sp.uptime24h = evSt.statusPageMeta.uptime24h;
+              if (evSt.statusPageMeta.status) sp.status = evSt.statusPageMeta.status;
+              if (evSt.statusPageMeta.engine) sp.engine = evSt.statusPageMeta.engine;
+              if (evSt.statusPageMeta.checkedAt) sp.checkedAt = evSt.statusPageMeta.checkedAt;
+              if (Object.keys(sp).length > 0) {
+                infraObj.statusPage = sp;
+              }
+            }
+            return {
+              engine: evSt.systemLabel ? { system: evSt.systemLabel } : undefined,
+              onboarding: {
+                registerEnabled: evSt.registrationEnabled,
+                emailVerif: evSt.emailVerify,
+                turnstile: evSt.turnstile,
+                checkinEnabled: Boolean(dossier?.checkinEnabled),
+              },
+              billing: {
+                payMethods: evSt.payMethods,
+                minTopup: evSt.minTopupCny,
+              },
+              capabilities: {
+                anthropicApi: st.hasAnthropic,
+                cacheReadCov: st.cacheCoverage,
+                webPlayground: Boolean(dossier?.webPlayground),
+                ...(evSt.infra?.h3 != null ? { http3: evSt.infra.h3 } : {}),
+              },
+              ...(Object.keys(infraObj).length > 0 ? { infra: infraObj } : {}),
+              support: {
+                noticeExcerpt: dossier?.noticeExcerpt ?? null,
+                statusPageUrl: dossier?.statusPageUrl ?? null,
+              },
+            };
+          })()
         : {},
       serverAddress: null,
       docsUrl: null,
@@ -4134,7 +4296,9 @@ export async function querySiteDetailFromSnapshot(
 }
 
 /**
- * Fallback for `/api/v1/sites/:domain/quotes` when D1 is unavailable or missing rows (0 D1 reads).
+ * Serves `/api/v1/sites/:domain/quotes` from deterministic 32-shard per-station snapshots
+ * (up to 500 priced models/station, 0 D1 reads), with fallback to `core.flagships` when
+ * shards are absent (unless `opts?.shardOnly` is true, in which case `null` is returned).
  */
 export async function querySiteQuotesFromSnapshot(
   env: Env,
@@ -4142,14 +4306,16 @@ export async function querySiteQuotesFromSnapshot(
   page: number,
   pageSize: number,
   filters?: { q?: string; lane?: string; group?: string },
+  opts?: { shardOnly?: boolean },
 ): Promise<Record<string, unknown> | null> {
-  const [core, stations, evidenceStations] = await Promise.all([
-    loadCoreSnapshot(env),
+  const [stations, evidenceStations, shard, mSnap] = await Promise.all([
     loadStationsSnapshot(env),
     loadEvidenceStations(env),
+    loadSiteQuotesShard(env, domain),
+    loadModelsSnapshot(env),
   ]);
-  if (!core || !stations) return null;
-  const st = stations.byDomain.get(domain.toLowerCase());
+  if (!stations) return null;
+  const st = stations.byDomain.get(domain.trim().toLowerCase());
   const evSt = st ? lookupEvidenceStation(evidenceStations, st.domainLower) : null;
   const { scale: qFxScale } = resolveCorrectedTopupScale(st?.topupPrice ?? null, evSt);
 
@@ -4178,6 +4344,86 @@ export async function querySiteQuotesFromSnapshot(
     is_anomaly: number;
     channelTags: ChannelTagId[];
   }
+
+  const shardRows =
+    st && shard && mSnap
+      ? Object.prototype.hasOwnProperty.call(shard.byDomain, st.domainLower)
+        ? shard.byDomain[st.domainLower]
+        : Object.prototype.hasOwnProperty.call(shard.byDomain, st.domain)
+          ? shard.byDomain[st.domain]
+          : undefined
+      : undefined;
+
+  if (st && mSnap && Array.isArray(shardRows) && shardRows.length > 0) {
+    const decorated: Array<{ row: SnapSiteQuoteRow; isFlagship: number }> = [];
+    for (const t of shardRows) {
+      const m = mSnap.list[t[0]];
+      if (!m) continue;
+      const lane = LANE_NAMES[t[3]] ?? "standard";
+      if (laneFilter && lane !== laneFilter) continue;
+      const groupName = String(t[1] || "");
+      if (groupFilter && groupName.toLowerCase() !== groupFilter) continue;
+      if (qFilter) {
+        const matchesQ =
+          m.canonicalLower.includes(qFilter) ||
+          m.displayNameLower.includes(qFilter) ||
+          m.slug.toLowerCase().includes(qFilter) ||
+          groupName.toLowerCase().includes(qFilter);
+        if (!matchesQ) continue;
+      }
+      const gDesc = findGroupDescInSummary(evSt?.groupSummary, groupName);
+      decorated.push({
+        isFlagship: m.isFlagship,
+        row: {
+          model_slug: m.slug,
+          canonical: m.canonical,
+          display_name: m.displayName,
+          family: m.family,
+          lane,
+          group_name: groupName,
+          group_ratio: t[2],
+          kind: KIND_NAMES[t[4]] ?? "token",
+          input_cny: scaleOptCny(t[5], qFxScale, 4),
+          output_cny: scaleOptCny(t[6], qFxScale, 4),
+          cache_cny: scaleOptCny(t[7], qFxScale, 4),
+          call_cny: scaleOptCny(t[8], qFxScale, 4),
+          monthly_cny: scaleOptCny(t[9], qFxScale, 2),
+          savings_pct: t[10],
+          is_free: t[11],
+          is_anomaly: 0,
+          channelTags: extractChannelTagsFromText([groupName, gDesc, m.canonical].filter(Boolean).join(" ")),
+        },
+      });
+    }
+
+    decorated.sort((a, b) => {
+      const flagDiff = b.isFlagship - a.isFlagship;
+      if (flagDiff !== 0) return flagDiff;
+      const anomDiff = a.row.is_anomaly - b.row.is_anomaly;
+      if (anomDiff !== 0) return anomDiff;
+      const priceA = a.row.monthly_cny ?? a.row.call_cny ?? a.row.input_cny ?? 999999;
+      const priceB = b.row.monthly_cny ?? b.row.call_cny ?? b.row.input_cny ?? 999999;
+      if (priceA !== priceB) return priceA - priceB;
+      const slugDiff = a.row.model_slug.localeCompare(b.row.model_slug);
+      if (slugDiff !== 0) return slugDiff;
+      return a.row.group_name.localeCompare(b.row.group_name);
+    });
+
+    const total = decorated.length;
+    const offset = (page - 1) * pageSize;
+    return {
+      ok: true as const,
+      domain: maskDomain(domain),
+      siteToken: await encodeSiteToken(domain, env),
+      pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+      rows: decorated.slice(offset, offset + pageSize).map((d) => d.row),
+    };
+  }
+
+  if (opts?.shardOnly) return null;
+
+  const core = await loadCoreSnapshot(env);
+  if (!core) return null;
 
   const rows: SnapSiteQuoteRow[] = [];
   if (st) {

@@ -4,7 +4,6 @@ import { Link } from "wouter";
 import {
   AlertTriangle,
   ArrowUpRight,
-  Building2,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -18,7 +17,6 @@ import {
   Play,
   ShieldAlert,
   ShieldCheck,
-  Wallet,
   X,
   Zap,
 } from "lucide-react";
@@ -895,40 +893,101 @@ export function MarketStationDetails({
   const obsMuted = obsFreshStrict.state !== "fresh" || (truth.uptimeSamples ?? 1) === 0;
   const moreCount = (passport?.gates?.length ? 1 : 0) + allReports.length + (mirrors.length > 1 ? 1 : 0);
 
+  const noticeMentionsBonus = Boolean(
+    noticeText && /(?:赠|送\s*\$|体验金|首充|福利|新人礼|免费额度)/.test(noticeText),
+  );
+  const fullArchiveLabel =
+    row.modelCount > 0 ? `查看完整档案（${row.modelCount} 款模型）→` : "查看完整档案与贴 Key 配端 →";
+
   return (
     <div
-      className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-3.5 text-[12px] shadow-2xs dark:border-slate-800 dark:bg-slate-950/60"
+      className="overflow-hidden rounded-xl border border-slate-200/90 bg-white text-[12px] shadow-2xs divide-y divide-slate-100 dark:border-slate-800 dark:bg-slate-900/95 dark:divide-slate-800/80"
       onClick={(e) => e.stopPropagation()}
     >
-      {/* Top Bar: Concise channel summary + Smart Tags + Close (matches reference rhythm) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="shrink-0 text-[11.5px] font-medium text-slate-400 dark:text-slate-500">
-            渠道说明
-          </span>
-          <span className="truncate font-semibold text-slate-900 dark:text-white">
-            {activeGroupDesc || `${row.name || row.domain} · ${activeGroupName}`}
-          </span>
-          {selectedQuote?.groupRatio != null && Number.isFinite(selectedQuote.groupRatio) && (
-            <span className="rounded bg-slate-200/70 px-1.5 py-px font-mono text-[10.5px] font-medium text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
-              ×{Number(selectedQuote.groupRatio.toFixed(2))}
+      {/* Row 0: Compact Context Header — Group Switcher, Model ID Copy, Tags & Close */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 px-4 py-2 dark:bg-slate-950/50">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          {quotes.length > 1 ? (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">分组</span>
+              {quotes.slice(0, 5).map((q) => {
+                const key = `${q.groupName}::${q.lane}::${q.kind}`;
+                const active =
+                  selectedQuote &&
+                  selectedQuote.groupName === q.groupName &&
+                  selectedQuote.lane === q.lane &&
+                  selectedQuote.kind === q.kind;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setSelectedQuoteKey(key)}
+                    className={`rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                      active
+                        ? "border-blue-500 bg-blue-50 font-semibold text-blue-700 dark:border-blue-500/80 dark:bg-blue-950/60 dark:text-blue-300"
+                        : "border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    }`}
+                  >
+                    {q.groupName}
+                    {q.groupRatio != null && Number.isFinite(q.groupRatio) && q.groupRatio !== 1
+                      ? ` ×${Number(q.groupRatio.toFixed(2))}`
+                      : ""}
+                  </button>
+                );
+              })}
+              {quotes.length > 5 && (
+                <span className="text-[10.5px] text-slate-400 tnum">+{quotes.length - 5}</span>
+              )}
+            </div>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 text-[11.5px]">
+              <span className="font-medium text-slate-400 dark:text-slate-500">分组</span>
+              <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                {activeGroupName}
+              </span>
+              {selectedQuote?.groupRatio != null && Number.isFinite(selectedQuote.groupRatio) && (
+                <span className="rounded bg-slate-200/75 px-1.5 py-px font-mono text-[10.5px] font-medium text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
+                  ×{Number(selectedQuote.groupRatio.toFixed(2))}
+                </span>
+              )}
+            </span>
+          )}
+
+          {loginGroupsCount > 0 && (
+            <span
+              className="text-[11px] text-slate-500 tnum dark:text-slate-400"
+              title="该站登录后可选的全部分组"
+            >
+              · 登录可选 {loginGroupsCount} 组
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={handleCopyModel}
+            className="inline-flex items-center gap-1 rounded border border-slate-200/80 bg-white px-1.5 py-0.5 font-mono text-[10.5px] text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            title={`点击复制该站接口调用名：${rawModelName}`}
+          >
+            {copiedModel ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+            <span className="max-w-[160px] truncate">{rawModelName}</span>
+          </button>
+
+          {activeGroupDesc && (
+            <span className="hidden xl:inline max-w-[260px] truncate text-[11px] text-slate-500 dark:text-slate-400" title={activeGroupDesc}>
+              · {activeGroupDesc}
             </span>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          {smartTags.length > 0 && (
-            <div className="flex items-center gap-1.5">
-              {smartTags.map((t) => (
-                <span
-                  key={t.label}
-                  className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${t.cls}`}
-                >
-                  {t.label}
-                </span>
-              ))}
-            </div>
-          )}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {smartTags.slice(0, 2).map((t) => (
+            <span
+              key={t.label}
+              className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${t.cls}`}
+            >
+              {t.label}
+            </span>
+          ))}
           <button
             type="button"
             onClick={onClose}
@@ -940,253 +999,80 @@ export function MarketStationDetails({
         </div>
       </div>
 
-      {/* Main 2-Column Compact Body (Left: Station Profile + Stability Proof | Right: Price Table + 4-Row Billing Facts) */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-        {/* Left Column (5/12) */}
-        <div className="flex min-w-0 flex-col gap-2.5 lg:col-span-5">
-          {/* Station Profile */}
-          <div className="min-w-0 rounded-xl border border-slate-200/85 bg-white p-3 dark:border-slate-800 dark:bg-slate-900/90">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 dark:text-slate-500">
-              <span className="inline-flex items-center gap-1 font-medium">
-                <Building2 className="h-3.5 w-3.5 text-slate-400" />
-                站点概览
+      {/* Band 1 (Primary First-Glance Focal Band): Left Price vs Official | Right 4-Row Billing & Trial Facts */}
+      <div className="grid grid-cols-1 divide-y divide-slate-100 lg:grid-cols-12 lg:divide-x lg:divide-y-0 dark:divide-slate-800/80">
+        {/* Left (7/12): Official vs Station Price Table (flat, zero inner border) */}
+        <div className="min-w-0 overflow-x-auto lg:col-span-7">
+          {isPerCall ? (
+            <div className="flex h-full flex-wrap items-center justify-between gap-3 px-4 py-4 tnum">
+              <div>
+                <div className="text-[11px] font-medium text-slate-400 dark:text-slate-500">单次调用公开报价</div>
+                <div className="mt-1 text-[20px] font-bold text-slate-900 dark:text-white">
+                  {guarded
+                    ? "汇率未核实（见原站标价）"
+                    : isFree
+                      ? "¥0 免费"
+                      : `${fmtMoney(selectedQuote?.callCny ?? null)} / 次`}
+                </div>
+              </div>
+              <span className="rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                固定按次计费
               </span>
-              <Link
-                href={detailHref}
-                className="inline-flex items-center gap-0.5 font-medium text-blue-600 hover:underline dark:text-blue-400"
-              >
-                全息档案 <ArrowUpRight className="h-3 w-3" />
-              </Link>
             </div>
-            <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-              <span className="truncate font-semibold text-[13px] text-slate-900 dark:text-white">
-                {row.name || row.domain}
-              </span>
-              <span className={`text-[11px] font-medium ${sup.cls}`}>{sup.label}</span>
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 tnum dark:text-slate-400">
-              {ageTxt && <span>{ageTxt}</span>}
-              {rankTxt && <span>· {rankTxt}</span>}
-              {verifiedModels && verifiedModels.count > 0 ? (
-                <>
-                  <span
-                    className={verifiedModels.count < row.modelCount * 0.5 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300"}
-                    title={["默认 Key 的模型目录，非逐款调用测试", fmtUtcShort(verifiedModels.probedAt)].filter(Boolean).join(" · ")}
-                  >
-                    实测可调 {verifiedModels.count} 款
-                    {row.modelCount > 0 && row.modelCount !== verifiedModels.count && `（公开 ${row.modelCount} 款）`}
-                  </span>
-                  {supportedClients && <span>· 支持 {supportedClients}</span>}
-                </>
-              ) : row.modelCount > 0 && <span>· 公开 {row.modelCount} 款模型</span>}
-              {dossier?.infra && (dossier.infra.country || dossier.infra.cdn) && (
-                <span className="text-slate-400 dark:text-slate-500">
-                  · {[dossier.infra.country, dossier.infra.cdn === "Cloudflare" ? "CF" : dossier.infra.cdn].filter(Boolean).join("/")}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Rich Stability Proof & 7-Dim Capability */}
-          <div className="min-w-0 space-y-2 rounded-xl border border-slate-200/85 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900/90">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-400 dark:text-slate-500">
-                  <span>稳定性支撑 · 30天巡检</span>
-                  {truth.uptimeSamples != null && truth.uptimeSamples > 0 && (
-                    <span className="rounded bg-slate-100 px-1 py-px font-medium text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
-                      {truth.uptimeSamples}次样本
-                    </span>
-                  )}
-                  {passport?.hasStatusPage && (
-                    <span className="rounded bg-blue-50 px-1 py-px font-medium text-blue-700 tnum dark:bg-blue-950/60 dark:text-blue-300">
-                      {dossier?.statusPageMeta?.uptime24h != null
-                        ? `状态页 24h ${dossier.statusPageMeta.uptime24h}%`
-                        : "公开状态页"}
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 tnum">
-                  <HeartbeatBarChart hbStrip={row.hbStrip} muted={obsMuted} size="md" />
-                  <span
-                    className={`text-[13px] font-bold ${
-                      row.uptime30d != null && row.uptime30d < 80
-                        ? "text-rose-600 dark:text-rose-400"
-                        : obsMuted
-                          ? "text-slate-700 dark:text-slate-200"
-                          : "text-slate-900 dark:text-white"
-                    }`}
-                  >
-                    {row.uptime30d != null ? `${Number.isInteger(row.uptime30d) ? row.uptime30d : row.uptime30d.toFixed(1)}%` : "待采样"}
-                  </span>
-                  <LatencyBadge
-                    medianMs={row.medianMs}
-                    ttftMs={truth.hasModelProbedTtft ? truth.modelProbedTtftMs : null}
-                    tps={truth.hasModelProbedTtft ? truth.modelProbedTps : null}
-                    muted={obsMuted}
-                  />
-                  {fmtCompactMs(row.p90Ms) && (
-                    <span
-                      className="rounded bg-slate-100 px-1.5 py-px text-[10.5px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                      title="P90 慢请求响应耗时（用于观察延迟稳定性）"
-                    >
-                      P90 {fmtCompactMs(row.p90Ms)}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {row.dims && row.dims.length > 0 && (
-                <div className="border-l border-slate-100 pl-2.5 dark:border-slate-800">
-                  <SevenDimSparkBars dims={row.dims} />
-                </div>
-              )}
-            </div>
-
-            {peakSummary && (
-              <div
-                className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 border-t border-slate-100 pt-2 text-[11px] tnum dark:border-slate-800/80"
-                title={peakSummary.title}
-              >
-                <span
-                  className={`font-semibold ${
-                    peakSummary.isWeak
-                      ? "text-amber-700 dark:text-amber-300"
-                      : peakSummary.isStrong
-                        ? "text-emerald-700 dark:text-emerald-300"
-                        : "text-slate-700 dark:text-slate-200"
-                  }`}
-                >
-                  {peakSummary.primary}
-                </span>
-                <span className="min-w-0 break-words text-slate-500 dark:text-slate-400">
-                  {peakSummary.compareText}
-                  {peakSummary.samples != null ? ` · ${peakSummary.samples}次采样` : ""}
-                </span>
-              </div>
-            )}
-
-            {telemetry && telemetryBits.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px] text-sky-800 dark:border-slate-800/80 dark:text-sky-300">
-                <span className="min-w-0 tnum" title={[weekTokInfo && SITE_WEEK_TOKENS_TIP, users && "用户数由站方公开，未独立核验"].filter(Boolean).join(" · ") || undefined}>
-                  <strong className="font-semibold">公开运行遥测</strong>
-                  {telemetryBits.map((bit) => (
-                    <span
-                      key={bit.text}
-                      className={`inline-block whitespace-nowrap ${bit.muted ? "text-slate-500 dark:text-slate-400" : ""}`}
-                    >
-                      {" · "}{bit.text}
-                    </span>
-                  ))}
-                </span>
-                {telemetry.observedAt && (
-                  <span className="shrink-0 text-[10px] text-slate-400 dark:text-slate-500">
-                    {formatRelativeTime(telemetry.observedAt)}
-                  </span>
-                )}
-              </div>
-            )}
-
-            {extMonitorProof && (
-              <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px] text-indigo-800 dark:border-slate-800/80 dark:text-indigo-200">
-                <span className="truncate tnum">
-                  <strong className="font-semibold">外部监测</strong> · {extMonitorProof.source} 通过率{" "}
-                  <strong className="font-semibold">{extMonitorProof.pctText}</strong>
-                  {extMonitorProof.samplesText ? `（${extMonitorProof.samplesText}）` : ""}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMoreOpen(true)}
-                  className="shrink-0 font-medium text-blue-600 hover:underline dark:text-blue-400"
-                >
-                  看报告
-                </button>
-              </div>
-            )}
-
-            {!extMonitorProof && row.curationReasons && row.curationReasons.length > 0 && (
-              <div className="flex items-center gap-1.5 border-t border-slate-100 pt-2 text-[11px] text-amber-800 dark:border-slate-800/80 dark:text-amber-300">
-                <AlertTriangle className="h-3 w-3 shrink-0" />
-                <span className="truncate">{row.curationReasons[0]}</span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right Column (7/12): Official vs Station Price Table + 4-Row Billing & Top-Up Facts */}
-        <div className="flex min-w-0 flex-col gap-2.5 lg:col-span-7">
-          <div className="overflow-x-auto rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900/90">
-            {isPerCall ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 tnum">
-                <div>
-                  <div className="text-[11px] text-slate-400">单次调用公开报价</div>
-                  <div className="mt-1 text-[18px] font-bold text-slate-900 dark:text-white">
-                    {guarded
-                      ? "汇率未核实（见原站标价）"
-                      : isFree
-                        ? "¥0 免费"
-                        : `${fmtMoney(selectedQuote?.callCny ?? null)} / 次`}
-                  </div>
-                </div>
-                <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11.5px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                  固定按次扣费
-                </span>
-              </div>
-            ) : (
+          ) : (
+            <div className="flex h-full flex-col justify-between">
               <table className="w-full border-collapse text-left tnum">
                 <thead>
-                  <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400">
-                    <th className="w-20 py-2.5 pl-4 pr-2 font-medium">价格对比</th>
-                    <th className="py-2.5 px-3 font-medium">输入价 (1M)</th>
-                    <th className="py-2.5 px-3 font-medium">输出价 (1M)</th>
-                    <th className="py-2.5 pl-3 pr-4 font-medium">缓存读 (1M)</th>
+                  <tr className="border-b border-slate-100 text-[11px] font-medium text-slate-400 dark:border-slate-800/80 dark:text-slate-500">
+                    <th className="w-20 py-2 pl-4 pr-2 font-medium">价格对比</th>
+                    <th className="px-3 py-2 font-medium">输入价 (1M)</th>
+                    <th className="px-3 py-2 font-medium">输出价 (1M)</th>
+                    <th className="py-2 pl-3 pr-4 font-medium">缓存读 (1M)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-[13px] dark:divide-slate-800/80">
-                  {/* Row 1: Official Price */}
+                <tbody className="divide-y divide-slate-100 text-[13px] dark:divide-slate-800/70">
                   <tr className="text-slate-500 dark:text-slate-400">
-                    <td className="py-2.5 pl-4 pr-2 text-[12px] font-semibold text-slate-600 dark:text-slate-300">
+                    <td className="py-2.5 pl-4 pr-2 text-[12px] font-medium text-slate-500 dark:text-slate-400">
                       官方价
                     </td>
-                    <td className="py-2.5 px-3 font-mono">{fmtPriceCompact(official.inCny)}</td>
-                    <td className="py-2.5 px-3 font-mono">{fmtPriceCompact(official.outCny)}</td>
+                    <td className="px-3 py-2.5 font-mono">{fmtPriceCompact(official.inCny)}</td>
+                    <td className="px-3 py-2.5 font-mono">{fmtPriceCompact(official.outCny)}</td>
                     <td className="py-2.5 pl-3 pr-4 font-mono">{fmtPriceCompact(official.cacheCny)}</td>
                   </tr>
-                  {/* Row 2: Station Price */}
-                  <tr className="bg-white dark:bg-slate-900/90">
+                  <tr>
                     <td className="py-3 pl-4 pr-2 text-[12px] font-bold text-slate-900 dark:text-white">
                       该站价
                     </td>
                     {guarded ? (
                       <>
-                        <td className="py-3 px-3 font-mono font-bold text-amber-700 dark:text-amber-300">
+                        <td className="px-3 py-3 font-mono font-bold text-amber-700 dark:text-amber-300">
                           {truth.cnyInRange
                             ? `${fmtPriceCompact(truth.cnyInRange[0])}–${fmtPriceCompact(truth.cnyInRange[1])}`
                             : truth.rawUsdIn != null
                               ? `$${truth.rawUsdIn}`
                               : "待核"}
                         </td>
-                        <td className="py-3 px-3 font-mono font-bold text-amber-700 dark:text-amber-300">
+                        <td className="px-3 py-3 font-mono font-bold text-amber-700 dark:text-amber-300">
                           {truth.cnyOutRange
                             ? `${fmtPriceCompact(truth.cnyOutRange[0])}–${fmtPriceCompact(truth.cnyOutRange[1])}`
                             : truth.rawUsdOut != null
                               ? `$${truth.rawUsdOut}`
                               : "待核"}
                         </td>
-                        <td className="py-3 pl-3 pr-4 font-mono text-slate-400">汇率未核</td>
+                        <td className="py-3 pl-3 pr-4 font-mono text-[12px] text-slate-400">汇率未核</td>
                       </>
                     ) : (
                       <>
-                        <td className="py-3 px-3 font-mono font-bold text-slate-950 dark:text-white">
+                        <td className="px-3 py-3 font-mono text-[14px] font-bold text-slate-950 dark:text-white">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span>{fmtPriceCompact(selectedQuote?.inputCny)}</span>
                             <OfficialPriceScaleBar fold={activeFold} isFree={isFree} compact />
                           </div>
                         </td>
-                        <td className="py-3 px-3 font-mono font-bold text-slate-950 dark:text-white">
+                        <td className="px-3 py-3 font-mono text-[14px] font-bold text-slate-950 dark:text-white">
                           {fmtPriceCompact(selectedQuote?.outputCny)}
                         </td>
-                        <td className="py-3 pl-3 pr-4 font-mono font-semibold text-slate-800 dark:text-slate-200">
+                        <td className="py-3 pl-3 pr-4 font-mono font-semibold text-slate-700 dark:text-slate-200">
                           {fmtPriceCompact(selectedQuote?.cacheCny)}
                         </td>
                       </>
@@ -1194,187 +1080,296 @@ export function MarketStationDetails({
                   </tr>
                 </tbody>
               </table>
-            )}
-          </div>
 
-          {/* Compact Footer Meta: Multi-Group Switcher + Copy Model ID */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-              {/* Multi-group quick pills when station has >1 groups for this model */}
-              {quotes.length > 1 ? (
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="text-[10.5px] text-slate-400">分组:</span>
-                  {quotes.slice(0, 4).map((q) => {
-                    const key = `${q.groupName}::${q.lane}::${q.kind}`;
-                    const active =
-                      selectedQuote &&
-                      selectedQuote.groupName === q.groupName &&
-                      selectedQuote.lane === q.lane &&
-                      selectedQuote.kind === q.kind;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setSelectedQuoteKey(key)}
-                        className={`rounded-md border px-2 py-0.5 font-mono text-[10.5px] transition-colors ${
-                          active
-                            ? "border-blue-500 bg-blue-50 font-semibold text-blue-700 dark:border-blue-500/80 dark:bg-blue-950/60 dark:text-blue-300"
-                            : "border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                        }`}
-                      >
-                        {q.groupName}
-                      </button>
-                    );
-                  })}
-                  {quotes.length > 4 && (
-                    <span className="text-[10px] text-slate-400">+{quotes.length - 4}</span>
-                  )}
-                </div>
-              ) : (
-                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                  分组：{activeGroupName}
-                </span>
-              )}
-              {loginGroupsCount > 0 && <span className="tnum" title="该站登录后可选的全部分组">登录可选 {loginGroupsCount} 组</span>}
-
-              <button
-                type="button"
-                onClick={handleCopyModel}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10.5px] text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800"
-                title={`复制调用模型名：${rawModelName}`}
-              >
-                {copiedModel ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                <span className="max-w-[140px] truncate">{rawModelName}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 4-Row Structured Billing & Top-Up Fact List (flat hairline divide-y, zero nested cards) */}
-          <div className="min-w-0 rounded-xl border border-slate-200/85 bg-white px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-900/90">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5 text-[11px] dark:border-slate-800/80">
-              <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200">
-                <Wallet className="h-3.5 w-3.5 text-slate-400" />
-                计费与充值
-              </span>
-              <span className="rounded bg-slate-100 px-1.5 py-px text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                {isFree ? "0元免费" : isPerCall ? "按次计费" : "按量计费"}
-              </span>
-            </div>
-            <dl className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              <div className="flex items-baseline justify-between gap-3 py-1.5 text-[11.5px] leading-snug">
-                <dt className="shrink-0 text-slate-500 dark:text-slate-400">赠金与试用</dt>
-                <dd className="min-w-0 break-words text-right tnum">
-                  {observedBonus || declaredBonus || checkin || canFreeTrial ? (
-                    <span className="inline-flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5">
-                      {observedBonus ? (
-                        <span
-                          className="font-mono font-semibold text-emerald-700 dark:text-emerald-300"
-                          title={observedBonus.title}
-                        >
-                          {observedBonus.label}（实测）
-                        </span>
-                      ) : declaredBonus ? (
-                        <span
-                          className="font-mono font-semibold text-amber-700 dark:text-amber-300"
-                          title={declaredBonus.title}
-                        >
-                          {declaredBonus.label}
-                        </span>
-                      ) : null}
-                      {checkin && (
-                        <span
-                          className="font-medium text-slate-700 dark:text-slate-200"
-                          title={CHECKIN_TIP}
-                        >
-                          {observedBonus || declaredBonus ? "· " : ""}每日签到可领
-                        </span>
-                      )}
-                      {canFreeTrial && (
-                        <span className="font-medium text-emerald-700 dark:text-emerald-300">
-                          {observedBonus || declaredBonus || checkin ? "· " : ""}含免费模型可 0 元试
-                        </span>
-                      )}
+              {!guarded && (selectedQuote?.monthlyCny != null || row.quote.savingsPct != null) && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-t border-slate-100/90 bg-slate-50/40 px-4 py-1.5 text-[11px] text-slate-500 tnum dark:border-slate-800/70 dark:bg-slate-950/30 dark:text-slate-400">
+                  {selectedQuote?.monthlyCny != null && Number.isFinite(selectedQuote.monthlyCny) && (
+                    <span>
+                      日常用量估算约{" "}
+                      <strong className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                        {fmtMoney(selectedQuote.monthlyCny)}/月
+                      </strong>
                     </span>
-                  ) : (
-                    <span className="text-slate-400 dark:text-slate-500">暂未收录注册赠金</span>
                   )}
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-3 py-1.5 text-[11.5px] leading-snug">
-                <dt className="shrink-0 text-slate-500 dark:text-slate-400">最低起充</dt>
-                <dd className="min-w-0 break-words text-right tnum">
-                  {minTopupDisp != null ? (
-                    Number(minTopupDisp) >= 50 ? (
-                      <span className="font-semibold text-amber-700 dark:text-amber-300">
-                        ¥{minTopupDisp} 起充（门槛偏高）
-                      </span>
-                    ) : Number(minTopupDisp) <= 10 ? (
-                      <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                        ¥{minTopupDisp} 起充
-                      </span>
-                    ) : (
-                      <span className="font-semibold text-slate-800 dark:text-slate-100">
-                        ¥{minTopupDisp} 起充
-                      </span>
-                    )
-                  ) : (
-                    <span className="text-slate-400 dark:text-slate-500">暂未公开（建议进站确认）</span>
-                  )}
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-3 py-1.5 text-[11.5px] leading-snug">
-                <dt className="shrink-0 text-slate-500 dark:text-slate-400">支付方式</dt>
-                <dd className="min-w-0 break-words text-right">
-                  {payFull ? (
-                    <span className="font-medium text-slate-800 dark:text-slate-100">{payFull}</span>
-                  ) : (
-                    <span className="text-slate-400 dark:text-slate-500">暂未收录（进站充值页确认）</span>
-                  )}
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-3 py-1.5 text-[11.5px] leading-snug">
-                <dt className="shrink-0 text-slate-500 dark:text-slate-400">充值汇率</dt>
-                <dd className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-right tnum">
-                  <span className="font-medium text-slate-800 dark:text-slate-100">
-                    {effectiveTopup != null && Number.isFinite(effectiveTopup) && !guarded
-                      ? `约 ¥${Number(effectiveTopup.toFixed(2))} = $1额度`
-                      : guarded
-                        ? "汇率未核实"
-                        : "按站内标价折算"}
+                  <span className="text-slate-400 dark:text-slate-500">
+                    报价抓取 {obsFresh.label}
                   </span>
-                  {rateStatusBadge && (
-                    <span className={`rounded px-1.5 py-px text-[10px] font-semibold ${rateStatusBadge.cls}`}>
-                      {rateStatusBadge.label}
-                    </span>
-                  )}
-                </dd>
-              </div>
-            </dl>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Right (5/12): 4-Row Structured Billing, Trial Bonus, Min Top-Up & Payment Facts */}
+        <div className="min-w-0 px-4 py-2.5 lg:col-span-5">
+          <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">开户与充值</span>
+            <span className="text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+              {isFree ? "0元免费" : isPerCall ? "按次计费" : "按量计费"}
+            </span>
           </div>
+          <dl className="divide-y divide-slate-100 dark:divide-slate-800/75">
+            <div className="flex items-baseline justify-between gap-3 py-1.5 text-[11.5px] leading-snug">
+              <dt className="shrink-0 text-slate-500 dark:text-slate-400">赠金与试用</dt>
+              <dd className="min-w-0 break-words text-right tnum">
+                {observedBonus || declaredBonus || checkin || canFreeTrial ? (
+                  <span className="inline-flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5">
+                    {observedBonus ? (
+                      <span
+                        className="font-mono font-semibold text-emerald-700 dark:text-emerald-300"
+                        title={observedBonus.title}
+                      >
+                        {observedBonus.label}（实测）
+                      </span>
+                    ) : declaredBonus ? (
+                      <span
+                        className="font-mono font-semibold text-amber-700 dark:text-amber-300"
+                        title={declaredBonus.title}
+                      >
+                        {declaredBonus.label}
+                      </span>
+                    ) : null}
+                    {checkin && (
+                      <span
+                        className="font-medium text-slate-700 dark:text-slate-200"
+                        title={CHECKIN_TIP}
+                      >
+                        {observedBonus || declaredBonus ? "· " : ""}每日签到
+                      </span>
+                    )}
+                    {canFreeTrial && (
+                      <span className="font-medium text-emerald-700 dark:text-emerald-300">
+                        {observedBonus || declaredBonus || checkin ? "· " : ""}含免费模型
+                      </span>
+                    )}
+                  </span>
+                ) : noticeMentionsBonus ? (
+                  <span className="font-medium text-blue-600 dark:text-blue-400">见下方站方公告活动</span>
+                ) : (
+                  <span className="text-slate-400 dark:text-slate-500">暂未收录</span>
+                )}
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-3 py-1.5 text-[11.5px] leading-snug">
+              <dt className="shrink-0 text-slate-500 dark:text-slate-400">最低起充</dt>
+              <dd className="min-w-0 break-words text-right tnum">
+                {minTopupDisp != null ? (
+                  <span
+                    className={`font-semibold ${
+                      Number(minTopupDisp) >= 50
+                        ? "text-amber-700 dark:text-amber-300"
+                        : Number(minTopupDisp) <= 10
+                          ? "text-emerald-700 dark:text-emerald-300"
+                          : "text-slate-800 dark:text-slate-100"
+                    }`}
+                  >
+                    ¥{minTopupDisp} 起充{Number(minTopupDisp) >= 50 ? "（偏高）" : ""}
+                  </span>
+                ) : (
+                  <span className="text-slate-400 dark:text-slate-500">未公开（进充值页确认）</span>
+                )}
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-3 py-1.5 text-[11.5px] leading-snug">
+              <dt className="shrink-0 text-slate-500 dark:text-slate-400">支付方式</dt>
+              <dd className="min-w-0 break-words text-right">
+                {payFull ? (
+                  <span className="font-medium text-slate-800 dark:text-slate-100">{payFull}</span>
+                ) : (
+                  <span className="text-slate-400 dark:text-slate-500">未公开（进站确认）</span>
+                )}
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-3 py-1.5 text-[11.5px] leading-snug">
+              <dt className="shrink-0 text-slate-500 dark:text-slate-400">充值汇率</dt>
+              <dd className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-right tnum">
+                <span className="font-medium text-slate-800 dark:text-slate-100">
+                  {effectiveTopup != null && Number.isFinite(effectiveTopup) && !guarded
+                    ? `¥${Number(effectiveTopup.toFixed(2))} = $1`
+                    : guarded
+                      ? "汇率未核实"
+                      : "按站内标价折算"}
+                </span>
+                {rateStatusBadge && (
+                  <span className={`rounded px-1.5 py-px text-[10px] font-semibold ${rateStatusBadge.cls}`}>
+                    {rateStatusBadge.label}
+                  </span>
+                )}
+              </dd>
+            </div>
+          </dl>
         </div>
       </div>
 
-      {/* Hairline Risk & Capability Quick Summary (no nested cards; hidden completely when empty) */}
-      {intelQuickPills.length > 0 && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-200/80 pt-2.5 text-[11px] dark:border-slate-800">
-          <span className="shrink-0 font-medium text-slate-400 dark:text-slate-500">
-            平台实测速览
-          </span>
-          {intelQuickPills.map((pill) => (
-            <span
-              key={pill.key}
-              title={pill.title}
-              className={`inline-flex items-center rounded border px-1.5 py-px text-[10.5px] font-medium tnum ${pill.cls}`}
-            >
-              {pill.label}
+      {/* Band 2: Balanced 3-Column Evidence & Station Profile Band (Zero Nested Cards) */}
+      <div className="grid grid-cols-1 divide-y divide-slate-100 md:grid-cols-3 md:divide-x md:divide-y-0 dark:divide-slate-800/80">
+        {/* Col 1: 30d Stability & Evening Peak */}
+        <div className="min-w-0 space-y-1.5 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">30天稳定与晚高峰</span>
+            <span className="text-[10.5px] text-slate-400 tnum">
+              {truth.uptimeSamples != null && truth.uptimeSamples > 0 ? `${truth.uptimeSamples}次巡检` : ""}
+              {passport?.hasStatusPage && dossier?.statusPageMeta?.uptime24h != null
+                ? ` · 状态页 ${dossier.statusPageMeta.uptime24h}%`
+                : ""}
             </span>
-          ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 tnum">
+            <HeartbeatBarChart hbStrip={row.hbStrip} muted={obsMuted} size="md" />
+            <span
+              className={`text-[13px] font-bold ${
+                row.uptime30d != null && row.uptime30d < 80
+                  ? "text-rose-600 dark:text-rose-400"
+                  : obsMuted
+                    ? "text-slate-700 dark:text-slate-200"
+                    : "text-slate-900 dark:text-white"
+              }`}
+            >
+              {row.uptime30d != null ? `${Number.isInteger(row.uptime30d) ? row.uptime30d : row.uptime30d.toFixed(1)}%` : "待采样"}
+            </span>
+            <LatencyBadge
+              medianMs={row.medianMs}
+              ttftMs={truth.hasModelProbedTtft ? truth.modelProbedTtftMs : null}
+              tps={truth.hasModelProbedTtft ? truth.modelProbedTps : null}
+              muted={obsMuted}
+            />
+            {fmtCompactMs(row.p90Ms) && (
+              <span
+                className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400"
+                title="P90 慢请求响应耗时"
+              >
+                P90 {fmtCompactMs(row.p90Ms)}
+              </span>
+            )}
+          </div>
+          {peakSummary && (
+            <div className="text-[11px] leading-snug tnum" title={peakSummary.title}>
+              <span
+                className={`font-semibold ${
+                  peakSummary.isWeak
+                    ? "text-amber-700 dark:text-amber-300"
+                    : peakSummary.isStrong
+                      ? "text-emerald-700 dark:text-emerald-300"
+                      : "text-slate-700 dark:text-slate-200"
+                }`}
+              >
+                {peakSummary.primary}
+              </span>
+              <span className="text-slate-500 dark:text-slate-400">
+                {" · "}{peakSummary.compareText}
+              </span>
+            </div>
+          )}
+          {telemetry && telemetryBits.length > 0 && (
+            <div
+              className="text-[11px] leading-snug text-slate-600 tnum dark:text-slate-300"
+              title={[weekTokInfo && SITE_WEEK_TOKENS_TIP, users && "用户数由站方公开，未独立核验"].filter(Boolean).join(" · ") || undefined}
+            >
+              {telemetryBits.map((bit, idx) => (
+                <span
+                  key={bit.text}
+                  className={bit.muted ? "text-slate-400 dark:text-slate-500" : ""}
+                >
+                  {idx > 0 ? " · " : ""}{bit.text}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
-      )}
 
-      {/* Hairline Login Methods & Station Announcement Strip (no nested cards; hidden when empty) */}
+        {/* Col 2: Real Probes, External Monitors & Pitfall Warnings */}
+        <div className="min-w-0 space-y-1.5 px-4 py-3">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">实测与避坑记录</span>
+            {(extMonitorProof || allReports.length > 0) && (
+              <button
+                type="button"
+                onClick={() => setMoreOpen((v) => !v)}
+                className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+              >
+                {allReports.length > 0 ? `看 ${allReports.length} 条报告` : "看详情"}
+              </button>
+            )}
+          </div>
+
+          {extMonitorProof && (
+            <div className="text-[11.5px] leading-snug text-slate-700 tnum dark:text-slate-200">
+              <span className="font-medium text-indigo-700 dark:text-indigo-300">{extMonitorProof.source}</span>{" "}
+              通过率 <strong className="font-semibold">{extMonitorProof.pctText}</strong>
+              {extMonitorProof.samplesText ? (
+                <span className="text-slate-400 dark:text-slate-500">（{extMonitorProof.samplesText}）</span>
+              ) : null}
+            </div>
+          )}
+
+          {intelQuickPills.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              {intelQuickPills.map((pill) => (
+                <span
+                  key={pill.key}
+                  title={pill.title}
+                  className={`inline-flex items-center rounded border px-1.5 py-px text-[10.5px] font-medium tnum ${pill.cls}`}
+                >
+                  {pill.label}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {!extMonitorProof && intelQuickPills.length === 0 && (
+            row.curationReasons && row.curationReasons.length > 0 ? (
+              <div className="flex items-start gap-1 text-[11px] text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                <span>{row.curationReasons[0]}</span>
+              </div>
+            ) : (
+              <div className="text-[11px] text-slate-400 dark:text-slate-500">
+                暂无独立探针记录，可点下方「Key验真」或查完整档案。
+              </div>
+            )
+          )}
+        </div>
+
+        {/* Col 3: Station Longevity, Coverage, Infra & 7-Dim Bars */}
+        <div className="min-w-0 space-y-1.5 px-4 py-3">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">站方底细与覆盖</span>
+            <span className={`font-medium ${sup.cls}`}>{sup.label}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-slate-600 tnum dark:text-slate-300">
+            {ageTxt && <span className="font-medium text-slate-800 dark:text-slate-100">{ageTxt}</span>}
+            {rankTxt && <span>· {rankTxt}</span>}
+            {dossier?.infra && (dossier.infra.country || dossier.infra.cdn) && (
+              <span className="text-slate-500 dark:text-slate-400">
+                · {[dossier.infra.country, dossier.infra.cdn === "Cloudflare" ? "CF" : dossier.infra.cdn].filter(Boolean).join("/")}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 tnum dark:text-slate-400">
+            {verifiedModels && verifiedModels.count > 0 ? (
+              <span
+                className={verifiedModels.count < row.modelCount * 0.5 ? "font-medium text-amber-700 dark:text-amber-300" : "font-medium text-emerald-700 dark:text-emerald-300"}
+                title={["默认 Key 的模型目录，非逐款调用测试", fmtUtcShort(verifiedModels.probedAt)].filter(Boolean).join(" · ")}
+              >
+                实测可调 {verifiedModels.count} 款
+                {row.modelCount > 0 && row.modelCount !== verifiedModels.count ? ` / 公开 ${row.modelCount} 款` : ""}
+              </span>
+            ) : row.modelCount > 0 ? (
+              <span>公开 {row.modelCount} 款模型</span>
+            ) : null}
+            {supportedClients && <span>· {supportedClients}</span>}
+          </div>
+          {row.dims && row.dims.length > 0 && (
+            <div className="pt-0.5">
+              <SevenDimSparkBars dims={row.dims} />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Band 3 (Optional, hidden when empty): Login Methods & Station Announcement */}
       {hasDossierStrip && (
-        <div className="mt-2.5 space-y-2 border-t border-slate-200/80 pt-2.5 dark:border-slate-800">
+        <div className="space-y-1.5 bg-slate-50/35 px-4 py-2.5 dark:bg-slate-950/30">
           {(loginMethodLabels.length > 0 || dossier?.registrationEnabled === false) && (
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="shrink-0 font-medium text-slate-400 dark:text-slate-500">登录方式</span>
@@ -1395,7 +1390,7 @@ export function MarketStationDetails({
           )}
 
           {noticeText && (
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span className="font-medium text-slate-400 dark:text-slate-500">
                   站方公告
@@ -1429,22 +1424,22 @@ export function MarketStationDetails({
         </div>
       )}
 
-      {/* Unified Hairline Action Bar: Primary In-Site Key Creation + Full Dossier Link + Quick Tools */}
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2.5 dark:border-slate-800">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Band 4: Single Clean Action Bar (Primary Left + Quiet Tools & Diagnostics Toggle Right) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={openWindowForKey}
-            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1 text-[11.5px] font-semibold text-white transition-colors hover:bg-blue-700"
+            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1 text-[11.5px] font-semibold text-white transition-colors hover:bg-blue-700"
           >
             <Zap className="h-3.5 w-3.5 shrink-0" />
             <span>站内开窗建 Key</span>
           </button>
           <Link
             href={detailHref}
-            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg border border-blue-200/90 bg-blue-50/75 px-2.5 py-1 text-[11.5px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800/80 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-950"
+            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg border border-blue-200/90 bg-blue-50/75 px-3 py-1 text-[11.5px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800/80 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-950"
           >
-            <span>全息档案与贴 Key 配端 →</span>
+            <span>{fullArchiveLabel}</span>
           </Link>
         </div>
 
@@ -1472,86 +1467,75 @@ export function MarketStationDetails({
             <span>去官网</span>
             <ArrowUpRight className="h-3 w-3 shrink-0" />
           </button>
+          <button
+            type="button"
+            onClick={() => setMoreOpen((v) => !v)}
+            aria-expanded={moreOpen}
+            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <span>{moreOpen ? "收起体检" : "体检明细"}</span>
+            {moreCount > 0 && !moreOpen && allReports.length > 0 && (
+              <span className="rounded bg-slate-100 px-1 py-px text-[10px] font-semibold text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
+                {allReports.length}
+              </span>
+            )}
+            <ChevronDown className={`h-3 w-3 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+          </button>
         </div>
       </div>
 
-      {/* Hidden by Default: Advanced Diagnostics / 7-Gate Details / Verification Reports / Mirrors */}
-      <div className="mt-2.5 border-t border-slate-200/80 pt-2 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => setMoreOpen((v) => !v)}
-          aria-expanded={moreOpen}
-          className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-slate-500 transition-colors hover:bg-slate-200/60 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-        >
-          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
-          <span>
-            {moreOpen ? "收起更多体检明细与验证记录" : "展开更多体检明细、验证记录与镜像域"}
-          </span>
-          {moreCount > 0 && !moreOpen && (
-            <span className="rounded bg-slate-200/80 px-1.5 py-px text-[10px] font-semibold text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
-              {allReports.length > 0 ? `${allReports.length}条报告` : "体检明细"}
-            </span>
-          )}
-          <span className="text-[10.5px] text-slate-400 tnum">
-            · 报价抓取 {obsFresh.label}
-          </span>
-        </button>
-
-        {moreOpen && (
-          <div className="mt-2.5 space-y-3">
-            {/* Verification Reports (Model-scoped first, station-level separated) */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                <span className="inline-flex items-center gap-1">
-                  {matchingReports.length > 0 ? (
-                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-                  ) : (
-                    <FlaskConical className="h-3.5 w-3.5 text-slate-400" />
-                  )}
-                  验证证据（本模型 {matchingReports.length} 条 / 全站 {allReports.length} 条）
-                </span>
-                {rateExpired && (
-                  <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
-                    <AlertTriangle className="h-3 w-3" /> 汇率核验已过期
-                  </span>
+      {/* Expandable Diagnostics: Verification Reports, 7-Gate Details & Mirrors */}
+      {moreOpen && (
+        <div className="space-y-3 bg-slate-50/45 px-4 py-3 dark:bg-slate-950/35">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              <span className="inline-flex items-center gap-1">
+                {matchingReports.length > 0 ? (
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
+                ) : (
+                  <FlaskConical className="h-3.5 w-3.5 text-slate-400" />
                 )}
-              </div>
-              {allReports.length > 0 ? (
-                <ul className="space-y-1.5">
-                  {allReports.slice(0, 6).map((item, idx) => (
-                    <ReportRowCompact key={idx} item={item} />
-                  ))}
-                </ul>
-              ) : (
-                <div className="rounded-lg border border-dashed border-slate-200/90 bg-white/70 px-3 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
-                  暂未收录本模型的独立验证报告，可点击上方「Key 验真」实测。
-                </div>
+                验证证据（本模型 {matchingReports.length} 条 / 全站 {allReports.length} 条）
+              </span>
+              {rateExpired && (
+                <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                  <AlertTriangle className="h-3 w-3" /> 汇率核验已过期
+                </span>
               )}
             </div>
-
-            {/* 7-Gate Full Detail Card */}
-            {passport && <SevenGateDetailCard passport={passport} />}
-
-            {/* Mirrors */}
-            {mirrors.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
-                  <GitBranch className="h-3 w-3" /> 同源镜像 ({mirrors.length}):
-                </span>
-                {mirrors.map((m) => (
-                  <Link
-                    key={m.domain}
-                    href={`/s/${encodeURIComponent(m.siteToken || m.domain)}`}
-                    className="rounded border border-slate-200/80 bg-white px-2 py-0.5 font-mono text-[10.5px] text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                  >
-                    {m.domain}
-                  </Link>
+            {allReports.length > 0 ? (
+              <ul className="space-y-1.5">
+                {allReports.slice(0, 6).map((item, idx) => (
+                  <ReportRowCompact key={idx} item={item} />
                 ))}
+              </ul>
+            ) : (
+              <div className="rounded-lg border border-dashed border-slate-200/90 bg-white/70 px-3 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
+                暂未收录本模型的独立验证报告，可点击上方「Key 验真」实测。
               </div>
             )}
           </div>
-        )}
-      </div>
+
+          {passport && <SevenGateDetailCard passport={passport} />}
+
+          {mirrors.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+                <GitBranch className="h-3 w-3" /> 同源镜像 ({mirrors.length}):
+              </span>
+              {mirrors.map((m) => (
+                <Link
+                  key={m.domain}
+                  href={`/s/${encodeURIComponent(m.siteToken || m.domain)}`}
+                  className="rounded border border-slate-200/80 bg-white px-2 py-0.5 font-mono text-[10.5px] text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  {m.domain}
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

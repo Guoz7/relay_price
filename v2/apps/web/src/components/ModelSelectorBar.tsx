@@ -315,7 +315,7 @@ export function ModelSelectorBar({
           </div>
           <div
             aria-hidden="true"
-            className="pointer-events-none sm:hidden absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-white via-white/85 to-transparent dark:from-slate-900"
+            className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-white via-white/85 to-transparent dark:from-slate-900 dark:via-slate-900/85"
           />
         </div>
 
@@ -344,7 +344,7 @@ export function ModelSelectorBar({
 
           {/* Prominent Always-Visible Direct Model Search Combobox across all 15,545 models */}
           <div ref={comboboxRef} className="order-1 sm:order-2 static sm:relative flex-1 sm:flex-none flex items-center gap-1.5">
-            <div className="relative flex-1 sm:w-64 lg:w-72 xl:w-[290px]">
+            <div className="relative flex-1 sm:w-52 lg:w-60 xl:w-[270px]">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-blue-500 dark:text-blue-400" />
               <Input
                 type="text"

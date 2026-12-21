@@ -31,9 +31,24 @@ DEFAULT_OUT_DIR = REPO_ROOT / "v2" / "apps" / "web" / "public" / "_internal_snap
 INGEST_SCRIPT = REPO_ROOT / "tools" / "ingest_d1.py"
 
 MAX_BUNDLE_SHOT_BYTES = 500 * 1024  # 500 KB per bundled screenshot
+SITE_QUOTES_SHARD_COUNT = 32
+MAX_QUOTES_PER_STATION = 500
 _SAFE_DOMAIN_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,252}$")
 _SAFE_SHOT_FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.(?:webp|png|jpe?g)$", re.I)
 _VALID_SHOT_KINDS = {"home", "pricing", "status", "console", "archive"}
+
+
+def _fnv1a32(text: str) -> int:
+    h = 0x811C9DC5
+    for b in text.encode("utf-8"):
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+def site_quotes_shard_name(domain: str) -> str:
+    dom = str(domain or "").strip().lower()
+    idx = _fnv1a32(dom) & (SITE_QUOTES_SHARD_COUNT - 1)
+    return f"site-quotes-{idx:02x}.json"
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -495,6 +510,8 @@ def build_snapshots(args: argparse.Namespace) -> None:
                 if slug_name:
                     preserved_market_slugs.append(slug_name)
                 old.unlink()
+            for old_sq in out_dir.glob("site-quotes-*.json"):
+                old_sq.unlink()
             for owned in ("core.json", "stations.json", "models.json"):
                 owned_path = out_dir / owned
                 if owned_path.exists():
@@ -956,6 +973,79 @@ def build_snapshots(args: argparse.Namespace) -> None:
                 mq_path = out_dir / f"market-{slug}.json"
                 total_bytes += write_json(mq_path, {"schema": 1, "slug": slug, "rows": compact_q})
                 written_files.append(mq_path)
+
+            # Per-station full quote shards (32 deterministic FNV-1a shards, capped at 500 rows/station)
+            slug_to_model_idx = {row[0]: idx for idx, row in enumerate(models_compact)}
+            domain_lower_set = {d.strip().lower() for d in domain_to_idx}
+            site_quote_shards: list[dict[str, list[list[Any]]]] = [
+                {} for _ in range(SITE_QUOTES_SHARD_COUNT)
+            ]
+            site_q_cursor = cur.execute(
+                """
+                SELECT q.station_domain, q.model_slug, q.group_name, q.group_ratio, q.lane, q.kind,
+                       q.input_cny, q.output_cny, q.cache_cny, q.call_cny,
+                       q.monthly_cny, q.savings_pct, q.is_free
+                FROM quotes q
+                JOIN models m ON m.slug = q.model_slug
+                WHERE q.is_anomaly = 0
+                ORDER BY q.station_domain ASC,
+                         m.is_flagship DESC,
+                         m.flagship_order ASC,
+                         m.station_count DESC,
+                         COALESCE(q.monthly_cny, q.call_cny, q.input_cny, 999999) ASC,
+                         q.group_name ASC
+                """
+            )
+            for r in site_q_cursor:
+                dom_raw = str(r["station_domain"] or "").strip()
+                dom_lower = dom_raw.lower()
+                if dom_raw not in domain_to_idx and dom_lower not in domain_lower_set:
+                    continue
+                m_idx = slug_to_model_idx.get(r["model_slug"])
+                if m_idx is None:
+                    continue
+                shard_idx = _fnv1a32(dom_lower) & (SITE_QUOTES_SHARD_COUNT - 1)
+                bucket = site_quote_shards[shard_idx]
+                dom_rows = bucket.get(dom_lower)
+                if dom_rows is None:
+                    dom_rows = []
+                    bucket[dom_lower] = dom_rows
+                if len(dom_rows) >= MAX_QUOTES_PER_STATION:
+                    continue
+                dom_rows.append(
+                    [
+                        m_idx,                                  # 0 model index into models.json
+                        r["group_name"] or "default",           # 1
+                        round_opt(r["group_ratio"], 4) or 1.0,  # 2
+                        lane_id.get(r["lane"] or "standard", 0),# 3
+                        kind_id.get(r["kind"] or "token", 0),   # 4
+                        round_opt(r["input_cny"], 4),           # 5
+                        round_opt(r["output_cny"], 4),          # 6
+                        round_opt(r["cache_cny"], 4),           # 7
+                        round_opt(r["call_cny"], 4),            # 8
+                        round_opt(r["monthly_cny"], 2),         # 9
+                        round_opt(r["savings_pct"], 1),         # 10
+                        1 if r["is_free"] else 0,               # 11
+                    ]
+                )
+
+            total_sq_stations = 0
+            total_sq_rows = 0
+            for shard_idx in range(SITE_QUOTES_SHARD_COUNT):
+                shard_hex = f"{shard_idx:02x}"
+                by_domain = site_quote_shards[shard_idx]
+                total_sq_stations += len(by_domain)
+                total_sq_rows += sum(len(rows) for rows in by_domain.values())
+                sq_path = out_dir / f"site-quotes-{shard_hex}.json"
+                total_bytes += write_json(
+                    sq_path,
+                    {"schema": 1, "shard": shard_hex, "byDomain": by_domain},
+                )
+                written_files.append(sq_path)
+            print(
+                f"  [site-quotes] wrote {SITE_QUOTES_SHARD_COUNT} shards: "
+                f"{total_sq_rows:,} quotes across {total_sq_stations:,} station(s)"
+            )
         finally:
             con.close()
 
