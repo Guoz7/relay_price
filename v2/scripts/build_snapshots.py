@@ -537,12 +537,41 @@ def build_snapshots(args: argparse.Namespace) -> None:
                 """
             ).fetchall()
 
+            # Load curated first-party official prices so native-CNY overrides always win over stale USD*FX
+            official_reg: dict[str, dict[str, Any]] = {}
+            official_cny_fn = None
+            try:
+                tools_dir = str(REPO_ROOT / "tools")
+                if tools_dir not in sys.path:
+                    sys.path.insert(0, tools_dir)
+                import model_specs as _MS  # type: ignore[import-not-found]
+                official_reg = _MS.load_official_prices(REPO_ROOT / "data" / "official-prices.json")
+                official_cny_fn = _MS.official_cny
+            except Exception:
+                official_reg = {}
+
             fam_counts: dict[str, int] = {}
             models_compact = []
             flagships = []
             for r in model_rows:
                 fam = r["family"] or "other"
                 fam_counts[fam] = fam_counts.get(fam, 0) + 1
+                off_in = r["official_in_cny"]
+                off_out = r["official_out_cny"]
+                off_cache = r["official_cache_cny"]
+                if official_reg and official_cny_fn is not None:
+                    spec = (
+                        official_reg.get(str(r["slug"] or "").strip().lower())
+                        or official_reg.get(str(r["canonical"] or "").strip().lower())
+                    )
+                    if spec:
+                        ov_in, ov_out, ov_cache = official_cny_fn(spec, 6.67)
+                        if ov_in is not None:
+                            off_in = ov_in
+                        if ov_out is not None:
+                            off_out = ov_out
+                        if ov_cache is not None:
+                            off_cache = ov_cache
                 models_compact.append(
                     [
                         r["slug"],
@@ -550,9 +579,9 @@ def build_snapshots(args: argparse.Namespace) -> None:
                         r["display_name"],
                         fam,
                         1 if r["is_flagship"] else 0,
-                        round_opt(r["official_in_cny"], 4),
-                        round_opt(r["official_out_cny"], 4),
-                        round_opt(r["official_cache_cny"], 4),
+                        round_opt(off_in, 4),
+                        round_opt(off_out, 4),
+                        round_opt(off_cache, 4),
                         int(r["station_count"] or 0),
                         round_opt(r["median_monthly_cny"], 2),
                         round_opt(r["cheapest_monthly_cny"], 2),
@@ -568,9 +597,9 @@ def build_snapshots(args: argparse.Namespace) -> None:
                             "displayName": r["display_name"],
                             "family": fam,
                             "stationCount": int(r["station_count"] or 0),
-                            "officialInCny": round_opt(r["official_in_cny"], 4),
-                            "officialOutCny": round_opt(r["official_out_cny"], 4),
-                            "officialCacheCny": round_opt(r["official_cache_cny"], 4),
+                            "officialInCny": round_opt(off_in, 4),
+                            "officialOutCny": round_opt(off_out, 4),
+                            "officialCacheCny": round_opt(off_cache, 4),
                             "medianMonthlyCny": round_opt(r["median_monthly_cny"], 2),
                         }
                     )

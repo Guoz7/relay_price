@@ -2833,49 +2833,123 @@ def main() -> None:
         total_model_bytes += len(m_text.encode("utf-8"))
         written_models += 1
 
-    # Promote deepseek-v3.2 into core.json flagships (so homepage /?model=deepseek-v3.2 works natively!)
+    # Overlay authoritative curated official prices (data/official-prices.json) onto models.json & core.json,
+    # and promote/refresh deepseek-v3.2 in core.json flagships with accurate indices (mr[8]=stationCount, mr[9]=medianMonthlyCny).
+    official_reg: dict[str, dict[str, Any]] = {}
+    try:
+        import model_specs as MS  # type: ignore[import-not-found]
+        official_reg = MS.load_official_prices(DATA_DIR / "official-prices.json")
+    except Exception:
+        official_reg = {}
+
+    def _resolve_official_cny(slug_key: str) -> tuple[float | None, float | None, float | None] | None:
+        spec = official_reg.get((slug_key or "").strip().lower())
+        if not spec:
+            return None
+        try:
+            import model_specs as MS  # type: ignore[import-not-found]
+            return MS.official_cny(spec, 6.67)
+        except Exception:
+            return None
+
+    models_path = SNAP_DIR / "models.json"
+    m_doc: dict[str, Any] | None = None
+    if models_path.exists():
+        m_doc = json.loads(models_path.read_text(encoding="utf-8"))
+        m_changed = False
+        if official_reg and isinstance(m_doc.get("rows"), list):
+            for mr in m_doc["rows"]:
+                if not isinstance(mr, list) or len(mr) < 10:
+                    continue
+                ov = _resolve_official_cny(str(mr[0] or "")) or _resolve_official_cny(str(mr[1] or ""))
+                if not ov:
+                    continue
+                o_in, o_out, o_cache = ov
+                if o_in is not None and mr[5] != round(o_in, 4):
+                    mr[5] = round(o_in, 4)
+                    m_changed = True
+                if o_out is not None and mr[6] != round(o_out, 4):
+                    mr[6] = round(o_out, 4)
+                    m_changed = True
+                if o_cache is not None and mr[7] != round(o_cache, 4):
+                    mr[7] = round(o_cache, 4)
+                    m_changed = True
+        if m_changed:
+            models_path.write_text(json.dumps(m_doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
     if core_doc and isinstance(core_doc.get("flagships"), list):
-        has_ds32 = any(f.get("slug") == "deepseek-v3.2" for f in core_doc["flagships"] if isinstance(f, dict))
-        if not has_ds32:
-            models_path = SNAP_DIR / "models.json"
-            ds32_meta = None
-            if models_path.exists():
-                m_doc = json.loads(models_path.read_text(encoding="utf-8"))
-                for mr in m_doc.get("rows") or []:
-                    if isinstance(mr, list) and len(mr) >= 9 and mr[0] == "deepseek-v3.2":
-                        ds32_meta = {
-                            "slug": "deepseek-v3.2",
-                            "canonical": str(mr[1]),
-                            "displayName": "DeepSeek V3.2",
-                            "family": "deepseek",
-                            "stationCount": int(mr[4] or len(models_ev.get("deepseek-v3.2", {}))),
-                            "officialInCny": mr[5],
-                            "officialOutCny": mr[6],
-                            "officialCacheCny": mr[7],
-                            "medianMonthlyCny": mr[8],
-                        }
-                        break
-            if ds32_meta is None:
-                ds32_meta = {
-                    "slug": "deepseek-v3.2",
-                    "canonical": "deepseek-v3.2",
-                    "displayName": "DeepSeek V3.2",
-                    "family": "deepseek",
-                    "stationCount": len(models_ev.get("deepseek-v3.2", {})),
-                    "officialInCny": 2.0,
-                    "officialOutCny": 8.0,
-                    "officialCacheCny": 0.2,
-                    "medianMonthlyCny": None,
-                }
-            # Insert right after deepseek-v4.1-flash (or at index 1)
+        core_changed = False
+        # First refresh authoritative official prices on all existing flagships
+        if official_reg:
+            for fl in core_doc["flagships"]:
+                if not isinstance(fl, dict):
+                    continue
+                ov = _resolve_official_cny(str(fl.get("slug") or "")) or _resolve_official_cny(str(fl.get("canonical") or ""))
+                if not ov:
+                    continue
+                o_in, o_out, o_cache = ov
+                if o_in is not None and fl.get("officialInCny") != round(o_in, 4):
+                    fl["officialInCny"] = round(o_in, 4)
+                    core_changed = True
+                if o_out is not None and fl.get("officialOutCny") != round(o_out, 4):
+                    fl["officialOutCny"] = round(o_out, 4)
+                    core_changed = True
+                if o_cache is not None and fl.get("officialCacheCny") != round(o_cache, 4):
+                    fl["officialCacheCny"] = round(o_cache, 4)
+                    core_changed = True
+
+        # Build accurate deepseek-v3.2 flagship metadata (mr[8]=stationCount, mr[9]=medianMonthlyCny!)
+        ds32_meta = None
+        if m_doc and isinstance(m_doc.get("rows"), list):
+            for mr in m_doc["rows"]:
+                if isinstance(mr, list) and len(mr) >= 10 and mr[0] == "deepseek-v3.2":
+                    ds32_meta = {
+                        "slug": "deepseek-v3.2",
+                        "canonical": str(mr[1]),
+                        "displayName": "DeepSeek V3.2",
+                        "family": "deepseek",
+                        "stationCount": int(mr[8] or len(models_ev.get("deepseek-v3.2", {}))),
+                        "officialInCny": mr[5],
+                        "officialOutCny": mr[6],
+                        "officialCacheCny": mr[7],
+                        "medianMonthlyCny": mr[9],
+                    }
+                    break
+        if ds32_meta is None:
+            ds32_ov = _resolve_official_cny("deepseek-v3.2") or (2.0, 3.0, 0.2)
+            ds32_meta = {
+                "slug": "deepseek-v3.2",
+                "canonical": "deepseek-v3.2",
+                "displayName": "DeepSeek V3.2",
+                "family": "deepseek",
+                "stationCount": len(models_ev.get("deepseek-v3.2", {})),
+                "officialInCny": round(ds32_ov[0], 4) if ds32_ov[0] is not None else 2.0,
+                "officialOutCny": round(ds32_ov[1], 4) if ds32_ov[1] is not None else 3.0,
+                "officialCacheCny": round(ds32_ov[2], 4) if ds32_ov[2] is not None else 0.2,
+                "medianMonthlyCny": None,
+            }
+
+        existing_ds32_idx = next(
+            (i for i, f in enumerate(core_doc["flagships"]) if isinstance(f, dict) and f.get("slug") == "deepseek-v3.2"),
+            None,
+        )
+        if existing_ds32_idx is not None:
+            if core_doc["flagships"][existing_ds32_idx] != ds32_meta:
+                core_doc["flagships"][existing_ds32_idx] = ds32_meta
+                core_changed = True
+                print(f"Refreshed deepseek-v3.2 in core.json flagships at index {existing_ds32_idx}")
+        else:
             idx = 1
             for i, f in enumerate(core_doc["flagships"]):
                 if isinstance(f, dict) and f.get("slug") == "deepseek-v4.1-flash":
                     idx = i + 1
                     break
             core_doc["flagships"].insert(idx, ds32_meta)
-            core_path.write_text(json.dumps(core_doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            core_changed = True
             print(f"Promoted deepseek-v3.2 into core.json flagships at index {idx}")
+
+        if core_changed:
+            core_path.write_text(json.dumps(core_doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
     # Merge fresh external/self verification events from data/verifications/latest.json into core.json
     verif_latest_path = DATA_DIR / "verifications" / "latest.json"

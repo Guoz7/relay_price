@@ -20,6 +20,8 @@
       "aliases": [
         "deepseek-flash",
         "deepseek-v4-flash",
+        "deepseek-v4-flash-0731",
+        "deepseek-v4-flash-vision-exp",
         "deepseek-v4.1-flash-1017",
         "deepseek-v4.1-flash-1214",
         "deepseek-v4-1-flash-1214",
@@ -45,6 +47,57 @@
       "aliases": [
         "deepseek-v4-pro-0813",
         "deepseek-v4-pro-ga"
+      ]
+    },
+    "deepseek-v3.2": {
+      "provider": "deepseek",
+      "vendor_label": "DeepSeek 官网",
+      "currency": "CNY",
+      "in_cny": 2.0,
+      "out_cny": 3.0,
+      "cache_cny": 0.2,
+      "in_usd": 0.28,
+      "out_usd": 0.42,
+      "cache_usd": 0.028,
+      "pricing_note": "DeepSeek 官网 V3.2 人民币直连价（¥2/¥3，缓存命中 ¥0.2）",
+      "source_url": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing",
+      "aliases": [
+        "deepseek-v3-2",
+        "deepseek-v3.2-exp",
+        "deepseek-v3.2-speciale",
+        "deepseek-reasoner"
+      ]
+    },
+    "deepseek-r1": {
+      "provider": "deepseek",
+      "vendor_label": "DeepSeek 官网",
+      "currency": "CNY",
+      "in_cny": 4.0,
+      "out_cny": 16.0,
+      "cache_cny": 1.0,
+      "in_usd": 0.55,
+      "out_usd": 2.19,
+      "cache_usd": 0.14,
+      "pricing_note": "DeepSeek 官网 R1 历史归档人民币直连价（¥4/¥16，缓存命中 ¥1）",
+      "source_url": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing",
+      "aliases": [
+        "deepseek-r1-0528"
+      ]
+    },
+    "deepseek-v3": {
+      "provider": "deepseek",
+      "vendor_label": "DeepSeek 官网",
+      "currency": "CNY",
+      "in_cny": 2.0,
+      "out_cny": 8.0,
+      "cache_cny": 0.5,
+      "in_usd": 0.27,
+      "out_usd": 1.1,
+      "cache_usd": 0.07,
+      "pricing_note": "DeepSeek 官网 V3 历史归档人民币直连价（¥2/¥8，缓存命中 ¥0.5）",
+      "source_url": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing",
+      "aliases": [
+        "deepseek-v3-0324"
       ]
     },
     "glm-5.4": {
@@ -104,7 +157,8 @@
       "cache_cny": 0.57,
       "source_url": "https://open.bigmodel.cn/pricing",
       "aliases": [
-        "glm-5-3-flashx"
+        "glm-5-3-flashx",
+        "glm-5.3-flashx-legal"
       ]
     },
     "glm-5.1": {
@@ -401,7 +455,73 @@
       "in_usd": 0.3,
       "out_usd": 1.2,
       "cache_usd": 0.03,
+      "source_url": "https://platform.minimaxi.com/document/Price",
+      "aliases": [
+        "minimax-m2.1",
+        "minimax-m2",
+        "minimax-m2-1"
+      ]
+    },
+    "minimax-m2.7-highspeed": {
+      "provider": "minimax-cn",
+      "vendor_label": "MiniMax 国内开放平台",
+      "currency": "CNY",
+      "in_cny": 4.2,
+      "out_cny": 16.8,
+      "cache_cny": 0.42,
+      "source_url": "https://platform.minimaxi.com/document/Price",
+      "aliases": [
+        "minimax-m2-7-highspeed"
+      ]
+    },
+    "minimax-m2.5-highspeed": {
+      "provider": "minimax-cn",
+      "vendor_label": "MiniMax 国内开放平台",
+      "currency": "CNY",
+      "in_cny": 4.2,
+      "out_cny": 16.8,
+      "cache_cny": 0.21,
       "source_url": "https://platform.minimaxi.com/document/Price"
+    },
+    "minimax-m4-highspeed": {
+      "provider": "minimax-cn",
+      "vendor_label": "MiniMax 国内开放平台",
+      "currency": "CNY",
+      "in_cny": 10.0,
+      "out_cny": 40.0,
+      "cache_cny": 0.6,
+      "source_url": "https://platform.minimaxi.com/document/Price"
+    },
+    "kimi-k2.7-code-highspeed": {
+      "provider": "moonshotai-cn",
+      "vendor_label": "月之暗面 Kimi 官网",
+      "currency": "CNY",
+      "in_cny": 13.0,
+      "out_cny": 54.0,
+      "cache_cny": 2.6,
+      "source_url": "https://platform.moonshot.cn/docs/pricing/chat"
+    },
+    "qwen3.5-plus": {
+      "provider": "alibaba-cn",
+      "vendor_label": "阿里云百炼国内站",
+      "currency": "CNY",
+      "in_cny": 0.8,
+      "out_cny": 4.8,
+      "pricing_note": "≤256K 档人民币直连价",
+      "source_url": "https://help.aliyun.com/zh/model-studio/model-pricing"
+    },
+    "qwen-plus": {
+      "provider": "alibaba-cn",
+      "vendor_label": "阿里云百炼国内站",
+      "currency": "CNY",
+      "in_cny": 0.8,
+      "out_cny": 2.0,
+      "cache_cny": 0.16,
+      "pricing_note": "标准基础档人民币直连价",
+      "source_url": "https://help.aliyun.com/zh/model-studio/model-pricing",
+      "aliases": [
+        "qwen-plus-character"
+      ]
     }
   }
 }
