@@ -348,7 +348,7 @@ export function MarketStationDetails({
   const guarded = isRateGuarded(passport);
   const rateGate = passport?.gates?.find((g) => g.key === "rate");
   const rateExpired = Boolean(truth.rateExpired || rateGate?.expired);
-  const rateLabels = { "L-A": "实测核实", "L-B": "多源交叉", "L-C": "站方自报", "L-D": "汇率待核" };
+  const rateLabels = { "L-A": "已核实", "L-B": "已核实", "L-C": "站方自报", "L-D": "汇率待核" };
 
   const quotes = useMemo(() => {
     if (rowDetail?.quotes && rowDetail.quotes.length > 0) return rowDetail.quotes;
@@ -484,10 +484,35 @@ export function MarketStationDetails({
 
   const effectiveTopup = rowDetail?.station?.topupPrice ?? row.topupPrice;
   const minTopup = dossier?.minTopupCny ?? row.minTopupCny;
-  const payShort = formatPayMethods(dossier?.payMethods ?? passport?.payMethods, 3);
-  const gift = signupBonusFacts(dossier?.signupBonus).primary;
+  const minTopupDisp =
+    minTopup != null && Number.isFinite(minTopup)
+      ? Number.isInteger(minTopup)
+        ? String(minTopup)
+        : String(Number(minTopup.toFixed(2)))
+      : null;
+  const payFull = formatPayMethods(dossier?.payMethods ?? passport?.payMethods, 5, " · ");
+  const { observed: observedBonus, declared: declaredBonus } = signupBonusFacts(dossier?.signupBonus);
   const checkin = hasDailyCheckin(dossier);
-  const billing = [minTopup != null ? `¥${minTopup}起充` : row.hasFree ? "支持免费试" : "起充未标", payShort, checkin && "可日签"].filter(Boolean).join(" · ");
+  const canFreeTrial = Boolean(isFree || row.hasFree || row.trialBadge === "free_trial");
+  const rateStatusBadge = guarded || passport?.rateGrade === "L-D"
+    ? {
+        label: "汇率待核",
+        cls: "bg-amber-50 text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/70",
+      }
+    : rateExpired
+      ? {
+          label: "核验已过期",
+          cls: "bg-amber-50 text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/70",
+        }
+      : passport?.rateGrade
+        ? {
+            label: rateLabels[passport.rateGrade],
+            cls:
+              passport.rateGrade === "L-A" || passport.rateGrade === "L-B"
+                ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/70"
+                : "bg-slate-100 text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
+          }
+        : null;
   const telemetry = row.publicTelemetry;
   const requests = fmtCompactCount(telemetry?.perf24hReqs);
   const successRate = telemetry?.perf24hSr;
@@ -595,6 +620,63 @@ export function MarketStationDetails({
 
   const intelSig = row.intelSignals ?? null;
   const extraDossier = details?.dossierExtra ?? null;
+
+  const peakSummary = useMemo(() => {
+    const tod = extraDossier?.timeOfDay ?? null;
+    const peakSamples = intelSig?.peakSamples ?? tod?.peakSamples ?? 0;
+    const peakRate = intelSig?.peakRate ?? tod?.peakRate ?? null;
+    if (
+      peakRate == null ||
+      !Number.isFinite(peakRate) ||
+      (peakSamples < 3 && (tod?.peakRate == null || (tod.peakSamples != null && tod.peakSamples < 3)))
+    ) {
+      return null;
+    }
+    const fmtPct = (v: number) => (Number.isInteger(v) ? String(v) : String(Number(v.toFixed(1))));
+    const peakMs =
+      tod?.peakMedianMs != null && Number.isFinite(tod.peakMedianMs) && tod.peakMedianMs > 0
+        ? Math.round(tod.peakMedianMs)
+        : null;
+    const dayRate =
+      tod?.dayRate != null && Number.isFinite(tod.dayRate) && (tod.daySamples ?? 0) >= 3
+        ? tod.dayRate
+        : null;
+    const offpeakRate =
+      tod?.offpeakRate != null && Number.isFinite(tod.offpeakRate) && (tod.offpeakSamples ?? 0) >= 3
+        ? tod.offpeakRate
+        : null;
+    const peakDropPct =
+      intelSig?.peakDropPct ??
+      (offpeakRate != null ? offpeakRate - peakRate : null);
+    const hasDrop = peakDropPct != null && Number.isFinite(peakDropPct) && peakDropPct >= 10;
+    const isWeak = hasDrop || peakRate < 90;
+    const isStrong = !isWeak && peakRate >= 98;
+
+    const compareBits: string[] = [];
+    if (dayRate != null) compareBits.push(`白天 ${fmtPct(dayRate)}%`);
+    if (offpeakRate != null) compareBits.push(`凌晨 ${fmtPct(offpeakRate)}%`);
+    let compareText = compareBits.join(" / ");
+    if (!compareText) {
+      if (hasDrop) {
+        compareText = `较凌晨掉稳 ${Number(peakDropPct!.toFixed(1))}%`;
+      } else if (peakDropPct != null && Number.isFinite(peakDropPct) && peakDropPct >= 2) {
+        compareText = `较凌晨略降 ${Number(peakDropPct.toFixed(1))}%`;
+      } else {
+        compareText = "与白天/凌晨持平";
+      }
+    }
+
+    const rateText = `${fmtPct(peakRate)}%`;
+    return {
+      primary: `晚20-24点 ${rateText}${peakMs ? ` · ${peakMs}ms` : ""}`,
+      compareText,
+      samples: peakSamples >= 3 ? peakSamples : null,
+      isWeak,
+      isStrong,
+      title: `北京时间 20:00–24:00 实测可达率 ${rateText}${peakMs ? `，中位响应 ${peakMs}ms` : ""}${peakSamples >= 3 ? `（${peakSamples} 次采样）` : ""}；${compareText}`,
+    };
+  }, [intelSig, extraDossier]);
+
   const intelQuickPills = useMemo(() => {
     const pills: Array<{ key: string; label: string; title?: string; cls: string }> = [];
     const cap = intelSig?.capability ?? extraDossier?.capability ?? null;
@@ -750,37 +832,6 @@ export function MarketStationDetails({
       }
     }
 
-    const peakRate = intelSig?.peakRate ?? extraDossier?.timeOfDay?.peakRate ?? null;
-    const rawPeakSamples = intelSig?.peakSamples ?? extraDossier?.timeOfDay?.peakSamples;
-    const peakDropPct =
-      intelSig?.peakDropPct ??
-      (extraDossier?.timeOfDay?.offpeakRate != null &&
-      extraDossier?.timeOfDay?.peakRate != null &&
-      (extraDossier.timeOfDay.offpeakSamples ?? 0) >= 3
-        ? extraDossier.timeOfDay.offpeakRate - extraDossier.timeOfDay.peakRate
-        : null);
-    if (
-      peakRate != null &&
-      Number.isFinite(peakRate) &&
-      (rawPeakSamples == null || rawPeakSamples >= 3)
-    ) {
-      const peakStr = Number.isInteger(peakRate) ? String(peakRate) : String(Number(peakRate.toFixed(1)));
-      const peakWeak = (peakDropPct != null && peakDropPct >= 10) || peakRate < 90;
-      pills.push({
-        key: "peak-rate",
-        label: `晚高峰 ${peakStr}%`,
-        title:
-          peakDropPct != null && peakDropPct >= 10
-            ? `北京时间晚高峰（20–24点）成功率 ${peakStr}%，较凌晨下降 ${Math.round(peakDropPct)}%`
-            : `北京时间晚高峰（20–24点）实测成功率 ${peakStr}%`,
-        cls: peakWeak
-          ? "border-amber-200/90 bg-amber-50/85 text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300"
-          : peakRate >= 98
-            ? "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
-            : "border-slate-200/85 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200",
-      });
-    }
-
     const hikes90d = intelSig?.priceHikes90d ?? extraDossier?.timeOfDay?.priceHikes90d ?? 0;
     if (Number.isFinite(hikes90d) && hikes90d > 0) {
       pills.push({
@@ -889,96 +940,58 @@ export function MarketStationDetails({
         </div>
       </div>
 
-      {/* Main 2-Column Compact Body (Left: 3 clean standard cards | Right: Official vs Station Price Table) */}
+      {/* Main 2-Column Compact Body (Left: Station Profile + Stability Proof | Right: Price Table + 4-Row Billing Facts) */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         {/* Left Column (5/12) */}
-        <div className="flex flex-col gap-2.5 lg:col-span-5">
-          {/* Row 1: Two side-by-side summary cards */}
-          <div className="grid grid-cols-2 gap-2.5">
-            {/* Card 1: Station Profile */}
-            <div className="flex flex-col justify-between rounded-xl border border-slate-200/85 bg-white p-3 dark:border-slate-800 dark:bg-slate-900/90">
-              <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400 dark:text-slate-500">
-                <span className="inline-flex items-center gap-1 font-medium">
-                  <Building2 className="h-3.5 w-3.5 text-slate-400" />
-                  站点概览
-                </span>
-                <Link
-                  href={detailHref}
-                  className="inline-flex items-center gap-0.5 font-medium text-blue-600 hover:underline dark:text-blue-400"
-                >
-                  档案 <ArrowUpRight className="h-3 w-3" />
-                </Link>
-              </div>
-              <div className="mt-1.5 font-semibold text-[13px] text-slate-900 truncate dark:text-white">
-                {row.name || row.domain}
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 tnum dark:text-slate-400">
-                {ageTxt && <span>{ageTxt}</span>}
-                {rankTxt && <span>· {rankTxt}</span>}
-                {verifiedModels && verifiedModels.count > 0 ? (
-                  <>
-                    <span
-                      className={verifiedModels.count < row.modelCount * 0.5 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300"}
-                      title={["默认 Key 的模型目录，非逐款调用测试", fmtUtcShort(verifiedModels.probedAt)].filter(Boolean).join(" · ")}
-                    >
-                      实测可调 {verifiedModels.count} 款
-                      {row.modelCount > 0 && row.modelCount !== verifiedModels.count && `（公开 ${row.modelCount} 款）`}
-                    </span>
-                    {supportedClients && <span>支持 {supportedClients}</span>}
-                  </>
-                ) : row.modelCount > 0 && <span>公开 {row.modelCount} 款</span>}
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px]">
-                <span className={`font-medium ${sup.cls}`}>{sup.label}</span>
-                {dossier?.infra && (dossier.infra.country || dossier.infra.cdn) && (
-                  <span className="truncate text-slate-400 dark:text-slate-500">
-                    · {[dossier.infra.country, dossier.infra.cdn === "Cloudflare" ? "CF" : dossier.infra.cdn].filter(Boolean).join("/")}
-                  </span>
-                )}
-              </div>
+        <div className="flex min-w-0 flex-col gap-2.5 lg:col-span-5">
+          {/* Station Profile */}
+          <div className="min-w-0 rounded-xl border border-slate-200/85 bg-white p-3 dark:border-slate-800 dark:bg-slate-900/90">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 dark:text-slate-500">
+              <span className="inline-flex items-center gap-1 font-medium">
+                <Building2 className="h-3.5 w-3.5 text-slate-400" />
+                站点概览
+              </span>
+              <Link
+                href={detailHref}
+                className="inline-flex items-center gap-0.5 font-medium text-blue-600 hover:underline dark:text-blue-400"
+              >
+                全息档案 <ArrowUpRight className="h-3 w-3" />
+              </Link>
             </div>
-
-            {/* Card 2: Billing & Topup */}
-            <div className="flex flex-col justify-between rounded-xl border border-slate-200/85 bg-white p-3 dark:border-slate-800 dark:bg-slate-900/90">
-              <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400 dark:text-slate-500">
-                <span className="inline-flex items-center gap-1 font-medium">
-                  <Wallet className="h-3.5 w-3.5 text-slate-400" />
-                  计费与充值
-                </span>
-                {passport?.rateGrade && (
+            <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+              <span className="truncate font-semibold text-[13px] text-slate-900 dark:text-white">
+                {row.name || row.domain}
+              </span>
+              <span className={`text-[11px] font-medium ${sup.cls}`}>{sup.label}</span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 tnum dark:text-slate-400">
+              {ageTxt && <span>{ageTxt}</span>}
+              {rankTxt && <span>· {rankTxt}</span>}
+              {verifiedModels && verifiedModels.count > 0 ? (
+                <>
                   <span
-                    className={`rounded px-1.5 py-px text-[10px] font-semibold ${
-                      guarded
-                        ? "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
-                        : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                    }`}
+                    className={verifiedModels.count < row.modelCount * 0.5 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300"}
+                    title={["默认 Key 的模型目录，非逐款调用测试", fmtUtcShort(verifiedModels.probedAt)].filter(Boolean).join(" · ")}
                   >
-                    {guarded ? "汇率待核" : rateExpired ? "汇率核验已过期" : rateLabels[passport.rateGrade]}
+                    实测可调 {verifiedModels.count} 款
+                    {row.modelCount > 0 && row.modelCount !== verifiedModels.count && `（公开 ${row.modelCount} 款）`}
                   </span>
-                )}
-              </div>
-              <div className="mt-1.5 font-semibold text-[13px] text-slate-900 dark:text-white">
-                {isFree ? "0元免费" : isPerCall ? "按次计费" : "按量计费"}
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500 tnum dark:text-slate-400">
-                {effectiveTopup != null && !guarded
-                  ? `约 ¥${Number(effectiveTopup.toFixed(2))} / $1额度`
-                  : guarded
-                    ? "充值汇率未核实"
-                    : "按站内标价折算"}
-              </div>
-              <div className="mt-1 min-w-0 break-words text-[10.5px] text-slate-500 tnum dark:text-slate-400" title={[gift?.title, billing, checkin && CHECKIN_TIP].filter(Boolean).join(" · ")}>
-                {gift && <><span className={`font-mono font-semibold ${gift.textCls}`}>{gift.label}</span> · </>}
-                {billing}
-              </div>
+                  {supportedClients && <span>· 支持 {supportedClients}</span>}
+                </>
+              ) : row.modelCount > 0 && <span>· 公开 {row.modelCount} 款模型</span>}
+              {dossier?.infra && (dossier.infra.country || dossier.infra.cdn) && (
+                <span className="text-slate-400 dark:text-slate-500">
+                  · {[dossier.infra.country, dossier.infra.cdn === "Cloudflare" ? "CF" : dossier.infra.cdn].filter(Boolean).join("/")}
+                </span>
+              )}
             </div>
           </div>
 
-          {/* Row 2: Rich Stability Proof & 7-Dim Capability Card */}
-          <div className="space-y-2 rounded-xl border border-slate-200/85 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900/90">
+          {/* Rich Stability Proof & 7-Dim Capability */}
+          <div className="min-w-0 space-y-2 rounded-xl border border-slate-200/85 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900/90">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="space-y-1">
-                <div className="flex items-center gap-1.5 text-[10.5px] text-slate-400 dark:text-slate-500">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-400 dark:text-slate-500">
                   <span>稳定性支撑 · 30天巡检</span>
                   {truth.uptimeSamples != null && truth.uptimeSamples > 0 && (
                     <span className="rounded bg-slate-100 px-1 py-px font-medium text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
@@ -1030,8 +1043,31 @@ export function MarketStationDetails({
               )}
             </div>
 
+            {peakSummary && (
+              <div
+                className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 border-t border-slate-100 pt-2 text-[11px] tnum dark:border-slate-800/80"
+                title={peakSummary.title}
+              >
+                <span
+                  className={`font-semibold ${
+                    peakSummary.isWeak
+                      ? "text-amber-700 dark:text-amber-300"
+                      : peakSummary.isStrong
+                        ? "text-emerald-700 dark:text-emerald-300"
+                        : "text-slate-700 dark:text-slate-200"
+                  }`}
+                >
+                  {peakSummary.primary}
+                </span>
+                <span className="min-w-0 break-words text-slate-500 dark:text-slate-400">
+                  {peakSummary.compareText}
+                  {peakSummary.samples != null ? ` · ${peakSummary.samples}次采样` : ""}
+                </span>
+              </div>
+            )}
+
             {telemetry && telemetryBits.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-sky-50/75 px-2.5 py-1.5 text-[11px] text-sky-900 ring-1 ring-sky-200/70 dark:bg-sky-950/35 dark:text-sky-200 dark:ring-sky-800/60">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px] text-sky-800 dark:border-slate-800/80 dark:text-sky-300">
                 <span className="min-w-0 tnum" title={[weekTokInfo && SITE_WEEK_TOKENS_TIP, users && "用户数由站方公开，未独立核验"].filter(Boolean).join(" · ") || undefined}>
                   <strong className="font-semibold">公开运行遥测</strong>
                   {telemetryBits.map((bit) => (
@@ -1044,7 +1080,7 @@ export function MarketStationDetails({
                   ))}
                 </span>
                 {telemetry.observedAt && (
-                  <span className="shrink-0 text-[10px] text-sky-700/80 dark:text-sky-300/80">
+                  <span className="shrink-0 text-[10px] text-slate-400 dark:text-slate-500">
                     {formatRelativeTime(telemetry.observedAt)}
                   </span>
                 )}
@@ -1052,7 +1088,7 @@ export function MarketStationDetails({
             )}
 
             {extMonitorProof && (
-              <div className="flex items-center justify-between gap-2 rounded-lg bg-indigo-50/65 px-2.5 py-1.5 text-[11px] text-indigo-800 ring-1 ring-indigo-200/70 dark:bg-indigo-950/35 dark:text-indigo-200 dark:ring-indigo-800/60">
+              <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px] text-indigo-800 dark:border-slate-800/80 dark:text-indigo-200">
                 <span className="truncate tnum">
                   <strong className="font-semibold">外部监测</strong> · {extMonitorProof.source} 通过率{" "}
                   <strong className="font-semibold">{extMonitorProof.pctText}</strong>
@@ -1069,7 +1105,7 @@ export function MarketStationDetails({
             )}
 
             {!extMonitorProof && row.curationReasons && row.curationReasons.length > 0 && (
-              <div className="flex items-center gap-1.5 rounded-lg bg-amber-50/75 px-2.5 py-1 text-[11px] text-amber-800 ring-1 ring-amber-200/70 dark:bg-amber-950/35 dark:text-amber-300 dark:ring-amber-800/60">
+              <div className="flex items-center gap-1.5 border-t border-slate-100 pt-2 text-[11px] text-amber-800 dark:border-slate-800/80 dark:text-amber-300">
                 <AlertTriangle className="h-3 w-3 shrink-0" />
                 <span className="truncate">{row.curationReasons[0]}</span>
               </div>
@@ -1077,8 +1113,8 @@ export function MarketStationDetails({
           </div>
         </div>
 
-        {/* Right Column (7/12): Clean Standard Official vs Station Price Comparison Table */}
-        <div className="flex min-w-0 flex-col justify-between gap-2.5 lg:col-span-7">
+        {/* Right Column (7/12): Official vs Station Price Table + 4-Row Billing & Top-Up Facts */}
+        <div className="flex min-w-0 flex-col gap-2.5 lg:col-span-7">
           <div className="overflow-x-auto rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900/90">
             {isPerCall ? (
               <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 tnum">
@@ -1211,6 +1247,109 @@ export function MarketStationDetails({
                 <span className="max-w-[140px] truncate">{rawModelName}</span>
               </button>
             </div>
+          </div>
+
+          {/* 4-Row Structured Billing & Top-Up Fact List (flat hairline divide-y, zero nested cards) */}
+          <div className="min-w-0 rounded-xl border border-slate-200/85 bg-white px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-900/90">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5 text-[11px] dark:border-slate-800/80">
+              <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200">
+                <Wallet className="h-3.5 w-3.5 text-slate-400" />
+                计费与充值
+              </span>
+              <span className="rounded bg-slate-100 px-1.5 py-px text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                {isFree ? "0元免费" : isPerCall ? "按次计费" : "按量计费"}
+              </span>
+            </div>
+            <dl className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              <div className="flex items-baseline justify-between gap-3 py-1.5 text-[11.5px] leading-snug">
+                <dt className="shrink-0 text-slate-500 dark:text-slate-400">赠金与试用</dt>
+                <dd className="min-w-0 break-words text-right tnum">
+                  {observedBonus || declaredBonus || checkin || canFreeTrial ? (
+                    <span className="inline-flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5">
+                      {observedBonus ? (
+                        <span
+                          className="font-mono font-semibold text-emerald-700 dark:text-emerald-300"
+                          title={observedBonus.title}
+                        >
+                          {observedBonus.label}（实测）
+                        </span>
+                      ) : declaredBonus ? (
+                        <span
+                          className="font-mono font-semibold text-amber-700 dark:text-amber-300"
+                          title={declaredBonus.title}
+                        >
+                          {declaredBonus.label}
+                        </span>
+                      ) : null}
+                      {checkin && (
+                        <span
+                          className="font-medium text-slate-700 dark:text-slate-200"
+                          title={CHECKIN_TIP}
+                        >
+                          {observedBonus || declaredBonus ? "· " : ""}每日签到可领
+                        </span>
+                      )}
+                      {canFreeTrial && (
+                        <span className="font-medium text-emerald-700 dark:text-emerald-300">
+                          {observedBonus || declaredBonus || checkin ? "· " : ""}含免费模型可 0 元试
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="text-slate-400 dark:text-slate-500">暂未收录注册赠金</span>
+                  )}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3 py-1.5 text-[11.5px] leading-snug">
+                <dt className="shrink-0 text-slate-500 dark:text-slate-400">最低起充</dt>
+                <dd className="min-w-0 break-words text-right tnum">
+                  {minTopupDisp != null ? (
+                    Number(minTopupDisp) >= 50 ? (
+                      <span className="font-semibold text-amber-700 dark:text-amber-300">
+                        ¥{minTopupDisp} 起充（门槛偏高）
+                      </span>
+                    ) : Number(minTopupDisp) <= 10 ? (
+                      <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                        ¥{minTopupDisp} 起充
+                      </span>
+                    ) : (
+                      <span className="font-semibold text-slate-800 dark:text-slate-100">
+                        ¥{minTopupDisp} 起充
+                      </span>
+                    )
+                  ) : (
+                    <span className="text-slate-400 dark:text-slate-500">暂未公开（建议进站确认）</span>
+                  )}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3 py-1.5 text-[11.5px] leading-snug">
+                <dt className="shrink-0 text-slate-500 dark:text-slate-400">支付方式</dt>
+                <dd className="min-w-0 break-words text-right">
+                  {payFull ? (
+                    <span className="font-medium text-slate-800 dark:text-slate-100">{payFull}</span>
+                  ) : (
+                    <span className="text-slate-400 dark:text-slate-500">暂未收录（进站充值页确认）</span>
+                  )}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3 py-1.5 text-[11.5px] leading-snug">
+                <dt className="shrink-0 text-slate-500 dark:text-slate-400">充值汇率</dt>
+                <dd className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-right tnum">
+                  <span className="font-medium text-slate-800 dark:text-slate-100">
+                    {effectiveTopup != null && Number.isFinite(effectiveTopup) && !guarded
+                      ? `约 ¥${Number(effectiveTopup.toFixed(2))} = $1额度`
+                      : guarded
+                        ? "汇率未核实"
+                        : "按站内标价折算"}
+                  </span>
+                  {rateStatusBadge && (
+                    <span className={`rounded px-1.5 py-px text-[10px] font-semibold ${rateStatusBadge.cls}`}>
+                      {rateStatusBadge.label}
+                    </span>
+                  )}
+                </dd>
+              </div>
+            </dl>
           </div>
         </div>
       </div>

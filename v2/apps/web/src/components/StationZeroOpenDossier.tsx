@@ -77,7 +77,7 @@ const PAY_METHOD_PRIORITY: Record<string, number> = {
   在线充值: 20,
 };
 
-export function formatPayMethods(methods?: readonly string[] | null, max = 3): string {
+export function formatPayMethods(methods?: readonly string[] | null, max = 3, sep = "/"): string {
   if (!methods || methods.length === 0) return "";
   const seen = new Set<string>();
   const labels: string[] = [];
@@ -91,7 +91,8 @@ export function formatPayMethods(methods?: readonly string[] | null, max = 3): s
   }
   if (labels.length === 0) return "";
   labels.sort((a, b) => (PAY_METHOD_PRIORITY[a] ?? 15) - (PAY_METHOD_PRIORITY[b] ?? 15));
-  return labels.slice(0, max).join("/") + (labels.length > max ? `+${labels.length - max}` : "");
+  const extra = labels.length > max ? (sep === "/" ? `+${labels.length - max}` : `${sep}+${labels.length - max}种`) : "";
+  return labels.slice(0, max).join(sep) + extra;
 }
 
 export const MAX_CREDIBLE_SITE_WEEK_TOKENS = 500_000_000_000;
@@ -119,22 +120,27 @@ const usdCredit = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6, 
 export function signupBonusFacts(bonus: StationDossier["signupBonus"], legacyDeclaredUsd?: number) {
   const observedUsd = bonus?.observedUsd;
   const declaredUsd = bonus?.declaredUsd ?? legacyDeclaredUsd;
-  const observed = observedUsd != null && Number.isFinite(observedUsd) && observedUsd > 0 ? {
-    label: `实测到账 $${usdCredit.format(observedUsd)}`,
-    title: ["新号注册零消耗实测到账，仅代表样本", bonus?.observedAt?.slice(0, 10)].filter(Boolean).join(" · "),
+  const obsDate = bonus?.observedAt?.slice(0, 10);
+  const obsAmt = observedUsd != null && Number.isFinite(observedUsd) && observedUsd > 0 ? usdCredit.format(observedUsd) : null;
+  const decAmt = declaredUsd != null && Number.isFinite(declaredUsd) && declaredUsd > 0 ? usdCredit.format(declaredUsd) : null;
+  const observed = obsAmt ? {
+    label: `注册送 $${obsAmt}`,
+    title: obsDate
+      ? `平台实测新注册即送 $${obsAmt} 试用额度，无需先充值（样本 ${obsDate}）`
+      : `平台实测新注册即送 $${obsAmt} 试用额度，无需先充值`,
     textCls: "text-emerald-700 dark:text-emerald-300",
     chipCls: "bg-emerald-50 text-emerald-700 border-emerald-200/80 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/75 dark:ring-emerald-800/75",
   } : null;
-  const declared = declaredUsd != null && Number.isFinite(declaredUsd) && declaredUsd > 0 ? {
-    label: `站方称送 $${usdCredit.format(declaredUsd)}`,
-    title: observed ? "站方公开接口声明，以实测样本为参考" : "站方公开接口声明，未实测到账",
+  const declared = decAmt ? {
+    label: `标称送 $${decAmt}`,
+    title: `站方接口标称新用户送 $${decAmt} 试用额度，未单独实测`,
     textCls: "text-amber-700 dark:text-amber-300",
     chipCls: "bg-amber-50 text-amber-800 border-amber-200/85 ring-amber-200/85 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/75 dark:ring-amber-800/75",
   } : null;
   return { observed, declared, primary: observed ?? declared };
 }
 
-export const CHECKIN_TIP = "站方接口标注开启每日签到，额度未实测";
+export const CHECKIN_TIP = "支持每日签到领额度（站方接口标注，具体额度以站内为准）";
 
 export function hasDailyCheckin(dossier?: StationDossier | null): boolean {
   return Boolean(dossier?.checkinEnabled || dossier?.signupBonus?.checkinEnabled);
@@ -238,7 +244,7 @@ export function StationZeroOpenDossier({
       const low = dossier.minTopupCny <= 10;
       pills.push({
         key: "mintop",
-        text: `起充¥${dossier.minTopupCny}`,
+        text: `¥${dossier.minTopupCny}起充`,
         cls: low
           ? "border-emerald-200/80 bg-emerald-50/70 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
           : "border-slate-200/85 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
@@ -267,7 +273,7 @@ export function StationZeroOpenDossier({
     if (checkin) {
       pills.push({
         key: "checkin",
-        text: "可日签",
+        text: "每日签到",
         cls: "border-slate-200/85 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
         title: CHECKIN_TIP,
       });
@@ -480,7 +486,7 @@ export function StationZeroOpenDossier({
             )}
             {checkin && (
               <span title={CHECKIN_TIP} className="rounded bg-slate-100 px-1.5 py-0.2 font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                可日签
+                每日签到
               </span>
             )}
             {dossier?.subscriptionEnabled && (

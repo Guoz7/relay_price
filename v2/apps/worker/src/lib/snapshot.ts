@@ -4134,13 +4134,14 @@ export async function querySiteDetailFromSnapshot(
 }
 
 /**
- * Fallback for `/api/v1/sites/:domain/quotes` when D1 is unavailable (0 D1 reads).
+ * Fallback for `/api/v1/sites/:domain/quotes` when D1 is unavailable or missing rows (0 D1 reads).
  */
 export async function querySiteQuotesFromSnapshot(
   env: Env,
   domain: string,
   page: number,
   pageSize: number,
+  filters?: { q?: string; lane?: string; group?: string },
 ): Promise<Record<string, unknown> | null> {
   const [core, stations, evidenceStations] = await Promise.all([
     loadCoreSnapshot(env),
@@ -4151,21 +4152,64 @@ export async function querySiteQuotesFromSnapshot(
   const st = stations.byDomain.get(domain.toLowerCase());
   const evSt = st ? lookupEvidenceStation(evidenceStations, st.domainLower) : null;
   const { scale: qFxScale } = resolveCorrectedTopupScale(st?.topupPrice ?? null, evSt);
-  const rows: Array<Record<string, unknown>> = [];
+
+  const rawLane = (filters?.lane || "").trim().toLowerCase();
+  const laneFilter = rawLane && rawLane !== "all" ? rawLane : "";
+  const rawGroup = (filters?.group || "").trim().toLowerCase();
+  const groupFilter = rawGroup && rawGroup !== "all" ? rawGroup : "";
+  const qFilter = (filters?.q || "").trim().toLowerCase();
+
+  interface SnapSiteQuoteRow {
+    model_slug: string;
+    canonical: string;
+    display_name: string;
+    family: string;
+    lane: string;
+    group_name: string;
+    group_ratio: number;
+    kind: string;
+    input_cny: number | null;
+    output_cny: number | null;
+    cache_cny: number | null;
+    call_cny: number | null;
+    monthly_cny: number | null;
+    savings_pct: number | null;
+    is_free: number;
+    is_anomaly: number;
+    channelTags: ChannelTagId[];
+  }
+
+  const rows: SnapSiteQuoteRow[] = [];
   if (st) {
-    for (const f of core.flagships) {
-      const mq = await loadMarketQuotesSnapshot(env, f.slug);
+    const marketSnaps = await Promise.all(
+      core.flagships.map((f) => loadMarketQuotesSnapshot(env, f.slug)),
+    );
+    for (let i = 0; i < core.flagships.length; i++) {
+      const f = core.flagships[i]!;
+      const mq = marketSnaps[i];
       if (!mq) continue;
       for (const r of mq.rows) {
         if (r[0] !== st.idx) continue;
-        const gDesc = findGroupDescInSummary(evSt?.groupSummary, r[1]);
+        const lane = LANE_NAMES[r[3]] ?? "standard";
+        if (laneFilter && lane !== laneFilter) continue;
+        const groupName = String(r[1] || "");
+        if (groupFilter && groupName.toLowerCase() !== groupFilter) continue;
+        if (qFilter) {
+          const matchesQ =
+            f.canonical.toLowerCase().includes(qFilter) ||
+            f.displayName.toLowerCase().includes(qFilter) ||
+            f.slug.toLowerCase().includes(qFilter) ||
+            groupName.toLowerCase().includes(qFilter);
+          if (!matchesQ) continue;
+        }
+        const gDesc = findGroupDescInSummary(evSt?.groupSummary, groupName);
         rows.push({
           model_slug: f.slug,
           canonical: f.canonical,
           display_name: f.displayName,
           family: f.family,
-          lane: LANE_NAMES[r[3]] ?? "standard",
-          group_name: r[1],
+          lane,
+          group_name: groupName,
           group_ratio: r[2],
           kind: KIND_NAMES[r[4]] ?? "token",
           input_cny: scaleOptCny(r[5], qFxScale, 4),
@@ -4176,11 +4220,23 @@ export async function querySiteQuotesFromSnapshot(
           savings_pct: r[10],
           is_free: r[11],
           is_anomaly: 0,
-          channelTags: extractChannelTagsFromText([r[1], gDesc, f.canonical].filter(Boolean).join(" ")),
+          channelTags: extractChannelTagsFromText([groupName, gDesc, f.canonical].filter(Boolean).join(" ")),
         });
       }
     }
   }
+
+  rows.sort((a, b) => {
+    const anomDiff = a.is_anomaly - b.is_anomaly;
+    if (anomDiff !== 0) return anomDiff;
+    const monA = a.monthly_cny ?? 999999;
+    const monB = b.monthly_cny ?? 999999;
+    if (monA !== monB) return monA - monB;
+    const slugDiff = a.model_slug.localeCompare(b.model_slug);
+    if (slugDiff !== 0) return slugDiff;
+    return a.group_name.localeCompare(b.group_name);
+  });
+
   const total = rows.length;
   const offset = (page - 1) * pageSize;
   return {

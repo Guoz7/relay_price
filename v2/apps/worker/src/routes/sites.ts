@@ -568,104 +568,125 @@ siteRoutes.get("/sites/:domain/quotes", async (c) => {
   }
   return cachedOrDirectJson(c, false, 300, 3600, async () => {
     const pageSize = Math.min(authed ? 100 : 40, Math.max(15, Number(c.req.query("pageSize") || 40) || 40));
+    const q = (c.req.query("q") || "").trim().toLowerCase();
+    const lane = (c.req.query("lane") || "all").trim() || "all";
+    const group = (c.req.query("group") || "all").trim() || "all";
+    const filters = { q, lane, group };
+    const db = c.env.DB;
+    if (!db) {
+      const snapQuotes = await querySiteQuotesFromSnapshot(c.env, dom, page, pageSize, filters);
+      if (snapQuotes) return snapQuotes;
+      return {
+        ok: true as const,
+        domain: maskDomain(dom),
+        siteToken: await encodeSiteToken(dom, c.env),
+        pagination: { page, pageSize, total: 0, totalPages: 1 },
+        rows: [],
+      };
+    }
     try {
-      const db = c.env.DB;
-      const q = (c.req.query("q") || "").trim().toLowerCase();
-      const lane = c.req.query("lane") || "all";
-      const group = c.req.query("group") || "all";
       const offset = (page - 1) * pageSize;
 
-    const where: string[] = ["q.station_domain = ?"];
-    const params: unknown[] = [dom];
-    if (lane !== "all") {
-      where.push("q.lane = ?");
-      params.push(lane);
-    }
-    if (group !== "all") {
-      where.push("q.group_name = ?");
-      params.push(group);
-    }
-    if (q) {
-      where.push("(LOWER(m.canonical) LIKE ? OR LOWER(m.display_name) LIKE ? OR LOWER(q.group_name) LIKE ?)");
-      params.push(`%${q}%`, `%${q}%`, `%${q}%`);
-    }
-    const wSql = where.join(" AND ");
+      const where: string[] = ["q.station_domain = ?"];
+      const params: unknown[] = [dom];
+      if (lane !== "all") {
+        where.push("q.lane = ?");
+        params.push(lane);
+      }
+      if (group !== "all") {
+        where.push("q.group_name = ?");
+        params.push(group);
+      }
+      if (q) {
+        where.push("(LOWER(m.canonical) LIKE ? OR LOWER(m.display_name) LIKE ? OR LOWER(q.group_name) LIKE ?)");
+        params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+      }
+      const wSql = where.join(" AND ");
 
-    const [cnt, rows, stTopupRow, stGroupsRow, evSts] = await Promise.all([
-      db
-        .prepare(`SELECT COUNT(*) AS cnt FROM quotes q JOIN models m ON m.slug = q.model_slug WHERE ${wSql}`)
-        .bind(...params)
-        .first<{ cnt: number }>(),
-      db
-        .prepare(
-          `SELECT q.model_slug, m.canonical, m.display_name, m.family, q.lane, q.group_name,
-                  q.group_ratio, q.kind, q.input_cny, q.output_cny, q.cache_cny, q.call_cny,
-                  q.monthly_cny, q.savings_pct, q.is_free, q.is_anomaly
-           FROM quotes q
-           JOIN models m ON m.slug = q.model_slug
-           WHERE ${wSql}
-           ORDER BY m.is_flagship DESC, m.flagship_order ASC, q.is_anomaly ASC, COALESCE(q.monthly_cny, 999999) ASC
-           LIMIT ? OFFSET ?`,
-        )
-        .bind(...params, pageSize, offset)
-        .all<Record<string, unknown>>(),
-      db
-        .prepare("SELECT topup_price FROM stations WHERE domain = ?")
-        .bind(dom)
-        .first<{ topup_price: number | null }>()
-        .catch(() => null),
-      db
-        .prepare("SELECT groups_json FROM station_details WHERE domain = ?")
-        .bind(dom)
-        .first<{ groups_json: string | null }>()
-        .catch(() => null),
-      loadEvidenceStations(c.env),
-    ]);
+      const [cnt, rows, stTopupRow, stGroupsRow, evSts] = await Promise.all([
+        db
+          .prepare(`SELECT COUNT(*) AS cnt FROM quotes q JOIN models m ON m.slug = q.model_slug WHERE ${wSql}`)
+          .bind(...params)
+          .first<{ cnt: number }>(),
+        db
+          .prepare(
+            `SELECT q.model_slug, m.canonical, m.display_name, m.family, q.lane, q.group_name,
+                    q.group_ratio, q.kind, q.input_cny, q.output_cny, q.cache_cny, q.call_cny,
+                    q.monthly_cny, q.savings_pct, q.is_free, q.is_anomaly
+             FROM quotes q
+             JOIN models m ON m.slug = q.model_slug
+             WHERE ${wSql}
+             ORDER BY m.is_flagship DESC, m.flagship_order ASC, q.is_anomaly ASC, COALESCE(q.monthly_cny, 999999) ASC
+             LIMIT ? OFFSET ?`,
+          )
+          .bind(...params, pageSize, offset)
+          .all<Record<string, unknown>>(),
+        db
+          .prepare("SELECT topup_price FROM stations WHERE domain = ?")
+          .bind(dom)
+          .first<{ topup_price: number | null }>()
+          .catch(() => null),
+        db
+          .prepare("SELECT groups_json FROM station_details WHERE domain = ?")
+          .bind(dom)
+          .first<{ groups_json: string | null }>()
+          .catch(() => null),
+        loadEvidenceStations(c.env),
+      ]);
 
-    const qEvSt = evSts.byDomain.get(dom.trim().toLowerCase()) ?? null;
-    const { scale: qFxScale } = resolveCorrectedTopupScale(stTopupRow?.topup_price ?? null, qEvSt);
-    const parsedGroupsForQuotes = safeJsonParse<Array<{ name: string; desc?: string; caveats?: string[] }>>(
-      stGroupsRow?.groups_json || "[]",
-      [],
-    );
-    const quoteGroupMeta = new Map(
-      parsedGroupsForQuotes.map((g) => [String(g.name || "").trim().toLowerCase(), g]),
-    );
-    const scaledRows = (rows.results ?? []).map((r) => {
-      const gName = typeof r.group_name === "string" ? r.group_name : "";
-      const gm = quoteGroupMeta.get(gName.trim().toLowerCase());
-      const gDesc = gm?.desc || findGroupDescInSummary(qEvSt?.groupSummary, gName) || "";
-      const caveatsStr = Array.isArray(gm?.caveats) ? gm.caveats.join(" ") : "";
-      const modelName = typeof r.canonical === "string" ? r.canonical : typeof r.model_slug === "string" ? r.model_slug : "";
-      const channelTags = extractChannelTagsFromText([gName, gDesc, caveatsStr, modelName].filter(Boolean).join(" "));
-      if (qFxScale !== 1) {
+      const total = cnt?.cnt ?? 0;
+      if (total === 0) {
+        const snapQuotes = await querySiteQuotesFromSnapshot(c.env, dom, page, pageSize, filters);
+        const snapTotal =
+          (snapQuotes?.pagination as { total?: number } | undefined)?.total ?? 0;
+        if (snapQuotes && snapTotal > 0) {
+          return snapQuotes;
+        }
+      }
+
+      const qEvSt = evSts.byDomain.get(dom.trim().toLowerCase()) ?? null;
+      const { scale: qFxScale } = resolveCorrectedTopupScale(stTopupRow?.topup_price ?? null, qEvSt);
+      const parsedGroupsForQuotes = safeJsonParse<Array<{ name: string; desc?: string; caveats?: string[] }>>(
+        stGroupsRow?.groups_json || "[]",
+        [],
+      );
+      const quoteGroupMeta = new Map(
+        parsedGroupsForQuotes.map((g) => [String(g.name || "").trim().toLowerCase(), g]),
+      );
+      const scaledRows = (rows.results ?? []).map((r) => {
+        const gName = typeof r.group_name === "string" ? r.group_name : "";
+        const gm = quoteGroupMeta.get(gName.trim().toLowerCase());
+        const gDesc = gm?.desc || findGroupDescInSummary(qEvSt?.groupSummary, gName) || "";
+        const caveatsStr = Array.isArray(gm?.caveats) ? gm.caveats.join(" ") : "";
+        const modelName = typeof r.canonical === "string" ? r.canonical : typeof r.model_slug === "string" ? r.model_slug : "";
+        const channelTags = extractChannelTagsFromText([gName, gDesc, caveatsStr, modelName].filter(Boolean).join(" "));
+        if (qFxScale !== 1) {
+          return {
+            ...r,
+            input_cny: scaleOptCny(typeof r.input_cny === "number" ? r.input_cny : null, qFxScale, 4),
+            output_cny: scaleOptCny(typeof r.output_cny === "number" ? r.output_cny : null, qFxScale, 4),
+            cache_cny: scaleOptCny(typeof r.cache_cny === "number" ? r.cache_cny : null, qFxScale, 4),
+            call_cny: scaleOptCny(typeof r.call_cny === "number" ? r.call_cny : null, qFxScale, 4),
+            monthly_cny: scaleOptCny(typeof r.monthly_cny === "number" ? r.monthly_cny : null, qFxScale, 2),
+            channelTags,
+          };
+        }
         return {
           ...r,
-          input_cny: scaleOptCny(typeof r.input_cny === "number" ? r.input_cny : null, qFxScale, 4),
-          output_cny: scaleOptCny(typeof r.output_cny === "number" ? r.output_cny : null, qFxScale, 4),
-          cache_cny: scaleOptCny(typeof r.cache_cny === "number" ? r.cache_cny : null, qFxScale, 4),
-          call_cny: scaleOptCny(typeof r.call_cny === "number" ? r.call_cny : null, qFxScale, 4),
-          monthly_cny: scaleOptCny(typeof r.monthly_cny === "number" ? r.monthly_cny : null, qFxScale, 2),
           channelTags,
         };
-      }
-      return {
-        ...r,
-        channelTags,
-      };
-    });
+      });
 
-    const total = cnt?.cnt ?? 0;
-    return {
-      ok: true as const,
-      domain: maskDomain(dom),
-      siteToken: await encodeSiteToken(dom, c.env),
-      pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
-      rows: scaledRows,
-    };
+      return {
+        ok: true as const,
+        domain: maskDomain(dom),
+        siteToken: await encodeSiteToken(dom, c.env),
+        pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+        rows: scaledRows,
+      };
     } catch (err) {
       if (isD1QuotaError(err)) {
-        const snapQuotes = await querySiteQuotesFromSnapshot(c.env, dom, page, pageSize);
+        const snapQuotes = await querySiteQuotesFromSnapshot(c.env, dom, page, pageSize, filters);
         if (snapQuotes) return snapQuotes;
       }
       throw err;

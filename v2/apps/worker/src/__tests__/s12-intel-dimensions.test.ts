@@ -18,6 +18,7 @@ import {
   isCapSevereFail,
   isCapVerifiedPass,
   queryMarketFromSnapshot,
+  querySiteQuotesFromSnapshot,
   queryTrustFromSnapshot,
   resetSnapshotCaches,
   sanitizePublicCapability,
@@ -1495,4 +1496,373 @@ describe("S14 capability proofs in /api/v1/market and /api/v1/trust", () => {
     expect(httpVerified.json.rows.map((r) => r.name)).toEqual(["RiskOverbill", "PassRich", "PassBilling"]);
     expect(httpVerified.json.rows.find((r) => r.name === "PassRich")?.capability?.billingConsistent).toBe(true);
   });
+});
+
+describe("S16 querySiteQuotesFromSnapshot & GET /api/v1/sites/:domain/quotes fallback", () => {
+  const S16_DOMAIN = "b.apiyi-snap.example";
+
+  function makeS16QuotesFixture(dbMode: "empty_d1" | "missing_db" | "quota_error") {
+    const freshIso = "2026-12-20T12:00:00Z";
+    const docs: Record<string, unknown> = {
+      "core.json": {
+        schema: 1,
+        dataVersion: "s16",
+        updatedAt: freshIso,
+        corpus: {
+          totalIndexed: 1,
+          activeGateways: 1,
+          pricedStations: 1,
+          totalModels: 3,
+          verifiedStations: 1,
+          flaggedStations: 0,
+          freeStations: 0,
+        },
+        flagships: [
+          {
+            slug: "claude-sonnet-5-5",
+            canonical: "claude-sonnet-5-5",
+            displayName: "Claude Sonnet 5.5",
+            family: "claude",
+            stationCount: 1,
+            officialInCny: 13.34,
+            officialOutCny: 66.7,
+            officialCacheCny: 0.667,
+            medianMonthlyCny: 22,
+          },
+          {
+            slug: "gpt-6-astra",
+            canonical: "gpt-6-astra",
+            displayName: "GPT-6 Astra",
+            family: "gpt",
+            stationCount: 1,
+            officialInCny: 20,
+            officialOutCny: 80,
+            officialCacheCny: 2,
+            medianMonthlyCny: 40,
+          },
+          {
+            slug: "deepseek-v4.1-flash",
+            canonical: "deepseek-v4.1-flash",
+            displayName: "DeepSeek V4.1 Flash",
+            family: "deepseek",
+            stationCount: 1,
+            officialInCny: 2,
+            officialOutCny: 8,
+            officialCacheCny: 0.2,
+            medianMonthlyCny: 10,
+          },
+        ],
+        families: [
+          { id: "claude", count: 1 },
+          { id: "gpt", count: 1 },
+          { id: "deepseek", count: 1 },
+        ],
+        adSlots: [],
+        changes: [],
+        verifications: {},
+      },
+      "stations.json": {
+        schema: 1,
+        rows: [
+          [
+            S16_DOMAIN,
+            "ApiyiSnap",
+            "B",
+            78,
+            1,
+            "active",
+            24,
+            null,
+            99.1,
+            510,
+            900,
+            "oooooooooooo",
+            50000,
+            400,
+            95,
+            60,
+            40,
+            7.3,
+            "L1",
+            null,
+            null,
+            null,
+            269,
+            17,
+            70,
+            84.99,
+            13.3,
+            66.5,
+            89.46,
+            14,
+            70,
+            10.84,
+            1.995,
+            7.98,
+            "90,90,90,90,90,90,90",
+            freshIso,
+            freshIso,
+            null,
+            0,
+            null,
+            `https://${S16_DOMAIN}`,
+            "¥1 = $1 额度",
+          ],
+        ],
+      },
+      "models.json": {
+        schema: 1,
+        rows: [
+          ["claude-sonnet-5-5", "claude-sonnet-5-5", "Claude Sonnet 5.5", "claude", 1, 13.34, 66.7, 0.667, 1, 22, 10, S16_DOMAIN, S16_DOMAIN],
+          ["gpt-6-astra", "gpt-6-astra", "GPT-6 Astra", "gpt", 1, 20, 80, 2, 1, 40, 20, S16_DOMAIN, S16_DOMAIN],
+          ["deepseek-v4.1-flash", "deepseek-v4.1-flash", "DeepSeek V4.1 Flash", "deepseek", 1, 2, 8, 0.2, 1, 10, 5, S16_DOMAIN, S16_DOMAIN],
+        ],
+      },
+      "market-claude-sonnet-5-5.json": {
+        slug: "claude-sonnet-5-5",
+        rows: [
+          // standard official-direct group (monthly = 73.0 -> FX scaled 1/7.3 = 10.0)
+          [0, "official-direct", 1, 0, 0, 14.6, 73.0, 1.46, null, 73.0, 50, 0],
+          // caveat reverse group (monthly = 36.5 -> FX scaled 1/7.3 = 5.0)
+          [0, "ClaudeCodeReverse", 0.5, 1, 0, 7.3, 36.5, 0.73, null, 36.5, 75, 0],
+        ],
+      },
+      "market-gpt-6-astra.json": {
+        slug: "gpt-6-astra",
+        rows: [
+          // standard default group (monthly = 146.0 -> FX scaled 1/7.3 = 20.0)
+          [0, "default", 1, 0, 0, 29.2, 146.0, 2.92, null, 146.0, 40, 0],
+        ],
+      },
+      "market-deepseek-v4.1-flash.json": {
+        slug: "deepseek-v4.1-flash",
+        rows: [
+          // standard call-priced row (monthly = null -> sorts last with 999999; call_cny = 0.73 -> 0.1)
+          [0, "default", 0.8, 0, 1, null, null, null, 0.73, null, null, 0],
+        ],
+      },
+      "evidence-stations.json": {
+        schema: 3,
+        trackedModels: ["claude-sonnet-5-5", "gpt-6-astra", "deepseek-v4.1-flash"],
+        s: {
+          [S16_DOMAIN]: [
+            5,
+            freshIso,
+            "OPEN",
+            null,
+            freshIso,
+            "VERIFIED",
+            1.0,
+            "LOW_ENTRY",
+            0,
+            ["alipay"],
+            "FULL",
+            "文档",
+            null,
+            freshIso,
+            1.0,
+            0,
+            0,
+            null,
+            null,
+            null,
+            [],
+            [
+              ["official-direct", 1, 0, "官转直连 高缓存命中"],
+              ["ClaudeCodeReverse", 0.5, 0, "Claude 逆向特价渠道"],
+            ],
+            "1:1",
+          ],
+        },
+      },
+    };
+
+    const emptyD1 = {
+      prepare(_sql: string) {
+        return {
+          bind(..._args: unknown[]) {
+            return this;
+          },
+          async first() {
+            return { cnt: 0 };
+          },
+          async all() {
+            return { results: [] };
+          },
+          async run() {
+            return { success: true };
+          },
+        };
+      },
+    } as unknown as D1Database;
+
+    const quotaD1 = {
+      prepare(_sql: string) {
+        return {
+          bind(..._args: unknown[]) {
+            return this;
+          },
+          async first() {
+            throw new Error("D1_ERROR: exceeded daily read limit");
+          },
+          async all() {
+            throw new Error("D1_ERROR: exceeded daily read limit");
+          },
+          async run() {
+            throw new Error("D1_ERROR: exceeded daily read limit");
+          },
+        };
+      },
+    } as unknown as D1Database;
+
+    const env = {
+      SHIELD_SECRET: "s16-quotes-secret",
+      SITE_ORIGIN: ORIGIN,
+      SITE_NAME: "RelayPrice",
+      ASSETS: {
+        async fetch(req: Request) {
+          const pathname = new URL(req.url).pathname;
+          const name = pathname.replace(/^\/_internal_snap\//, "");
+          return docs[name] ? Response.json(docs[name]) : new Response(null, { status: 404 });
+        },
+      } as unknown as Fetcher,
+      AUTH_KV: {
+        async get() {
+          return null;
+        },
+        async put() {},
+        async delete() {},
+      } as unknown as KVNamespace,
+      ...(dbMode === "empty_d1" ? { DB: emptyD1 } : dbMode === "quota_error" ? { DB: quotaD1 } : {}),
+    } as unknown as Env;
+
+    return { env };
+  }
+
+  it("querySiteQuotesFromSnapshot applies q/lane/group filters, FX scaling, channelTags, deterministic sorting, and domain masking", async () => {
+    const { env } = makeS16QuotesFixture("missing_db");
+
+    const allRes = (await querySiteQuotesFromSnapshot(env, S16_DOMAIN, 1, 20)) as {
+      ok: boolean;
+      domain: string;
+      siteToken: string;
+      pagination: { page: number; pageSize: number; total: number; totalPages: number };
+      rows: Array<{
+        model_slug: string;
+        canonical: string;
+        display_name: string;
+        lane: string;
+        group_name: string;
+        kind: string;
+        input_cny: number | null;
+        output_cny: number | null;
+        cache_cny: number | null;
+        call_cny: number | null;
+        monthly_cny: number | null;
+        channelTags: string[];
+      }>;
+    };
+
+    expect(allRes).not.toBeNull();
+    expect(allRes.ok).toBe(true);
+    expect(allRes.domain).toContain("***");
+    expect(allRes.domain).not.toContain(S16_DOMAIN);
+    expect(allRes.siteToken).toBeTruthy();
+    expect(allRes.pagination).toEqual({ page: 1, pageSize: 20, total: 4, totalPages: 1 });
+
+    // Sorted by is_anomaly ASC, monthly_cny ?? 999999 ASC, model_slug ASC
+    expect(allRes.rows.map((r) => `${r.model_slug}@${r.group_name}`)).toEqual([
+      "claude-sonnet-5-5@ClaudeCodeReverse", // monthly 5.0
+      "claude-sonnet-5-5@official-direct", // monthly 10.0
+      "gpt-6-astra@default", // monthly 20.0
+      "deepseek-v4.1-flash@default", // monthly null (999999)
+    ]);
+
+    // FX scaling (7.3 -> 1.0 => / 7.3) & channelTags
+    const officialRow = allRes.rows.find((r) => r.group_name === "official-direct")!;
+    expect(officialRow.input_cny).toBe(2);
+    expect(officialRow.output_cny).toBe(10);
+    expect(officialRow.cache_cny).toBe(0.2);
+    expect(officialRow.monthly_cny).toBe(10);
+    expect(officialRow.channelTags).toEqual(expect.arrayContaining(["official_direct", "high_cache"]));
+
+    const callRow = allRes.rows.find((r) => r.model_slug === "deepseek-v4.1-flash")!;
+    expect(callRow.kind).toBe("call");
+    expect(callRow.call_cny).toBe(0.1);
+    expect(callRow.monthly_cny).toBeNull();
+
+    // Filter by lane
+    const caveatOnly = (await querySiteQuotesFromSnapshot(env, S16_DOMAIN, 1, 20, { lane: "caveat" })) as typeof allRes;
+    expect(caveatOnly.pagination.total).toBe(1);
+    expect(caveatOnly.rows[0]?.group_name).toBe("ClaudeCodeReverse");
+    expect(caveatOnly.rows[0]?.monthly_cny).toBe(5);
+    expect(caveatOnly.rows[0]?.channelTags).toContain("official_reverse");
+
+    // Filter by group (case-insensitive)
+    const groupOnly = (await querySiteQuotesFromSnapshot(env, S16_DOMAIN, 1, 20, {
+      group: "claudecodereverse",
+    })) as typeof allRes;
+    expect(groupOnly.pagination.total).toBe(1);
+    expect(groupOnly.rows[0]?.group_name).toBe("ClaudeCodeReverse");
+
+    // Filter by q (matches display_name / canonical / model_slug / group_name)
+    const qByDisplay = (await querySiteQuotesFromSnapshot(env, S16_DOMAIN, 1, 20, { q: "astra" })) as typeof allRes;
+    expect(qByDisplay.pagination.total).toBe(1);
+    expect(qByDisplay.rows[0]?.model_slug).toBe("gpt-6-astra");
+
+    const qByGroup = (await querySiteQuotesFromSnapshot(env, S16_DOMAIN, 1, 20, { q: "official-direct" })) as typeof allRes;
+    expect(qByGroup.pagination.total).toBe(1);
+    expect(qByGroup.rows[0]?.group_name).toBe("official-direct");
+
+    // Combined filters + no-match case
+    const noMatch = (await querySiteQuotesFromSnapshot(env, S16_DOMAIN, 1, 20, {
+      lane: "standard",
+      group: "ClaudeCodeReverse",
+    })) as typeof allRes;
+    expect(noMatch.pagination).toEqual({ page: 1, pageSize: 20, total: 0, totalPages: 1 });
+    expect(noMatch.rows).toEqual([]);
+  });
+
+  it.each(["empty_d1", "missing_db", "quota_error"] as const)(
+    "GET /api/v1/sites/:domain/quotes falls back to snapshot quotes with filters when dbMode=%s",
+    async (dbMode) => {
+      const { env } = makeS16QuotesFixture(dbMode);
+      const token = await encodeSiteToken(S16_DOMAIN, env);
+
+      const allRes = await apiGet<{
+        ok: true;
+        domain: string;
+        siteToken: string;
+        pagination: { page: number; pageSize: number; total: number; totalPages: number };
+        rows: Array<{ model_slug: string; group_name: string; lane: string; monthly_cny: number | null; channelTags: string[] }>;
+      }>(env, `sites/${encodeURIComponent(token)}/quotes`, false);
+
+      expect(allRes.status).toBe(200);
+      expect(allRes.json.ok).toBe(true);
+      expect(allRes.json.domain).toContain("***");
+      expect(allRes.rawText).not.toContain(S16_DOMAIN);
+      expect(allRes.json.siteToken).toBeTruthy();
+      expect(allRes.json.pagination.total).toBe(4);
+      expect(allRes.json.rows.length).toBe(4);
+      expect(allRes.json.rows.map((r) => `${r.model_slug}@${r.group_name}`)).toEqual([
+        "claude-sonnet-5-5@ClaudeCodeReverse",
+        "claude-sonnet-5-5@official-direct",
+        "gpt-6-astra@default",
+        "deepseek-v4.1-flash@default",
+      ]);
+
+      // Filters propagate through D1-empty / missing-DB / quota-error fallback
+      const filtered = await apiGet<typeof allRes.json>(
+        env,
+        `sites/${encodeURIComponent(token)}/quotes?lane=caveat&group=ClaudeCodeReverse&q=sonnet`,
+        false,
+      );
+      expect(filtered.status).toBe(200);
+      expect(filtered.json.pagination.total).toBe(1);
+      expect(filtered.json.rows[0]?.group_name).toBe("ClaudeCodeReverse");
+      expect(filtered.json.rows[0]?.lane).toBe("caveat");
+      expect(filtered.json.rows[0]?.monthly_cny).toBe(5);
+      expect(filtered.json.rows[0]?.channelTags).toContain("official_reverse");
+    },
+  );
 });

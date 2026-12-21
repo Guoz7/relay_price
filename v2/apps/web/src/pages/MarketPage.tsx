@@ -171,7 +171,7 @@ function isRecordClick(event: MouseEvent<HTMLElement>) {
 }
 
 const TIER1_CRITERIA_TOOLTIP =
-  "公开准入标准（零自营加权）：本模型已单独实测（或站级已实测且 30 天在线 ≥97% & 延迟 ≤2.5s）、30 天在线 ≥95%、默认组可用、非极低价异常且无高额起充锁死（≤¥10 或可免试）。";
+  "公开准入标准（零自营加权）：本模型已单独实测（或站级已实测且 30 天在线 ≥97% & 延迟 ≤2.5s）、30 天在线 ≥95%、默认组可用、非极低价异常且无高额起充锁死（≤¥10 或支持免费试用）。";
 
 function parseTierParam(raw: string | null): CurationTierFilter {
   if (raw === "tier1" || raw === "tier2" || raw === "tier3" || raw === "all") return raw;
@@ -224,7 +224,11 @@ function formatMinTopupShort(val: number | null | undefined): string {
 }
 
 /** Legacy trialBadge uses ¥5/¥10 cutoffs; classify the reported amount by the public ¥10/¥50 rules. */
-function marketTrial(row: MarketRow) {
+function marketTrial(row: MarketRow): {
+  minAmt: string;
+  canFree: boolean;
+  band: "low" | "mid" | "high" | "unknown";
+} {
   const amount = row.dossier?.minTopupCny ?? row.minTopupCny;
   const minAmt = formatMinTopupShort(amount);
   const canFree = row.hasFree || row.trialBadge === "free_trial" || isRowFreeQuote(row);
@@ -358,7 +362,7 @@ function resolvePriceBillingTag(sig: MarketRow["intelSignals"]): PriceBillingTag
   return null;
 }
 
-/** Concise evening-peak / concurrency hint rendered beside the heartbeat bar in Col 4. */
+/** Concise evening-peak (20:00–24:00 BJT) / concurrency hint rendered beside the heartbeat bar in Col 4. */
 function resolveStabilityPeakHint(sig: MarketRow["intelSignals"]): StabilityPeakHint | null {
   if (!sig) return null;
   const cap = sig.capability ?? null;
@@ -383,17 +387,17 @@ function resolveStabilityPeakHint(sig: MarketRow["intelSignals"]): StabilityPeak
     const rateDisp = Number(peakRate.toFixed(1));
     const dropDisp = Number(peakDropPct.toFixed(1));
     return {
-      label: `晚高峰${Math.round(peakRate)}%`,
+      label: `晚20-24点 ${Math.round(peakRate)}%`,
       tone: "amber",
-      title: `北京时间晚高峰(20–24点)可达率 ${rateDisp}%，较凌晨掉稳 ${dropDisp}%`,
+      title: `北京时间 20:00–24:00 实测可达率 ${rateDisp}%（${peakSamples} 次采样），较凌晨掉稳 ${dropDisp}%`,
     };
   }
   if (peakSamples >= 3 && peakRate != null && Number.isFinite(peakRate) && peakRate >= 98) {
     const rateDisp = Number(peakRate.toFixed(1));
     return {
-      label: "晚高峰稳",
+      label: `晚20-24点 ${Math.round(peakRate)}%`,
       tone: "emerald",
-      title: `北京时间晚高峰(20–24点)可达率 ${rateDisp}%（${peakSamples} 次采样）`,
+      title: `北京时间 20:00–24:00 实测可达率 ${rateDisp}%（${peakSamples} 次采样），与白天/凌晨持平`,
     };
   }
   if (cap?.concurrencyOk === true) {
@@ -542,8 +546,8 @@ type P0Line2Item =
     };
 
 /**
- * Column 5 · 起充 · 避坑 (ALWAYS VISIBLE on md+):
- * Line 1: Trial entry barrier (起充 / 免试 / 赠金 / 签到) + payment methods (fallback to 域龄·模型数 when both missing).
+ * Column 5 · 赠金 · 起充 · 支付 (ALWAYS VISIBLE on md+):
+ * Line 1: Signup bonus / free trial / check-in + minimum top-up + payment methods (fallback to 域龄·模型数 when all missing).
  * Line 2: At most 1-2 plain-Chinese pitfall/redline or verified capability chips (no self-reported volume, traffic rank, infra, or 7-dim bars).
  */
 function P0TrialAndPitfallCell({
@@ -779,8 +783,8 @@ function P0TrialAndPitfallCell({
 
   return (
     <div className="min-w-0 space-y-1.5 tnum" title={mainTip}>
-      {/* Line 1: Trial Entry Barrier + Payment Methods (clean fallback when both missing) */}
-      <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[11px] leading-tight">
+      {/* Line 1: Bonus/Trial/Checkin + Minimum Top-Up + Payment Methods (clean fallback when all missing) */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 text-[11px] leading-tight md:flex-nowrap md:whitespace-nowrap">
         {hasTrialFact || hasPayFact ? (
           <>
             {hasTrialFact ? (
@@ -795,7 +799,7 @@ function P0TrialAndPitfallCell({
             )}
             {payShort && (
               <span
-                className="truncate text-[10.5px] text-slate-500 dark:text-slate-400"
+                className="min-w-0 truncate text-[10.5px] text-slate-500 dark:text-slate-400"
                 title={`支付方式：${formatPayMethods(dossier?.payMethods ?? passport?.payMethods, 5)}`}
               >
                 {payShort}
@@ -816,7 +820,7 @@ function P0TrialAndPitfallCell({
       </div>
 
       {/* Line 2: At most 1-2 plain-Chinese pitfall / verified capability chips */}
-      <div className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap">
+      <div className="flex min-w-0 flex-wrap items-center gap-1 md:flex-nowrap md:overflow-hidden md:whitespace-nowrap">
         {line2Items.length > 0 ? (
           line2Items.map((item) =>
             item.kind === "verif-btn" ? (
@@ -1079,30 +1083,16 @@ function RawModelCopyChip({
   );
 }
 
-function TrialBadgeChip({ row, title }: { row: MarketRow; title?: string }) {
-  const { minAmt: amt, canFree, band } = marketTrial(row);
-  const gift = signupBonusFacts(row.dossier?.signupBonus).primary;
-  const checkin = hasDailyCheckin(row.dossier);
-  if (gift || checkin) {
-    return (
-      <span
-        className={`max-w-full truncate rounded px-1.5 py-[1px] text-[10px] font-semibold leading-tight ring-1 tnum ${gift ? `font-mono ${gift.chipCls}` : "bg-slate-100 text-slate-600 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"}`}
-        title={title ?? [gift?.title, checkin && CHECKIN_TIP, amt && `最低起充 ¥${amt}`].filter(Boolean).join(" · ")}
-      >
-        {gift?.label ?? "可日签"}
-      </span>
-    );
-  }
-  if (canFree) {
-    return (
-      <span
-        className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
-        title={title ?? "支持免费模型或新客体验额度，可先 0 元试跑"}
-      >
-        {band === "low" && Number(amt) > 0 ? `可免试·¥${amt}起` : "可免试"}
-      </span>
-    );
-  }
+function MinTopupChip({
+  amt,
+  band,
+  title,
+}: {
+  amt: string;
+  band: "low" | "mid" | "high" | "unknown";
+  title?: string;
+}) {
+  if (!amt || band === "unknown") return null;
   if (band === "low") {
     return (
       <span
@@ -1123,15 +1113,73 @@ function TrialBadgeChip({ row, title }: { row: MarketRow; title?: string }) {
       </span>
     );
   }
-  if (band === "high") {
+  return (
+    <span
+      className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-amber-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-amber-800 ring-1 ring-amber-300/85 tnum dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80"
+      title={title ?? `高起充（≥¥50）：最低起充 ¥${amt}，充值前建议先查口碑或用沙盒对比`}
+    >
+      ¥{amt}起充
+    </span>
+  );
+}
+
+function TrialBadgeChip({ row, title }: { row: MarketRow; title?: string }) {
+  const { minAmt: amt, canFree, band } = marketTrial(row);
+  const gift = signupBonusFacts(row.dossier?.signupBonus).primary;
+  const checkin = hasDailyCheckin(row.dossier);
+  const hasPositiveMinTopup = Boolean(amt) && Number(amt) > 0;
+
+  if (gift) {
     return (
-      <span
-        className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-amber-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-amber-800 ring-1 ring-amber-300/85 tnum dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/80"
-        title={title ?? `高起充（≥¥50）：最低起充 ¥${amt}，充值前建议先查口碑或用沙盒对比`}
-      >
-        ¥{amt}起充
-      </span>
+      <>
+        <span
+          className={`inline-flex max-w-full shrink-0 items-center truncate rounded px-1.5 py-[1px] font-mono text-[10px] font-semibold leading-tight ring-1 tnum ${gift.chipCls}`}
+          title={title ?? [gift.title, checkin && CHECKIN_TIP, amt && `最低起充 ¥${amt}`].filter(Boolean).join(" · ")}
+        >
+          {gift.label}
+        </span>
+        {hasPositiveMinTopup && <MinTopupChip amt={amt} band={band} />}
+      </>
     );
+  }
+  if (canFree) {
+    if (band === "low" && hasPositiveMinTopup) {
+      return (
+        <span
+          className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/80 tnum dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
+          title={title ?? `支持免费试用或体验额度，且最低起充仅 ¥${amt}`}
+        >
+          免试·¥{amt}起
+        </span>
+      );
+    }
+    return (
+      <>
+        <span
+          className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
+          title={title ?? "支持免费模型或新客体验额度，可先 0 元试跑"}
+        >
+          免费试用
+        </span>
+        {hasPositiveMinTopup && <MinTopupChip amt={amt} band={band} />}
+      </>
+    );
+  }
+  if (checkin) {
+    return (
+      <>
+        <span
+          className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-slate-100 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
+          title={title ?? [CHECKIN_TIP, amt && `最低起充 ¥${amt}`].filter(Boolean).join(" · ")}
+        >
+          每日签到
+        </span>
+        {hasPositiveMinTopup && <MinTopupChip amt={amt} band={band} />}
+      </>
+    );
+  }
+  if (band !== "unknown" && amt) {
+    return <MinTopupChip amt={amt} band={band} title={title} />;
   }
   return (
     <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-slate-100/90 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300" title={title}>
@@ -2650,7 +2698,7 @@ export function MarketPage({
     if (onlyLowTrial) {
       chips.push({
         key: "onlyLowTrial",
-        label: "可免试/低起充 ≤¥10",
+        label: "免费试用/低起充 ≤¥10",
         clear: () => {
           setOnlyLowTrial(false);
           resetPage();
@@ -3908,7 +3956,7 @@ export function MarketPage({
                   type="button"
                   aria-pressed={onlyBonus}
                   onClick={() => { setOnlyBonus((v) => !v); resetPage(); }}
-                  title="含站方声明或新号实测到账的赠金、体验金，不含仅可签到的站点"
+                  title="含平台实测注册赠金或站方标称新用户试用额度，不含仅支持每日签到的站点"
                   className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
                     onlyBonus
                       ? "border-amber-500 bg-amber-600 text-white"
@@ -4484,10 +4532,10 @@ export function MarketPage({
                 <table className="w-full border-collapse text-left">
                 <thead>
                   <tr className="border-b border-slate-200/80 bg-slate-50/75 text-[11.5px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/45 dark:text-slate-400">
-                    <th className="w-9 py-2.5 pl-3 pr-1 text-center">#</th>
+                    <th className="w-8 py-2.5 pl-2.5 pr-1 text-center">#</th>
                     <th
                       aria-sort={sort === "score" ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className="py-2.5 px-2.5 xl:w-[224px] xl:max-w-[232px]"
+                      className="w-[172px] max-w-[188px] py-2.5 px-2 xl:w-[210px] xl:max-w-[224px]"
                     >
                       <div className="flex items-center gap-1 whitespace-nowrap">
                         <span>站点</span>
@@ -4504,7 +4552,7 @@ export function MarketPage({
                     </th>
                     <th
                       aria-sort={["price", "input", "output", "cache"].includes(sort) ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className="w-[206px] py-2.5 px-2.5"
+                      className="w-[186px] py-2.5 px-2 xl:w-[200px]"
                     >
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-0.5 mr-0.5">
@@ -4524,14 +4572,14 @@ export function MarketPage({
 
                     <th
                       aria-sort={["uptime", "speed"].includes(sort) ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className="w-[214px] max-w-[222px] py-2.5 px-2.5"
+                      className="w-[196px] max-w-[212px] py-2.5 px-2 xl:w-[212px] xl:max-w-[220px]"
                     >
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-0.5 mr-0.5">
                           稳定性 · 实测支撑
                           <span
                             className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
-                            title="30 天可达率、巡检样本次数、接口响应速度、12 次心跳柱图、晚高峰/并发结论及外部连续监测"
+                            title="30 天可达率、巡检样本次数、接口响应速度、12 次心跳柱图、晚20-24点实测可达率/并发结论及外部连续监测"
                           >
                             <HelpCircle className="h-3 w-3" />
                           </span>
@@ -4554,12 +4602,12 @@ export function MarketPage({
                         />
                       </div>
                     </th>
-                    <th className="w-[196px] py-2.5 px-2.5">
+                    <th className="w-[204px] max-w-[218px] py-2.5 px-2 xl:w-[212px] xl:max-w-[220px]">
                       <div className="flex items-center gap-1 whitespace-nowrap">
-                        <span>起充 · 避坑</span>
+                        <span>赠金 · 起充 · 支付</span>
                         <span
                           className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
-                          title="最低起充门槛、注册赠金/签到、支付方式与站方红线/实测能力"
+                          title="注册赠金/试用额度、最低起充金额、支付方式，以及红线与实测结论"
                         >
                           <HelpCircle className="h-3 w-3" />
                         </span>
@@ -4567,7 +4615,7 @@ export function MarketPage({
                     </th>
                     <th
                       aria-sort={["traffic", "models"].includes(sort) ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className={`${showHiddenCosts ? "hidden 2xl:table-cell" : "hidden xl:table-cell"} w-[160px] max-w-[168px] py-2.5 px-2.5`}
+                      className={`${showHiddenCosts ? "hidden 2xl:table-cell" : "hidden xl:table-cell"} w-[148px] max-w-[162px] py-2.5 px-2`}
                     >
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-0.5 mr-0.5">
@@ -4597,7 +4645,7 @@ export function MarketPage({
                         隐性成本
                       </th>
                     )}
-                    <th className="rp-no-print w-[210px] py-2.5 pl-1 pr-3 text-right whitespace-nowrap">操作</th>
+                    <th className="rp-no-print w-[186px] py-2.5 pl-1 pr-2.5 text-right whitespace-nowrap xl:w-[198px]">操作</th>
                   </tr>
                 </thead>
 
@@ -4797,7 +4845,7 @@ export function MarketPage({
                       <Fragment key={siteId}>
                         <tr {...disclosure.record} className={`group/row cursor-pointer transition-colors ${rowHighlightCls}`}>
                           {/* Col 1: # Rank */}
-                          <td className={`${cellPy} pl-3 pr-1 text-center align-middle text-[11.5px] font-medium tnum ${tierAccentCls}`}>
+                          <td className={`${cellPy} pl-2.5 pr-1 text-center align-middle text-[11.5px] font-medium tnum ${tierAccentCls}`}>
                             {rankNum === 1 ? (
                               <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-100/90 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/70 dark:text-amber-300 dark:ring-amber-800">
                                 1
@@ -4818,7 +4866,7 @@ export function MarketPage({
                           </td>
 
                           {/* Col 2: Station — ScoreRingGauge + Name + Domain/Group (max 2 clean lines unless safety alert) */}
-                          <td className={`${cellPy} max-w-[235px] lg:max-w-[245px] xl:w-[224px] xl:max-w-[232px] px-2.5 align-middle overflow-hidden`}>
+                          <td className={`${cellPy} w-[172px] max-w-[188px] xl:w-[210px] xl:max-w-[224px] px-2 align-middle overflow-hidden`}>
                             <StationIdentity
                               domain={displayDomain}
                               siteToken={row.siteToken}
@@ -4902,7 +4950,7 @@ export function MarketPage({
                           </td>
 
                           {/* Col 3: Unit Price + Official Price Scale Bar */}
-                          <td className={`${cellPy} px-2.5 align-middle overflow-hidden`}>
+                          <td className={`${cellPy} px-2 align-middle overflow-hidden`}>
                             <RowPriceCell
                               row={row}
                               truth={truth}
@@ -4912,14 +4960,14 @@ export function MarketPage({
                           </td>
 
                           {/* Col 4: Stability + Multi-Evidence Support */}
-                          <td className={`${cellPy} px-2.5 align-middle`}>{disclosure.stability}</td>
+                          <td className={`${cellPy} px-2 align-middle`}>{disclosure.stability}</td>
 
-                          {/* Col 5: P0 Trial Barrier + Payment + Pitfalls / Verified Capabilities (ALWAYS visible md+) */}
-                          <td className={`${cellPy} w-[196px] max-w-[202px] px-2.5 align-middle overflow-hidden`}>{disclosure.evidence}</td>
+                          {/* Col 5: P0 Signup Bonus + Min Top-Up + Payment + Pitfalls / Verified Capabilities (ALWAYS visible md+) */}
+                          <td className={`${cellPy} w-[204px] max-w-[218px] xl:w-[212px] xl:max-w-[220px] px-2 align-middle overflow-hidden`}>{disclosure.evidence}</td>
 
                           {/* Col 6: P1 Profile & Support (xl+ only: domain age + support + 7-dim + traffic rank) */}
                           <td
-                            className={`${showHiddenCosts ? "hidden 2xl:table-cell" : "hidden xl:table-cell"} max-w-[168px] ${cellPy} px-2.5 align-middle overflow-hidden`}
+                            className={`${showHiddenCosts ? "hidden 2xl:table-cell" : "hidden xl:table-cell"} max-w-[162px] ${cellPy} px-2 align-middle overflow-hidden`}
                           >
                             <StationProfileSupportCell row={row} />
                           </td>
@@ -4935,12 +4983,12 @@ export function MarketPage({
                           )}
 
                           {/* Col 7: Clean Single-Row Actions */}
-                          <td className={`rp-no-print ${cellPy} pl-1 pr-3 text-right whitespace-nowrap align-middle`}>
+                          <td className={`rp-no-print ${cellPy} pl-1 pr-2.5 text-right whitespace-nowrap align-middle`}>
                             {(() => {
                               const isSaved = isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken);
                               const activeModelSlug = data?.model.slug || model;
                               return (
-                                <div className="inline-flex items-center justify-end gap-1.5">
+                                <div className="inline-flex items-center justify-end gap-1 xl:gap-1.5">
                                   <SmartGateActionButton
                                     passport={row.passport}
                                     domain={displayDomain}
@@ -4968,7 +5016,7 @@ export function MarketPage({
                                     }}
                                     aria-label={isSaved ? "已存进密码本" : "存进本地密码本"}
                                     title={isSaved ? "已存进本地加密密码本" : "一键保存该站点进本地加密密码本"}
-                                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md border transition-colors ${
+                                    className={`inline-flex h-[26px] w-[26px] items-center justify-center rounded-md border transition-colors ${
                                       isSaved
                                         ? "border-amber-300 bg-amber-50 text-amber-600 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-400"
                                         : "border-slate-200/85 bg-white text-slate-400 hover:border-amber-300 hover:text-amber-600 dark:border-slate-700 dark:bg-slate-900 dark:hover:text-amber-400"
@@ -4984,7 +5032,7 @@ export function MarketPage({
                                     }}
                                     aria-label={isCmp ? "移出对比" : "加入对比"}
                                     title={isCmp ? "已加入横向对比，点击移出" : "加入并排对比 PK"}
-                                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md border transition-colors ${
+                                    className={`inline-flex h-[26px] w-[26px] items-center justify-center rounded-md border transition-colors ${
                                       isCmp
                                         ? "border-blue-400 bg-blue-50 text-blue-600 dark:border-blue-700 dark:bg-blue-950/60 dark:text-blue-400"
                                         : "border-slate-200/85 bg-white text-slate-400 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:hover:text-blue-400"
