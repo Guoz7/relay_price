@@ -128,6 +128,9 @@ def _is_model_tier_mismatch(slug: str, raw_model: str) -> bool:
     if "glm-5.4" in s:
         if _has_model_token(m, "flash", "flashx") or re.search(r"(?:^|[^0-9])5[-_.]3(?:$|[^0-9])", m):
             return True
+    if "seedance" in s and not _has_model_token(s, "flash", "fast", "lite"):
+        if _has_model_token(m, "flash", "fast", "lite"):
+            return True
     return False
 
 

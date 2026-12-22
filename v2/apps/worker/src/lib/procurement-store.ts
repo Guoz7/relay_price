@@ -1320,6 +1320,9 @@ export function isModelTierMismatch(slug: string, rawModel: string): boolean {
   if (s.includes("glm-5.4") && (hasModelToken(m, ["flash", "flashx"]) || /(?:^|[^0-9])5[-_.]3(?:$|[^0-9])/.test(m))) {
     return true;
   }
+  if (s.includes("seedance") && !hasModelToken(s, ["flash", "fast", "lite"]) && hasModelToken(m, ["flash", "fast", "lite"])) {
+    return true;
+  }
   return false;
 }
 

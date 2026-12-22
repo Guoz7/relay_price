@@ -1005,9 +1005,11 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
         return (a.effectiveUnitCny ?? 999_999) - (b.effectiveUnitCny ?? 999_999);
       }
       if (sortBy === "capacity") {
-        // In-budget rows always lead; severe >=3x official outliers sink to the bottom
+        // Matching billing mode & in-budget rows always lead; severe >=3x official outliers sink to the bottom
+        const primaryKind: "call" | "token" = activeProject?.category === "text" ? "token" : "call";
         const priceTier = (row: ProcurementCandidateRowWithEnterprise) => {
-          if (row.discountPct != null && row.discountPct <= -200) return 2;
+          if (row.discountPct != null && row.discountPct <= -200) return 3;
+          if (row.kind !== primaryKind) return 2;
           const cap = row.kind === "call" ? activeProject?.maxCallCny : activeProject?.maxInputCny;
           if (cap != null && cap > 0 && row.effectiveUnitCny != null && row.effectiveUnitCny > cap) return 1;
           return 0;
@@ -1041,7 +1043,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
       const ub = b.effectiveUnitCny ?? 999_999;
       return ua - ub;
     });
-  }, [allRows, search, stageFilter, tierFilter, t3RoiDomainSet, enterpriseLenses, sortBy, kindFilter, trustedRateOnly, contactOnly, activeProject?.maxCallCny, activeProject?.maxInputCny]);
+  }, [allRows, search, stageFilter, tierFilter, t3RoiDomainSet, enterpriseLenses, sortBy, kindFilter, trustedRateOnly, contactOnly, activeProject?.category, activeProject?.maxCallCny, activeProject?.maxInputCny]);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["admin-procurement"] });
@@ -2205,34 +2207,38 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
               </select>
             </div>
 
-            {/* Enterprise Delivery Quick-Filter Lens */}
+            {/* Enterprise Delivery Quick-Filter Lens (text-only probes hidden on image/video projects) */}
             <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200/80 pt-2 dark:border-slate-800">
               <span className="mr-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                企业交付快筛:
+                快速筛选:
               </span>
               {(
                 [
-                  {
-                    key: "enterprise_ready" as const,
-                    label: "企业交付达标",
-                    count: enterpriseCounts.enterprise_ready,
-                    activeCls:
-                      "border-emerald-500 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-600",
-                  },
-                  {
-                    key: "anti_downgrade_pass" as const,
-                    label: "过GPT防降智",
-                    count: enterpriseCounts.anti_downgrade_pass,
-                    activeCls:
-                      "border-emerald-500 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-600",
-                  },
-                  {
-                    key: "measured_stress" as const,
-                    label: "实测并发/TPM",
-                    count: enterpriseCounts.measured_stress,
-                    activeCls:
-                      "border-blue-500 bg-blue-600 text-white dark:border-blue-500 dark:bg-blue-600",
-                  },
+                  ...(activeProject.category === "text"
+                    ? [
+                        {
+                          key: "enterprise_ready" as const,
+                          label: "企业交付达标",
+                          count: enterpriseCounts.enterprise_ready,
+                          activeCls:
+                            "border-emerald-500 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-600",
+                        },
+                        {
+                          key: "anti_downgrade_pass" as const,
+                          label: "过防降智",
+                          count: enterpriseCounts.anti_downgrade_pass,
+                          activeCls:
+                            "border-emerald-500 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-600",
+                        },
+                        {
+                          key: "measured_stress" as const,
+                          label: "实测并发/TPM",
+                          count: enterpriseCounts.measured_stress,
+                          activeCls:
+                            "border-blue-500 bg-blue-600 text-white dark:border-blue-500 dark:bg-blue-600",
+                        },
+                      ]
+                    : []),
                   {
                     key: "peak_98" as const,
                     label: "晚高峰 ≥98%",
@@ -2249,13 +2255,15 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   },
                   {
                     key: "veto_rejected" as const,
-                    label: "已抓雷/降智",
+                    label: "已抓雷/风控",
                     count: enterpriseCounts.veto_rejected,
                     activeCls:
                       "border-rose-500 bg-rose-600 text-white dark:border-rose-500 dark:bg-rose-600",
                   },
                 ]
-              ).map((chip) => {
+              )
+                .filter((chip) => chip.count > 0 || enterpriseLenses.includes(chip.key))
+                .map((chip) => {
                 const active = enterpriseLenses.includes(chip.key);
                 return (
                   <button
@@ -2317,7 +2325,11 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   <th className="w-[215px]">选站身份 · 采购阶段</th>
                   <th className="w-[225px]">实付报价 · 月估 ({simVolume.toLocaleString()})</th>
                   <th className="w-[185px]">汇率 · 起充 &amp; 账号</th>
-                  <th>企业交付 · 防降智 / 并发TPM &amp; 站长直连</th>
+                  <th>
+                    {activeProject.category === "text"
+                      ? "交付实测 · 防降智 / 并发 & 站长直连"
+                      : "体量 · 稳定性 & 商务联系"}
+                  </th>
                   <th className="w-[240px] text-right">操作 · 备注</th>
                 </tr>
               </thead>
@@ -2329,14 +2341,17 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                     verifLevel: r.verifLevel || "L0",
                     modelSlug: activeProject.modelSlug,
                   });
-                  const callUnitLabel = activeProject.category === "text" ? "元/次" : activeProject.unitLabel;
+                  const isTextProject = activeProject.category === "text";
+                  const callUnitLabel = isTextProject ? "元/次" : activeProject.unitLabel;
                   const estMonth =
                     r.kind === "call" && r.effectiveUnitCny != null
-                      ? activeProject.category === "text"
+                      ? isTextProject
                         ? null
                         : r.effectiveUnitCny * simVolume
                       : r.kind === "token" && r.effectiveUnitCny != null
-                        ? (r.effectiveUnitCny * 0.8 + (r.effectiveOutputCny ?? r.effectiveUnitCny) * 0.2) * simVolume
+                        ? isTextProject
+                          ? (r.effectiveUnitCny * 0.8 + (r.effectiveOutputCny ?? r.effectiveUnitCny) * 0.2) * simVolume
+                          : null
                         : null;
                   const isExpanded = expandedDomain === r.domain;
                   const shortNote = summarizeProcurementNote(r.adminNote || "");
@@ -2351,25 +2366,26 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   const trafficTierLabel = formatTrafficTier(ent?.traffic?.tier, ent?.traffic?.label);
                   const topRankLabel = formatTopRank(ent?.traffic?.rank ?? r.trafficRank);
                   const peakRate = ent?.stability?.peakRate ?? null;
-                  const clusterSize = ent?.traffic?.clusterSize ?? null;
+                  const clusterSize = ent?.verification?.clusterSize ?? ent?.traffic?.clusterSize ?? null;
                   const priceHikes90d = ent?.stability?.priceHikes90d ?? null;
                   const ad = ent?.antiDowngrade;
                   const st = ent?.stress;
                   const bill = ent?.billing;
                   const deliv = ent?.delivery;
-                  const rowTierPill = formatCompactTierPill(ent?.verification?.tier);
+                  const rowTierPill = isTextProject ? formatCompactTierPill(ent?.verification?.tier) : null;
                   const hasEnterpriseLine2 = Boolean(
-                    (ad?.status && ad.status !== "untested") ||
-                      st?.maxConcurrencyPassed != null ||
-                      st?.measuredTpm != null ||
-                      st?.rateLimit429At != null ||
-                      st?.l1Concurrency != null ||
-                      st?.channelMonitorCount != null ||
-                      (bill?.status && bill.status !== "untested") ||
-                      bill?.errorStillCharged === true ||
-                      bill?.context16kOk === true ||
-                      bill?.toolCallOk === true ||
-                      bill?.promptCacheHit === true,
+                    isTextProject &&
+                      ((ad?.status && ad.status !== "untested") ||
+                        st?.maxConcurrencyPassed != null ||
+                        st?.measuredTpm != null ||
+                        st?.rateLimit429At != null ||
+                        st?.l1Concurrency != null ||
+                        st?.channelMonitorCount != null ||
+                        (bill?.status && bill.status !== "untested") ||
+                        bill?.errorStillCharged === true ||
+                        bill?.context16kOk === true ||
+                        bill?.toolCallOk === true ||
+                        bill?.promptCacheHit === true),
                   );
                   const hasExtraL2 = Boolean(
                     ent ||
@@ -2475,8 +2491,10 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                               >
                                 · 月¥{formatCompactCny(estMonth)}
                               </span>
-                            ) : r.kind === "call" && activeProject.category === "text" ? (
+                            ) : r.kind === "call" && isTextProject ? (
                               <span className="text-[10.5px] text-amber-700 dark:text-amber-300">按次另算</span>
+                            ) : r.kind === "token" && !isTextProject ? (
+                              <span className="text-[10.5px] text-amber-700 dark:text-amber-300">按量另算</span>
                             ) : null}
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
@@ -2522,6 +2540,10 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                             })()}
                             {(() => {
                               if (r.effectiveUnitCny == null) return null;
+                              // Never compare mismatched billing units (e.g. /M token against per-video call ceiling)
+                              if ((isTextProject && r.kind !== "token") || (!isTextProject && r.kind !== "call")) {
+                                return null;
+                              }
                               const maxCap =
                                 r.kind === "call"
                                   ? activeProject.maxCallCny
@@ -2615,7 +2637,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                 {rowTierPill.label}
                               </span>
                             )}
-                            {deliv?.verdict === "enterprise_ready" && (
+                            {isTextProject && deliv?.verdict === "enterprise_ready" && (
                               <span
                                 className="inline-flex items-center rounded bg-emerald-600 px-1.5 py-[1px] text-[10.5px] font-semibold text-white"
                                 title={
@@ -2627,7 +2649,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                 企业交付 {deliv.score ?? 0}/{deliv.maxScore ?? 6} ✓
                               </span>
                             )}
-                            {deliv?.verdict === "partial_verified" && (
+                            {isTextProject && deliv?.verdict === "partial_verified" && (
                               <span
                                 className="inline-flex items-center rounded bg-blue-50 px-1.5 py-[1px] text-[10.5px] font-semibold text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800"
                                 title={
@@ -3134,48 +3156,68 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/90 px-3.5 py-2 dark:border-slate-800 dark:bg-slate-900">
                                     <div className="flex flex-wrap items-center gap-2">
                                       <span className="text-xs font-bold text-slate-900 dark:text-white">
-                                        企业级进货 6 维实测报告
+                                        {isTextProject ? "供应商实测档案" : "供应商体量 · 稳定性与商务直连"}
                                       </span>
-                                      {deliv?.verdict === "enterprise_ready" && (
+                                      {isTextProject && deliv?.verdict === "enterprise_ready" && (
                                         <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10.5px] font-semibold text-white">
                                           企业交付达标 {deliv.score ?? 0}/{deliv.maxScore ?? 6}
                                         </span>
                                       )}
-                                      {deliv?.verdict === "partial_verified" && (
+                                      {isTextProject && deliv?.verdict === "partial_verified" && (
                                         <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800">
                                           部分实测 {deliv.score ?? 0}/{deliv.maxScore ?? 6}
                                         </span>
                                       )}
                                       {deliv?.verdict === "veto_rejected" && (
                                         <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-700 ring-1 ring-rose-300 dark:bg-rose-950/70 dark:text-rose-300 dark:ring-rose-800">
-                                          一票否决 · {summarizeVetoText(ent)}
+                                          风控否决 · {summarizeVetoText(ent)}
                                         </span>
                                       )}
                                     </div>
                                     <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
-                                      {deliv?.passedGates && deliv.passedGates.length > 0 && (
-                                        <span className="text-emerald-700 dark:text-emerald-300">
-                                          通过: {deliv.passedGates.join(" · ")}
-                                        </span>
-                                      )}
-                                      {deliv?.failedGates && deliv.failedGates.length > 0 && (
-                                        <span className="text-rose-600 dark:text-rose-400">
-                                          未过: {deliv.failedGates.join(" · ")}
-                                        </span>
-                                      )}
+                                      {(() => {
+                                        const gateZh: Record<string, string> = {
+                                          traffic: "体量",
+                                          stability: "稳定",
+                                          antiDowngrade: "防降智",
+                                          anti_downgrade: "防降智",
+                                          billing: "账单",
+                                          stress: "并发",
+                                          contacts: "联系",
+                                        };
+                                        const relevant = isTextProject
+                                          ? (g: string) => Boolean(g)
+                                          : (g: string) => ["traffic", "stability", "contacts"].includes(g);
+                                        const pList = (deliv?.passedGates ?? []).filter(relevant).map((g) => gateZh[g] || g);
+                                        const fList = (deliv?.failedGates ?? []).filter(relevant).map((g) => gateZh[g] || g);
+                                        return (
+                                          <>
+                                            {pList.length > 0 && (
+                                              <span className="text-emerald-700 dark:text-emerald-300">
+                                                已通过：{pList.join(" · ")}
+                                              </span>
+                                            )}
+                                            {fList.length > 0 && (
+                                              <span className="text-rose-600 dark:text-rose-400">
+                                                异常：{fList.join(" · ")}
+                                              </span>
+                                            )}
+                                          </>
+                                        );
+                                      })()}
                                     </div>
                                   </div>
 
-                                  {/* Top Layered Verification & Paid-Verify Summary Banner (flat hairline divider, NOT nested card) */}
-                                  {(ent.verification || ent.paidVerify) && (() => {
+                                  {/* Top Layered Verification & Paid-Verify Summary Banner (text projects only) */}
+                                  {isTextProject && (ent.verification || ent.paidVerify) && (() => {
                                     const ver = ent.verification;
                                     const pv = ent.paidVerify;
                                     const blindspots = (ver?.blindspots ?? []).map((x) => x.trim()).filter(Boolean);
                                     const layerChips = [
-                                      { code: "T0", label: "公开", item: ver?.layers?.t0 },
-                                      { code: "T1", label: "后台", item: ver?.layers?.t1 },
-                                      { code: "T2", label: "实压", item: ver?.layers?.t2 },
-                                      { code: "T3", label: "深测", item: ver?.layers?.t3 },
+                                      { code: "公开基线", item: ver?.layers?.t0 },
+                                      { code: "后台核验", item: ver?.layers?.t1 },
+                                      { code: "实压验真", item: ver?.layers?.t2 },
+                                      { code: "实充深测", item: ver?.layers?.t3 },
                                     ] as const;
                                     const hasPaidFacts = Boolean(
                                       pv &&
@@ -3224,9 +3266,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                                           : "border border-slate-300 bg-transparent dark:border-slate-600"
                                                       }`}
                                                     />
-                                                    <span>
-                                                      {chip.code} {chip.label}
-                                                    </span>
+                                                    <span>{chip.code}</span>
                                                   </span>
                                                 );
                                               })}
@@ -3247,7 +3287,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                             {ver?.nextAction && (
                                               <span className="text-slate-700 dark:text-slate-200">
                                                 <span className="font-semibold text-blue-700 dark:text-blue-300">
-                                                  下一步边际最优动作：
+                                                  建议下一步：
                                                 </span>
                                                 {ver.nextAction}
                                                 {ver.nextCostCny != null && ver.nextCostCny > 0 && (
@@ -3263,7 +3303,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                         {hasPaidFacts && pv && (
                                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-1.5 text-[11px] tabular-nums dark:border-slate-800">
                                             <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                                              T3 付费深测实证：
+                                              实充深测实证：
                                             </span>
                                             {pv.topupCny != null && pv.topupCny > 0 && (
                                               <span className="text-slate-700 dark:text-slate-200">
@@ -3388,11 +3428,12 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                       </dl>
                                     </div>
 
-                                    {/* 2. GPT 满血防降智 */}
+                                    {/* 2. 模型防降智（仅文本大模型项目展示，音视频/生图项目隐藏） */}
+                                    {isTextProject && (
                                     <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
                                       <div className="mb-1.5 flex items-center justify-between gap-2">
                                         <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                                          2. GPT 满血防降智
+                                          2. 模型防降智实测
                                         </span>
                                         <span
                                           className={`text-[10.5px] font-semibold ${
@@ -3435,7 +3476,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                           </dd>
                                         </div>
                                         <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">Effort 推理 Token</dt>
+                                          <dt className="text-slate-500">深度思考耗量</dt>
                                           <dd className="font-medium text-slate-800 dark:text-slate-100">
                                             {ad?.rtLow != null || ad?.rtHigh != null
                                               ? `低 ${ad?.rtLow ?? "—"} → 高 ${ad?.rtHigh ?? "—"}`
@@ -3443,7 +3484,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                           </dd>
                                         </div>
                                         <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">IQ 实测得分</dt>
+                                          <dt className="text-slate-500">推理题得分</dt>
                                           <dd className="font-medium text-slate-800 dark:text-slate-100">
                                             {ad?.iqPassed != null && ad?.iqTotal != null
                                               ? `${ad.iqPassed} / ${ad.iqTotal}`
@@ -3463,8 +3504,10 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                         )}
                                       </dl>
                                     </div>
+                                    )}
 
-                                    {/* 3. 账单与长文能力 */}
+                                    {/* 3. 账单与长文能力（仅文本项目展示） */}
+                                    {isTextProject && (
                                     <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
                                       <div className="mb-1.5 flex items-center justify-between gap-2">
                                         <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
@@ -3522,8 +3565,8 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                         {(
                                           [
                                             ["16K 长文", formatBoolGate(bill?.context16kOk)],
-                                            ["Tool Calling", formatBoolGate(bill?.toolCallOk)],
-                                            ["Prompt Cache", formatBoolGate(bill?.promptCacheHit, "命中 ✓", "未命中")],
+                                            ["工具调用", formatBoolGate(bill?.toolCallOk)],
+                                            ["提示词缓存", formatBoolGate(bill?.promptCacheHit, "命中 ✓", "未命中")],
                                           ] as const
                                         ).map(([kLabel, res]) => (
                                           <div key={kLabel} className="flex justify-between gap-2">
@@ -3549,8 +3592,10 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                         )}
                                       </dl>
                                     </div>
+                                    )}
 
-                                    {/* 4. 阶梯并发与实测 TPM */}
+                                    {/* 4. 阶梯并发与实测 TPM（仅文本项目展示） */}
+                                    {isTextProject && (
                                     <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
                                       <div className="mb-1.5 flex items-center justify-between gap-2">
                                         <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
@@ -3609,21 +3654,22 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                           </dd>
                                         </div>
                                         <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">L1 并发 / 通道监控</dt>
+                                          <dt className="text-slate-500">后台并发 / 通道数</dt>
                                           <dd className="text-slate-700 dark:text-slate-200">
                                             {st?.l1Concurrency != null || st?.channelMonitorCount != null
-                                              ? `L1 ${st?.l1Concurrency ?? "—"} · ${st?.channelMonitorCount ?? "—"} 通道`
+                                              ? `${st?.l1Concurrency ?? "—"} 路 · ${st?.channelMonitorCount ?? "—"} 通道`
                                               : "—"}
                                           </dd>
                                         </div>
                                       </dl>
                                     </div>
+                                    )}
 
                                     {/* 5. 稳定性与调价史 */}
                                     <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
                                       <div className="mb-1.5 flex items-center justify-between gap-2">
                                         <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                                          5. 稳定性与调价史
+                                          {isTextProject ? "5. 稳定性与调价史" : "2. 稳定性与调价史"}
                                         </span>
                                         <span
                                           className={`text-[10.5px] font-semibold ${
@@ -3710,7 +3756,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                     {/* 6. 站长与商务直连 */}
                                     <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
                                       <div className="mb-1.5 text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                                        6. 站长与商务直连
+                                        {isTextProject ? "6. 站长与商务直连" : "3. 站长与商务直连"}
                                       </div>
                                       {directContacts.length > 0 ? (
                                         <div className="space-y-1.5 text-[11px]">
