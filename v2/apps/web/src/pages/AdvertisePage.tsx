@@ -27,6 +27,7 @@ import { getAdAccentTheme, normalizeAdHref } from "../components/HomeShowcaseDec
 
 const SUBMIT_EMAIL = "submit@agentied.work";
 const GITHUB_ISSUES_URL = "https://github.com/Guoz7/relay_price/issues/new";
+const OWNER_QQ = "547366488";
 const QQ_GROUP = "132871458";
 
 const PLACEMENT_SPECS = [
@@ -694,6 +695,25 @@ export function AdvertisePage() {
                       <Copy className="h-3 w-3" />
                     )}
                     {copiedId === "email" ? "已复制" : "复制"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-3 min-w-0 border-b border-slate-100 dark:border-slate-800">
+                <div className="text-[11.5px] text-slate-500">站长直连 QQ</div>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">{OWNER_QQ}</span>
+                  <button
+                    type="button"
+                    onClick={() => copyText("ownerQq", OWNER_QQ)}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  >
+                    {copiedId === "ownerQq" ? (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    {copiedId === "ownerQq" ? "已复制" : "复制"}
                   </button>
                 </div>
               </div>

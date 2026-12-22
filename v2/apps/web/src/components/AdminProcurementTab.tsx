@@ -992,6 +992,16 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
         return (a.effectiveUnitCny ?? 999_999) - (b.effectiveUnitCny ?? 999_999);
       }
       if (sortBy === "capacity") {
+        // In-budget rows always lead; severe >=3x official outliers sink to the bottom
+        const priceTier = (row: ProcurementCandidateRowWithEnterprise) => {
+          if (row.discountPct != null && row.discountPct <= -200) return 2;
+          const cap = row.kind === "call" ? activeProject?.maxCallCny : activeProject?.maxInputCny;
+          if (cap != null && cap > 0 && row.effectiveUnitCny != null && row.effectiveUnitCny > cap) return 1;
+          return 0;
+        };
+        const pa = priceTier(a);
+        const pb = priceTier(b);
+        if (pa !== pb) return pa - pb;
         const ta = throughputTier(a);
         const tb = throughputTier(b);
         if (tb !== ta) return tb - ta;
@@ -1018,7 +1028,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
       const ub = b.effectiveUnitCny ?? 999_999;
       return ua - ub;
     });
-  }, [allRows, search, stageFilter, tierFilter, t3RoiDomainSet, enterpriseLenses, sortBy, kindFilter, trustedRateOnly, contactOnly]);
+  }, [allRows, search, stageFilter, tierFilter, t3RoiDomainSet, enterpriseLenses, sortBy, kindFilter, trustedRateOnly, contactOnly, activeProject?.maxCallCny, activeProject?.maxInputCny]);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["admin-procurement"] });
@@ -2463,24 +2473,40 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                             <span className="max-w-[115px] truncate font-mono text-[10.5px]" title={r.rawModel}>
                               {r.rawModel}
                             </span>
-                            {r.discountPct != null && (
-                              <span
-                                className={`font-semibold ${
-                                  r.discountPct >= 0
-                                    ? "text-emerald-700 dark:text-emerald-300"
-                                    : "text-amber-700 dark:text-amber-300"
-                                }`}
-                                title={
-                                  activeProject.category === "text" && activeProject.officialInputCny != null
-                                    ? `对比模型官网价（入 ¥${Number(activeProject.officialInputCny.toFixed(2))} / 出 ¥${Number((activeProject.officialOutputCny ?? activeProject.officialInputCny).toFixed(2))}，按 8:2 折算）`
-                                    : activeProject.officialCallCny != null
-                                      ? `对比官方/现网基准 ¥${activeProject.officialCallCny}`
-                                      : undefined
-                                }
-                              >
-                                {r.discountPct >= 0 ? `较官网省${r.discountPct}%` : `较官网高${Math.abs(r.discountPct)}%`}
-                              </span>
-                            )}
+                            {r.discountPct != null && (() => {
+                              const isExtremeHigh = r.discountPct <= -200;
+                              const foldOver = isExtremeHigh
+                                ? Number(((100 - r.discountPct) / 100).toFixed(1))
+                                : null;
+                              const refTag =
+                                activeProject.category !== "text" && activeProject.officialCallCny != null
+                                  ? `官¥${activeProject.officialCallCny}`
+                                  : "官价";
+                              const tooltip =
+                                activeProject.category === "text" && activeProject.officialInputCny != null
+                                  ? `对比模型官网价（入 ¥${Number(activeProject.officialInputCny.toFixed(2))} / 出 ¥${Number((activeProject.officialOutputCny ?? activeProject.officialInputCny).toFixed(2))}，按 8:2 折算）`
+                                  : activeProject.officialCallCny != null
+                                    ? `对比官方基准 ¥${activeProject.officialCallCny}${activeProject.unitLabel ? `（${activeProject.unitLabel}）` : ""}${isExtremeHigh ? " — 报价远超官方价，疑似站方未配价或汇率错配" : ""}`
+                                    : undefined;
+                              return (
+                                <span
+                                  className={`font-semibold ${
+                                    r.discountPct >= 0
+                                      ? "text-emerald-700 dark:text-emerald-300"
+                                      : isExtremeHigh
+                                        ? "rounded bg-rose-50 px-1 py-[0.5px] text-[10.5px] text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+                                        : "text-amber-700 dark:text-amber-300"
+                                  }`}
+                                  title={tooltip}
+                                >
+                                  {r.discountPct >= 0
+                                    ? `较${refTag}省${r.discountPct}%`
+                                    : isExtremeHigh
+                                      ? `${foldOver}×${refTag}·疑似未配价`
+                                      : `较${refTag}高${Math.abs(r.discountPct)}%`}
+                                </span>
+                              );
+                            })()}
                             {(() => {
                               if (r.effectiveUnitCny == null) return null;
                               const maxCap =

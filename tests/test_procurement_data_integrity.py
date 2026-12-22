@@ -237,6 +237,23 @@ class TestCompiledProcurementCatalogIntegrity(unittest.TestCase):
                     bad.append((slug, r["domain"], grp, rm))
         self.assertEqual(bad, [], f"Found wholesale trap rows: {bad[:10]}")
 
+    def test_zero_unconfigured_dollar_one_call_placeholders(self) -> None:
+        bad = []
+        for p in self.projects:
+            m = p["meta"]
+            oc = m.get("officialCallCny")
+            mc = m.get("maxCallCny")
+            for r in p["rows"]:
+                if BPC._is_unconfigured_placeholder_price(
+                    str(r.get("kind") or ""),
+                    r.get("callCny") if r.get("kind") == "call" else r.get("inCny"),
+                    oc,
+                    mc,
+                    r.get("walletRate"),
+                ):
+                    bad.append((m["id"], r["domain"], r.get("callCny"), oc, r.get("walletRate")))
+        self.assertEqual(bad, [], f"Found unconfigured $1/extreme placeholder rows: {bad[:10]}")
+
     def test_kiosapi_and_tbtk_spot_checks(self) -> None:
         p63 = self.by_slug.get("gpt-6.3-astra")
         self.assertIsNotNone(p63)

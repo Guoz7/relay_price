@@ -124,6 +124,7 @@ export function BusinessInquiryModal() {
 
   const bc = policyQ.data?.businessContact;
   const email = bc?.email || "submit@agentied.work";
+  const ownerQq = "547366488";
   const qqGroup = bc?.qqGroup || "132871458";
   const wechat = bc?.wechat || "";
   const telegram = bc?.telegram || "";
@@ -316,6 +317,21 @@ export function BusinessInquiryModal() {
                   <Mail className="h-3.5 w-3.5 text-blue-500" />
                   <span className="font-mono">{email}</span>
                   {copiedKey === "email" ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-500" />
+                  ) : (
+                    <Copy className="h-3 w-3 opacity-60" />
+                  )}
+                </button>
+              )}
+              {ownerQq && (
+                <button
+                  type="button"
+                  onClick={() => copyVal("ownerQq", ownerQq)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-[12px] font-medium text-blue-800 hover:border-blue-300 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
+                >
+                  <MessageCircle className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>站长 QQ：<span className="font-mono font-semibold">{ownerQq}</span></span>
+                  {copiedKey === "ownerQq" ? (
                     <Check className="h-3.5 w-3.5 text-emerald-500" />
                   ) : (
                     <Copy className="h-3 w-3 opacity-60" />

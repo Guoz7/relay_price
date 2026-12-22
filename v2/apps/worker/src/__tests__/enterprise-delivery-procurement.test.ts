@@ -4,6 +4,7 @@ import type { Env } from "../env.js";
 import { resetDataVersionCacheForTests } from "../cache.js";
 import { resetCurationCacheForTests } from "../lib/curation.js";
 import {
+  isUnconfiguredPlaceholderPrice,
   loadEnterpriseDeliverySnapshot,
   loadProcurementWorkspace,
   loadPublicVerificationLayers,
@@ -1205,5 +1206,19 @@ describe("Enterprise Delivery 6-Dimension Procurement Integration", () => {
       expect(untrackedBody.ok).toBe(true);
       expect("verificationLayers" in untrackedBody).toBe(false);
     }
+  });
+
+  it("drops unconfigured $1 New API per-call placeholders and extreme broken image outliers", () => {
+    // a6api default quota_type=1 model_price=1 ($1.00 * ¥6.77 = ¥6.77 vs ¥0.13 official -> 52x)
+    expect(isUnconfiguredPlaceholderPrice("call", 6.77, 0.13, 0.25, 6.77)).toBe(true);
+    expect(isUnconfiguredPlaceholderPrice("call", 6.76, 0.13, 0.25, 6.76)).toBe(true);
+    // Extreme 84x outlier (kkone.vip ¥10.95 vs ¥0.13)
+    expect(isUnconfiguredPlaceholderPrice("call", 10.95, 0.13, 0.25, 7.3)).toBe(true);
+    // Genuine slightly-over-official quote (platform.yeta.ai ¥0.1752 vs ¥0.13) stays
+    expect(isUnconfiguredPlaceholderPrice("call", 0.1752, 0.13, 0.25, 7.3)).toBe(false);
+    // Genuine video model priced around $1 (veo-3.1 official ¥2.0) is NOT dropped
+    expect(isUnconfiguredPlaceholderPrice("call", 7.3, 2.0, 2.0, 7.3)).toBe(false);
+    // Token models are never touched by call placeholder check
+    expect(isUnconfiguredPlaceholderPrice("token", 6.77, 0.13, 0.25, 6.77)).toBe(false);
   });
 });

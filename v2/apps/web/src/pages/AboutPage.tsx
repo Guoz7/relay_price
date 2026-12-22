@@ -4,6 +4,7 @@ import { Link } from "wouter";
 import { Check, Copy, Scale, ShieldCheck, Sparkles } from "lucide-react";
 import { usePageSeo } from "../lib/usePageSeo";
 
+const OWNER_QQ = "547366488";
 const QQ_GROUP = "132871458";
 
 const SCORE_DIMS = [
@@ -51,15 +52,15 @@ export function AboutPage() {
       "了解中转雷达的评分与计价方法、防跑路与验真流程、每百万 Token 公开单价及缓存计费口径，以及利益披露与对自营及合作站零加权的独立承诺。",
     canonicalPath: "/about",
   });
-  const [copied, setCopied] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const copyQq = async () => {
+  const copyVal = async (key: string, value: string) => {
     try {
-      await navigator.clipboard.writeText(QQ_GROUP);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1800);
     } catch {
-      // ignore
+      // Clipboard unavailable; do not claim success
     }
   };
 
@@ -253,11 +254,19 @@ export function AboutPage() {
           </Link>
           <button
             type="button"
-            onClick={copyQq}
+            onClick={() => copyVal("ownerQq", OWNER_QQ)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2 font-medium text-blue-700 hover:bg-blue-100/70 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300"
+          >
+            {copiedKey === "ownerQq" ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+            站长 QQ：{OWNER_QQ}（{copiedKey === "ownerQq" ? "已复制" : "点击复制"}）
+          </button>
+          <button
+            type="button"
+            onClick={() => copyVal("qqGroup", QQ_GROUP)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-            QQ 交流群：{QQ_GROUP}（{copied ? "已复制" : "点击复制"}）
+            {copiedKey === "qqGroup" ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+            QQ 交流群：{QQ_GROUP}（{copiedKey === "qqGroup" ? "已复制" : "点击复制"}）
           </button>
         </div>
       </section>

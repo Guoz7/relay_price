@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { ArrowRight, Camera, Menu, Moon, Scale, Search, ShoppingCart, Sun, X } from "lucide-react";
+import { ArrowRight, Camera, Check, Copy, Menu, MessageCircle, Moon, Scale, Search, ShoppingCart, Sun, X } from "lucide-react";
 import { isMaskedDomain } from "../lib/api";
 import { lazyWithRecovery } from "../lib/chunkRecovery";
 import { FOOTER_LINKS, MOBILE_EXTRA_LINKS, PRIMARY_NAV } from "../lib/nav";
@@ -10,6 +10,7 @@ import { AccountMenu } from "./AccountMenu";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 const NAV_ACTIVE = "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300";
+const OWNER_QQ = "547366488";
 
 const AuthModal = lazyWithRecovery(() => import("./AuthModal").then((module) => ({ default: module.AuthModal })));
 const CommandSearch = lazyWithRecovery(() => import("./CommandSearch").then((module) => ({ default: module.CommandSearch })));
@@ -48,6 +49,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const [dark, setDark] = useState(isDarkTheme);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [copiedOwnerQq, setCopiedOwnerQq] = useState(false);
   const [searchReady, setSearchReady] = useState(false);
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [capturePending, setCapturePending] = useState(false);
@@ -336,6 +338,33 @@ export function Layout({ children }: { children: ReactNode }) {
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
               公开报价库
             </span>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!navigator.clipboard?.writeText) return;
+                try {
+                  await navigator.clipboard.writeText(OWNER_QQ);
+                  setCopiedOwnerQq(true);
+                  window.setTimeout(() => setCopiedOwnerQq(false), 1800);
+                } catch {
+                  // Clipboard permission denied; never claim success
+                }
+              }}
+              title="点击复制站长 QQ"
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-slate-50/80 px-2.5 py-0.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:text-blue-300"
+            >
+              <MessageCircle className="h-3 w-3 text-blue-500" />
+              <span>联系 QQ：</span>
+              <span className="font-mono font-semibold">{OWNER_QQ}</span>
+              {copiedOwnerQq ? (
+                <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400">
+                  <Check className="h-3 w-3" />
+                  已复制
+                </span>
+              ) : (
+                <Copy className="h-3 w-3 opacity-55" />
+              )}
+            </button>
             <span>价格按公开接口定时自动更新 · 充值前建议先 0 元或小额试跑</span>
           </div>
           <nav aria-label="页脚导航" className="flex flex-wrap items-center gap-x-4 gap-y-1.5">

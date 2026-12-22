@@ -19,6 +19,7 @@ import {
 
 const SUBMIT_EMAIL = "submit@agentied.work";
 const GITHUB_ISSUES_URL = "https://github.com/Guoz7/relay_price/issues/new";
+const OWNER_QQ = "547366488";
 const QQ_GROUP = "132871458";
 const BOT_UA = "Mozilla/5.0 (compatible; RelayPriceBot/1.0; +https://agentied.work/about/)";
 
@@ -362,17 +363,31 @@ export function SubmitPage() {
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-bold text-slate-900 dark:text-white">四、提交收录 / 纠错 / 合作工单</h2>
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <span>QQ 交流群：</span>
-            <strong className="font-mono text-slate-800 dark:text-slate-200">{QQ_GROUP}</strong>
-            <button
-              type="button"
-              onClick={() => copyText("qq", QQ_GROUP)}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              {copiedId === "qq" ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-              {copiedId === "qq" ? "已复制" : "复制群号"}
-            </button>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1.5">
+              <span>站长 QQ：</span>
+              <strong className="font-mono text-slate-800 dark:text-slate-200">{OWNER_QQ}</strong>
+              <button
+                type="button"
+                onClick={() => copyText("ownerQq", OWNER_QQ)}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                {copiedId === "ownerQq" ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                {copiedId === "ownerQq" ? "已复制" : "复制 QQ"}
+              </button>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span>QQ 交流群：</span>
+              <strong className="font-mono text-slate-800 dark:text-slate-200">{QQ_GROUP}</strong>
+              <button
+                type="button"
+                onClick={() => copyText("qq", QQ_GROUP)}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                {copiedId === "qq" ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                {copiedId === "qq" ? "已复制" : "复制群号"}
+              </button>
+            </span>
           </div>
         </div>
         <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">

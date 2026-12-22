@@ -1268,6 +1268,33 @@ export function isWholesaleTrap(group: string, rawModel = ""): boolean {
   );
 }
 
+export function isUnconfiguredPlaceholderPrice(
+  kind: "call" | "token",
+  unitCny: number | null | undefined,
+  officialCallCny: number | null | undefined,
+  maxCallCny: number | null | undefined,
+  walletRate: number | null | undefined,
+): boolean {
+  if (kind !== "call" || unitCny == null || !Number.isFinite(unitCny) || unitCny <= 0) return false;
+  if (officialCallCny == null || !Number.isFinite(officialCallCny) || officialCallCny <= 0) return false;
+  if (
+    officialCallCny <= 0.5 &&
+    walletRate != null &&
+    Number.isFinite(walletRate) &&
+    walletRate >= 3.0 &&
+    Math.abs(unitCny / walletRate - 1.0) <= 0.03 &&
+    unitCny >= officialCallCny * 8.0
+  ) {
+    return true;
+  }
+  if (unitCny >= officialCallCny * 15.0) {
+    if (maxCallCny == null || !Number.isFinite(maxCallCny) || maxCallCny <= 0 || unitCny > maxCallCny * 4.0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function isModelTierMismatch(slug: string, rawModel: string): boolean {
   const s = (slug || "").trim().toLowerCase();
   const m = (rawModel || "").trim().toLowerCase();
@@ -1382,6 +1409,10 @@ async function hydrateDynamicRowsFromMarketSnap(
       const adjOutCny = outCny != null ? Math.round(outCny * fxScale * 10000) / 10000 : null;
       const adjCacheCny = cacheCny != null ? Math.round(cacheCny * fxScale * 10000) / 10000 : null;
       const adjCallCny = callCny != null ? Math.round(callCny * fxScale * 1000000) / 1000000 : null;
+      const effWalletRate = fxConflict ? targetFxRate : st.topupPrice;
+      if (isUnconfiguredPlaceholderPrice(kind, adjCallCny, meta.officialCallCny, meta.maxCallCny, effWalletRate)) {
+        continue;
+      }
 
       byDomain.set(dom, {
         domain: dom,
@@ -1548,6 +1579,12 @@ function mergeCandidateRows(
 
     const walletRate =
       ov?.verifiedRateCny ?? lr?.rateCny ?? b.walletRate ?? null;
+    if (
+      !ov &&
+      isUnconfiguredPlaceholderPrice(kind, effectiveUnitCny, callBaseline, meta.maxCallCny, walletRate)
+    ) {
+      continue;
+    }
     const rateGrade =
       ov?.verifiedRateCny != null
         ? "L-A(采购核定)"

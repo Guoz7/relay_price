@@ -131,6 +131,34 @@ def _is_model_tier_mismatch(slug: str, raw_model: str) -> bool:
     return False
 
 
+def _is_unconfigured_placeholder_price(
+    kind: str,
+    unit_cny: float | None,
+    official_call_cny: float | None,
+    max_call_cny: float | None,
+    wallet_rate: float | None,
+) -> bool:
+    """Detect New API unconfigured per-call default ($1.00/call -> ¥6.76-¥7.3/image) or extreme broken outliers."""
+    if kind != "call" or unit_cny is None or unit_cny <= 0:
+        return False
+    if official_call_cny is None or official_call_cny <= 0:
+        return False
+    # 1) New API default quota_type=1, model_price=1 ($1.00/call) left unconfigured on low-price image models
+    if (
+        official_call_cny <= 0.5
+        and wallet_rate is not None
+        and wallet_rate >= 3.0
+        and abs((unit_cny / wallet_rate) - 1.0) <= 0.03
+        and unit_cny >= official_call_cny * 8.0
+    ):
+        return True
+    # 2) Extreme unconfigured outlier (>= 15x official AND > 4x purchase ceiling)
+    if unit_cny >= official_call_cny * 15.0:
+        if max_call_cny is None or max_call_cny <= 0 or unit_cny > max_call_cny * 4.0:
+            return True
+    return False
+
+
 def _matches_track_model(tdef: dict[str, Any], raw_model: str, canonical: str = "") -> bool:
     """Verify raw_model strictly matches the target track without sibling-model or trap leakage."""
     slug = str(tdef.get("modelSlug") or "").strip()
@@ -1896,13 +1924,21 @@ def main() -> None:
                 return float(mp["sr"])
             return None
 
-        # Final safety gate: enforce zero trap groups, zero sibling mismatches, and canonical FX reconciliation
+        # Final safety gate: enforce zero trap groups, zero sibling mismatches, zero unconfigured $1 placeholders, and canonical FX reconciliation
         cleaned_rows: list[dict[str, Any]] = []
         for _r in rows_all:
             if is_wholesale_trap(str(_r.get("group") or ""), str(_r.get("rawModel") or "")) or _is_model_tier_mismatch(slug, str(_r.get("rawModel") or "")):
                 continue
             _reconcile_row_canonical(_r)
             if is_wholesale_trap(str(_r.get("group") or ""), str(_r.get("rawModel") or "")) or _is_model_tier_mismatch(slug, str(_r.get("rawModel") or "")):
+                continue
+            if _is_unconfigured_placeholder_price(
+                str(_r.get("kind") or ""),
+                _r.get("callCny") if _r.get("kind") == "call" else _r.get("inCny"),
+                tdef.get("officialCallCny"),
+                tdef.get("maxCallCny"),
+                _r.get("walletRate"),
+            ):
                 continue
             _sr = _live_model_sr(_r["domain"])
             if _sr is not None and _sr <= 0.0:
