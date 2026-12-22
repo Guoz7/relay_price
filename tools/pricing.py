@@ -30,10 +30,33 @@ Everything here is pure (no I/O) so it can be unit-tested.
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 from dataclasses import dataclass, field, asdict
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+
+_MERCHANT_NAMES_CACHE: dict[str, str] | None = None
+
+
+def _merchant_display_name(domain: str) -> str | None:
+    global _MERCHANT_NAMES_CACHE
+    if _MERCHANT_NAMES_CACHE is None:
+        loaded: dict[str, str] = {}
+        try:
+            mp = Path(__file__).resolve().parent.parent / "data" / "merchants.json"
+            if mp.is_file():
+                doc = json.loads(mp.read_text(encoding="utf-8"))
+                for dom, info in (doc.get("merchants") or {}).items():
+                    if isinstance(info, dict):
+                        nm = str(info.get("name") or "").strip()
+                        if nm:
+                            loaded[str(dom).strip().lower()] = nm
+        except Exception:
+            pass
+        _MERCHANT_NAMES_CACHE = loaded
+    return _MERCHANT_NAMES_CACHE.get(str(domain or "").strip().lower())
 
 ALGO_VERSION = 9  # v9: commercial USD-settlement FX (RixAPI/OpenLux) & untouched default-7.3 CNY 1:1 reconciliation; bump when normalization changes so change log never reports algorithm fixes as price moves
 PLACEHOLDER_RATIO = 37.5  # New API default ratio for unconfigured models -> no real price
@@ -750,7 +773,10 @@ def normalize_station(domain: str, pricing: dict[str, Any], status: dict[str, An
                 for g, r in sorted(group_ratio.items(), key=lambda kv: (kv[1] if isinstance(kv[1], (int, float)) else 9e9))
                 if isinstance(r, (int, float))
             ],
-            "system_name": (status or {}).get("system_name") if isinstance(status, dict) else None,
+            "system_name": (
+                _merchant_display_name(domain)
+                or ((status or {}).get("system_name") if isinstance(status, dict) else None)
+            ),
             "version": (status or {}).get("version") if isinstance(status, dict) else None,
             "linuxdo_oauth": bool((status or {}).get("linuxdo_oauth")) if isinstance(status, dict) else False,
             "github_oauth": bool((status or {}).get("github_oauth")) if isinstance(status, dict) else False,
