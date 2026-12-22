@@ -523,6 +523,52 @@ def _usd_priced_commercial_effective_cny(status: dict[str, Any], price_val: floa
     return None
 
 
+def _detect_cny_divided_by_fx_rate(
+    status: dict[str, Any] | None,
+    pricing_data: list[Any],
+) -> tuple[float, float] | None:
+    """Detect New API stations with `quota_display_type='CNY'`, `price<=1.5`, and `usd_exchange_rate>=5.0`
+    whose `quota_type=1` `model_price` values are exact clean RMB figures divided by `usd_exchange_rate`
+    (e.g. `cn-api.banban.plus`: `0.0602739726 * 7.3 == 0.4400`, `0.0136986301 * 7.3 == 0.1000`).
+    Never overrides verified real-topup bills (`verified_topup_cny=True`).
+    Returns `(effective_cny_per_usd_quota, usd_fx)` when proven, else None.
+    """
+    if not isinstance(status, dict) or status.get("verified_topup_cny"):
+        return None
+    raw_p = _num(status.get("price"))
+    fx = _num(status.get("usd_exchange_rate"))
+    if raw_p is None or fx is None or not (0 < raw_p <= 1.5) or not (5.0 <= fx <= 15.0):
+        return None
+    qdt = str(status.get("quota_display_type") or "").strip().upper()
+    if qdt != "CNY":
+        return None
+    mps = sorted(
+        {
+            float(m["model_price"])
+            for m in pricing_data
+            if isinstance(m, dict)
+            and m.get("quota_type") == 1
+            and isinstance(m.get("model_price"), (int, float))
+            and float(m["model_price"]) > 0
+        }
+    )
+    if len(mps) < 3:
+        return None
+    hits = 0
+    for mp in mps:
+        usd_err = abs(mp * 1000.0 - round(mp * 1000.0))
+        rmb = mp * fx
+        rmb_err = abs(rmb * 1000.0 - round(rmb * 1000.0))
+        rmb_err_half = abs(rmb * 2000.0 - round(rmb * 2000.0))
+        if usd_err > 0.05 and min(rmb_err, rmb_err_half) < 0.02:
+            hits += 1
+    if hits >= 2 and hits >= len(mps) * 0.6:
+        eff = round(raw_p * fx, 4)
+        if PRICE_MIN_PLAUSIBLE <= eff <= PRICE_MAX_PLAUSIBLE:
+            return eff, fx
+    return None
+
+
 def _is_untouched_default_73_on_cny_1to1(status: dict[str, Any], price_val: float) -> bool:
     """Detect New API's factory-default Epay `price=7.3` left untouched on stations that
     explicitly configured their own display currency to 1:1 RMB (`CNY` with `usd_exchange_rate=1`,
@@ -756,6 +802,10 @@ def normalize_station(domain: str, pricing: dict[str, Any], status: dict[str, An
     usable_group = pricing.get("usable_group") if isinstance(pricing.get("usable_group"), dict) else {}
     gmeta = _precompute_group_meta(group_ratio, usable_group)
     price, price_note = topup_price(status)
+    cny_div_fx = _detect_cny_divided_by_fx_rate(status, data)
+    if cny_div_fx is not None:
+        price, fx_detected = cny_div_fx
+        price_note = f"按 RMB÷汇率({fx_detected:g}) 标价模式折算（status.price={_num((status or {}).get('price')):g}，实测按次价×{fx_detected:g}为精确人民币；充前仍须核实充值页）"
     meta.update(
         {
             "topup_price": price,
@@ -785,6 +835,11 @@ def normalize_station(domain: str, pricing: dict[str, Any], status: dict[str, An
         }
     )
     meta.update(station_billing_meta(domain, status, price))
+    if cny_div_fx is not None:
+        raw_p_val = _num((status or {}).get("price")) or 1.0
+        fx_detected = cny_div_fx[1]
+        meta["fx_ambiguous"] = True
+        meta["fx_ambiguous_note"] = f"status.price={raw_p_val:g} 与 usd_exchange_rate={fx_detected:g} 冲突（按次价×{fx_detected:g}为精确人民币，已按¥{price:g}折算；充前须核充值页）"
     meta.update(station_feature_meta(status))
 
     qpu_raw = _num(status.get("quota_per_unit")) if isinstance(status, dict) else None

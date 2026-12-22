@@ -274,6 +274,15 @@ class TestCompiledProcurementCatalogIntegrity(unittest.TestCase):
                 bad.append((meta.get("id"), title, non_unc[:3]))
         self.assertEqual(bad, [], f"Projects titled uncensored but with zero uncensored rows: {bad}")
 
+    def test_zero_nonpositive_call_prices(self) -> None:
+        bad = [
+            (p["meta"]["id"], r["domain"], r.get("callCny"))
+            for p in self.projects
+            for r in p["rows"]
+            if r.get("kind") == "call" and r.get("callCny") is not None and float(r["callCny"]) <= 0
+        ]
+        self.assertEqual(bad, [], f"Found zero/negative callCny rows: {bad[:10]}")
+
     def test_kiosapi_and_tbtk_spot_checks(self) -> None:
         p63 = self.by_slug.get("gpt-6.3-astra")
         self.assertIsNotNone(p63)
