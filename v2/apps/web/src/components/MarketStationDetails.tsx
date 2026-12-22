@@ -44,7 +44,6 @@ import {
   HeartbeatBarChart,
   LatencyBadge,
   OfficialPriceScaleBar,
-  SevenDimSparkBars,
 } from "./MarketDataVisuals";
 import { isRateGuarded } from "./PriceDisplay";
 import { SevenGateDetailCard } from "./SevenGateStrip";
@@ -1408,31 +1407,31 @@ export function MarketStationDetails({
 
           {trustLayer ? (
             <div className="space-y-1.5">
-              {/* 6-Gate Dense Micro-Grid (3x2, flat hairline cells, zero cards) */}
-              <div className="grid grid-cols-3 gap-1 text-[10.5px] tnum">
+              {/* 6-Gate Flat Hairline Matrix (3x2, zero nested rounded cards) */}
+              <div className="grid grid-cols-3 border-t border-slate-100 text-[11px] tnum dark:border-slate-800/80">
                 {(() => {
                   const passed = new Set(trustLayer.passedGates ?? []);
                   const failed = new Set(trustLayer.failedGates ?? []);
-                  const clsOf = (ok: boolean, bad: boolean) =>
+                  const valCls = (ok: boolean, bad: boolean) =>
                     bad
-                      ? "border-rose-200 bg-rose-50/75 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                      ? "text-rose-600 dark:text-rose-400"
                       : ok
-                        ? "border-emerald-200/80 bg-emerald-50/65 text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/35 dark:text-emerald-300"
-                        : "border-slate-200/70 bg-slate-50/60 text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400";
+                        ? "text-emerald-700 dark:text-emerald-300"
+                        : "text-slate-400 dark:text-slate-500";
 
                   const trafficVal =
                     trustLayer.trafficLabel && trustLayer.trafficLabel !== "体量待核"
                       ? `${trustLayer.trafficLabel}${trustLayer.clusterSize && trustLayer.clusterSize > 1 ? `·${trustLayer.clusterSize}站` : ""}`
                       : trustLayer.clusterSize && trustLayer.clusterSize > 1
                         ? `同主${trustLayer.clusterSize}站`
-                        : "体量待核";
+                        : "—";
 
                   const peakVal =
                     trustLayer.peakRate != null
                       ? `晚${Math.round(trustLayer.peakRate)}%`
                       : row.uptime30d != null
                         ? `30天${Math.round(row.uptime30d)}%`
-                        : "待采样";
+                        : "—";
 
                   const antiVal =
                     trustLayer.antiDowngradeStatus === "pass"
@@ -1443,28 +1442,28 @@ export function MarketStationDetails({
                         ? "实测降智"
                         : trustLayer.antiDowngradeStatus === "suspect"
                           ? "降智存疑"
-                          : "待实调";
+                          : "—";
 
                   const stressVal =
                     trustLayer.maxConcurrencyPassed != null && trustLayer.maxConcurrencyPassed > 0
                       ? `${trustLayer.maxConcurrencyPassed}并发${trustLayer.measuredAggTps ? `·${Math.round(trustLayer.measuredAggTps)}t/s` : ""}`
                       : trustLayer.rateLimit429At != null
                         ? `429@${trustLayer.rateLimit429At}`
-                        : "待压测";
+                        : "—";
 
                   const billVal =
                     trustLayer.billingRatio != null
                       ? `${trustLayer.billingStatus === "fail" ? "虚扣" : "实扣"}${trustLayer.billingRatio.toFixed(2).replace(/\.00$/, "")}×`
                       : trustLayer.billingStatus === "pass"
                         ? "对账一致"
-                        : "待对账";
+                        : "—";
 
                   const supVal =
                     trustLayer.contactTypes && trustLayer.contactTypes.length > 0
                       ? trustLayer.contactTypes.slice(0, 2).join("/")
                       : sup.label === "无公开客服"
                         ? "无公开"
-                        : "基础售后";
+                        : "有售后";
 
                   const cells = [
                     { k: "体量", v: trafficVal, ok: passed.has("traffic") || Boolean(trustLayer.trafficLabel && trustLayer.trafficLabel !== "体量待核"), bad: failed.has("traffic") },
@@ -1475,19 +1474,28 @@ export function MarketStationDetails({
                     { k: "售后", v: supVal, ok: Boolean(trustLayer.hasContact), bad: false },
                   ];
 
-                  return cells.map((c) => (
-                    <div key={c.k} className={`min-w-0 rounded border px-1.5 py-1 leading-tight ${clsOf(c.ok, c.bad)}`}>
-                      <div className="text-[9.5px] opacity-75">{c.k}</div>
-                      <div className="truncate font-semibold" title={`${c.k}：${c.v}`}>{c.v}</div>
+                  return cells.map((c, idx) => (
+                    <div
+                      key={c.k}
+                      className={`min-w-0 py-1.5 leading-tight ${idx % 3 !== 0 ? "border-l border-slate-100 pl-2 dark:border-slate-800/80" : "pr-1"} ${idx >= 3 ? "border-t border-slate-100 dark:border-slate-800/80" : ""}`}
+                    >
+                      <div className="text-[10px] text-slate-400 dark:text-slate-500">{c.k}</div>
+                      <div className={`mt-0.5 truncate font-semibold ${valCls(c.ok, c.bad)}`} title={`${c.k}：${c.v}`}>
+                        {c.v}
+                      </div>
                     </div>
                   ));
                 })()}
               </div>
 
-              {/* Compact measured latency / model line OR honest boundary */}
-              {(trustLayer.testedModel || trustLayer.p50Ms || trustLayer.ttftP50Ms || trustLayer.context32kOk != null || trustLayer.priceHikes90d) ? (
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-slate-600 tnum dark:text-slate-300">
-                  {trustLayer.testedModel && <span className="font-mono font-medium">{trustLayer.testedModel}</span>}
+              {/* Single-line measured latency OR concise risk/boundary */}
+              {trustLayer.vetoReasons.length > 0 ? (
+                <div className="truncate text-[10.5px] font-semibold text-rose-600 dark:text-rose-400" title={trustLayer.vetoReasons.join(" · ")}>
+                  风险：{trustLayer.vetoReasons.join(" · ")}
+                </div>
+              ) : (trustLayer.testedModel || trustLayer.p50Ms || trustLayer.ttftP50Ms || trustLayer.context32kOk != null || trustLayer.priceHikes90d) ? (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-slate-500 tnum dark:text-slate-400">
+                  {trustLayer.testedModel && <span className="font-mono font-medium text-slate-700 dark:text-slate-200">{trustLayer.testedModel}</span>}
                   {trustLayer.p50Ms != null && <span>P50 {fmtCompactMs(trustLayer.p50Ms)}</span>}
                   {trustLayer.ttftP50Ms != null && <span>首字 {fmtCompactMs(trustLayer.ttftP50Ms)}</span>}
                   {trustLayer.context32kOk === true && <span className="text-emerald-700 dark:text-emerald-300">32K长文过</span>}
@@ -1496,25 +1504,15 @@ export function MarketStationDetails({
                     <span className="text-amber-700 dark:text-amber-300">90天涨价{trustLayer.priceHikes90d}次</span>
                   )}
                 </div>
-              ) : trustLayer.headline ? (
-                <div className="truncate text-[11px] font-medium text-slate-700 dark:text-slate-200" title={trustLayer.headline}>
-                  {trustLayer.headline}
-                </div>
-              ) : null}
-
-              {trustLayer.vetoReasons.length > 0 ? (
-                <div className="truncate text-[10.5px] font-semibold text-rose-700 dark:text-rose-300" title={trustLayer.vetoReasons.join(" · ")}>
-                  风险：{trustLayer.vetoReasons.join(" · ")}
-                </div>
-              ) : trustLayer.blindspots.length > 0 ? (
-                <div className="truncate text-[10.5px] text-slate-400 dark:text-slate-500" title={`未测边界：${trustLayer.blindspots.join(" · ")}`}>
-                  未测：{trustLayer.blindspots.slice(0, 2).join(" · ")}
+              ) : trustLayer.tierLevel < 2 ? (
+                <div className="truncate text-[10.5px] text-slate-400 dark:text-slate-500">
+                  当前为公开基线，防降智与并发尚未实压
                 </div>
               ) : null}
             </div>
           ) : (
             <div className="py-2 text-[11px] text-slate-400 dark:text-slate-500">
-              当前仅收录基础公开报价，尚未进入分层实压队列。
+              当前仅收录公开报价，尚未实压。
             </div>
           )}
         </div>
@@ -1643,18 +1641,17 @@ export function MarketStationDetails({
           )}
         </div>
 
-        {/* Col 3: Station Longevity, Coverage, 7-Dim Bars & Compact Notice */}
+        {/* Col 3: Station Longevity, Coverage & Compact Notice */}
         <div className="min-w-0 space-y-1 px-3.5 py-2">
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-slate-700 dark:text-slate-200">站方底细与公告</span>
-            <span className={`font-medium ${sup.cls}`}>{sup.label}</span>
+            {ageTxt && <span className="text-[10.5px] text-slate-400 tnum">{ageTxt}</span>}
           </div>
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-600 tnum dark:text-slate-300">
-            {ageTxt && <span className="font-medium text-slate-800 dark:text-slate-100">{ageTxt}</span>}
-            {rankTxt && <span>· {rankTxt}</span>}
+            {rankTxt && <span className="font-medium text-slate-800 dark:text-slate-100">{rankTxt}</span>}
             {dossier?.infra && (dossier.infra.country || dossier.infra.cdn) && (
               <span className="text-slate-500 dark:text-slate-400">
-                · {[dossier.infra.country, dossier.infra.cdn === "Cloudflare" ? "CF" : dossier.infra.cdn].filter(Boolean).join("/")}
+                {rankTxt ? "· " : ""}{[dossier.infra.country, dossier.infra.cdn === "Cloudflare" ? "CF" : dossier.infra.cdn].filter(Boolean).join("/")}
               </span>
             )}
             {verifiedModels && verifiedModels.count > 0 ? (
@@ -1669,11 +1666,6 @@ export function MarketStationDetails({
             ) : null}
             {supportedClients && <span>· {supportedClients}</span>}
           </div>
-          {row.dims && row.dims.length > 0 && (
-            <div className="pt-0.5">
-              <SevenDimSparkBars dims={row.dims} />
-            </div>
-          )}
           {noticeText && (
             <div className="pt-0.5 text-[10.5px] leading-snug text-slate-500 dark:text-slate-400">
               <p className={isNoticeLong && !noticeExpanded ? "line-clamp-1" : "whitespace-pre-line break-words"}>
@@ -1695,9 +1687,9 @@ export function MarketStationDetails({
         </div>
       </div>
 
-      {/* Band 3: Single Clean Action Bar */}
+      {/* Band 3: Single Clean Action Bar (Clear Hierarchy, Zero Button Soup) */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={openWindowForKey}
@@ -1708,17 +1700,17 @@ export function MarketStationDetails({
           </button>
           <Link
             href={detailHref}
-            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg border border-blue-200/90 bg-blue-50/75 px-3 py-1 text-[11.5px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800/80 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-950"
+            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap text-[11.5px] font-semibold text-blue-600 transition-colors hover:text-blue-700 hover:underline dark:text-blue-400"
           >
             <span>{fullArchiveLabel}</span>
           </Link>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2.5 text-[11.5px]">
           <div
             role="group"
             aria-label="我的站点状态"
-            className="inline-flex min-h-[30px] items-center rounded-lg border border-slate-200/90 bg-slate-50/70 p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900"
+            className="inline-flex min-h-[28px] items-center rounded-md border border-slate-200/90 bg-slate-50/70 p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900"
           >
             {(
               [
@@ -1726,19 +1718,19 @@ export function MarketStationDetails({
                   id: "saved" as const,
                   label: "备选",
                   active: vaultBadge?.status === "saved",
-                  activeCls: "bg-blue-600 font-semibold text-white shadow-2xs",
+                  activeCls: "bg-blue-600 font-semibold text-white",
                 },
                 {
                   id: "main" as const,
                   label: "主力",
                   active: vaultBadge?.status === "main",
-                  activeCls: "bg-emerald-600 font-semibold text-white shadow-2xs",
+                  activeCls: "bg-emerald-600 font-semibold text-white",
                 },
                 {
                   id: "eliminated" as const,
                   label: "淘汰",
                   active: vaultBadge?.status === "eliminated",
-                  activeCls: "bg-slate-700 font-semibold text-white shadow-2xs dark:bg-slate-600",
+                  activeCls: "bg-slate-700 font-semibold text-white dark:bg-slate-600",
                 },
               ] as const
             ).map((opt) => (
@@ -1748,7 +1740,7 @@ export function MarketStationDetails({
                 aria-pressed={opt.active}
                 onClick={() => handleQuickVaultStatus(opt.id)}
                 title={`将该站标记为「${opt.label}」并同步到个人站点库`}
-                className={`rounded-md px-2 py-0.5 leading-tight transition-colors ${
+                className={`rounded px-2 py-0.5 leading-tight transition-colors ${
                   opt.active
                     ? opt.activeCls
                     : "font-medium text-slate-600 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -1761,39 +1753,37 @@ export function MarketStationDetails({
           <button
             type="button"
             onClick={startKeyTest}
-            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-slate-600 transition-colors hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
           >
             <KeyRound className="h-3 w-3 shrink-0" />
             <span>Key验真</span>
           </button>
           <Link
             href={playgroundHref}
-            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-slate-600 transition-colors hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
           >
             <Play className="h-3 w-3 shrink-0" />
             <span>试跑</span>
           </Link>
           <button
             type="button"
-            onClick={onOutbound}
-            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700"
+            onClick={() => setMoreOpen((v) => !v)}
+            aria-expanded={moreOpen}
+            className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-slate-500 transition-colors hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
           >
-            <span>去官网</span>
-            <ArrowUpRight className="h-3 w-3 shrink-0" />
+            <span>{moreOpen ? "收起明细" : "体检明细"}</span>
+            {moreCount > 0 && !moreOpen && allReports.length > 0 && (
+              <span className="text-[10.5px] text-slate-400 tnum">({allReports.length})</span>
+            )}
+            <ChevronDown className={`h-3 w-3 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
           </button>
           <button
             type="button"
-            onClick={() => setMoreOpen((v) => !v)}
-            aria-expanded={moreOpen}
-            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            onClick={onOutbound}
+            className="inline-flex min-h-[28px] items-center gap-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700"
           >
-            <span>{moreOpen ? "收起体检" : "体检明细"}</span>
-            {moreCount > 0 && !moreOpen && allReports.length > 0 && (
-              <span className="rounded bg-slate-100 px-1 py-px text-[10px] font-semibold text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
-                {allReports.length}
-              </span>
-            )}
-            <ChevronDown className={`h-3 w-3 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+            <span>去官网</span>
+            <ArrowUpRight className="h-3 w-3 shrink-0" />
           </button>
         </div>
       </div>

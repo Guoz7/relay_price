@@ -64,37 +64,37 @@ const STAGE_META: Record<
   { label: string; badgeCls: string }
 > = {
   shortlisted: {
-    label: "SOP 入围待核",
+    label: "待核实",
     badgeCls:
       "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
   },
   stage25_verified: {
-    label: "Stage 2.5 已登核价",
+    label: "已登核价",
     badgeCls:
       "bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800",
   },
   gate2_approved: {
-    label: "Gate 2 批准试充",
+    label: "批准试充",
     badgeCls:
       "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800",
   },
   pilot_testing: {
-    label: "Stage 3 试跑对账中",
+    label: "试跑对账",
     badgeCls:
       "bg-purple-50 text-purple-700 ring-purple-200 dark:bg-purple-950/60 dark:text-purple-300 dark:ring-purple-800",
   },
   gate3_primary: {
-    label: "✅ 主力供货已上线",
+    label: "主力上线",
     badgeCls:
       "bg-emerald-100 text-emerald-800 ring-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-200 dark:ring-emerald-700",
   },
   gate3_backup: {
-    label: "🛡️ 异构热备已上线",
+    label: "热备上线",
     badgeCls:
       "bg-teal-50 text-teal-800 ring-teal-200 dark:bg-teal-950/60 dark:text-teal-200 dark:ring-teal-800",
   },
   trap_rejected: {
-    label: "🚫 排雷淘汰/下架",
+    label: "已淘汰",
     badgeCls:
       "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800",
   },
@@ -102,9 +102,9 @@ const STAGE_META: Record<
 
 const CATEGORY_LABELS: Record<ProcurementCategory | "all", string> = {
   all: "全部采购立项",
-  image: "🖼️ 顶级图片模型",
-  video: "🎬 顶级视频模型",
-  text: "🧠 旗舰文本模型",
+  image: "图片模型",
+  video: "视频模型",
+  text: "文本模型",
 };
 
 function formatTokenVol(n: number | null | undefined): string {
@@ -305,36 +305,49 @@ function resolveRowVerificationTier(ent: EnterpriseDeliveryRecord | null | undef
   return "T0";
 }
 
+function formatRateGradeZh(grade: string | null | undefined): string {
+  const g = (grade || "").trim();
+  if (!g) return "";
+  if (g.startsWith("L-A")) return "已核";
+  if (g.startsWith("L-B")) return "多源核";
+  if (g.startsWith("L-C")) return "自报";
+  if (g.startsWith("L-D")) return "待核";
+  return g;
+}
+
+function formatOnboardingGateZh(gate: string | null | undefined): string {
+  const g = (gate || "").trim().toUpperCase();
+  if (g === "TURNSTILE") return "人机验证";
+  if (g === "EMAIL_CODE" || g === "EMAIL") return "邮箱验证";
+  if (g === "AUTO") return "免验注册";
+  if (g === "MANUAL") return "人工录入";
+  return g ? g : "";
+}
+
 function formatCompactTierPill(tier: string | undefined): { label: string; cls: string } | null {
   const up = (tier || "").toUpperCase();
   if (up === "T4") {
     return {
-      label: "T4 监控",
+      label: "持续监控",
       cls: "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-200",
     };
   }
   if (up === "T3") {
     return {
-      label: "T3 付费深测",
+      label: "付费深测",
       cls: "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-200",
     };
   }
   if (up === "T2") {
     return {
-      label: "T2 实压",
+      label: "已实压",
       cls: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300",
     };
   }
   if (up === "T1") {
     return {
-      label: "T1 后台",
-      cls: "border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200",
-    };
-  }
-  if (up === "T0") {
-    return {
-      label: "T0 公开",
-      cls: "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400",
+      label: "已登后台",
+      cls: "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
     };
   }
   return null;
@@ -2068,7 +2081,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900"
                 >
                   <Download className="h-3 w-3" />
-                  gate2
+                  导出配置
                 </button>
                 <button
                   type="button"
@@ -2140,7 +2153,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                     : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                 }`}
               >
-                仅看 L-A/L-B 汇率
+                仅看已核汇率
               </button>
 
               <button
@@ -2170,7 +2183,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                 <option value="enterprise">排序：企业交付压测达标优先</option>
                 <option value="tpm">排序：实测并发 / TPM 最高</option>
                 <option value="traffic">排序：站点流量体量最大</option>
-                <option value="capacity">排序：承压吞吐 + 严选优先</option>
+                <option value="capacity">排序：限价内 + 吞吐优先</option>
                 <option value="score">排序：选站综合推荐分</option>
                 <option value="price">排序：核定单价（低→高）</option>
                 <option value="sr24h">排序：24h成功率（高→低）</option>
@@ -2424,9 +2437,9 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                               {stMeta.label}
                             </span>
                             <AuthenticityShieldPill state={shieldState} />
-                            <span className="text-slate-400">
-                              {r.sourceBase === "market_base" ? "选站同源" : r.rank > 0 ? `#${r.rank}` : r.isManualEntry ? "手录" : "SOP"}
-                            </span>
+                            {r.isManualEntry && (
+                              <span className="text-slate-400">手录</span>
+                            )}
                           </div>
                         </td>
 
@@ -2557,22 +2570,32 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                             <span className="font-semibold text-slate-800 dark:text-slate-100">
                               {r.walletRate != null ? `¥${r.walletRate}=$1` : "汇率待核"}
                             </span>
-                            <span className="rounded bg-slate-100 px-1 py-[1px] text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                              {r.rateGrade}
-                            </span>
-                            <span className="text-[11px] text-slate-600 dark:text-slate-300">
-                              起充{r.minTopupCny != null ? `¥${r.minTopupCny}` : "待核"}
-                            </span>
+                            {formatRateGradeZh(r.rateGrade) && (
+                              <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400" title={`汇率核验等级：${r.rateGrade}`}>
+                                {formatRateGradeZh(r.rateGrade)}
+                              </span>
+                            )}
+                            {r.minTopupCny != null && (
+                              <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                                · ¥{r.minTopupCny}起充
+                              </span>
+                            )}
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                            <span className="max-w-[110px] truncate" title={r.payMethods}>
-                              {r.payMethods}
-                            </span>
-                            <span>·</span>
+                            {r.payMethods && r.payMethods !== "支付待核" && (
+                              <>
+                                <span className="max-w-[110px] truncate" title={r.payMethods}>
+                                  {r.payMethods}
+                                </span>
+                                <span>·</span>
+                              </>
+                            )}
                             <span className={r.testKeyReady ? "font-medium text-emerald-700 dark:text-emerald-300" : ""}>
-                              {r.testKeyReady ? `✅Key(${r.testKeyGroup || "default"})` : `门${r.onboardingGate || "EMAIL"}`}
+                              {r.testKeyReady
+                                ? `有 Key(${r.testKeyGroup || "default"})`
+                                : formatOnboardingGateZh(r.onboardingGate) || "邮箱验证"}
                             </span>
-                            {r.shotsCaptured > 0 && <span>· {r.shotsCaptured}/4图</span>}
+                            {r.shotsCaptured > 0 && <span>· {r.shotsCaptured}张截图</span>}
                           </div>
                         </td>
 
@@ -2827,7 +2850,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                 }
                                 if (st?.l1Concurrency != null || st?.channelMonitorCount != null) {
                                   const l1Parts: string[] = [];
-                                  if (st.l1Concurrency != null) l1Parts.push(`L1并发 ${st.l1Concurrency}`);
+                                  if (st.l1Concurrency != null) l1Parts.push(`后台并发 ${st.l1Concurrency}`);
                                   if (st.channelMonitorCount != null) l1Parts.push(`${st.channelMonitorCount}通道`);
                                   return (
                                     <span className="inline-flex items-center rounded bg-slate-100 px-1.5 py-[1px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -2865,22 +2888,21 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                             </div>
                           ) : (
                             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                              <span>
-                                30d <b className="text-slate-700 dark:text-slate-200">{r.uptime30d != null ? `${r.uptime30d}%` : "—"}</b>
-                                {r.medianMs != null ? `·${r.medianMs}ms` : ""}
-                              </span>
-                              {annCount != null && (
-                                <span className={annCount === 0 ? "font-semibold text-rose-600 dark:text-rose-400" : ""}>
-                                  {annCount === 0 ? "0公告" : `公告${annCount}`}
+                              {r.uptime30d != null && (
+                                <span>
+                                  30天 <b className="text-slate-700 dark:text-slate-200">{r.uptime30d}%</b>
+                                  {r.medianMs != null ? `·${r.medianMs}ms` : ""}
                                 </span>
                               )}
-                              <span>{r.domainAgeDays != null ? `${r.domainAgeDays}天` : "域龄—"}</span>
-                              {r.modelCount != null && <span>{r.modelCount}款</span>}
-                              {r.hasAnthropic && <span className="text-indigo-600 dark:text-indigo-400">Claude</span>}
-                              {r.hasFree && <span className="text-emerald-600 dark:text-emerald-400">免费组</span>}
-                              {r.publicTelemetry?.uptimeKuma && (
-                                <span className="text-teal-600 dark:text-teal-400">Uptime</span>
+                              {annCount != null && annCount > 0 && (
+                                <span>公告 {annCount}</span>
                               )}
+                              {r.domainAgeDays != null && r.domainAgeDays > 0 && (
+                                <span>{r.domainAgeDays}天</span>
+                              )}
+                              {r.modelCount != null && r.modelCount > 0 && <span>{r.modelCount}款模型</span>}
+                              {r.hasAnthropic && <span className="text-indigo-600 dark:text-indigo-400">Claude</span>}
+                              {r.hasFree && <span className="text-emerald-600 dark:text-emerald-400">含免费组</span>}
                             </div>
                           )}
 
@@ -3029,19 +3051,19 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                               )}
                             </div>
 
-                            <div className="flex flex-wrap items-center justify-end gap-1">
+                            <div className="flex flex-wrap items-center justify-end gap-2.5 text-[11px] text-slate-500 dark:text-slate-400">
                               <button
                                 type="button"
                                 onClick={() => setInspectingRow(r)}
-                                className={`inline-flex items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                                className={`inline-flex items-center gap-1 whitespace-nowrap font-medium transition-colors ${
                                   r.loggedIn
-                                    ? "border-emerald-200 bg-emerald-50/80 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
-                                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                    ? "text-emerald-700 hover:underline dark:text-emerald-300"
+                                    : "hover:text-blue-600 dark:hover:text-blue-400"
                                 }`}
-                                title="实时登录候选站账号并查看后台价格表、充值汇率、分组、令牌与截图"
+                                title="查看后台价格表、充值汇率、分组与令牌"
                               >
                                 <Eye className="h-3 w-3" />
-                                {r.loggedIn ? "已登后台" : "登录看"}
+                                {r.loggedIn ? "看后台" : "登录看"}
                               </button>
                               <button
                                 type="button"
@@ -3053,8 +3075,8 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                     window.open(r.loginUrl, "_blank", "noopener,noreferrer");
                                   }
                                 }}
-                                className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                                title="在桌面弹出独立 Chromium 后台窗口"
+                                className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium hover:text-blue-600 dark:hover:text-blue-400"
+                                title="在桌面弹出独立浏览器窗口"
                               >
                                 <MonitorUp className="h-3 w-3" />
                                 弹窗
@@ -3067,28 +3089,32 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                     buildInquiryDraft(activeProject, r, simVolume || 10000),
                                   )
                                 }
-                                className={`inline-flex items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                                className={`inline-flex items-center gap-0.5 whitespace-nowrap font-medium transition-colors ${
                                   inquiryCopyStatus === "ok"
-                                    ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                    ? "text-emerald-600 dark:text-emerald-400"
                                     : inquiryCopyStatus === "err"
-                                      ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
-                                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                      ? "text-rose-600 dark:text-rose-400"
+                                      : "hover:text-blue-600 dark:hover:text-blue-400"
                                 }`}
                               >
                                 <Copy className="h-3 w-3" />
                                 {inquiryCopyStatus === "ok"
                                   ? "已复制"
                                   : inquiryCopyStatus === "err"
-                                    ? "复制失败"
+                                    ? "失败"
                                     : "询价"}
                               </button>
                             </div>
 
-                            {shortNote && (
+                            {shortNote && (r.hasOverride || shortNote.startsWith("⚠")) && (
                               <button
                                 type="button"
                                 onClick={() => setExpandedDomain(isExpanded ? null : r.domain)}
-                                className="max-w-[225px] truncate text-right text-[10.5px] text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
+                                className={`max-w-[225px] truncate text-right text-[10.5px] hover:underline ${
+                                  shortNote.startsWith("⚠")
+                                    ? "font-medium text-amber-700 dark:text-amber-300"
+                                    : "text-slate-400 dark:text-slate-500"
+                                }`}
                                 title={r.adminNote || shortNote}
                               >
                                 {shortNote}

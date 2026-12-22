@@ -107,10 +107,16 @@ const SECONDARY_LINKS: readonly SecondaryLink[] = [
   { href: "/admin", label: "数据治理台", footerOnly: true },
 ];
 
-/** 页脚：4 根支柱 + 全部次级入口。 */
+/** 页脚：精简为单行高频入口（完整次级入口仍在导航与移动抽屉中可直达）。 */
 export const FOOTER_LINKS: readonly SecondaryLink[] = [
-  ...PRIMARY_NAV.map(({ href, label }) => ({ href, label })),
-  ...SECONDARY_LINKS,
+  { href: "/models", label: "全模型库" },
+  { href: "/uncensored", label: "无审查模型" },
+  { href: "/trust", label: "避坑红黑榜" },
+  { href: "/setup", label: "10秒配置" },
+  { href: "/about", label: "评分方法" },
+  { href: "/advertise", label: "认证与合作" },
+  { href: "/submit", label: "提交收录" },
+  { href: "/admin", label: "管理台", footerOnly: true },
 ];
 
 /** 移动抽屉「更多」：核心入口之外的次级入口（不含 footerOnly）。 */

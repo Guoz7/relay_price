@@ -332,12 +332,8 @@ export function Layout({ children }: { children: ReactNode }) {
 
       <footer className="border-t border-slate-200/75 bg-white py-4 sm:py-5 pb-safe text-[12.5px] text-slate-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
         <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3 sm:gap-4 px-2.5 sm:px-5 lg:px-6">
-          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span className="font-semibold text-slate-700 dark:text-slate-200">中转雷达</span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              公开报价库
-            </span>
             <button
               type="button"
               onClick={async () => {
@@ -351,11 +347,11 @@ export function Layout({ children }: { children: ReactNode }) {
                 }
               }}
               title="点击复制站长 QQ"
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-slate-50/80 px-2.5 py-0.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:text-blue-300"
+              className="inline-flex items-center gap-1.5 text-[12px] font-medium text-slate-600 transition-colors hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
             >
-              <MessageCircle className="h-3 w-3 text-blue-500" />
+              <MessageCircle className="h-3.5 w-3.5 text-blue-500" />
               <span>联系 QQ：</span>
-              <span className="font-mono font-semibold">{OWNER_QQ}</span>
+              <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">{OWNER_QQ}</span>
               {copiedOwnerQq ? (
                 <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400">
                   <Check className="h-3 w-3" />
@@ -365,7 +361,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 <Copy className="h-3 w-3 opacity-55" />
               )}
             </button>
-            <span>价格按公开接口定时自动更新 · 充值前建议先 0 元或小额试跑</span>
+            <span className="text-slate-400 dark:text-slate-500">公开报价自动更新 · 建议先小额试跑</span>
           </div>
           <nav aria-label="页脚导航" className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
             {FOOTER_LINKS.map((item) => (

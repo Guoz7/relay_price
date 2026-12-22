@@ -844,7 +844,7 @@ function SiteViewport({
                 : hasRevealErr
                   ? "bg-rose-500"
                   : isUnresolved
-                    ? "bg-blue-500 animate-pulse"
+                    ? "bg-blue-500"
                     : blocked
                       ? "bg-amber-500"
                       : "bg-emerald-500"
@@ -4022,7 +4022,7 @@ export function MiniBrowserModal() {
                           t.paused
                             ? "bg-slate-400"
                             : t.revealing
-                              ? "bg-blue-500 animate-pulse"
+                              ? "bg-blue-500"
                               : t.revealError
                                 ? "bg-rose-500"
                                 : t.domain.startsWith("rp_") || isMaskedDomain(t.domain)
