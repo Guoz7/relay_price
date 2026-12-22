@@ -1639,17 +1639,12 @@ export function getModelBuyingGuide(
   const medianPart = medianMonthlyCny != null ? `全网合规中位月费约 ${fmtMoney(medianMonthlyCny)}/月，` : "";
   const officialPart = `参考输入 ${fmtMoney(officialInCny)} / 输出 ${fmtMoney(officialOutCny)}（每百万 Token）。`;
 
-  const titleTag =
-    monthlyReferenceEnabled && medianMonthlyCny != null
-      ? `${spec.titleHeadline}（中位 ${fmtMoney(medianMonthlyCny)}/月）`
-      : spec.titleHeadline;
+  const titleTag = spec.titleHeadline;
 
   const metaDescription =
     category !== "text"
       ? `${displayName} (${canonical}) API 中转哪家便宜？${stationPart}按次公开单价对比、任务成功率、30 天稳定性评测与验真防跑路核验清单，附${category === "video" ? "视频生成" : "图像生成"}计费口径与失败退款说明。`
-      : !monthlyReferenceEnabled
-        ? `${displayName} (${canonical}) API 中转哪家便宜？${stationPart}每百万 Token 公开单价对比：${officialPart}附 30 天稳定性评测、工具调用验真与防跑路核验清单。`
-        : `${displayName} (${canonical}) API 中转站比价与稳定性监测：${stationPart}${medianPart}${officialPart}附缓存命中、工具调用与 1:1 人民币计费避坑清单。`;
+      : `${displayName} (${canonical}) API 中转哪家便宜？${stationPart}每百万 Token 公开单价对比：${officialPart}附 30 天稳定性评测、工具调用验真与防跑路核验清单。`;
 
   return {
     slug: cleanSlug,

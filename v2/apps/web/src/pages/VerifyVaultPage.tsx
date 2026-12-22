@@ -3179,9 +3179,9 @@ export function VerifyVaultPage() {
                       </div>
 
                       <div className="mt-1.5 flex items-center justify-between text-[11px] tnum">
-                        <span className="text-slate-500">{unifiedModelLabel} 月估</span>
+                        <span className="text-slate-500">{unifiedModelLabel} 单价</span>
                         <span className="font-mono tnum font-semibold text-slate-700 dark:text-slate-200">
-                          {unifiedQuote ? `${fmtMoney(unifiedQuote.mon)}/月` : "暂无报价"}
+                          {unifiedQuote?.inCny != null ? `${fmtMoney(unifiedQuote.inCny)}/M起` : "暂无报价"}
                         </span>
                       </div>
 

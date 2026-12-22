@@ -66,7 +66,6 @@ const FAMILY_ORDER = [
 const SORT_OPTIONS: Array<{ value: CatalogSort; label: string }> = [
   { value: "popular", label: "在售站数" },
   { value: "heat", label: "实测热度" },
-  { value: "median_asc", label: "最低月估" },
 ];
 
 function tagBadgeMeta(tag?: ModelsCatalogRow["uncensoredTag"]): { label: string; cls: string } {
@@ -150,7 +149,6 @@ function FeaturedModalityColumn({
       ) : (
         rows.map((r) => {
           const badge = tagBadgeMeta(r.uncensoredTag);
-          const minPrice = fmtPriceCompact(r.cheapest_monthly_cny);
           const href = `/?model=${encodeURIComponent(r.slug)}`;
           return (
             <Link
@@ -177,11 +175,6 @@ function FeaturedModalityColumn({
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-2 text-right tnum">
-                {minPrice && (
-                  <span className="hidden sm:inline text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                    {minPrice}
-                  </span>
-                )}
                 <span className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-200">
                   {r.station_count} 站
                 </span>
@@ -464,7 +457,6 @@ export function UncensoredModelsPage() {
                   <th className="px-4 py-2">模型与显式标注</th>
                   <th className="px-3 py-2">类型</th>
                   <th className="px-3 py-2 text-right">在售站数</th>
-                  <th className="px-3 py-2 text-right">最低 / 中位参考</th>
                   <th className="px-3 py-2">全网 24h 与周耗</th>
                   <th className="px-4 py-2 text-right">操作</th>
                 </tr>
@@ -472,8 +464,6 @@ export function UncensoredModelsPage() {
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {rows.map((r) => {
                   const badge = tagBadgeMeta(r.uncensoredTag);
-                  const minPrice = fmtPriceCompact(r.cheapest_monthly_cny);
-                  const medPrice = fmtPriceCompact(r.median_monthly_cny);
                   const href = `/?model=${encodeURIComponent(r.slug)}`;
                   return (
                     <tr
@@ -507,18 +497,6 @@ export function UncensoredModelsPage() {
                       <td className="px-3 py-2.5 text-right font-semibold text-slate-900 dark:text-slate-100">
                         {r.station_count.toLocaleString()} 家
                       </td>
-                      <td className="px-3 py-2.5 text-right whitespace-nowrap text-slate-700 dark:text-slate-200">
-                        {minPrice ? (
-                          <span>
-                            <span className="font-semibold text-slate-900 dark:text-white">{minPrice}</span>
-                            {medPrice && medPrice !== minPrice && (
-                              <span className="ml-1 text-[11px] text-slate-400">/ 中位 {medPrice}</span>
-                            )}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">按次/站内计价</span>
-                        )}
-                      </td>
                       <td className="px-3 py-2.5">
                         <ModelTrafficSummary traffic={r.traffic} />
                         {!r.traffic && <span className="text-[11px] text-slate-400">—</span>}
@@ -542,7 +520,6 @@ export function UncensoredModelsPage() {
           <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
             {rows.map((r) => {
               const badge = tagBadgeMeta(r.uncensoredTag);
-              const minPrice = fmtPriceCompact(r.cheapest_monthly_cny);
               const href = `/?model=${encodeURIComponent(r.slug)}`;
               return (
                 <Link
@@ -568,7 +545,6 @@ export function UncensoredModelsPage() {
                     <span className="truncate font-mono">{r.slug}</span>
                     <span>
                       {modalityLabel(r.modality)}
-                      {minPrice ? ` · 低至 ${minPrice}` : ""}
                     </span>
                   </div>
                 </Link>

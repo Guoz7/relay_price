@@ -5207,10 +5207,9 @@ export function MiniBrowserModal() {
                                       ? `公开充值比例 ¥${Number(st.topupPrice.toFixed(2))}=$1`
                                       : "点下方模型可快速切换测通目标"}
                               </span>
-                              {ctx?.monthlyCny != null && (
-                                <span className="font-mono font-semibold text-rose-700 dark:text-rose-400">
-                                  {fmtMoney(ctx.monthlyCny)}/月
-                                  {ctx.savingsPct != null && ctx.savingsPct > 0 ? `（省${Math.round(ctx.savingsPct)}%）` : ""}
+                              {ctx?.savingsPct != null && ctx.savingsPct > 0 && (
+                                <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                                  省{Math.round(ctx.savingsPct)}%
                                 </span>
                               )}
                             </div>
@@ -5277,8 +5276,8 @@ export function MiniBrowserModal() {
                                       <span className="ml-1 font-mono text-[10px] text-slate-400">{q.groupName}</span>
                                     )}
                                   </span>
-                                  <span className="shrink-0 font-mono text-[11px] font-semibold text-rose-700 tnum dark:text-rose-400">
-                                    {fmtMoney(q.monthlyCny)}/月
+                                  <span className="shrink-0 font-mono text-[11px] font-semibold text-slate-600 tnum dark:text-slate-300">
+                                    {q.inputCny != null ? `¥${Number(q.inputCny.toFixed(2))}/¥${q.outputCny != null ? Number(q.outputCny.toFixed(2)) : "—"}` : "按次/详看"}
                                   </span>
                                 </button>
                               );

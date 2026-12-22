@@ -679,11 +679,11 @@ export function ComparePage() {
                         minRowPrice != null && cell?.monthlyCny != null && cell.monthlyCny === minRowPrice;
                       return (
                         <td data-station={s.name} key={sKey} className="px-4 py-2.5">
-                          {cell?.monthlyCny != null ? (
+                          {cell?.inputCny != null || cell?.outputCny != null ? (
                             <div>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="text-sm font-mono font-semibold text-slate-900 dark:text-white">
-                                  {fmtMoney(cell.monthlyCny)}/月
+                                  {fmtMoney(cell.inputCny)} / {fmtMoney(cell.outputCny)}
                                 </span>
                                 {isRowCheapest && (
                                   <span className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-extrabold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:ring-emerald-800">
@@ -691,9 +691,7 @@ export function ComparePage() {
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[11px] text-slate-400">
-                                按量 {fmtMoney(cell.inputCny)} / {fmtMoney(cell.outputCny)}
-                              </div>
+                              <div className="text-[11px] text-slate-400">输入 / 输出（每百万）</div>
                             </div>
                           ) : (
                             <span className="text-slate-300 dark:text-slate-600">未上架</span>

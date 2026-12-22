@@ -44,7 +44,7 @@ type Panel = "overview" | "health" | "api";
 type Selection = { row: Quote; routes: Quote[] };
 const SERIES = ["Claude", "GPT", "Gemini", "DeepSeek", "Qwen", "GLM", "Kimi", "MiniMax", "Hunyuan"];
 const TABS = [["overview", "概览"], ["health", "性能与稳定性"], ["api", "API 接入"]] as const;
-const SORTS = [["default", "默认"], ["monthly", "月估 ↑"], ["savings", "省幅 ↓"]] as const;
+const SORTS = [["default", "默认"], ["monthly", "单价 ↑"], ["savings", "省幅 ↓"]] as const;
 const card = "border-b border-slate-100 dark:border-slate-800";
 const muted = "text-slate-500 dark:text-slate-400";
 const ink = "font-semibold text-slate-900 dark:text-slate-100";
@@ -193,19 +193,17 @@ function MarketPrice({ row, model, compact = false, deltaOnly = false }: {
   row: Quote; model: Benchmark | undefined; compact?: boolean; deltaOnly?: boolean;
 }) {
   if (!model || model.slug !== row.model_slug || !Number.isInteger(model.station_count) || model.station_count < 1) return null;
-  const median = model.median_monthly_cny;
-  const local = row.monthly_cny;
-  if (median == null || !Number.isFinite(median) || median < 0 || local == null || !Number.isFinite(local) || local < 0) return null;
-  const delta = median > 0 ? (median - local) / median * 100 : null;
-  const comparison = local === median ? "与中位持平" : delta == null || !Number.isFinite(delta) ? null
-    : `比中位${delta > 0 ? "低" : "高"} ${percent(Math.abs(delta))}`;
-  const tone = local < median && row.is_anomaly !== 1 ? "text-emerald-700 dark:text-emerald-400" : muted;
-  if (deltaOnly) return comparison && <p className={`text-[11px] font-semibold ${tone}`}>{comparison}</p>;
+  const officialIn = model.official_in_cny;
+  const localIn = row.input_cny;
+  if (officialIn == null || !Number.isFinite(officialIn) || officialIn <= 0 || localIn == null || !Number.isFinite(localIn) || localIn < 0) return null;
+  const delta = ((officialIn - localIn) / officialIn) * 100;
+  const comparison = localIn === officialIn ? "与官价持平" : `比官价${delta > 0 ? "低" : "高"} ${percent(Math.abs(delta))}`;
+  const tone = localIn < officialIn && row.is_anomaly !== 1 ? "text-emerald-700 dark:text-emerald-400" : muted;
+  if (deltaOnly) return <p className={`text-[11px] font-semibold ${tone}`}>{comparison}</p>;
   return <div className={compact ? `text-[11px] font-normal ${muted}`
     : `flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] leading-4 dark:bg-slate-800/65 ${muted}`}>
-    <span>全网 {model.station_count} 家中位 {money(median)}</span>
-    {!compact && <span>→ 本站月估 <strong className={ink}>{money(local)}</strong></span>}
-    {comparison && <span className={`${compact ? "block" : "ml-auto"} font-semibold ${tone}`}>{comparison}</span>}
+    <span>官网输入 {money(officialIn)} /M</span>
+    <span className={`${compact ? "block" : "ml-auto"} font-semibold ${tone}`}>{comparison}</span>
   </div>;
 }
 
@@ -844,9 +842,9 @@ function ApiAccess({ row, station }: { row: Quote; station?: Station }) {
 
 function PriceGrid({ row, unit }: { row: Quote; unit: Unit }) {
   const [input, output, cache] = prices(row, unit);
-  const items: [string, ReactNode][] = row.kind === "call" ? [["每次调用", input], ["参考月估", money(row.monthly_cny)]]
+  const items: [string, ReactNode][] = row.kind === "call" ? [["每次调用", input]]
     : [[`输入 /${unit}`, input], [`输出 /${unit}`, output], [`缓存 /${unit}`, cache]];
-  return <dl className={`grid gap-x-2 py-0.5 tnum ${row.kind === "call" ? "grid-cols-2" : "grid-cols-3"}`}>
+  return <dl className={`grid gap-x-2 py-0.5 tnum ${row.kind === "call" ? "grid-cols-1" : "grid-cols-3"}`}>
     {items.map(([label, value], i) => <div key={label} className="min-w-0">
       <dt className={`${muted} text-[11px] leading-4`}>{label}{row.kind !== "call" && <span className="sr-only"> Token</span>}</dt>
       <dd className={`mt-1 text-[14px] leading-5 tracking-tight [overflow-wrap:anywhere] ${i === 2
@@ -892,13 +890,12 @@ function SupplyComparison({ row, benchmark, track, unit, change }: {
         <h4 className="font-semibold text-blue-700 dark:text-blue-300">当前网关零售报价 · {groupStd.label}</h4>
         <PriceGrid row={row} unit={unit} />
         <div className="flex flex-wrap items-center justify-between gap-1">
-          {row.kind !== "call" && <span className={muted}>月估 {money(row.monthly_cny)}</span>}<Savings row={row} />
+          <Savings row={row} />
         </div>
       </div>
       <div className={cell}>
-        <h4 className={ink}>全网中位行情 · 月估</h4>
-        <p><strong className={`text-sm ${ink}`}>{money(market?.median_monthly_cny ?? null)}</strong> <span className={muted}>/ 月</span></p>
-        <p className={muted}>{market?.station_count ?? "—"} 家站点统计</p>
+        <h4 className={ink}>全网在售规模</h4>
+        <p><strong className={`text-sm ${ink}`}>{market?.station_count ?? "—"}</strong> <span className={muted}>家站点收录</span></p>
         <MarketPrice row={row} model={market} deltaOnly />
       </div>
       <div className={cell}>
@@ -957,7 +954,6 @@ function Overview({ routes, query, row, choose, station, unit, change, close, be
                 <span>输入 <b className={ink}>{input}</b></span><span>输出 <b className={ink}>{output}</b></span>
                 <span>缓存 {cache}</span><span>/{unit} Token</span>
               </>}
-              <span className="sm:ml-auto">月估 <b className={ink}>{money(route.monthly_cny)}</b></span>
             </span>
             <span className={`flex flex-wrap items-center gap-1.5 text-[11px] empty:hidden ${muted}`}><Protocols row={route} />{use}</span>
             {routeStd.summary && <span className={`block leading-relaxed ${muted}`}>{routeStd.summary}</span>}
@@ -1494,9 +1490,6 @@ function ModelCards({ models, unit, open, data, market }: {
                 </div>
               </div>
               <div className="flex max-w-[42%] flex-col items-end gap-1 text-right empty:hidden">
-                {row.kind !== "call" && row.monthly_cny != null && <span className={`text-[11px] leading-5 ${muted}`}>
-                  月估 <strong className={`text-sm tracking-tight [overflow-wrap:anywhere] ${ink}`}>{money(row.monthly_cny)}</strong>
-                </span>}
                 <Savings row={row} />
               </div>
             </div>
@@ -1569,7 +1562,7 @@ function Comparison({
           <tr>
             <th scope="col" className="w-9 py-2 pl-3 pr-1 text-center">#</th>
             <th scope="col" className="w-[27%] py-2 px-2">模型 · 路线 · 协议</th>
-            <th scope="col" className="w-[21%] py-2 px-2">实付单价 · 月估锚点</th>
+            <th scope="col" className="w-[21%] py-2 px-2">实付单价</th>
             <th scope="col" className="w-[18%] py-2 px-2">可用性 · 实测</th>
             <th scope="col" className="hidden lg:table-cell w-[15%] py-2 px-2">缓存 · 寻源</th>
             <th scope="col" className="w-[176px] py-2 pl-1 pr-3 text-right whitespace-nowrap">操作</th>
@@ -1663,7 +1656,7 @@ function Comparison({
                         </strong>
                       ) : (
                         <strong className="text-[13.5px] font-bold text-slate-900 dark:text-white">
-                          {row.monthly_cny != null ? <>{money(row.monthly_cny)}<span className="text-[10.5px] font-normal text-slate-400">/月</span></> : input}
+                          {input}<span className="text-[10.5px] font-normal text-slate-400"> /{unit}入</span>
                         </strong>
                       )}
                       <Savings row={row} />
@@ -1965,14 +1958,8 @@ function Comparison({
                     </strong>
                   ) : (
                     <strong className="whitespace-nowrap text-[14.5px] font-bold leading-tight text-slate-900 dark:text-white">
-                      {row.monthly_cny != null ? (
-                        <>
-                          {money(row.monthly_cny)}
-                          <span className="text-[10.5px] font-normal text-slate-400">/月</span>
-                        </>
-                      ) : (
-                        input
-                      )}
+                      {input}
+                      <span className="text-[10.5px] font-normal text-slate-400">/{unit}入</span>
                     </strong>
                   )}
                   <Savings row={row} />

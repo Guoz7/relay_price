@@ -4415,12 +4415,12 @@ export function SiteDetailPage() {
                     <div className="font-mono text-[13.5px] font-extrabold whitespace-nowrap text-slate-900 dark:text-white">
                       {r.kind === "call"
                         ? `${fmtMoney(r.call_cny)}/次`
-                        : r.monthly_cny != null
-                          ? `${fmtMoney(r.monthly_cny)}/月`
+                        : r.input_cny != null
+                          ? `${fmtMoney(r.input_cny)}/M起`
                           : "—"}
                     </div>
                     <div className="text-[10px] text-slate-400">
-                      {r.kind === "call" ? "按次计费" : "估算月费"}
+                      {r.kind === "call" ? "按次计费" : "输入单价"}
                     </div>
                   </div>
                 </div>
@@ -4555,7 +4555,7 @@ export function SiteDetailPage() {
               <tr className="border-b border-slate-100 bg-slate-50/40 text-slate-500 dark:border-slate-800 dark:bg-slate-950/25">
                 <th className="py-2 pl-4 pr-3 font-medium">模型名称 / 调用名</th>
                 <th className="px-3 py-2 font-medium">分组</th>
-                <th className="px-3 py-2 text-right font-medium">月估 / 按次</th>
+                <th className="px-3 py-2 text-right font-medium">计费方式 / 按次</th>
                 <th className="px-3 py-2 text-right font-medium">按量单价（输入 / 输出·每百万）</th>
                 <th className="px-3 py-2 text-right font-medium">缓存读</th>
                 <th className="py-2 pl-3 pr-4 text-right font-medium whitespace-nowrap">操作</th>
@@ -4667,9 +4667,7 @@ export function SiteDetailPage() {
                       <td className="px-3 py-2.5 text-right font-mono font-bold whitespace-nowrap text-slate-900 dark:text-white">
                         {r.kind === "call"
                           ? `${fmtMoney(r.call_cny)}/次`
-                          : r.monthly_cny != null
-                            ? `${fmtMoney(r.monthly_cny)}/月`
-                            : "—"}
+                          : "按量"}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap text-slate-600 dark:text-slate-300">
                         {r.kind === "token" ? `${fmtMoney(r.input_cny)} / ${fmtMoney(r.output_cny)}` : "按次计费"}
@@ -5413,10 +5411,7 @@ export function SiteDetailPage() {
                                   响应 {alt.medianMs ? <LatencyBadge medianMs={alt.medianMs} muted /> : "—"}
                                 </span>
                                 <span>
-                                  参考月估{" "}
-                                  <strong className="font-mono text-slate-900 dark:text-white">
-                                    {alt.monthlyCny != null ? `${fmtMoney(alt.monthlyCny)}/月` : "按量公开价"}
-                                  </strong>
+                                  {alt.verifLevel === "L2+" ? "实测已核" : "公开报价"}
                                 </span>
                               </div>
 

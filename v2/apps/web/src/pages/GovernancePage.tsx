@@ -149,7 +149,7 @@ const EVIDENCE_GRADE_CONSTITUTION: Array<{
     badgeCls:
       "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800",
     dotCls: "bg-emerald-500",
-    priceFormat: "绿色 ¥X.XX/月（已核实实付）",
+    priceFormat: "绿色单价（已核实实付）",
     criteria:
       "使用真实 API Key 完成端到端模型路由拨测、同前缀双轮真缓存命中验证，并通过 /api/user/self 扣费前后差分反算核实真实人民币汇率。",
     guarantee: "可进入 Tier 1 严选池与「7 关严验」，超过有效期 后自动降级，绝不永久沿用过期实测。",
@@ -160,7 +160,7 @@ const EVIDENCE_GRADE_CONSTITUTION: Array<{
     badgeCls:
       "bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800",
     dotCls: "bg-blue-500",
-    priceFormat: "蓝色 ≈¥X.XX/月（交叉确认）",
+    priceFormat: "蓝色 ≈单价（交叉确认）",
     criteria:
       "综合官方公告、充值页原文、公开状态页、真实 HTTP 响应头（X-Frame-Options / CSP / SameSite）及多方探针交叉确认。",
     guarantee: "汇率与售后等维度达到 多源交叉 即视作可靠基线，支持一票否决筛选「汇率已核实 (实测或交叉验证)」。",
@@ -171,7 +171,7 @@ const EVIDENCE_GRADE_CONSTITUTION: Array<{
     badgeCls:
       "bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800",
     dotCls: "border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/60",
-    priceFormat: "灰色 ~¥X.XX/月（未实扣）",
+    priceFormat: "灰色 ~单价（未实扣）",
     criteria:
       "仅来自站点 /api/pricing 或 /api/status 等公开接口自报字段，尚未完成真 Key 实调、真缓存或扣费差分核验。",
     guarantee: "保留全市场透明收录，但明确标注波浪号 ~ 与「站点自报汇率，未实扣核实」，提醒先小额试跑。",
@@ -275,7 +275,7 @@ const SITE_TIERS: Array<{
     badge: "透明提示 · 不暗中屏蔽",
     badgeCls:
       "bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900",
-    criteria: "月估算价低于同模型市场中位价 15%（< 0.15x）或按次价格低于 ¥0.05/次。",
+    criteria: "实付单价低于同模型市场中位价 15%（< 0.15x）或按次价格低于 ¥0.05/次。",
     treatment: "保留公开收录与全量榜可见性，标注「极低价·需核实」警示，价格分封顶（0.50）并施加 ×0.90 风险乘数，外跳前弹出风险确认页。",
   },
   {

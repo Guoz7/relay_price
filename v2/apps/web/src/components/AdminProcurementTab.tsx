@@ -1638,21 +1638,11 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                     入 ¥{Number(activeProject.officialInputCny.toFixed(2))} / 出 ¥
                     {Number((activeProject.officialOutputCny ?? activeProject.officialInputCny).toFixed(2))}
                   </b>{" "}
-                  /M（8:2 月估{" "}
-                  <b>
-                    ¥
-                    {Math.round(
-                      simVolume *
-                        (activeProject.officialInputCny * 0.8 +
-                          (activeProject.officialOutputCny ?? activeProject.officialInputCny) * 0.2),
-                    ).toLocaleString("zh-CN")}
-                  </b>
-                  ）
+                  /M
                 </span>
               ) : activeProject.officialCallCny != null ? (
                 <span>
-                  官方/现网基准：<b>¥{activeProject.officialCallCny}</b>（月{" "}
-                  <b>¥{Math.round(simVolume * activeProject.officialCallCny).toLocaleString("zh-CN")}</b>）
+                  官方/现网基准：<b>¥{activeProject.officialCallCny}</b>
                 </span>
               ) : null}
               {activeProject.category === "text" && activeProject.maxInputCny != null ? (
@@ -1666,7 +1656,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
               ) : null}
               {activeProject.lowestUnitCny != null && activeProject.category !== "text" && (
                 <span className="text-emerald-700 dark:text-emerald-300">
-                  最低候选月费：<b>¥{(simVolume * activeProject.lowestUnitCny).toFixed(0)}</b>
+                  最低候选单价：<b>¥{activeProject.lowestUnitCny}</b>
                 </span>
               )}
             </div>
@@ -2333,7 +2323,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                     />
                   </th>
                   <th className="w-[215px]">选站身份 · 采购阶段</th>
-                  <th className="w-[225px]">实付报价 · 月估 ({simVolume.toLocaleString()})</th>
+                  <th className="w-[225px]">实付报价</th>
                   <th className="w-[185px]">汇率 · 起充 &amp; 账号</th>
                   <th>
                     {activeProject.category === "text"
@@ -2355,16 +2345,6 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   });
                   const isTextProject = activeProject.category === "text";
                   const callUnitLabel = isTextProject ? "元/次" : activeProject.unitLabel;
-                  const estMonth =
-                    r.kind === "call" && r.effectiveUnitCny != null
-                      ? isTextProject
-                        ? null
-                        : r.effectiveUnitCny * simVolume
-                      : r.kind === "token" && r.effectiveUnitCny != null
-                        ? isTextProject
-                          ? (r.effectiveUnitCny * 0.8 + (r.effectiveOutputCny ?? r.effectiveUnitCny) * 0.2) * simVolume
-                          : null
-                        : null;
                   const isExpanded = expandedDomain === r.domain;
                   const shortNote = summarizeProcurementNote(r.adminNote || "");
                   const capScore = r.publicTelemetry?.capacityScore;
@@ -2506,14 +2486,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                 <span className="ml-0.5 text-[10.5px] font-normal text-slate-400">/M</span>
                               </strong>
                             )}
-                            {estMonth != null ? (
-                              <span
-                                className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200"
-                                title={`精确月估 ¥${Math.round(estMonth).toLocaleString("zh-CN")}/月`}
-                              >
-                                · 月¥{formatCompactCny(estMonth)}
-                              </span>
-                            ) : r.kind === "call" && isTextProject ? (
+                            {r.kind === "call" && isTextProject ? (
                               <span className="text-[10.5px] text-amber-700 dark:text-amber-300">按次另算</span>
                             ) : r.kind === "token" && !isTextProject ? (
                               <span className="text-[10.5px] text-amber-700 dark:text-amber-300">按量另算</span>

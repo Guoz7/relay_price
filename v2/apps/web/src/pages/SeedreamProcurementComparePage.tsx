@@ -266,8 +266,8 @@ export function SeedreamProcurementComparePage() {
                 />
               </label>
               <span>
-                火山官方常规档基准月费：<b>¥{(monthlyImages * data.officialBaseline.t2iRegularCny).toFixed(0)}</b> · 现网 SuSu 无审查基准：
-                <b>¥{(monthlyImages * data.currentProduction.uncensoredBuyCny).toFixed(0)}</b>
+                火山官方常规档基准单价：<b>¥{data.officialBaseline.t2iRegularCny}</b>/张 · 现网 SuSu 无审查基准：
+                <b>¥{data.currentProduction.uncensoredBuyCny}</b>/张
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -333,7 +333,6 @@ export function SeedreamProcurementComparePage() {
                   <th className="w-8">选</th>
                   <th>供应商 / 赛道与阶段</th>
                   <th>实算单价 · 分组与型号</th>
-                  <th>月成本测算 ({monthlyImages.toLocaleString()} 张)</th>
                   <th>登录态汇率 & 充值条件</th>
                   <th>稳定性 · 规模信号</th>
                   <th>商务联系 & 快捷操作</th>
@@ -341,12 +340,6 @@ export function SeedreamProcurementComparePage() {
               </thead>
               <tbody>
                 {filtered.slice(page * 20, page * 20 + 20).map((r) => {
-                  const estMonthly = r.kind === "call" && r.callCny != null ? r.callCny * monthlyImages : null;
-                  const baseMonthly =
-                    (r.track === "uncensored" ? data.currentProduction.uncensoredBuyCny : data.officialBaseline.t2iRegularCny) *
-                    monthlyImages;
-                  const savedMonthly = estMonthly != null ? baseMonthly - estMonthly : null;
-
                   return (
                     <tr
                       key={`${r.track}-${r.domain}`}
@@ -399,21 +392,6 @@ export function SeedreamProcurementComparePage() {
                           <div className="text-emerald-700 dark:text-emerald-300">
                             较基准省 {r.discountPct}%
                           </div>
-                        )}
-                      </td>
-
-                      <td className="tabular-nums">
-                        {estMonthly != null ? (
-                          <>
-                            <strong className="text-sm">¥{estMonthly.toFixed(0)} / 月</strong>
-                            {savedMonthly != null && savedMonthly > 0 && (
-                              <div className="text-emerald-700 dark:text-emerald-300">
-                                月省 ¥{savedMonthly.toFixed(0)}
-                              </div>
-                            )}
-                          </>
-                        ) : (
-                          <span>按 Token 另计</span>
                         )}
                       </td>
 

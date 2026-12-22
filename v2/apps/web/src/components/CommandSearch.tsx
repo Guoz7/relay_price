@@ -159,11 +159,6 @@ export function CommandSearch() {
                         </span>
                       </span>
                       <span className="flex items-center gap-2 shrink-0 text-xs tnum">
-                        {m.median_monthly_cny != null && (
-                          <span className="font-semibold text-rose-600 dark:text-rose-400">
-                            月估 {fmtMoney(m.median_monthly_cny)}
-                          </span>
-                        )}
                         <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
                           {m.station_count.toLocaleString()} 站
                         </span>

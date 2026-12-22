@@ -334,8 +334,8 @@ export function SiteModelShowcaseGrid({
                       {isRateUnknown ? "—" : `${fmtMoney(item.callCny)}/次`}
                     </div>
                   ) : (
-                    <div className="text-[13.5px] font-extrabold text-slate-900 dark:text-white">
-                      {isRateUnknown ? "—" : item.monthlyCny != null ? `${passport?.rateGrade === "L-A" ? "" : "≈"}${fmtMoney(item.monthlyCny)}/月` : "按量"}
+                    <div className="text-[13px] font-bold text-slate-900 dark:text-white">
+                      {isRateUnknown ? "—" : item.inputCny != null ? `${fmtMoney(item.inputCny)}/M起` : "按量"}
                     </div>
                   )}
                   {!isRateUnknown && item.kind === "token" && item.savingsPct != null && (

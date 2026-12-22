@@ -127,9 +127,6 @@ const CHANNEL_QUICK_ROUTES: ReadonlyArray<{
 const SORT_OPTIONS: Array<{ value: CatalogSort; label: string }> = [
   { value: "popular", label: "在售站最多" },
   { value: "heat", label: "实测热度" },
-  { value: "cheapest", label: "最低月费" },
-  { value: "median_asc", label: "中位月费从低到高" },
-  { value: "median_desc", label: "中位月费从高到低" },
   { value: "official_asc", label: "官网参考价" },
 ];
 
@@ -316,8 +313,7 @@ export function ModelsCatalogPage() {
         <V3SegmentedControl ariaLabel="排序" options={SORT_OPTIONS} value={sort} onChange={v=>{setSort(v);setPage(1)}} />
         <V3SegmentedControl ariaLabel="模型家族" options={FAMILY_CAPSULES.filter(f=>f.id===family || familyCountMap[f.id]!==0).map(f=>({value:f.id,label:f.label,icon:f.id==="all"?undefined:<ModelFamilyLogo family={f.id} size={13} />,count:familyCountMap[f.id]}))} value={family} onChange={v=>{setFamily(v);setPage(1)}} />
         <details className="w-full text-xs"><summary className="cursor-pointer py-1">高级筛选</summary>
-          <div className="flex flex-wrap items-center gap-2 py-2">月估上限 <V3SegmentedControl options={MAX_MONTHLY_OPTIONS} value={maxMonthly} onChange={v=>{setMaxMonthly(v);setPage(1)}} />
-          最少在售站数 <V3SegmentedControl options={MIN_STATIONS_OPTIONS} value={minStations} onChange={v=>{setMinStations(v);setPage(1)}} /></div>
+          <div className="flex flex-wrap items-center gap-2 py-2">最少在售站数 <V3SegmentedControl options={MIN_STATIONS_OPTIONS} value={minStations} onChange={v=>{setMinStations(v);setPage(1)}} /></div>
           <div className="flex flex-wrap gap-3">{CHANNEL_QUICK_ROUTES.map(r=><Link key={r.href} href={r.href} title={r.title} className="text-blue-600 dark:text-blue-400">{r.label}</Link>)}</div>
         </details>
           <div className="flex items-center gap-3">
@@ -428,62 +424,7 @@ export function ModelsCatalogPage() {
                       <ModelTrafficSummary traffic={r.traffic} />
                     </div>
 
-                    {/* Price Comparison Strip */}
-                    <div className="grid grid-cols-2 gap-2 border-t border-slate-100 py-2 font-mono tnum dark:border-slate-800 dark:bg-slate-950/40">
-                      <div className="min-w-0">
-                        <div className="text-[10.5px] font-medium text-slate-400">全网最低月估</div>
-                        {r.cheapest_monthly_cny != null ? (
-                          <>
-                            <div
-                              className={`mt-0.5 text-[14px] font-bold ${
-                                r.cheapest_monthly_cny === 0
-                                  ? "text-emerald-600 dark:text-emerald-400"
-                                  : "text-slate-900 dark:text-slate-100"
-                              }`}
-                            >
-                              {r.cheapest_monthly_cny === 0 ? "¥0 免费" : `${fmtMoney(r.cheapest_monthly_cny)}/月`}
-                            </div>
-                            {pickDomain && (
-                              <div className="mt-0.5 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                                {pickLabel}：
-                                {canLinkPick ? (
-                                  <Link
-                                    href={`/s/${encodeURIComponent(pickDomain)}`}
-                                    className="text-blue-600 hover:underline dark:text-blue-400"
-                                  >
-                                    {pickDomain}
-                                  </Link>
-                                ) : (
-                                  <span>{pickDomain}</span>
-                                )}
-                              </div>
-                            )}
-                          </>
-                        ) : (
-                          <div className="mt-0.5 text-xs text-slate-400">—</div>
-                        )}
-                      </div>
-
-                      <div className="min-w-0 border-l border-slate-200/70 pl-2.5 dark:border-slate-800">
-                        <div className="text-[10.5px] font-medium text-slate-400">全网中位月估</div>
-                        {r.median_monthly_cny != null ? (
-                          <>
-                            <div className="mt-0.5 text-[14px] font-bold font-mono text-slate-900 dark:text-white">
-                              ≈{fmtMoney(r.median_monthly_cny)}/月
-                            </div>
-                            {tenTip && (
-                              <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                                {tenTip.replace("¥10约用", "¥10 约用 ")}
-                              </div>
-                            )}
-                          </>
-                        ) : (
-                          <div className="mt-0.5 text-xs text-slate-400">—</div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Footer: Official Price Ref + 1-Tap CTA */}
+                    {/* Mobile Footer: Official Price Ref + Cheapest Link + 1-Tap CTA */}
                     <div className="flex items-center justify-between gap-2 pt-0.5">
                       <div className="min-w-0 truncate text-[11.5px] text-slate-500 tnum dark:text-slate-400">
                         {hasOfficial ? (
@@ -492,7 +433,12 @@ export function ModelsCatalogPage() {
                             <span className="font-medium text-slate-700 dark:text-slate-200">
                               {fmtMoney(r.official_in_cny)}/{fmtMoney(r.official_out_cny)}
                             </span>
+                            <span className="ml-1 text-[10.5px] text-slate-400">/M</span>
                           </>
+                        ) : pickDomain ? (
+                          <span className="font-mono text-[11px]">
+                            {pickLabel}：{pickDomain}
+                          </span>
                         ) : (
                           <span>暂无官网参考价</span>
                         )}
@@ -518,8 +464,6 @@ export function ModelsCatalogPage() {
                   <th className="px-3 py-3 whitespace-nowrap">品牌家族</th>
                   <th className="px-3 py-3 whitespace-nowrap">在售站数</th>
                   <th className="hidden md:table-cell px-3 py-3 whitespace-nowrap">官网参考价（每百万 Token）</th>
-                  <th className="px-3 py-3 whitespace-nowrap">全网最低月估</th>
-                  <th className="px-3 py-3 whitespace-nowrap">全网中位月估</th>
                   <th className="py-3 pl-3 pr-4 text-right whitespace-nowrap">比价</th>
                 </tr>
               </thead>
@@ -604,46 +548,6 @@ export function ModelsCatalogPage() {
                           </div>
                         ) : (
                           <span className="text-[12px] text-slate-400">暂无公开基准</span>
-                        )}
-                      </td>
-
-                      <td className="px-3 py-3.5 whitespace-nowrap tnum">
-                        {r.cheapest_monthly_cny != null ? (
-                          <div>
-                            <div
-                              className={`text-[14px] font-bold ${
-                                r.cheapest_monthly_cny === 0
-                                  ? "text-emerald-600 dark:text-emerald-400"
-                                  : "text-slate-900 dark:text-slate-100"
-                              }`}
-                            >
-                              {r.cheapest_monthly_cny === 0 ? "¥0 免费" : `${fmtMoney(r.cheapest_monthly_cny)}/月`}
-                            </div>
-                            {r.cheapest_domain && (
-                              <div className="max-w-[140px] truncate font-mono text-[11px] text-slate-400">
-                                {r.cheapest_domain}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-400">—</span>
-                        )}
-                      </td>
-
-                      <td className="px-3 py-3.5 whitespace-nowrap tnum">
-                        {r.median_monthly_cny != null ? (
-                          <div>
-                            <div className="text-[14.5px] font-bold font-mono text-slate-900 dark:text-white">
-                              ≈{fmtMoney(r.median_monthly_cny)}/月
-                            </div>
-                            {tenTip && (
-                              <div className="text-[11.5px] text-slate-500 dark:text-slate-400">
-                                {tenTip.replace("¥10约用", "¥10 约用 ")}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-400">—</span>
                         )}
                       </td>
 

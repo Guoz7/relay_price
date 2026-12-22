@@ -1245,14 +1245,6 @@ export function MarketStationDetails({
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-slate-100/90 bg-slate-50/40 px-3.5 py-1.5 text-[11px] text-slate-500 tnum dark:border-slate-800/70 dark:bg-slate-950/30 dark:text-slate-400">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {!guarded && <OfficialPriceScaleBar fold={activeFold} isFree={isFree} compact />}
-                  {!guarded && selectedQuote?.monthlyCny != null && Number.isFinite(selectedQuote.monthlyCny) && (
-                    <span>
-                      月估{" "}
-                      <strong className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                        {fmtMoney(selectedQuote.monthlyCny)}
-                      </strong>
-                    </span>
-                  )}
                 </div>
                 <span className="text-[10.5px] text-slate-400 dark:text-slate-500">抓取 {obsFresh.label}</span>
               </div>

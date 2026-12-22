@@ -191,9 +191,7 @@ function FlagshipPriceStack({
               className="flex items-baseline gap-1 whitespace-nowrap"
               title={
                 q
-                  ? mode === "month"
-                    ? `${tag} 月估花费 ${fmtMoney(q.mon)}`
-                    : `${tag} 输入 ${fmtMoney(q.inCny)} / 输出 ${fmtMoney(q.outCny)}（每百万 Token）`
+                  ? `${tag} 输入 ${fmtMoney(q.inCny)} / 输出 ${fmtMoney(q.outCny)}（每百万 Token）`
                   : `${tag} 暂无公开报价`
               }
             >
@@ -201,14 +199,10 @@ function FlagshipPriceStack({
                 {shortTag}
               </span>
               {q ? (
-                mode === "month" ? (
-                  <span className="font-mono font-semibold text-slate-900 dark:text-white">{fmtMoney(q.mon)}</span>
-                ) : (
-                  <span className="text-[11.5px] font-semibold font-mono text-slate-900 dark:text-white">
-                    {fmtMoney(q.inCny)}
-                    <span className="font-normal text-slate-400">/{fmtMoney(q.outCny)}</span>
-                  </span>
-                )
+                <span className="text-[11.5px] font-semibold font-mono text-slate-900 dark:text-white">
+                  {fmtMoney(q.inCny)}
+                  <span className="font-normal text-slate-400">/{fmtMoney(q.outCny)}</span>
+                </span>
               ) : (
                 <span className="text-[11.5px] text-slate-300 dark:text-slate-700">—</span>
               )}
@@ -219,7 +213,7 @@ function FlagshipPriceStack({
           {tp != null ? (
             <span
               className="font-mono text-slate-500 dark:text-slate-400"
-              title={`每充值 ¥${Number(tp.toFixed(2))} 可获 $1 站内额度，已折算进上方月估`}
+              title={`每充值 ¥${Number(tp.toFixed(2))} 可获 $1 站内额度`}
             >
               折算 ¥{Number(tp.toFixed(2))}≈$1
             </span>
@@ -252,17 +246,10 @@ function FlagshipPriceStack({
         <div key={tag} className="flex items-baseline justify-between gap-2.5 text-[13px] leading-[1.45]">
           <span className="w-[62px] shrink-0 text-[12px] font-medium text-slate-500 dark:text-slate-400">{tag}</span>
           {q ? (
-            mode === "month" ? (
-              <span className="font-semibold font-mono text-slate-900 dark:text-white">
-                <span className="mr-0.5 text-[11px] font-normal text-slate-400">月估</span>
-                {fmtMoney(q.mon)}
-              </span>
-            ) : (
-              <span className="font-semibold font-mono text-slate-900 dark:text-white">
-                {fmtMoney(q.inCny)}
-                <span className="text-[11.5px] font-normal text-slate-400"> / {fmtMoney(q.outCny)}</span>
-              </span>
-            )
+            <span className="font-semibold font-mono text-slate-900 dark:text-white">
+              {fmtMoney(q.inCny)}
+              <span className="text-[11.5px] font-normal text-slate-400"> / {fmtMoney(q.outCny)}</span>
+            </span>
           ) : (
             <span className="text-[12px] text-slate-300 dark:text-slate-700">—</span>
           )}
@@ -272,7 +259,7 @@ function FlagshipPriceStack({
         {tp != null ? (
           <span
             className="font-mono text-slate-500 dark:text-slate-400"
-            title={`每充值 ¥${Number(tp.toFixed(2))} 可获 $1 站内额度，已折算进上方月估`}
+            title={`每充值 ¥${Number(tp.toFixed(2))} 可获 $1 站内额度`}
           >
             充值折算 ¥{Number(tp.toFixed(2))} ≈ $1
           </span>
@@ -516,7 +503,7 @@ export function LeaderboardPage() {
   const [tier, setTier] = useState<LeaderboardTier>(() => parseTierFromSearch(searchStr));
   const [sort, setSort] = useState("recommend");
   const [dir, setDir] = useState<SortDir>("desc");
-  const [pmode, setPmode] = useState<"month" | "token">("month");
+  const [pmode] = useState<"token">("token");
   const [density, setDensity] = useState<RowDensity>("compact");
   const isCompact = density === "compact";
 
@@ -739,7 +726,6 @@ export function LeaderboardPage() {
       <V3Toolbar>
         <V3SegmentedControl ariaLabel="站点分类" value={tier} onChange={selectTier} options={[{value:"priced",label:"公开报价"},{value:"verified",label:"实测认证"},{value:"gateway",label:"待验价"},{value:"flagged",label:"风险隔离"}]} />
         <V3SegmentedControl ariaLabel="排序" value={sort} onChange={handleSort} options={sortOptions.map(([value,label])=>({value,label:label+(sort===value?(dir==="asc"?" ↑":" ↓"):"")}))} />
-        {isPriceTier && <V3SegmentedControl ariaLabel="价格口径" value={pmode} onChange={setPmode} options={[{value:"month",label:"月估"},{value:"token",label:"按量"}]} />}
         <V3SegmentedControl className="hidden md:inline-flex" ariaLabel="行高" value={density} onChange={setDensity} options={[{value:"compact",label:"紧凑"},{value:"comfortable",label:"舒适"}]} />
             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               <div className="relative flex-1 sm:flex-none">
@@ -798,7 +784,7 @@ export function LeaderboardPage() {
           {isPriceTier && (
             <div className="grid grid-cols-2 gap-1.5 text-[12.5px] tnum sm:flex sm:flex-wrap sm:items-center sm:gap-2">
               <span className="col-span-2 text-[12px] font-semibold text-slate-500 sm:col-span-1 dark:text-slate-400">
-                月估/折算上限
+                单价/折算上限
               </span>
               <label className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-slate-600 focus-within:border-blue-500 sm:py-1 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
                 <span className="shrink-0 font-medium">Claude ≤¥</span>
@@ -1274,17 +1260,10 @@ export function LeaderboardPage() {
                             >
                               <div className="text-[10px] font-medium text-slate-400">{label}</div>
                               {mq ? (
-                                pmode === "month" ? (
-                                  <div className="mt-0.5 text-[12.5px] font-mono font-semibold text-slate-900 dark:text-white">
-                                    {fmtMoney(mq.mon)}
-                                    <span className="text-[10px] font-normal text-slate-400">/月</span>
-                                  </div>
-                                ) : (
-                                  <div className="mt-0.5 truncate text-[11px] font-mono font-semibold text-slate-900 dark:text-white">
-                                    {fmtMoney(mq.inCny)}
-                                    <span className="font-normal text-slate-400">/{fmtMoney(mq.outCny)}</span>
-                                  </div>
-                                )
+                                <div className="mt-0.5 truncate text-[11px] font-mono font-semibold text-slate-900 dark:text-white">
+                                  {fmtMoney(mq.inCny)}
+                                  <span className="font-normal text-slate-400">/{fmtMoney(mq.outCny)}</span>
+                                </div>
                               ) : (
                                 <div className="mt-0.5 text-[12px] text-slate-300 dark:text-slate-700">—</div>
                               )}
@@ -1462,9 +1441,7 @@ export function LeaderboardPage() {
                   title={
                     tier === "gateway"
                       ? "存活网关暂未公开标准价目"
-                      : pmode === "month"
-                        ? "三大主力模型按每天 50 轮对话的月估花费与充值折算"
-                        : "三大主力模型每 100 万 Token（约 60 万汉字）的输入 / 输出单价"
+                      : "三大主力模型每 100 万 Token（约 60 万汉字）的输入 / 输出单价"
                   }
                 >
                   {tier === "gateway" ? (
