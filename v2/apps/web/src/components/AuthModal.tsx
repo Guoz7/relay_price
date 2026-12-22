@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDown,
@@ -31,6 +31,16 @@ export function AuthModal() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const authCfgQ = useQuery({
     queryKey: ["auth-config"],
@@ -79,6 +89,10 @@ export function AuthModal() {
   if (!authModalOpen) return null;
 
   const closeModal = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
     setErr(null);
     setOkMsg(null);
     setCloudErr(null);
@@ -117,22 +131,33 @@ export function AuthModal() {
       setErr("请先完成人机验证");
       return;
     }
+    const hadPendingAction = Boolean(appStore.getSnapshot().pendingAuthAction);
+    const isRegister = tab === "register";
     setBusy(true);
     try {
-      if (tab === "register") {
-        await appStore.registerAccount(u, password, u.split("@")[0] || u, tsToken || undefined);
-        setOkMsg("注册成功");
-      } else {
-        await appStore.loginAccount(u, password, tsToken || undefined);
-        setOkMsg("登录成功");
-      }
+      const signedInUser = isRegister
+        ? await appStore.registerAccount(u, password, u.split("@")[0] || u, tsToken || undefined)
+        : await appStore.loginAccount(u, password, tsToken || undefined);
+      setOkMsg(isRegister ? "注册成功" : "登录成功");
       setPassword("");
       setPassword2("");
       setTsToken(null);
       void qc.invalidateQueries();
-      setTimeout(() => {
+      const completedUsername = (signedInUser?.username || u).trim().toLowerCase();
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
         setOkMsg(null);
         appStore.setAuthModalOpen(false);
+        if (!hadPendingAction && appStore.getSnapshot().authToken && typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("rp:login-completed", {
+              detail: { username: completedUsername, isRegister },
+            }),
+          );
+        }
       }, 650);
     } catch (e2: unknown) {
       setTsToken(null);

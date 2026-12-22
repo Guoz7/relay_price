@@ -28,6 +28,7 @@ import {
 } from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 import { SelectionSubNav } from "../components/SelectionSubNav";
+import { SponsoredTestNotice } from "../components/SponsoredTestNotice";
 import { StabilityMeter } from "../components/StabilityMeter";
 import { StationIdentity } from "../components/StationIdentity";
 
@@ -628,7 +629,12 @@ export function SignalsPage({ defaultMode = "feed" }: { defaultMode?: SignalsMod
     <V3WorkspaceFrame className="min-w-0 tnum">
       <V3PageHeader leading={<SelectionSubNav />} title={mode==="trust"?"避坑红黑榜":mode==="changes"?"调价监控":"实测证据流"} actions={mode!=="feed" && <Link className="text-xs text-blue-600 dark:text-blue-400" href="/community">实测证据流 →</Link>} />
 
-      {mode === "feed" && <CommunityFeedPanel />}
+      {mode === "feed" && !location.startsWith("/changes") && !location.startsWith("/trust") && (
+        <>
+          <SponsoredTestNotice compact />
+          <CommunityFeedPanel />
+        </>
+      )}
 
       {mode === "changes" && (
         <div><V3KpiStrip items={[{label:"降价",value:chgCounts?.down,hidden:!chgCounts?.down},{label:"涨价",value:chgCounts?.up,hidden:!chgCounts?.up},{label:"上新",value:chgCounts?.new,hidden:!chgCounts?.new}]} />

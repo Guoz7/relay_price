@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import {
   Activity,
   BarChart3,
@@ -62,6 +62,7 @@ import {
   type VaultKeyItem,
 } from "../lib/store";
 import { reliableAlternativesHref, VaultAlertsPanel } from "../components/VaultAlertsPanel";
+import { DisposableSandboxPanel } from "../components/DisposableSandboxPanel";
 import { VaultExportHelper } from "../components/VaultExportHelper";
 import { ToolsSubNav } from "../components/ToolsSubNav";
 import { buildClaudeCodeQuickEnv, buildOpenAiQuickEnv } from "../lib/clientConfigTemplates";
@@ -194,6 +195,20 @@ function verifyKeyWithAbort(
   });
 }
 
+type VerifyPageMode = "vault" | "disposable";
+
+function parsePageModeFromSearch(search: string): VerifyPageMode {
+  try {
+    const sp = new URLSearchParams(search);
+    if (sp.get("mode") === "disposable" || sp.get("sandbox") === "1") {
+      return "disposable";
+    }
+  } catch {
+    // Ignore malformed query strings
+  }
+  return "vault";
+}
+
 function parseInitialRadarTicket(): string {
   if (typeof window === "undefined") return "";
   try {
@@ -216,6 +231,10 @@ function mergeRadarWebhook(
 const FREE_STATION_L0_PRESETS = ["glm-5.3", "deepseek-v4.1-flash", "kimi-k3", "glm-5.3-flash"] as const;
 
 export function VerifyVaultPage() {
+  const routeSearch = useSearch();
+  const [pageMode, setPageMode] = useState<VerifyPageMode>(() =>
+    parsePageModeFromSearch(routeSearch || (typeof window !== "undefined" ? window.location.search : "")),
+  );
   const initialRadarTicket = useMemo(() => parseInitialRadarTicket(), []);
   const [radarTicket] = useState<string>(initialRadarTicket);
   const [radarWebhook, setRadarWebhook] = useState<WelfareWebhookStatus | null>(null);
@@ -230,6 +249,33 @@ export function VerifyVaultPage() {
     companionExtVersion,
     siteTokenMap,
   } = useAppStore();
+
+  useEffect(() => {
+    const sp = new URLSearchParams(routeSearch);
+    if (sp.get("mode") === "disposable" || sp.get("sandbox") === "1") {
+      setPageMode("disposable");
+    } else if (sp.get("mode") === "vault") {
+      setPageMode("vault");
+    }
+  }, [routeSearch]);
+
+  const switchPageMode = (next: VerifyPageMode) => {
+    setPageMode(next);
+    if (typeof window === "undefined") return;
+    try {
+      const url = new URL(window.location.href);
+      if (next === "disposable") {
+        url.searchParams.set("mode", "disposable");
+        url.searchParams.delete("sandbox");
+      } else {
+        url.searchParams.delete("mode");
+        url.searchParams.delete("sandbox");
+      }
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // Ignore history errors
+    }
+  };
   const [presetId, setPresetId] = useState<PresetId>("recommend");
   const [revealingMap, setRevealingMap] = useState<Record<string, boolean>>({});
   const [batchRevealing, setBatchRevealing] = useState(false);
@@ -253,24 +299,27 @@ export function VerifyVaultPage() {
     prevVaultLenRef.current = vault.length;
   }, [vault.length]);
 
-  // Live recommended top-4 stations for selected preset (requires login; gated to avoid unauthenticated 401)
+  // Live recommended top-4 stations for selected preset (requires login; disabled in disposable sandbox)
   const { data: presetLb, isLoading: presetLoading } = useQuery({
     queryKey: ["verify-preset-lb", preset.id],
     queryFn: () => fetchLeaderboard({ ...preset.query, page: 1 }),
-    enabled: Boolean(authToken),
+    enabled: pageMode === "vault" && Boolean(authToken),
     staleTime: 120_000,
   });
   const top4 = useMemo(() => (presetLb?.rows ?? []).slice(0, 4), [presetLb]);
 
-  // Live telemetry for every station in user's vault
+  // Live telemetry for every station in user's vault (never preloaded in disposable sandbox mode)
   const vaultDetailQueries = useQueries({
-    queries: vault.map((v) => ({
-      queryKey: ["site-detail", v.domain],
-      queryFn: () => fetchSiteDetail(v.domain),
-      enabled: Boolean(v.domain && !isMaskedDomain(v.domain) && !v.domain.startsWith("rp_")),
-      staleTime: 180_000,
-      retry: false,
-    })),
+    queries:
+      pageMode === "vault"
+        ? vault.map((v) => ({
+            queryKey: ["site-detail", v.domain],
+            queryFn: () => fetchSiteDetail(v.domain),
+            enabled: Boolean(v.domain && !isMaskedDomain(v.domain) && !v.domain.startsWith("rp_")),
+            staleTime: 180_000,
+            retry: false,
+          }))
+        : [],
   });
 
   const detailByDomain = useMemo(() => {
@@ -1330,10 +1379,38 @@ export function VerifyVaultPage() {
     }
   };
 
+  const modeSwitchControl = (
+    <V3SegmentedControl<VerifyPageMode>
+      ariaLabel="切换密码本或一次性验真沙箱"
+      value={pageMode}
+      onChange={switchPageMode}
+      options={[
+        { value: "vault", label: "我的密码本" },
+        { value: "disposable", label: "一次性验真沙箱（不存 Key）" },
+      ]}
+    />
+  );
+
+  if (pageMode === "disposable") {
+    return (
+      <div className="min-w-0 space-y-2 pb-10">
+        <V3WorkspaceFrame overflowVisible>
+          <V3PageHeader
+            leading={<ToolsSubNav />}
+            title="一次性验真沙箱"
+            subtitle="单次透传测 Key，不写密码本，不自动上报"
+            actions={modeSwitchControl}
+          />
+          <DisposableSandboxPanel />
+        </V3WorkspaceFrame>
+      </div>
+    );
+  }
+
   return (
     <div className="min-w-0 space-y-2 pb-10">
       <V3WorkspaceFrame overflowVisible>
-      <V3PageHeader leading={<ToolsSubNav />} title="密码本与 Key" subtitle="管理站点账号、密钥与实测状态" actions={<><button type="button" onClick={() => setManualFormOpen((o) => !o)} className="rounded-md bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white">{manualFormOpen ? "收起录入" : "添加站点"}</button><button type="button" disabled={vault.length === 0 || batchTesting} onClick={handleBatchTestAll} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">{batchTesting ? "测速中…" : "批量测速"}</button></>} />
+      <V3PageHeader leading={<ToolsSubNav />} title="密码本与 Key" subtitle="管理站点账号、密钥与实测状态" actions={<>{modeSwitchControl}<button type="button" onClick={() => setManualFormOpen((o) => !o)} className="rounded-md bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white">{manualFormOpen ? "收起录入" : "添加站点"}</button><button type="button" disabled={vault.length === 0 || batchTesting} onClick={handleBatchTestAll} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200">{batchTesting ? "测速中…" : "批量测速"}</button></>} />
       <V3Toolbar>
         {inspectableVaultSites.length > 0 && (
           patrolRunning ? (

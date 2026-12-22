@@ -346,9 +346,9 @@ export function KeyTesterDrawer() {
     setApiKey(matchedGroupKey?.apiKey || fallbackUnscopedKey || "");
     setModel(targetModel);
     setProtocol(inferredProto);
-    // Strictly default unchecked: never silently save keys without explicit user opt-in
+    // Strictly default unchecked: never silently save keys or auto-share telemetry without explicit user opt-in
     setSaveToVault(false);
-    setShareTelemetry(Boolean(authToken));
+    setShareTelemetry(false);
     setSelectedChecks([...ALL_DEEP_CHECKS]);
     return () => { activeRunIdRef.current += 1; };
   }, [keyTester, qc, authToken]);
@@ -1064,7 +1064,7 @@ export function KeyTesterDrawer() {
                     <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-600 dark:text-slate-400">
                       <Checkbox checked={shareTelemetry} onCheckedChange={(c) => setShareTelemetry(Boolean(c))} />
                       <span>
-                        贡献脱敏耗时与通过状态{telemetrySent && <strong className="ml-1 text-emerald-600 dark:text-emerald-400">✓</strong>}
+                        测完后主动贡献脱敏耗时（默认关闭，不含 Key）{telemetrySent && <strong className="ml-1 text-emerald-600 dark:text-emerald-400">✓</strong>}
                       </span>
                     </label>
                   )}

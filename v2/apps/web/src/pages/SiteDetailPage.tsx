@@ -20,6 +20,7 @@ import {
   RefreshCw,
   Scale,
   Search,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   Star,
@@ -71,7 +72,9 @@ import {
   type SiteVerifItem,
 } from "../components/SiteCommunityTelemetryCard";
 import { SiteHistoryCharts } from "../components/SiteHistoryCharts";
+import { ShareCardModal } from "../components/ShareCardModal";
 import { SiteShotArchiveCard } from "../components/SiteShotArchiveCard";
+import type { SiteHealthSourceTag } from "../lib/shareCardCanvas";
 import { AuthenticityShieldPill, resolveAuthenticityShield } from "../components/StabilityMeter";
 import { getUnifiedRating } from "../components/StationIdentity";
 import {
@@ -547,6 +550,9 @@ export function SiteDetailPage() {
   const searchQs = new URLSearchParams(searchStr);
   const urlModelParam = (searchQs.get("model") || "").trim();
   const urlGroupParam = (searchQs.get("group") || "").trim();
+  const refParam = (searchQs.get("ref") || "").trim().toLowerCase();
+  const viewParam = (searchQs.get("view") || "").trim().toLowerCase();
+  const isBadgeDossierMode = refParam === "badge" || viewParam === "dossier";
   const decodedParam = decodeURIComponent(params.domain || "").trim();
   const rawParam = decodedParam.startsWith("rp_") ? decodedParam : decodedParam.toLowerCase();
   const { compare, siteTokenMap, authToken, authUnlocked, authUser, vaultOwner, vault, companionExtVersion } =
@@ -573,6 +579,7 @@ export function SiteDetailPage() {
   const [quickKeyBusy, setQuickKeyBusy] = useState(false);
   const [noticeExpanded, setNoticeExpanded] = useState(false);
   const [contactCopyState, setContactCopyState] = useState<{ key: string; ok: boolean } | null>(null);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDetailsElement>(null);
 
   const [revealed, setRevealed] = useState<RevealSiteResponse | null>(() =>
@@ -640,6 +647,7 @@ export function SiteDetailPage() {
     setQuickKeyBusy(false);
     setNoticeExpanded(false);
     setContactCopyState(null);
+    setShareModalOpen(false);
     setRevealed(
       (stationToken ? getCachedReveal(stationToken) : null) ||
         (rawParam ? getCachedReveal(rawParam) : null),
@@ -2557,11 +2565,36 @@ export function SiteDetailPage() {
       .filter(Boolean)
       .join(" / ") || "暂无登记";
 
+  const shareSourceTag: SiteHealthSourceTag =
+    verificationLayers?.layers?.t3?.done ||
+    (passport?.rateGrade === "L-A" && !passport?.rateExpired)
+      ? "实付已核"
+      : verifList.some((v) => v.sourceName === "merchant_sponsored")
+        ? "站长送测"
+        : verifList.some((v) => v.sourceName === "community_byok")
+          ? "社区观察"
+          : "公开监测";
+
+  const safePublicHostLabel = isMaskedDomain(station.domain)
+    ? station.domain
+    : station.siteToken || (rawParam.startsWith("rp_") ? rawParam : "已脱敏站点");
+
+  const shareCardStation = {
+    displayName: station.name,
+    safeHostLabel: safePublicHostLabel,
+    siteToken: station.siteToken || (rawParam.startsWith("rp_") ? rawParam : ""),
+    uptime30d: station.uptime30d ?? null,
+    peakUptime: peakValid ? tod!.peakRate! : null,
+    modelCount: station.modelCount ?? null,
+    sourceTag: shareSourceTag,
+    snapshotDate: (station.fetchedAt || "").slice(0, 10) || new Date().toISOString().slice(0, 10),
+  };
+
   const anchorItems: Array<{ id: SectionId; label: string; count?: number }> = [
     { id: "sec-dossier", label: "站点档案与线路" },
     { id: "sec-quotes", label: "模型报价", count: quotesQ.data?.pagination.total || station.modelCount },
     { id: "sec-evidence", label: "实测与 24h 表现", count: evidenceCount },
-    { id: "sec-history", label: "走势与平替评价", count: reviewSummary.count },
+    { id: "sec-history", label: isBadgeDossierMode ? "走势与评价" : "走势与平替评价", count: reviewSummary.count },
   ];
 
   return (
@@ -2716,6 +2749,14 @@ export function SiteDetailPage() {
                 ) : (
                   <ChevronDown className="h-3 w-3 shrink-0" />
                 )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(true)}
+                className="inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[12px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-600 dark:hover:text-blue-300"
+              >
+                <Share2 className="h-3.5 w-3.5 shrink-0" />
+                <span>分享卡 / 徽章</span>
               </button>
               <details ref={moreMenuRef} className="relative">
                 <summary className="inline-flex min-h-[32px] cursor-pointer list-none items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2.5 py-1 text-[12px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 [&::-webkit-details-marker]:hidden">
@@ -3811,6 +3852,18 @@ export function SiteDetailPage() {
                       <span className="font-medium text-amber-700 dark:text-amber-300">未测边界：</span>
                       {blindspotList.join(" · ")}
                     </p>
+                  )}
+
+                  {!vl.layers?.t2?.done && !vl.layers?.t3?.done && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11.5px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                      <span>暂未收录实压或实充深测记录</span>
+                      <Link
+                        href="/submit?kind=供Key实测认证"
+                        className="inline-flex shrink-0 items-center rounded-md border border-slate-200/90 bg-white px-2.5 py-0.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-600 dark:hover:text-blue-300"
+                      >
+                        我是站长 · 申请免费送测（仅登记意向）
+                      </Link>
+                    </div>
                   )}
                 </div>
               </div>
@@ -5173,13 +5226,21 @@ export function SiteDetailPage() {
           {!hasCoreEvidenceBands && (
             <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3 text-xs text-slate-500 sm:px-4 dark:text-slate-400">
               <span>暂未收录该站的独立实测或 24h 模型表现记录，可使用自己的 Key 快速实测验真。</span>
-              <button
-                type="button"
-                onClick={openFocusedKeyTester}
-                className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
-              >
-                立即测 Key →
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Link
+                  href="/submit?kind=供Key实测认证"
+                  className="inline-flex shrink-0 items-center rounded-md border border-slate-200/90 bg-white px-2.5 py-0.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-600 dark:hover:text-blue-300"
+                >
+                  我是站长 · 申请免费送测（仅登记意向）
+                </Link>
+                <button
+                  type="button"
+                  onClick={openFocusedKeyTester}
+                  className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  立即测 Key →
+                </button>
+              </div>
             </div>
           )}
 
@@ -5304,17 +5365,21 @@ export function SiteDetailPage() {
       {/* ===================================================================== */}
       {/* SECTION 4: 30 天走势、同稳平替与社区评价 (Clean flat panels, ZERO nesting) */}
       {/* ===================================================================== */}
-      <section id="sec-history" aria-label="30 天走势、同稳平替与社区评价" className="scroll-mt-[112px] space-y-3">
+      <section
+        id="sec-history"
+        aria-label={isBadgeDossierMode ? "30 天走势与社区评价" : "30 天走势、同稳平替与社区评价"}
+        className="scroll-mt-[112px] space-y-3"
+      >
         {/* 1) 30-Day Price & Health Trend Charts */}
         {historyQ.isLoading && (
           <div className="rounded-xl border border-slate-200/90 bg-white py-8 text-center text-xs text-slate-400 dark:border-slate-800 dark:bg-slate-900">
-            加载 30 天历史走势与同行对比…
+            {isBadgeDossierMode ? "加载 30 天历史走势…" : "加载 30 天历史走势与同行对比…"}
           </div>
         )}
         {historyQ.data && <SiteHistoryCharts history={historyQ.data} />}
 
-        {/* 2) Steady Alternatives Reference (flat hairline 2-col panel, zero card-in-card) */}
-        {showSteadyAlternatives && (
+        {/* 2) Steady Alternatives Reference (hidden in no-poach ?ref=badge / ?view=dossier mode) */}
+        {!isBadgeDossierMode && showSteadyAlternatives && (
           <div className="min-w-0 overflow-hidden rounded-xl border border-amber-200/85 bg-white dark:border-amber-900/60 dark:bg-slate-900">
             <div className="flex flex-wrap items-start justify-between gap-2 border-b border-amber-100/90 bg-amber-50/45 px-3.5 py-2.5 sm:px-4 dark:border-amber-900/50 dark:bg-amber-950/25">
               <div className="min-w-0 space-y-0.5">
@@ -5451,8 +5516,8 @@ export function SiteDetailPage() {
           </div>
         )}
 
-        {/* 3) Peer Horizontal Comparison (flat single-layer container) */}
-        {historyQ.data && historyQ.data.peers.length > 0 && (
+        {/* 3) Peer Horizontal Comparison (hidden in no-poach ?ref=badge / ?view=dossier mode) */}
+        {!isBadgeDossierMode && historyQ.data && historyQ.data.peers.length > 0 && (
           <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900">
             <V3SectionHeader title="同级别同行横向对比" count={historyQ.data.peers.length} />
 
@@ -5643,8 +5708,8 @@ export function SiteDetailPage() {
           </div>
         </div>
 
-        {/* 6) Clean Bottom Enterprise Strip when station does not support enterprise invoicing */}
-        {!supportsInvoice && (
+        {/* 6) Clean Bottom Enterprise Strip (hidden in no-poach ?ref=badge / ?view=dossier mode) */}
+        {!isBadgeDossierMode && !supportsInvoice && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-1 pt-3 dark:border-slate-800">
             <div className="flex items-start gap-2.5 min-w-0">
               <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-800">
@@ -5677,7 +5742,26 @@ export function SiteDetailPage() {
             </div>
           </div>
         )}
+
+        {/* Independent credit dossier footer when accessed via station owner badge (?ref=badge / ?view=dossier) */}
+        {isBadgeDossierMode && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-3 text-[12px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            <span>独立信用档案视图 · 仅展示当前站点公开监测与实测记录</span>
+            <Link
+              href="/"
+              className="font-medium text-slate-600 hover:text-blue-600 hover:underline dark:text-slate-300 dark:hover:text-blue-400"
+            >
+              查看全市场公开比价 →
+            </Link>
+          </div>
+        )}
       </section>
+
+      <ShareCardModal
+        open={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        station={shareCardStation}
+      />
     </div>
   );
 }

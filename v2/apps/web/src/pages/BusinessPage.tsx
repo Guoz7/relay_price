@@ -1,4 +1,5 @@
 import { V3WorkspaceFrame, V3PageHeader, V3SectionHeader, V3EmptyState, V3KpiStrip } from "../components/V3Primitives";
+import { SponsoredTestNotice } from "../components/SponsoredTestNotice";
 import { ScoreRingGauge, HeartbeatBarChart, LatencyBadge, SevenDimSparkBars, SevenGateBar } from "../components/MarketDataVisuals";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -215,6 +216,8 @@ export function BusinessPage() {
           ))}
         </div>
       </section>
+
+      <SponsoredTestNotice compact />
 
       {/* Dual Live Procurement Data Grid */}
       <section className="grid grid-cols-1 gap-3 lg:grid-cols-12">

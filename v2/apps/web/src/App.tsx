@@ -1,6 +1,7 @@
 import { Suspense, useEffect } from "react";
 import { Redirect, Route, Switch, useLocation, useSearch } from "wouter";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { FirstLoginVerifyPrompt } from "./components/FirstLoginVerifyPrompt";
 import { Layout, LazyOverlay } from "./components/Layout";
 import { RouteLoadingFallback } from "./components/RouteLoadingFallback";
 import { lazyWithRecovery } from "./lib/chunkRecovery";
@@ -225,6 +226,9 @@ function AppModals() {
         <LazyOverlay active={configModalOpen}>
           <ClientConfigModal />
         </LazyOverlay>
+      </ErrorBoundary>
+      <ErrorBoundary scopeLabel="首次登录提示" compact onReset={() => {}}>
+        <FirstLoginVerifyPrompt />
       </ErrorBoundary>
     </>
   );

@@ -2,8 +2,115 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { KeyVerifyRequestSchema, RADAR_TICKET_RE } from "@relay/shared";
 import { type Env, isPrivateHost } from "../env.js";
+import {
+  buildContributionPreview,
+  buildSanitizedReceiptPayload,
+  type DisposableContributionPreview,
+  getDomainProbeObservations,
+  normalizeProbeGroupName,
+  recordCommunityByokContribution,
+  revokeCommunityContribution,
+  signDisposableProbeReceipt,
+} from "../lib/probe-measurements.js";
+import {
+  authRequiredJson,
+  getAuthenticatedUsername,
+  hashClientIp,
+  maskDomain,
+  resolveDomainParam,
+} from "../lib/shield.js";
+import {
+  getGlobalShieldedDomains,
+  loadPriceShieldPolicy,
+  matchesDomainList,
+} from "../lib/price-shield.js";
+
+const QUICK_VERIFY_MAX_BODY_CHARS = 65_536;
+
+async function readBoundedQuickBody(res: Response, maxChars = QUICK_VERIFY_MAX_BODY_CHARS): Promise<string> {
+  if (!res.body) {
+    return (await res.text()).slice(0, maxChars);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let out = "";
+  try {
+    while (out.length < maxChars) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) {
+        out += decoder.decode(value, { stream: true });
+      }
+    }
+    out += decoder.decode();
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // ignore
+    }
+  }
+  return out.slice(0, maxChars);
+}
 
 export const verifyRoutes = new Hono<{ Bindings: Env }>();
+
+const VerifyPostBodySchema = KeyVerifyRequestSchema.extend({
+  disposable: z.boolean().optional().default(false),
+  groupName: z.string().trim().max(80).optional(),
+});
+
+function classifyDisposableFetchError(err: unknown): { code: "timeout" | "network_error"; message: string } {
+  if (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")) {
+    return { code: "timeout", message: "请求超时" };
+  }
+  return { code: "network_error", message: "上游网络连接失败" };
+}
+
+async function maybeMintDisposableReceipt(
+  c: Context<{ Bindings: Env }>,
+  disposable: boolean,
+  params: {
+    scopeKind: "quick_probe" | "deep_probe";
+    domain: string;
+    groupName?: string;
+    rawModel: string;
+    protocol: "openai" | "anthropic";
+    ok: boolean;
+    httpStatus: number | null;
+    elapsedMs: number | null;
+    ttftMs: number | null;
+    toolOk: boolean | null;
+    cacheHit: boolean | null;
+    failureCode: string;
+    observedAt: string;
+  },
+): Promise<{ contributionReceipt?: string; contributionPreview?: DisposableContributionPreview }> {
+  if (!disposable) return {};
+  const username = await getAuthenticatedUsername(c);
+  if (!username) return {};
+  const payload = buildSanitizedReceiptPayload({
+    scopeKind: params.scopeKind,
+    username,
+    domain: params.domain,
+    groupName: normalizeProbeGroupName(params.groupName),
+    rawModel: params.rawModel,
+    protocol: params.protocol,
+    ok: params.ok,
+    httpStatus: params.httpStatus,
+    elapsedMs: params.elapsedMs,
+    ttftMs: params.ttftMs,
+    toolOk: params.toolOk,
+    cacheHit: params.cacheHit,
+    failureCode: params.failureCode,
+    observedAt: params.observedAt,
+  });
+  const token = await signDisposableProbeReceipt(c.env, payload);
+  return {
+    contributionReceipt: token,
+    contributionPreview: buildContributionPreview(payload),
+  };
+}
 
 export interface WelfareWebhookStatus {
   sent: boolean;
@@ -15,10 +122,6 @@ export interface WelfareWebhookStatus {
 const RADAR_ALLOWED_HOSTS = new Set(["free.agentied.top", "fast.agentied.top"]);
 const DEFAULT_RADAR_WEBHOOK_URL = "https://free.agentied.top/api/welfare/webhooks/radar-verified";
 const MAX_WEBHOOK_RESP_CHARS = 16384;
-
-function escXml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
 
 /**
  * Normalizes both v2 camelCase requests (`baseUrl`, `apiKey`, `radarTicket`)
@@ -32,12 +135,15 @@ export function normalizeVerifyBody(raw: unknown): Record<string, unknown> | nul
   if (protocol === "auto") {
     protocol = typeof model === "string" && model.toLowerCase().includes("claude") ? "anthropic" : "openai";
   }
+  const rawGroup = obj.groupName ?? obj.group_name;
   return {
     baseUrl: obj.baseUrl ?? obj.base_url,
     apiKey: obj.apiKey ?? obj.api_key,
     model,
     protocol,
     radarTicket: obj.radarTicket ?? obj.radar_ticket,
+    disposable: obj.disposable === true,
+    groupName: typeof rawGroup === "string" ? rawGroup.trim() : undefined,
   };
 }
 
@@ -172,20 +278,37 @@ export async function dispatchWelfareRadarWebhook(
  */
 export async function handleVerifyPost(c: Context<{ Bindings: Env }>) {
   const raw = await c.req.json().catch(() => null);
-  const parsed = KeyVerifyRequestSchema.safeParse(normalizeVerifyBody(raw));
+  const wantsDisposable = Boolean(
+    raw && typeof raw === "object" && !Array.isArray(raw) && (raw as Record<string, unknown>).disposable === true,
+  );
+  if (wantsDisposable) {
+    c.header("Cache-Control", "no-store");
+  }
+
+  const parsed = VerifyPostBodySchema.safeParse(normalizeVerifyBody(raw));
   if (!parsed.success) {
     return c.json({ ok: false, error: "参数不合法，请检查接口地址与 API Key 格式", issues: parsed.error.issues }, 400);
   }
 
-  const { baseUrl, apiKey, model, protocol, radarTicket } = parsed.data;
-  const cleanTicket = radarTicket && RADAR_TICKET_RE.test(radarTicket) ? radarTicket : undefined;
+  const { baseUrl, apiKey, model, protocol, radarTicket, disposable, groupName } = parsed.data;
+  if (disposable) {
+    c.header("Cache-Control", "no-store");
+  }
+  const cleanTicket = !disposable && radarTicket && RADAR_TICKET_RE.test(radarTicket) ? radarTicket : undefined;
   let u: URL;
   try {
     u = new URL(baseUrl);
   } catch {
     return c.json({ ok: false, error: "接口地址不是合法 URL" }, 400);
   }
-  if (u.protocol !== "https:" && u.protocol !== "http:") {
+  if (disposable) {
+    if (u.protocol !== "https:") {
+      return c.json(
+        { ok: false, error: "https_required_in_disposable_mode", message: "一次性验真模式仅允许 HTTPS 地址" },
+        400,
+      );
+    }
+  } else if (u.protocol !== "https:" && u.protocol !== "http:") {
     return c.json({ ok: false, error: "仅支持 HTTP/HTTPS 地址" }, 400);
   }
   if (isBlockedVerifyHost(u)) {
@@ -193,6 +316,7 @@ export async function handleVerifyPost(c: Context<{ Bindings: Env }>) {
   }
 
   const cleanBase = normalizeVerifyBaseUrl(u);
+  const hostDomain = u.hostname.toLowerCase();
   const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 18000);
@@ -233,7 +357,80 @@ export async function handleVerifyPost(c: Context<{ Bindings: Env }>) {
       signal: controller.signal,
     });
     const elapsedMs = Date.now() - started;
-    const text = await res.text();
+
+    if (disposable && res.status >= 300 && res.status < 400) {
+      try {
+        await res.body?.cancel();
+      } catch {
+        // Ignore stream cancel errors on rejected redirect responses.
+      }
+      const checkedAt = new Date().toISOString();
+      const receiptFields = await maybeMintDisposableReceipt(c, true, {
+        scopeKind: "quick_probe",
+        domain: hostDomain,
+        groupName,
+        rawModel: model,
+        protocol,
+        ok: false,
+        httpStatus: res.status,
+        elapsedMs,
+        ttftMs: null,
+        toolOk: null,
+        cacheHit: null,
+        failureCode: "upstream_redirect_blocked",
+        observedAt: checkedAt,
+      });
+      return c.json({
+        ok: false,
+        httpStatus: res.status,
+        elapsedMs,
+        requestedModel: model,
+        returnedModel: null,
+        errorCode: "upstream_redirect_blocked",
+        error: "上游返回重定向，一次性模式已拦截且不会跟随跳转",
+        checkedAt,
+        disposable: true,
+        ...receiptFields,
+      });
+    }
+
+    if (disposable && !res.ok) {
+      try {
+        await res.body?.cancel();
+      } catch {
+        // Ignore cancel errors on upstream error body.
+      }
+      const checkedAt = new Date().toISOString();
+      const receiptFields = await maybeMintDisposableReceipt(c, true, {
+        scopeKind: "quick_probe",
+        domain: hostDomain,
+        groupName,
+        rawModel: model,
+        protocol,
+        ok: false,
+        httpStatus: res.status,
+        elapsedMs,
+        ttftMs: null,
+        toolOk: null,
+        cacheHit: null,
+        failureCode: "upstream_http_error",
+        observedAt: checkedAt,
+      });
+      return c.json({
+        ok: false,
+        httpStatus: res.status,
+        elapsedMs,
+        requestedModel: model,
+        returnedModel: null,
+        errorCode: "upstream_http_error",
+        error: `上游返回错误（HTTP ${res.status}）`,
+        checkedAt,
+        disposable: true,
+        ...receiptFields,
+      });
+    }
+
+    const text = await readBoundedQuickBody(res, QUICK_VERIFY_MAX_BODY_CHARS);
 
     let replyPreview = "";
     let returnedModel = "";
@@ -255,6 +452,40 @@ export async function handleVerifyPost(c: Context<{ Bindings: Env }>) {
       replyPreview = text.slice(0, 160);
     }
 
+    const checkedAt = new Date().toISOString();
+
+    if (disposable) {
+      const safePreview = redactSecret(replyPreview, apiKey).slice(0, 120);
+      const safeReturnedModel = returnedModel ? redactSecret(returnedModel, apiKey).slice(0, 120) : null;
+      const receiptFields = await maybeMintDisposableReceipt(c, true, {
+        scopeKind: "quick_probe",
+        domain: hostDomain,
+        groupName,
+        rawModel: model,
+        protocol,
+        ok: res.ok,
+        httpStatus: res.status,
+        elapsedMs,
+        ttftMs: null,
+        toolOk: null,
+        cacheHit: null,
+        failureCode: res.ok ? "" : "upstream_http_error",
+        observedAt: checkedAt,
+      });
+      return c.json({
+        ok: res.ok,
+        httpStatus: res.status,
+        elapsedMs,
+        requestedModel: model,
+        returnedModel: safeReturnedModel,
+        replyPreview: safePreview || "(空回复)",
+        usage: { promptTokens, completionTokens },
+        checkedAt,
+        disposable: true,
+        ...receiptFields,
+      });
+    }
+
     const welfareWebhook =
       res.ok && cleanTicket
         ? await dispatchWelfareRadarWebhook(c.env, cleanTicket, cleanBase, {
@@ -273,13 +504,47 @@ export async function handleVerifyPost(c: Context<{ Bindings: Env }>) {
       returnedModel: returnedModel || null,
       replyPreview: replyPreview || (res.ok ? "(空回复)" : text.slice(0, 180)),
       usage: { promptTokens, completionTokens },
-      checkedAt: new Date().toISOString(),
+      checkedAt,
       ...(welfareWebhook ? { welfare_webhook: welfareWebhook } : {}),
     });
   } catch (err) {
     const elapsedMs = Date.now() - started;
+    const checkedAt = new Date().toISOString();
+    if (disposable) {
+      const classified = classifyDisposableFetchError(err);
+      const receiptFields = await maybeMintDisposableReceipt(c, true, {
+        scopeKind: "quick_probe",
+        domain: hostDomain,
+        groupName,
+        rawModel: model,
+        protocol,
+        ok: false,
+        httpStatus: 0,
+        elapsedMs,
+        ttftMs: null,
+        toolOk: null,
+        cacheHit: null,
+        failureCode: classified.code,
+        observedAt: checkedAt,
+      });
+      return c.json(
+        {
+          ok: false,
+          httpStatus: 0,
+          elapsedMs,
+          requestedModel: model,
+          returnedModel: null,
+          errorCode: classified.code,
+          error: classified.code === "timeout" ? "请求超时（>18秒）" : classified.message,
+          checkedAt,
+          disposable: true,
+          ...receiptFields,
+        },
+        200,
+      );
+    }
     const msg = err instanceof Error ? (err.name === "AbortError" ? "请求超时（>18秒）" : err.message) : "连接失败";
-    return c.json({ ok: false, httpStatus: 0, elapsedMs, error: msg, checkedAt: new Date().toISOString() }, 200);
+    return c.json({ ok: false, httpStatus: 0, elapsedMs, error: msg, checkedAt }, 200);
   } finally {
     clearTimeout(timer);
   }
@@ -293,6 +558,7 @@ export interface DeepVerifyCheckItem {
   status: "pass" | "warn" | "fail" | "skipped";
   elapsedMs: number;
   httpStatus?: number;
+  failureCode?: string;
   detail: string;
   ttftMs?: number | null;
   tps?: number | null;
@@ -317,6 +583,9 @@ export interface DeepVerifyResponse {
     verdict: "excellent" | "partial" | "failed";
   };
   checks: Partial<Record<DeepVerifyCheckId, DeepVerifyCheckItem>>;
+  disposable?: boolean;
+  contributionReceipt?: string;
+  contributionPreview?: DisposableContributionPreview;
   error?: string;
 }
 
@@ -332,6 +601,8 @@ const DeepVerifyRequestSchema = z.object({
   model: z.string().trim().min(1).max(120),
   protocol: z.enum(["openai", "anthropic", "auto"]).default("auto"),
   checks: z.array(DeepVerifyCheckIdSchema).min(1).max(4).optional(),
+  disposable: z.boolean().optional().default(false),
+  groupName: z.string().trim().max(80).optional(),
 });
 
 const CACHE_PROBE_TOPICS = [
@@ -387,6 +658,7 @@ function normalizeDeepVerifyBody(raw: unknown): Record<string, unknown> | null {
   const obj = raw as Record<string, unknown>;
   const rawBase = obj.baseUrl ?? obj.base_url;
   const rawKey = obj.apiKey ?? obj.api_key;
+  const rawGroup = obj.groupName ?? obj.group_name;
   const model = typeof obj.model === "string" ? obj.model.trim() : obj.model;
   return {
     baseUrl: typeof rawBase === "string" ? rawBase.trim() : rawBase,
@@ -394,6 +666,8 @@ function normalizeDeepVerifyBody(raw: unknown): Record<string, unknown> | null {
     model,
     protocol: obj.protocol ?? "auto",
     checks: obj.checks,
+    disposable: obj.disposable === true,
+    groupName: typeof rawGroup === "string" ? rawGroup.trim() : undefined,
   };
 }
 
@@ -411,6 +685,9 @@ function redactSecret(text: string, apiKey: string): string {
       clean = clean.split(encoded).join("[REDACTED]");
     }
   }
+  clean = clean
+    .replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, "[REDACTED]")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer [REDACTED]");
   return clean.replace(/\s+/g, " ").trim();
 }
 
@@ -560,6 +837,7 @@ async function runTtftCheck(
   apiKey: string,
   model: string,
   protocol: "openai" | "anthropic",
+  disposable = false,
 ): Promise<DeepVerifyCheckItem> {
   const started = Date.now();
   const controller = new AbortController();
@@ -590,7 +868,34 @@ async function runTtftCheck(
       signal: controller.signal,
     });
 
+    if (disposable && res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => undefined);
+      return {
+        status: "fail",
+        elapsedMs: Date.now() - started,
+        httpStatus: res.status,
+        failureCode: "upstream_redirect_blocked",
+        ttftMs: null,
+        tps: null,
+        returnedModel: null,
+        detail: "上游返回重定向，一次性模式已拦截且不会跟随跳转",
+      };
+    }
+
     if (!res.ok) {
+      if (disposable) {
+        await res.body?.cancel().catch(() => undefined);
+        return {
+          status: "fail",
+          elapsedMs: Date.now() - started,
+          httpStatus: res.status,
+          failureCode: "upstream_http_error",
+          ttftMs: null,
+          tps: null,
+          returnedModel: null,
+          detail: `流式请求失败（HTTP ${res.status}）`,
+        };
+      }
       const errText = (await res.text().catch(() => "")).slice(0, MAX_PROBE_BODY_CHARS);
       return {
         status: "fail",
@@ -781,6 +1086,19 @@ async function runTtftCheck(
       detail: `流式首字 ${ttftMs}ms · 估算吞吐 ${tps} tok/s（收到 ${textChunkCount} 个增量块）`,
     };
   } catch (err) {
+    if (disposable) {
+      const classified = classifyDisposableFetchError(err);
+      return {
+        status: "fail",
+        elapsedMs: Date.now() - started,
+        httpStatus: 0,
+        failureCode: classified.code,
+        ttftMs: null,
+        tps: null,
+        returnedModel: null,
+        detail: classified.code === "timeout" ? "流式探测超时（>15秒）" : "上游网络连接失败",
+      };
+    }
     return {
       status: "fail",
       elapsedMs: Date.now() - started,
@@ -800,6 +1118,7 @@ async function runToolCheck(
   apiKey: string,
   model: string,
   protocol: "openai" | "anthropic",
+  disposable = false,
 ): Promise<DeepVerifyCheckItem> {
   const started = Date.now();
   const controller = new AbortController();
@@ -860,6 +1179,35 @@ async function runToolCheck(
       signal: controller.signal,
     });
     const elapsedMs = Date.now() - started;
+
+    if (disposable && res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => undefined);
+      return {
+        status: "fail",
+        elapsedMs,
+        httpStatus: res.status,
+        failureCode: "upstream_redirect_blocked",
+        toolCalled: false,
+        toolName: null,
+        returnedModel: null,
+        detail: "上游返回重定向，一次性模式已拦截且不会跟随跳转",
+      };
+    }
+
+    if (disposable && !res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return {
+        status: "fail",
+        elapsedMs,
+        httpStatus: res.status,
+        failureCode: "upstream_http_error",
+        toolCalled: false,
+        toolName: null,
+        returnedModel: null,
+        detail: `工具探测失败（HTTP ${res.status}）`,
+      };
+    }
+
     const bodyText = (await res.text().catch(() => "")).slice(0, MAX_PROBE_BODY_CHARS);
 
     if (!res.ok) {
@@ -1002,6 +1350,19 @@ async function runToolCheck(
       detail: `未检测到 tool_calls 返回（finish_reason=${finishReason || "unknown"}），上游可能不支持或吞掉工具调用`,
     };
   } catch (err) {
+    if (disposable) {
+      const classified = classifyDisposableFetchError(err);
+      return {
+        status: "fail",
+        elapsedMs: Date.now() - started,
+        httpStatus: 0,
+        failureCode: classified.code,
+        toolCalled: false,
+        toolName: null,
+        returnedModel: null,
+        detail: classified.code === "timeout" ? "工具探测超时（>15秒）" : "上游网络连接失败",
+      };
+    }
     return {
       status: "fail",
       elapsedMs: Date.now() - started,
@@ -1021,6 +1382,7 @@ async function runCacheCheck(
   apiKey: string,
   model: string,
   protocol: "openai" | "anthropic",
+  disposable = false,
 ): Promise<DeepVerifyCheckItem> {
   const started = Date.now();
   const controller = new AbortController();
@@ -1060,22 +1422,42 @@ async function runCacheCheck(
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
+    if (disposable && (!res.ok || (res.status >= 300 && res.status < 400))) {
+      await res.body?.cancel().catch(() => undefined);
+      return { res, text: "" };
+    }
     const text = (await res.text().catch(() => "")).slice(0, MAX_PROBE_BODY_CHARS);
     return { res, text };
   };
 
   try {
     const first = await sendTurn(1);
+    if (disposable && first.res.status >= 300 && first.res.status < 400) {
+      return {
+        status: "fail",
+        elapsedMs: Date.now() - started,
+        httpStatus: first.res.status,
+        failureCode: "upstream_redirect_blocked",
+        cacheReadTokens: null,
+        cacheCreationTokens: null,
+        promptTokens: null,
+        returnedModel: null,
+        detail: "上游返回重定向，一次性模式已拦截且不会跟随跳转",
+      };
+    }
     if (!first.res.ok) {
       return {
         status: "fail",
         elapsedMs: Date.now() - started,
         httpStatus: first.res.status,
+        ...(disposable ? { failureCode: "upstream_http_error" } : {}),
         cacheReadTokens: null,
         cacheCreationTokens: null,
         promptTokens: null,
         returnedModel: null,
-        detail: `缓存预热（第 1 次请求）失败：${formatUpstreamError(first.res.status, first.text, apiKey)}`,
+        detail: disposable
+          ? `缓存预热（第 1 次请求）失败（HTTP ${first.res.status}）`
+          : `缓存预热（第 1 次请求）失败：${formatUpstreamError(first.res.status, first.text, apiKey)}`,
       };
     }
 
@@ -1092,16 +1474,32 @@ async function runCacheCheck(
 
     const second = await sendTurn(2);
     const elapsedMs = Date.now() - started;
+    if (disposable && second.res.status >= 300 && second.res.status < 400) {
+      return {
+        status: "fail",
+        elapsedMs,
+        httpStatus: second.res.status,
+        failureCode: "upstream_redirect_blocked",
+        cacheReadTokens: null,
+        cacheCreationTokens: firstUsage.cacheCreationTokens,
+        promptTokens: firstUsage.promptTokens,
+        returnedModel: extractReturnedModel(firstJson),
+        detail: "上游返回重定向，一次性模式已拦截且不会跟随跳转",
+      };
+    }
     if (!second.res.ok) {
       return {
         status: "fail",
         elapsedMs,
         httpStatus: second.res.status,
+        ...(disposable ? { failureCode: "upstream_http_error" } : {}),
         cacheReadTokens: null,
         cacheCreationTokens: firstUsage.cacheCreationTokens,
         promptTokens: firstUsage.promptTokens,
         returnedModel: extractReturnedModel(firstJson),
-        detail: `缓存复测（第 2 次请求）失败：${formatUpstreamError(second.res.status, second.text, apiKey)}`,
+        detail: disposable
+          ? `缓存复测（第 2 次请求）失败（HTTP ${second.res.status}）`
+          : `缓存复测（第 2 次请求）失败：${formatUpstreamError(second.res.status, second.text, apiKey)}`,
       };
     }
 
@@ -1159,6 +1557,20 @@ async function runCacheCheck(
           : "第 2 次调用未观测到缓存读取字段或未命中（上游未透传缓存 usage 字段）",
     };
   } catch (err) {
+    if (disposable) {
+      const classified = classifyDisposableFetchError(err);
+      return {
+        status: "fail",
+        elapsedMs: Date.now() - started,
+        httpStatus: 0,
+        failureCode: classified.code,
+        cacheReadTokens: null,
+        cacheCreationTokens: null,
+        promptTokens: null,
+        returnedModel: null,
+        detail: classified.code === "timeout" ? "缓存探测超时（>15秒）" : "上游网络连接失败",
+      };
+    }
     return {
       status: "fail",
       elapsedMs: Date.now() - started,
@@ -1179,6 +1591,7 @@ async function runIqCheck(
   apiKey: string,
   model: string,
   protocol: "openai" | "anthropic",
+  disposable = false,
 ): Promise<DeepVerifyCheckItem> {
   const started = Date.now();
   const controller = new AbortController();
@@ -1211,6 +1624,31 @@ async function runIqCheck(
       signal: controller.signal,
     });
     const elapsedMs = Date.now() - started;
+
+    if (disposable && res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => undefined);
+      return {
+        status: "fail",
+        elapsedMs,
+        httpStatus: res.status,
+        failureCode: "upstream_redirect_blocked",
+        returnedModel: null,
+        detail: "上游返回重定向，一次性模式已拦截且不会跟随跳转",
+      };
+    }
+
+    if (disposable && !res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return {
+        status: "fail",
+        elapsedMs,
+        httpStatus: res.status,
+        failureCode: "upstream_http_error",
+        returnedModel: null,
+        detail: `算术与格式检查失败（HTTP ${res.status}）`,
+      };
+    }
+
     const bodyText = (await res.text().catch(() => "")).slice(0, MAX_PROBE_BODY_CHARS);
 
     if (!res.ok) {
@@ -1236,7 +1674,7 @@ async function runIqCheck(
         elapsedMs,
         httpStatus: res.status,
         returnedModel: null,
-        detail: "防降智探测返回非 JSON 响应体",
+        detail: disposable ? "算术与格式检查返回非 JSON 响应体" : "防降智探测返回非 JSON 响应体",
       };
     }
 
@@ -1308,6 +1746,17 @@ async function runIqCheck(
       detail: `指令遵循或算术校验未通过：期望 {"ans":907}，实际返回 ${preview}`,
     };
   } catch (err) {
+    if (disposable) {
+      const classified = classifyDisposableFetchError(err);
+      return {
+        status: "fail",
+        elapsedMs: Date.now() - started,
+        httpStatus: 0,
+        failureCode: classified.code,
+        returnedModel: null,
+        detail: classified.code === "timeout" ? "算术与格式检查超时（>15秒）" : "上游网络连接失败",
+      };
+    }
     return {
       status: "fail",
       elapsedMs: Date.now() - started,
@@ -1337,7 +1786,7 @@ export async function handleDeepVerifyPost(c: Context<{ Bindings: Env }>) {
     );
   }
 
-  const { baseUrl, apiKey, model } = parsed.data;
+  const { baseUrl, apiKey, model, disposable, groupName } = parsed.data;
   const protocol = resolveDeepProtocol(parsed.data.protocol, model);
 
   let u: URL;
@@ -1346,7 +1795,14 @@ export async function handleDeepVerifyPost(c: Context<{ Bindings: Env }>) {
   } catch {
     return c.json({ ok: false, error: "接口地址不是合法 URL" }, 400);
   }
-  if (u.protocol !== "https:" && u.protocol !== "http:") {
+  if (disposable) {
+    if (u.protocol !== "https:") {
+      return c.json(
+        { ok: false, error: "https_required_in_disposable_mode", message: "一次性验真模式仅允许 HTTPS 地址" },
+        400,
+      );
+    }
+  } else if (u.protocol !== "https:" && u.protocol !== "http:") {
     return c.json({ ok: false, error: "仅支持 HTTP/HTTPS 地址" }, 400);
   }
   if (isBlockedVerifyHost(u)) {
@@ -1354,14 +1810,15 @@ export async function handleDeepVerifyPost(c: Context<{ Bindings: Env }>) {
   }
 
   const cleanBase = normalizeVerifyBaseUrl(u);
+  const hostDomain = u.hostname.toLowerCase();
   const requestedSet = new Set<DeepVerifyCheckId>(parsed.data.checks ?? DEEP_CHECK_ORDER);
   const selectedChecks = DEEP_CHECK_ORDER.filter((id) => requestedSet.has(id));
 
   const runners: Record<DeepVerifyCheckId, () => Promise<DeepVerifyCheckItem>> = {
-    ttft: () => runTtftCheck(cleanBase, apiKey, model, protocol),
-    tool: () => runToolCheck(cleanBase, apiKey, model, protocol),
-    cache: () => runCacheCheck(cleanBase, apiKey, model, protocol),
-    iq: () => runIqCheck(cleanBase, apiKey, model, protocol),
+    ttft: () => runTtftCheck(cleanBase, apiKey, model, protocol, disposable),
+    tool: () => runToolCheck(cleanBase, apiKey, model, protocol, disposable),
+    cache: () => runCacheCheck(cleanBase, apiKey, model, protocol, disposable),
+    iq: () => runIqCheck(cleanBase, apiKey, model, protocol, disposable),
   };
 
   const settled = await Promise.all(
@@ -1387,9 +1844,45 @@ export async function handleDeepVerifyPost(c: Context<{ Bindings: Env }>) {
         ? "failed"
         : "partial";
 
+  const checkedAt = new Date().toISOString();
+  let receiptFields: { contributionReceipt?: string; contributionPreview?: DisposableContributionPreview } = {};
+
+  if (disposable) {
+    const items = selectedChecks.map((id) => checks[id]).filter((item): item is DeepVerifyCheckItem => Boolean(item));
+    const firstHttpStatus =
+      items.find((item) => typeof item.httpStatus === "number" && item.httpStatus > 0)?.httpStatus ??
+      (items.some((item) => item.httpStatus === 0) ? 0 : null);
+    const maxElapsedMs = items.reduce((acc, item) => Math.max(acc, item.elapsedMs ?? 0), 0);
+    const firstFailed = items.find((item) => item.status === "fail");
+    const failureCode = firstFailed ? firstFailed.failureCode || "check_failed" : "";
+    const receiptOk = failed === 0 && passed > 0;
+    const cacheCheck = checks.cache;
+    const cacheHit = cacheCheck
+      ? cacheCheck.cacheReadTokens != null
+        ? cacheCheck.cacheReadTokens > 0
+        : cacheCheck.status === "pass"
+      : null;
+
+    receiptFields = await maybeMintDisposableReceipt(c, true, {
+      scopeKind: "deep_probe",
+      domain: hostDomain,
+      groupName,
+      rawModel: model,
+      protocol,
+      ok: receiptOk,
+      httpStatus: firstHttpStatus,
+      elapsedMs: maxElapsedMs,
+      ttftMs: checks.ttft?.ttftMs ?? null,
+      toolOk: checks.tool ? checks.tool.status === "pass" : null,
+      cacheHit,
+      failureCode,
+      observedAt: checkedAt,
+    });
+  }
+
   const response: DeepVerifyResponse = {
     ok: verdict !== "failed",
-    checkedAt: new Date().toISOString(),
+    checkedAt,
     model,
     protocol,
     summary: {
@@ -1400,6 +1893,8 @@ export async function handleDeepVerifyPost(c: Context<{ Bindings: Env }>) {
       verdict,
     },
     checks,
+    ...(disposable ? { disposable: true } : {}),
+    ...receiptFields,
   };
 
   return c.json(response, 200);
@@ -1407,30 +1902,112 @@ export async function handleDeepVerifyPost(c: Context<{ Bindings: Env }>) {
 
 verifyRoutes.post("/verify/deep-check", handleDeepVerifyPost);
 
-verifyRoutes.get("/badge/:slug", async (c) => {
-  const rawSlug = decodeURIComponent(c.req.param("slug")).replace(/\.svg$/i, "").toLowerCase();
-  const row = await c.env.DB.prepare(
-    "SELECT name, grade, score, uptime_30d, status FROM stations WHERE domain = ? LIMIT 1",
-  )
-    .bind(rawSlug)
-    .first<{ name: string; grade: string; score: number; uptime_30d: number | null; status: string }>();
+verifyRoutes.post("/verify/contribute", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const username = await getAuthenticatedUsername(c);
+  if (!username) {
+    return authRequiredJson(c, "请先登录账号后再提交脱敏指标贡献");
+  }
 
-  const label = row ? row.name.slice(0, 18) : rawSlug.slice(0, 18);
-  const val = row
-    ? `${row.grade} ${row.score.toFixed(0)}分 · 在线 ${row.uptime_30d != null ? Math.round(row.uptime_30d) + "%" : "—"}`
-    : "未收录";
-  const color = !row ? "#64748b" : row.score >= 70 ? "#10b981" : row.score >= 55 ? "#f59e0b" : "#ef4444";
+  const raw = await c.req.json().catch(() => null);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return c.json({ ok: false, error: "invalid_payload", message: "请求格式不正确" }, 400);
+  }
+  const obj = raw as Record<string, unknown>;
+  const receiptToken =
+    typeof obj.receiptToken === "string"
+      ? obj.receiptToken
+      : typeof obj.contributionReceipt === "string"
+        ? obj.contributionReceipt
+        : "";
+  const consentVersion = typeof obj.consentVersion === "string" ? obj.consentVersion : "community_byok_v1";
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="230" height="22" role="img" aria-label="${escXml(label)}: ${escXml(val)}">
-  <rect width="230" height="22" rx="4" fill="#1e293b"/>
-  <rect x="108" width="122" height="22" rx="4" fill="${color}"/>
-  <text x="54" y="15" fill="#f8fafc" font-family="system-ui,sans-serif" font-size="11" text-anchor="middle">${escXml(label)}</text>
-  <text x="169" y="15" fill="#ffffff" font-family="system-ui,sans-serif" font-size="11" font-weight="700" text-anchor="middle">${escXml(val)}</text>
-</svg>`;
-  return new Response(svg, {
-    headers: {
-      "Content-Type": "image/svg+xml; charset=utf-8",
-      "Cache-Control": "public, max-age=300, s-maxage=900",
+  const ipHash = await hashClientIp(c, c.env);
+  const result = await recordCommunityByokContribution(c.env, {
+    receiptToken,
+    username,
+    consentVersion,
+    ipHash,
+  });
+
+  if (!result.ok) {
+    return c.json({ ok: false, error: result.error, message: result.message }, result.status);
+  }
+
+  return c.json(
+    {
+      ok: true,
+      created: result.created,
+      duplicate: result.duplicate,
+      measurementId: result.measurementId,
+      source: result.source,
+      expiresAt: result.expiresAt,
     },
+    result.status,
+  );
+});
+
+verifyRoutes.post("/verify/contribute/revoke", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const username = await getAuthenticatedUsername(c);
+  if (!username) {
+    return authRequiredJson(c, "请先登录账号后再撤回贡献");
+  }
+
+  const raw = await c.req.json().catch(() => null);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return c.json({ ok: false, error: "invalid_payload", message: "请求格式不正确" }, 400);
+  }
+  const obj = raw as Record<string, unknown>;
+  const measurementId = typeof obj.measurementId === "string" ? obj.measurementId : "";
+  const reason = typeof obj.reason === "string" ? obj.reason : undefined;
+
+  const result = await revokeCommunityContribution(c.env, {
+    measurementId,
+    username,
+    reason,
+  });
+
+  if (!result.ok) {
+    return c.json({ ok: false, error: result.error, message: result.message }, result.status);
+  }
+
+  return c.json(
+    {
+      ok: true,
+      alreadyRevoked: result.alreadyRevoked,
+      revocationId: result.revocationId,
+      measurementId: result.measurementId,
+    },
+    200,
+  );
+});
+
+verifyRoutes.get("/verify/observations/:slug", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const rawSlug = c.req.param("slug") || "";
+  const domain = await resolveDomainParam(rawSlug, c.env);
+  if (!domain) {
+    return c.json({ ok: false, error: "invalid_domain", message: "站点标识无效" }, 400);
+  }
+
+  const policy = await loadPriceShieldPolicy(c.env);
+  if (policy.enabled) {
+    if (matchesDomainList(domain, policy.blacklistDomains)) {
+      return c.json({ ok: false, error: "domain_shielded", message: "该站点已纳入风险保护列表" }, 403);
+    }
+    const globalShield = await getGlobalShieldedDomains(c.env, policy);
+    if (globalShield.domains.has(domain.toLowerCase())) {
+      return c.json({ ok: false, error: "domain_shielded", message: "该站点已纳入风险保护列表" }, 403);
+    }
+  }
+
+  const obs = await getDomainProbeObservations(c.env, domain);
+  const isMaskedSlug = rawSlug.trim().startsWith("rp_");
+  return c.json({
+    ok: true,
+    ...obs,
+    domain: isMaskedSlug ? maskDomain(domain) : maskDomain(obs.domain),
+    ...(isMaskedSlug ? { siteToken: rawSlug.trim() } : {}),
   });
 });

@@ -74,7 +74,8 @@ const SCRAPER_UA_SUBSTRINGS = [
 
 const BARE_SCRAPER_UA_RE =
   /^(?:curl|wget|scrapy|axios|httpie|httpx|python|go-http-client|got|reqwest|hyper|libcurl|firecrawl)(?:[\s/]|$)/i;
-const SEARCH_BOT_UA_RE = /(?:googlebot|bingbot|baiduspider)/i;
+const SEARCH_BOT_UA_RE =
+  /(?:googlebot|bingbot|baiduspider|sogou|360spider|yisouspider|sosospider|shenmaspider)/i;
 const MULTI_PART_TLDS = new Set(["co.uk", "com.cn", "net.cn", "org.cn", "com.hk", "com.tw", "co.jp"]);
 
 const hmacKeyCache = new Map<string, CryptoKey>();

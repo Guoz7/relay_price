@@ -1,7 +1,8 @@
-import { fmtDiscountZh } from "@relay/shared";
+import { fmtDiscountZh, fmtMoney } from "@relay/shared";
 import type { Env } from "./env.js";
 import {
   createSessionCookieHeader,
+  encodeSiteToken,
   isScraperUserAgent,
   isSearchEngineBot,
   maskDomain,
@@ -24,10 +25,22 @@ import {
   getSnapshotModelBySlug,
   getSnapshotStationByDomain,
   loadCoreSnapshot,
+  loadMarketQuotesSnapshot,
+  loadModelsSnapshot,
+  loadStationsSnapshot,
+  type MarketQuotesSnapshot,
+  type SnapFlagshipModel,
+  type SnapStation,
+  type StationsSnapshot,
 } from "./lib/snapshot.js";
 
 function escHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function normalizeOrigin(env: Env, url: URL): string {
@@ -54,6 +67,15 @@ interface SeoMeta {
 }
 
 const HUB_SSR_PATHS = new Set(["/", "/models", "/stations", "/free", "/leaderboard", "/compare"]);
+const RICH_HUB_SSR_PATHS = new Set(["/", "/stations", "/models", "/free"]);
+const EXTRA_MEDIA_FLAGSHIP_SLUGS = [
+  "doubao-seedream-5-5-261028",
+  "gemini-3-pro-image",
+  "flux-2-pro",
+  "gpt-image-2.6-flare",
+] as const;
+const RAW_HOST_RE = /^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/i;
+
 const HUB_BREADCRUMB_LABELS: Record<string, string> = {
   "/": "首页",
   "/models": "全模型比价库",
@@ -62,6 +84,25 @@ const HUB_BREADCRUMB_LABELS: Record<string, string> = {
   "/leaderboard": "AI API 中转站排行榜",
   "/compare": "多站并排对比",
 };
+
+const HUB_SSR_FAQS: ReadonlyArray<{ q: string; a: string }> = [
+  {
+    q: "AI API 中转站怎么核算真实人民币单价？",
+    a: "核算真实成本不能只看页面标称的「0.1x」或「1 折」字样，必须按「公开单价 × 分组倍率 ÷ 实际充值比例（或乘以每美元额度实付人民币）」分别核对输入、输出与缓存读取三项单价；采用人民币 1:1 计价的站点可直接对比每百万 Token 人民币单价，并先小额调用核对逐笔消费明细。",
+  },
+  {
+    q: "为什么有的低价中转站会被标为观察或预警？",
+    a: "当站点的公开报价显著低于同模型全网常规中位单价，或自动巡检发现连续异常波动、域名注册时间过短、历史频繁调价或计费口径存疑时，中转雷达会标为「观察」或风险预警，提醒开发者先小额试水并核对账单；观察标记不会隐藏公开价格，仅对明确存在安全或欺诈记录的黑名单站点做屏蔽处理。",
+  },
+  {
+    q: "Claude / GPT / DeepSeek 晚高峰掉线怎么对比筛选？",
+    a: "建议优先对比站点的 30 天自动巡检可达率与中位响应延迟，在排行榜和多站并排对比页中横向核对 Claude 原生 /v1/messages、OpenAI /v1/responses 与 DeepSeek 工具调用兼容性；生产业务推荐选用常规按量分组并配置主备双站，避免晚高峰单一上游拥塞或低质号池限流。",
+  },
+  {
+    q: "站长免费送测、社区观察和独立实付核验有什么区别？",
+    a: "三者对应不同核验证据层级：「社区观察」来自公开价目抓取、自动巡检心跳与结构化用户线索；「站长免费送测」由站点方主动提供测试 Key 接入定时可用性检测；「独立实付核验」由核验方自费实充并留存真实消费账单与接口返回对照。中转雷达严格区分标注，不会把未实付核验的站点标为实付已核。",
+  },
+];
 
 function buildHubJsonLd(origin: string, path: string, siteName: string): Array<Record<string, unknown>> {
   const websiteLd: Record<string, unknown> = {
@@ -85,7 +126,7 @@ function buildHubJsonLd(origin: string, path: string, siteName: string): Array<R
     name: siteName,
     url: `${origin}/`,
     logo: `${origin}/favicon.svg`,
-    description: "AI API 中转站公开报价比价、30 天稳定性监测与实测验证平台",
+    description: "AI API 中转站公开单价比价、30 天自动巡检可达率与真实充值比例核对平台",
   };
   const itemListElement: Array<Record<string, unknown>> = [
     {
@@ -108,7 +149,19 @@ function buildHubJsonLd(origin: string, path: string, siteName: string): Array<R
     "@type": "BreadcrumbList",
     itemListElement,
   };
-  return [websiteLd, organizationLd, breadcrumbLd];
+  const faqPageLd: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: HUB_SSR_FAQS.map((item) => ({
+      "@type": "Question",
+      name: item.q,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: item.a,
+      },
+    })),
+  };
+  return [websiteLd, organizationLd, breadcrumbLd, faqPageLd];
 }
 
 function buildHubNavHtml(origin: string, heading?: string, summary?: string): string {
@@ -152,12 +205,594 @@ function buildHubNavHtml(origin: string, heading?: string, summary?: string): st
   return parts.join("\n");
 }
 
-function withHubSeo(meta: SeoMeta, path: string, origin: string, siteName: string): SeoMeta {
+interface SeoShieldFilter {
+  isBlocked: (domain: string | null | undefined) => boolean;
+}
+
+async function loadSeoShieldFilter(env: Env): Promise<SeoShieldFilter> {
+  const policy = await loadPriceShieldPolicy(env);
+  if (!policy.enabled) {
+    return { isBlocked: () => false };
+  }
+  const globalSet = await getGlobalShieldedDomains(env, policy);
+  return {
+    isBlocked: (domain: string | null | undefined) => {
+      if (!domain) return true;
+      const clean = domain.trim().toLowerCase();
+      if (!clean) return true;
+      return matchesDomainList(clean, policy.blacklistDomains) || globalSet.domains.has(clean);
+    },
+  };
+}
+
+function formatSafeStationLabel(st: Pick<SnapStation, "name" | "domain" | "domainLower">): string {
+  const rawName = (st.name || "").trim();
+  const masked = maskDomain(st.domain);
+  if (!rawName || rawName.toLowerCase() === st.domainLower || RAW_HOST_RE.test(rawName)) {
+    return masked;
+  }
+  if (st.domainLower && rawName.toLowerCase().includes(st.domainLower)) {
+    return masked;
+  }
+  return `${rawName} (${masked})`;
+}
+
+function computeMedian(sortedAsc: number[]): number | null {
+  const n = sortedAsc.length;
+  if (n === 0) return null;
+  const mid = Math.floor(n / 2);
+  return n % 2 === 1 ? sortedAsc[mid]! : (sortedAsc[mid - 1]! + sortedAsc[mid]!) / 2;
+}
+
+interface FlagshipUnitPriceSummary {
+  slug: string;
+  displayName: string;
+  family: string;
+  stationCount: number;
+  freeStationCount: number;
+  medianUnitText: string;
+  cheapestUnitText: string;
+  officialUnitText: string;
+  pricingKind: "token" | "call";
+}
+
+function summarizeFlagshipUnitPrice(
+  fm: SnapFlagshipModel,
+  mSnap: MarketQuotesSnapshot | null,
+  stationsSnap: StationsSnapshot | null,
+  shieldFilter: SeoShieldFilter,
+): FlagshipUnitPriceSummary {
+  const tokenByStation = new Map<string, { inCny: number; outCny: number | null }>();
+  const callByStation = new Map<string, number>();
+  const freeStations = new Set<string>();
+
+  if (mSnap && stationsSnap) {
+    for (const row of mSnap.rows) {
+      const st = stationsSnap.list[row[0]];
+      if (!st || st.status !== "active" || st.isFlagged || shieldFilter.isBlocked(st.domainLower)) continue;
+      const lane = row[3];
+      if (lane !== 0) continue; // standard lane only
+      const kind = row[4]; // 0 = token, 1 = call
+      const isFree = row[11] === 1;
+      if (isFree) {
+        freeStations.add(st.domainLower);
+        continue;
+      }
+      if (kind === 0) {
+        const inCny = row[5];
+        if (inCny == null || !Number.isFinite(inCny) || inCny <= 0) continue;
+        const outRaw = row[6];
+        const outCny = outRaw != null && Number.isFinite(outRaw) && outRaw > 0 ? outRaw : null;
+        const prev = tokenByStation.get(st.domainLower);
+        if (
+          !prev ||
+          inCny < prev.inCny ||
+          (inCny === prev.inCny && (outCny ?? Infinity) < (prev.outCny ?? Infinity))
+        ) {
+          tokenByStation.set(st.domainLower, { inCny, outCny });
+        }
+      } else if (kind === 1) {
+        const callCny = row[8];
+        if (callCny == null || !Number.isFinite(callCny) || callCny <= 0) continue;
+        const prev = callByStation.get(st.domainLower);
+        if (prev == null || callCny < prev) {
+          callByStation.set(st.domainLower, callCny);
+        }
+      }
+    }
+  }
+
+  const officialTokenText =
+    fm.officialInCny != null && fm.officialOutCny != null
+      ? `输入 ${fmtMoney(fm.officialInCny)} / 输出 ${fmtMoney(fm.officialOutCny)}`
+      : "以官网牌价为准";
+
+  if (callByStation.size > tokenByStation.size && callByStation.size > 0) {
+    const calls = Array.from(callByStation.values()).sort((a, b) => a - b);
+    const medCall = computeMedian(calls);
+    const minCall = calls[0]!;
+    return {
+      slug: fm.slug,
+      displayName: fm.displayName,
+      family: fm.family,
+      stationCount: fm.stationCount > 0 ? fm.stationCount : callByStation.size,
+      freeStationCount: freeStations.size,
+      medianUnitText: `${fmtMoney(medCall)} / 次`,
+      cheapestUnitText: `${fmtMoney(minCall)} / 次起`,
+      officialUnitText: "按次公开计价",
+      pricingKind: "call",
+    };
+  }
+
+  if (tokenByStation.size > 0) {
+    const entries = Array.from(tokenByStation.values());
+    const ins = entries.map((e) => e.inCny).sort((a, b) => a - b);
+    const outs = entries
+      .map((e) => e.outCny)
+      .filter((v): v is number => v != null && v > 0)
+      .sort((a, b) => a - b);
+    let best = entries[0]!;
+    for (let i = 1; i < entries.length; i++) {
+      const cur = entries[i]!;
+      if (
+        cur.inCny < best.inCny ||
+        (cur.inCny === best.inCny && (cur.outCny ?? Infinity) < (best.outCny ?? Infinity))
+      ) {
+        best = cur;
+      }
+    }
+    const medIn = computeMedian(ins);
+    const medOut = computeMedian(outs);
+    return {
+      slug: fm.slug,
+      displayName: fm.displayName,
+      family: fm.family,
+      stationCount: fm.stationCount > 0 ? fm.stationCount : tokenByStation.size,
+      freeStationCount: freeStations.size,
+      medianUnitText:
+        medOut != null ? `输入 ${fmtMoney(medIn)} / 输出 ${fmtMoney(medOut)}` : `输入 ${fmtMoney(medIn)}`,
+      cheapestUnitText:
+        best.outCny != null
+          ? `输入 ${fmtMoney(best.inCny)} / 输出 ${fmtMoney(best.outCny)}`
+          : `输入 ${fmtMoney(best.inCny)} 起`,
+      officialUnitText: officialTokenText,
+      pricingKind: "token",
+    };
+  }
+
+  return {
+    slug: fm.slug,
+    displayName: fm.displayName,
+    family: fm.family,
+    stationCount: fm.stationCount,
+    freeStationCount: freeStations.size,
+    medianUnitText:
+      fm.officialInCny != null && fm.officialOutCny != null
+        ? `参考 输入 ${fmtMoney(fm.officialInCny)} / 输出 ${fmtMoney(fm.officialOutCny)}`
+        : "见详情页实时报价",
+    cheapestUnitText: "见详情页实时报价",
+    officialUnitText: officialTokenText,
+    pricingKind: "token",
+  };
+}
+
+function getHubPageIntro(path: string): { h1: string; lead: string; stationTableTitle: string } {
+  if (path === "/stations") {
+    return {
+      h1: "AI API 中转站排行榜｜30 天自动巡检可达率与公开报价横评",
+      lead: "中转雷达持续监测全网活跃 AI API 中转站：所有公开单价统一按人民币 / 百万 Token（媒体模型按次）折算，结合 30 天自动巡检可达率、中位响应延迟与真实充值比例核对，剔除黑名单与异常标记站点，帮助你按稳定度与公开价格客观筛选。",
+      stationTableTitle: "活跃 AI API 中转站稳定性与公开监测排行（Top 12）",
+    };
+  }
+  if (path === "/models") {
+    return {
+      h1: "全模型 AI API 中转比价库｜DeepSeek / Claude / GPT / Gemini 实时单价",
+      lead: "按模型型号横向对比全网活跃中转站的每百万 Token 公开输入/输出单价（生图与视频模型按次计价）、在售站点覆盖数与 30 天自动巡检可达率，同时核对真实充值比例与分组倍率口径，快速定位靠谱通道。",
+      stationTableTitle: "全模型高覆盖活跃中转站参考（Top 12）",
+    };
+  }
+  if (path === "/free") {
+    return {
+      h1: "公益免费 AI API 中转专区｜0 元模型、体验额度与每日签到监测",
+      lead: "筛选全网提供免费模型分组、新用户注册体验金或每日签到额度的活跃 AI API 中转站，同步展示 30 天自动巡检可达率、中位延迟与主流旗舰模型公开单价，核对真实充值比例与使用限制后再上手。",
+      stationTableTitle: "活跃公益免费 AI API 中转站公开监测表（Top 12）",
+    };
+  }
+  return {
+    h1: "中转雷达｜AI API 中转站公开单价与 30 天稳定性实时比价平台",
+    lead: "中转雷达面向开发者提供独立中立的 AI API 中转比价与稳定性监测：公开单价统一按人民币 / 百万 Token（生图与视频模型按次）折算，叠加 30 天自动巡检可达率、中位响应延迟与真实充值比例核对，帮助你在 Claude、GPT、DeepSeek、Gemini 等主流模型中一眼看清贵不贵、稳不稳。",
+    stationTableTitle: "活跃 AI API 中转站公开监测排行（Top 12）",
+  };
+}
+
+async function buildRichHubSsrHtml(env: Env, path: string, origin: string): Promise<string> {
+  const [core, stationsSnap, modelsSnap, shieldFilter] = await Promise.all([
+    loadCoreSnapshot(env),
+    loadStationsSnapshot(env),
+    loadModelsSnapshot(env),
+    loadSeoShieldFilter(env),
+  ]);
+
+  const { h1, lead, stationTableTitle } = getHubPageIntro(path);
+  const parts: string[] = [
+    `<main id="rp-ssr-main" data-ssr-route="${escHtml(path)}" class="mx-auto max-w-6xl px-4 py-6 text-sm text-slate-800 dark:text-slate-200">`,
+    `  <header class="border-b border-slate-200 pb-4 dark:border-slate-800">`,
+    `    <h1 class="text-2xl font-bold">${escHtml(h1)}</h1>`,
+    `    <p class="mt-2 leading-6">${escHtml(lead)}</p>`,
+  ];
+
+  if (core?.corpus) {
+    const updatedDay = formatSitemapLastmod(core.updatedAt, "");
+    const statItems = [
+      `收录站点 ${core.corpus.totalIndexed.toLocaleString("zh-CN")} 家`,
+      `公开报价活跃站 ${core.corpus.pricedStations.toLocaleString("zh-CN")} 家`,
+      `收录模型 ${core.corpus.totalModels.toLocaleString("zh-CN")} 款`,
+      ...(core.corpus.freeStations > 0
+        ? [`公益/免费通道站 ${core.corpus.freeStations.toLocaleString("zh-CN")} 家`]
+        : []),
+      ...(updatedDay ? [`数据快照更新：${updatedDay}`] : []),
+    ];
+    parts.push(
+      `    <p class="mt-2 text-xs text-slate-600 dark:text-slate-400">监测概览：${escHtml(statItems.join(" · "))}</p>`,
+    );
+  }
+  parts.push(`  </header>`);
+
+  // 1) Flagship Model Comparison Table
+  if (core && core.flagships.length > 0) {
+    const flagshipList: SnapFlagshipModel[] = [...core.flagships];
+    const seenSlugs = new Set(flagshipList.map((f) => f.slug.toLowerCase()));
+    const hasMedia = flagshipList.some((f) => /seedream|image|flux|video/i.test(`${f.slug} ${f.family}`));
+    if (!hasMedia && modelsSnap) {
+      for (const mediaSlug of EXTRA_MEDIA_FLAGSHIP_SLUGS) {
+        if (seenSlugs.has(mediaSlug)) continue;
+        const m = modelsSnap.bySlug.get(mediaSlug);
+        if (m) {
+          seenSlugs.add(mediaSlug);
+          flagshipList.push({
+            slug: m.slug,
+            canonical: m.canonical,
+            displayName: m.displayName,
+            family: m.family,
+            stationCount: m.stationCount,
+            officialInCny: m.officialInCny,
+            officialOutCny: m.officialOutCny,
+            officialCacheCny: m.officialCacheCny,
+            medianMonthlyCny: m.medianMonthlyCny,
+          });
+        }
+      }
+    }
+
+    const selectedFlagships = flagshipList.slice(0, 10);
+    const marketSnaps = await Promise.all(selectedFlagships.map((fm) => loadMarketQuotesSnapshot(env, fm.slug)));
+    const summaries = selectedFlagships
+      .map((fm, idx) => ({
+        isExtraMedia: idx >= core.flagships.length,
+        hasMarketData: Boolean(marketSnaps[idx]?.rows?.length),
+        summary: summarizeFlagshipUnitPrice(fm, marketSnaps[idx] ?? null, stationsSnap, shieldFilter),
+      }))
+      .filter((item) => !item.isExtraMedia || item.hasMarketData)
+      .slice(0, 9)
+      .map((item) => item.summary);
+
+    const modelRowsHtml = summaries
+      .map((item) => {
+        const modelHref = `${origin}/model/${encodeURIComponent(item.slug)}`;
+        const countLabel =
+          path === "/free" && item.freeStationCount > 0
+            ? `${item.stationCount.toLocaleString("zh-CN")} 家（含 ${item.freeStationCount} 家免费）`
+            : `${item.stationCount.toLocaleString("zh-CN")} 家`;
+        return [
+          `        <tr>`,
+          `          <td><a href="${escHtml(modelHref)}">${escHtml(item.displayName)}</a></td>`,
+          `          <td>${escHtml(item.medianUnitText)}</td>`,
+          `          <td>${escHtml(item.cheapestUnitText)}</td>`,
+          `          <td>${escHtml(item.officialUnitText)}</td>`,
+          `          <td>${escHtml(countLabel)}</td>`,
+          `          <td><a href="${escHtml(modelHref)}">查看报价与稳定性</a></td>`,
+          `        </tr>`,
+        ].join("\n");
+      })
+      .join("\n");
+
+    parts.push(
+      `  <section aria-label="旗舰模型公开单价对比表" class="mt-6">`,
+      `    <h2 class="text-lg font-bold">主流旗舰模型公开单价对比（人民币 / 百万 Token 或按次）</h2>`,
+      `    <p class="mt-1 text-xs text-slate-600 dark:text-slate-400">单价统计自活跃常规按量分组公开报价，已过滤风险黑名单与异常标记站点；实际结算以所选分组倍率与真实充值比例为准。</p>`,
+      `    <table class="mt-3 w-full border-collapse text-left text-xs">`,
+      `      <thead>`,
+      `        <tr>`,
+      `          <th>模型名称</th>`,
+      `          <th>公开中位单价（元/百万 Token 或按次）</th>`,
+      `          <th>活跃站低位公开单价</th>`,
+      `          <th>官方参考单价</th>`,
+      `          <th>在售站点数</th>`,
+      `          <th>比价详情</th>`,
+      `        </tr>`,
+      `      </thead>`,
+      `      <tbody>`,
+      modelRowsHtml,
+      `      </tbody>`,
+      `    </table>`,
+      `  </section>`,
+    );
+  }
+
+  // 2) Top Public Active Stations Table
+  if (stationsSnap && stationsSnap.list.length > 0) {
+    const activeClean = stationsSnap.list.filter(
+      (s) => s.status === "active" && !s.isFlagged && !shieldFilter.isBlocked(s.domainLower),
+    );
+    const preferred =
+      path === "/free"
+        ? (() => {
+            const freeList = activeClean.filter((s) => s.hasFree);
+            return freeList.length > 0 ? freeList : activeClean;
+          })()
+        : activeClean;
+
+    const sorted = [...preferred].sort(
+      (a, b) =>
+        b.score - a.score ||
+        (b.uptime30d ?? -1) - (a.uptime30d ?? -1) ||
+        b.modelCount - a.modelCount ||
+        a.domainLower.localeCompare(b.domainLower),
+    );
+
+    const topStations: SnapStation[] = [];
+    const seenBrands = new Set<string>();
+    for (const s of sorted) {
+      if (seenBrands.has(s.brandKey)) continue;
+      seenBrands.add(s.brandKey);
+      topStations.push(s);
+      if (topStations.length >= 12) break;
+    }
+
+    if (topStations.length > 0) {
+      const tokens = await Promise.all(topStations.map((s) => encodeSiteToken(s.domain, env)));
+      const stationRowsHtml = topStations
+        .map((s, idx) => {
+          const token = tokens[idx]!;
+          const href = `${origin}/s/${encodeURIComponent(token)}`;
+          const uptimeText =
+            s.uptime30d != null && Number.isFinite(s.uptime30d) ? `${s.uptime30d.toFixed(1)}%` : "巡检中";
+          const latencyText =
+            s.medianMs != null && Number.isFinite(s.medianMs) && s.medianMs > 0
+              ? `${Math.round(s.medianMs)} ms`
+              : "—";
+          return [
+            `        <tr>`,
+            `          <td>${escHtml(formatSafeStationLabel(s))}</td>`,
+            `          <td>${escHtml(`${s.grade} 级 · ${s.score.toFixed(1)}`)}</td>`,
+            `          <td>${escHtml(uptimeText)}</td>`,
+            `          <td>${escHtml(latencyText)}</td>`,
+            `          <td>${escHtml(`${s.modelCount.toLocaleString("zh-CN")} 款`)}</td>`,
+            `          <td><a href="${escHtml(href)}">查看站点档案</a></td>`,
+            `        </tr>`,
+          ].join("\n");
+        })
+        .join("\n");
+
+      parts.push(
+        `  <section aria-label="活跃中转站公开监测排行" class="mt-6">`,
+        `    <h2 class="text-lg font-bold">${escHtml(stationTableTitle)}</h2>`,
+        `    <p class="mt-1 text-xs text-slate-600 dark:text-slate-400">仅展示自动巡检活跃、未列入风险黑名单的公开监测站点；列表反映 30 天在线率、中位响应延迟与模型覆盖数，不对未实付核验站点做额外背书。</p>`,
+        `    <table class="mt-3 w-full border-collapse text-left text-xs">`,
+        `      <thead>`,
+        `        <tr>`,
+        `          <th>站点名称</th>`,
+        `          <th>公开评级</th>`,
+        `          <th>30 天可达率</th>`,
+        `          <th>中位延迟</th>`,
+        `          <th>收录模型数</th>`,
+        `          <th>档案入口</th>`,
+        `        </tr>`,
+        `      </thead>`,
+        `      <tbody>`,
+        stationRowsHtml,
+        `      </tbody>`,
+        `    </table>`,
+        `    <p class="mt-2 text-xs"><a href="${escHtml(`${origin}/stations`)}">查看完整 AI API 中转站排行榜</a> · <a href="${escHtml(`${origin}/compare`)}">多站并排对比</a></p>`,
+        `  </section>`,
+      );
+    }
+  }
+
+  // 3) 4-Item Plain-Chinese FAQ Section
+  const faqHtml = HUB_SSR_FAQS.map(
+    (item) =>
+      `      <article class="mt-3"><h3 class="font-semibold">${escHtml(item.q)}</h3><p class="mt-1 leading-6">${escHtml(item.a)}</p></article>`,
+  ).join("\n");
+  parts.push(
+    `  <section aria-label="常见问题解答" class="mt-6">`,
+    `    <h2 class="text-lg font-bold">AI API 中转选站常见问题（FAQ）</h2>`,
+    faqHtml,
+    `  </section>`,
+  );
+
+  // 4) Preserved Hub Internal Link Navigation (#rp-ssr-hub)
+  parts.push(buildHubNavHtml(origin));
+  parts.push(`</main>`);
+  return parts.join("\n");
+}
+
+async function buildModelLiveQuotesTableHtml(
+  env: Env,
+  slug: string,
+  displayName: string,
+  pricingBasis: "token" | "per_call",
+  origin: string,
+): Promise<string> {
+  const [mSnap, stationsSnap, shieldFilter] = await Promise.all([
+    loadMarketQuotesSnapshot(env, slug),
+    loadStationsSnapshot(env),
+    loadSeoShieldFilter(env),
+  ]);
+  if (!mSnap || !stationsSnap || mSnap.rows.length === 0) return "";
+
+  interface CandidateQuote {
+    st: SnapStation;
+    groupName: string;
+    kind: "token" | "call";
+    inCny: number | null;
+    outCny: number | null;
+    cacheCny: number | null;
+    callCny: number | null;
+    sortPrice: number;
+  }
+
+  const collectCandidates = (targetKind: "token" | "call"): CandidateQuote[] => {
+    const bestByDomain = new Map<string, CandidateQuote>();
+    for (const row of mSnap.rows) {
+      const st = stationsSnap.list[row[0]];
+      if (!st || st.status !== "active" || st.isFlagged || shieldFilter.isBlocked(st.domainLower)) continue;
+      if (row[3] !== 0) continue; // standard lane only
+      if (row[11] === 1) continue; // paid public unit price table
+      const kind = row[4] === 1 ? "call" : "token";
+      if (kind !== targetKind) continue;
+
+      let sortPrice: number;
+      let inCny: number | null = null;
+      let outCny: number | null = null;
+      let cacheCny: number | null = null;
+      let callCny: number | null = null;
+
+      if (kind === "call") {
+        if (row[8] == null || !Number.isFinite(row[8]) || row[8] <= 0) continue;
+        callCny = row[8];
+        sortPrice = callCny;
+      } else {
+        if (row[5] == null || !Number.isFinite(row[5]) || row[5] <= 0) continue;
+        inCny = row[5];
+        outCny = row[6] != null && Number.isFinite(row[6]) && row[6] > 0 ? row[6] : null;
+        cacheCny = row[7] != null && Number.isFinite(row[7]) && row[7] >= 0 ? row[7] : null;
+        sortPrice = inCny;
+      }
+
+      const prev = bestByDomain.get(st.domainLower);
+      if (
+        !prev ||
+        sortPrice < prev.sortPrice ||
+        (sortPrice === prev.sortPrice && (outCny ?? Infinity) < (prev.outCny ?? Infinity))
+      ) {
+        bestByDomain.set(st.domainLower, {
+          st,
+          groupName: String(row[1] || "default").trim() || "default",
+          kind,
+          inCny,
+          outCny,
+          cacheCny,
+          callCny,
+          sortPrice,
+        });
+      }
+    }
+    return Array.from(bestByDomain.values()).sort(
+      (a, b) => a.sortPrice - b.sortPrice || b.st.score - a.st.score || a.st.domainLower.localeCompare(b.st.domainLower),
+    );
+  };
+
+  const primaryKind: "token" | "call" = pricingBasis === "per_call" ? "call" : "token";
+  let sorted = collectCandidates(primaryKind);
+  if (sorted.length === 0) {
+    sorted = collectCandidates(primaryKind === "call" ? "token" : "call");
+  }
+  if (sorted.length === 0) return "";
+
+  const top5: CandidateQuote[] = [];
+  const seenBrands = new Set<string>();
+  for (const cand of sorted) {
+    if (seenBrands.has(cand.st.brandKey)) continue;
+    seenBrands.add(cand.st.brandKey);
+    top5.push(cand);
+    if (top5.length >= 5) break;
+  }
+  if (top5.length === 0) return "";
+
+  const tokens = await Promise.all(top5.map((c) => encodeSiteToken(c.st.domain, env)));
+  const isCallTable = top5[0]!.kind === "call";
+  const unitColLabel = isCallTable ? "公开单价（人民币 / 次）" : "公开单价（人民币 / 百万 Token）";
+
+  const rowsHtml = top5
+    .map((item, idx) => {
+      const token = tokens[idx]!;
+      const href = `${origin}/s/${encodeURIComponent(token)}`;
+      const priceText =
+        item.kind === "call"
+          ? `${fmtMoney(item.callCny)} / 次`
+          : [
+              `输入 ${fmtMoney(item.inCny)}`,
+              item.outCny != null ? `输出 ${fmtMoney(item.outCny)}` : "",
+              item.cacheCny != null ? `缓存 ${fmtMoney(item.cacheCny)}` : "",
+            ]
+              .filter(Boolean)
+              .join(" / ");
+      const uptimeText =
+        item.st.uptime30d != null && Number.isFinite(item.st.uptime30d) ? `${item.st.uptime30d.toFixed(1)}%` : "巡检中";
+      const groupDisplay = item.groupName.length > 28 ? `${item.groupName.slice(0, 28)}…` : item.groupName;
+      return [
+        `          <tr>`,
+        `            <td>${escHtml(formatSafeStationLabel(item.st))}</td>`,
+        `            <td>${escHtml(groupDisplay)}</td>`,
+        `            <td>${escHtml(priceText)}</td>`,
+        `            <td>${escHtml(uptimeText)}</td>`,
+        `            <td><a href="${escHtml(href)}">查看档案</a></td>`,
+        `          </tr>`,
+      ].join("\n");
+    })
+    .join("\n");
+
+  return [
+    `    <section aria-label="实时公开单价抽样表" class="mt-6">`,
+    `      <h2 class="text-lg font-bold">${escHtml(displayName)} 公开在售站点单价参考（Top ${top5.length}）</h2>`,
+    `      <p class="mt-1 text-xs text-slate-500">以下为最近快照中活跃常规分组的公开单价抽样，已剔除黑名单与异常站点；实际费用以分组倍率、充值比例及消费明细为准。</p>`,
+    `      <table class="mt-2 w-full border-collapse text-left text-xs">`,
+    `        <thead>`,
+    `          <tr>`,
+    `            <th>站点名称</th>`,
+    `            <th>公开分组</th>`,
+    `            <th>${escHtml(unitColLabel)}</th>`,
+    `            <th>30 天可达率</th>`,
+    `            <th>站点档案</th>`,
+    `          </tr>`,
+    `        </thead>`,
+    `        <tbody>`,
+    rowsHtml,
+    `        </tbody>`,
+    `      </table>`,
+    `    </section>`,
+  ].join("\n");
+}
+
+function injectLiveQuotesIntoGuideHtml(guideHtml: string, liveTableHtml: string): string {
+  if (!liveTableHtml) return guideHtml;
+  const navMarker = '\n    <nav aria-label="站内比价与验真工具导航"';
+  if (guideHtml.includes(navMarker)) {
+    return guideHtml.replace(navMarker, `\n${liveTableHtml}${navMarker}`);
+  }
+  const articleEnd = "\n  </article>";
+  if (guideHtml.includes(articleEnd)) {
+    return guideHtml.replace(articleEnd, `\n${liveTableHtml}${articleEnd}`);
+  }
+  return `${guideHtml}\n${liveTableHtml}`;
+}
+
+async function withHubSeo(
+  meta: SeoMeta,
+  path: string,
+  origin: string,
+  siteName: string,
+  env: Env,
+): Promise<SeoMeta> {
   if (!HUB_SSR_PATHS.has(path)) return meta;
+  const ssrBodyHtml = RICH_HUB_SSR_PATHS.has(path)
+    ? await buildRichHubSsrHtml(env, path, origin)
+    : buildHubNavHtml(origin, meta.title, meta.description);
   return {
     ...meta,
     jsonLd: buildHubJsonLd(origin, path, siteName),
-    ssrBodyHtml: buildHubNavHtml(origin, meta.title, meta.description),
+    ssrBodyHtml,
   };
 }
 
@@ -174,8 +809,8 @@ async function isDomainShieldedForSeo(env: Env, domain: string): Promise<boolean
   if (!clean) return false;
   const policy = await loadPriceShieldPolicy(env);
   if (!policy.enabled) return false;
-  if (matchesDomainList(clean, policy.whitelistDomains)) return false;
   if (matchesDomainList(clean, policy.blacklistDomains)) return true;
+  if (matchesDomainList(clean, policy.whitelistDomains)) return false;
   const globalSet = await getGlobalShieldedDomains(env, policy);
   return globalSet.domains.has(clean);
 }
@@ -368,21 +1003,31 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
 
       if (guide) {
         const canonicalUrl = `${origin}/model/${encodeURIComponent(guide.slug)}`;
+        const liveTableHtml = await buildModelLiveQuotesTableHtml(
+          env,
+          guide.slug,
+          guide.displayName,
+          guide.pricingBasis,
+          origin,
+        );
+        const guideSsrHtml = injectLiveQuotesIntoGuideHtml(renderModelGuideSsrHtml(guide, origin), liveTableHtml);
         return {
           title: `${guide.titleTag} · ${siteName}`,
           description: guide.metaDescription,
           canonical: canonicalUrl,
           ogType: "article",
           jsonLd: buildModelGuideJsonLd(guide, canonicalUrl, siteName, `${origin}/og-cover.png`),
-          ssrBodyHtml: renderModelGuideSsrHtml(guide, origin),
+          ssrBodyHtml: guideSsrHtml,
         };
       }
 
       if (m) {
+        const liveTableHtml = await buildModelLiveQuotesTableHtml(env, slug, m.display_name, "token", origin);
         return {
           title: `${m.display_name} (${m.canonical}) API 中转公开单价与稳定性评测 · ${siteName}`,
           description: `对比 ${m.station_count} 家在售站点的每百万 Token 公开单价、30 天在线稳定性与实测验证证据，支持按稳定性、场景与实测状态筛选。`,
           canonical: `${origin}/model/${encodeURIComponent(slug)}`,
+          ...(liveTableHtml ? { ssrBodyHtml: liveTableHtml } : {}),
         };
       }
     }
@@ -391,7 +1036,7 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   if (path === "/free") {
     return withHubSeo(
       {
-        title: `公益免费 AI API 专区（0元模型 / 注册体验金 / 每日签到） · ${siteName}`,
+        title: "公益免费 AI API 中转专区｜0元模型与体验额度 · 中转雷达",
         description:
           "严选全网可 0 元起步、支持注册体验金与每日签到的活跃 AI API 公益站，内置站内密码本与 10 秒客户端配置，零门槛直接上手 Claude / GPT / DeepSeek / Gemini。",
         canonical: `${origin}/free`,
@@ -399,6 +1044,7 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
       path,
       origin,
       siteName,
+      env,
     );
   }
   if (path === "/verify") {
@@ -498,26 +1144,28 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   if (path === "/stations") {
     return withHubSeo(
       {
-        title: `AI API 中转站排行榜与稳定性评测｜Claude / GPT / DeepSeek 推荐 · ${siteName}`,
-        description: "按稳定靠谱分、Claude / GPT / DeepSeek 旗舰公开单价与 30 天在线率横评筛选全网 AI API 中转站。",
+        title: "AI API 中转站排行榜｜30天稳定性与公开报价 · 中转雷达",
+        description: "按 30 天自动巡检可达率、Claude / GPT / DeepSeek 公开单价与中位响应延迟横评筛选全网 AI API 中转站。",
         canonical: `${origin}/stations`,
       },
       path,
       origin,
       siteName,
+      env,
     );
   }
   if (path === "/models") {
     return withHubSeo(
       {
-        title: `AI 大模型 API 中转站价格表与实时比价 · ${siteName}`,
+        title: "全模型 AI API 中转比价库｜DeepSeek/Claude/GPT · 中转雷达",
         description:
-          "浏览全网主流大模型（Claude、GPT、Gemini、DeepSeek 等）的在售中转站数量、每百万 Token 公开单价与 30 天稳定性实测对比。",
+          "浏览全网主流大模型（Claude、GPT、Gemini、DeepSeek 等）的在售中转站数量、每百万 Token 公开单价与 30 天稳定性对比。",
         canonical: `${origin}/models`,
       },
       path,
       origin,
       siteName,
+      env,
     );
   }
   if (path === "/uncensored") {
@@ -531,13 +1179,14 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   if (path === "/compare") {
     return withHubSeo(
       {
-        title: `AI API 中转站多站并排对比｜公开单价与稳定性证据 · ${siteName}`,
+        title: "AI API 中转站多站并排对比｜公开单价与稳定性 · 中转雷达",
         description: "最多选择 4 家 AI API 中转站并排对比公开单价、缓存单价、30 天稳定度与协议支持。",
         canonical: `${origin}/compare`,
       },
       path,
       origin,
       siteName,
+      env,
     );
   }
   if (path === "/admin") {
@@ -552,13 +1201,14 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   if (path === "/") {
     return withHubSeo(
       {
-        title: `AI API 中转站比价与稳定性评测｜实时公开报价 · ${siteName}`,
+        title: "中转雷达｜AI API 中转比价平台 · Claude/GPT/DeepSeek 实时单价",
         description: "实时监测 AI API 中转站公开单价、30 天在线稳定性与实测验证证据，一眼看清稳不稳、贵不贵。",
         canonical: `${origin}/`,
       },
       path,
       origin,
       siteName,
+      env,
     );
   }
 
@@ -783,12 +1433,21 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
     .map((item) => `<script type="application/ld+json">${serializeJsonLd(item)}</script>`)
     .join("");
   const robotsTag = seo.noindex ? `<meta name="robots" content="noindex, nofollow" />` : "";
+  const applicableDeviceTag = !seo.noindex ? `<meta name="applicable-device" content="pc,mobile" />` : "";
+  const baiduVerify = (
+    (env as unknown as Record<string, string | undefined>).BAIDU_SITE_VERIFICATION || ""
+  ).trim();
+  const baiduVerifyTag = baiduVerify
+    ? `<meta name="baidu-site-verification" content="${escHtml(baiduVerify)}" />`
+    : "";
   const canonicalTag = seo.canonical ? `<link rel="canonical" href="${escHtml(seo.canonical)}" />` : "";
   const ogUrlTag = seo.canonical ? `<meta property="og:url" content="${escHtml(seo.canonical)}" />` : "";
   const ogImage = `${origin}/og-cover.png`;
   const ogType = seo.ogType || "website";
   const headTags = [
     `<meta name="description" content="${escHtml(seo.description)}" />`,
+    applicableDeviceTag,
+    baiduVerifyTag,
     robotsTag,
     canonicalTag,
     `<meta property="og:type" content="${escHtml(ogType)}" />`,
@@ -809,10 +1468,14 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
     ldTag,
   ].join("");
 
-  // Strip pre-existing managed OG/Twitter defaults so SSR injection never duplicates tags.
-  const cleanedHtml = html
+  // Strip pre-existing managed OG/Twitter/Baidu defaults so SSR injection never duplicates tags.
+  let cleanedHtml = html
     .replace(/<meta\s+property=["']og:[^"']*["'][^>]*>\s*/gi, "")
-    .replace(/<meta\s+name=["']twitter:[^"']*["'][^>]*>\s*/gi, "");
+    .replace(/<meta\s+name=["']twitter:[^"']*["'][^>]*>\s*/gi, "")
+    .replace(/<meta\s+name=["']applicable-device["'][^>]*>\s*/gi, "");
+  if (baiduVerifyTag) {
+    cleanedHtml = cleanedHtml.replace(/<meta\s+name=["']baidu-site-verification["'][^>]*>\s*/gi, "");
+  }
 
   let injected = cleanedHtml.replace(/<title>[\s\S]*?<\/title>/i, () => `<title>${escHtml(seo.title)}</title>`);
   const descMetaRe = /<meta\s+name=["']description["']\s+content="[^"]*"\s*\/?>/i;
@@ -846,6 +1509,7 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
     headers.set("X-Robots-Tag", "noindex, nofollow");
   }
 
+  headers.set("Vary", "User-Agent");
   if (isSearchEngineBot(ua)) {
     headers.set("Cache-Control", "public, max-age=60, s-maxage=300, stale-while-revalidate=1800");
   } else {

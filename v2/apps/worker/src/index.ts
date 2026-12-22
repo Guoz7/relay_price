@@ -19,6 +19,7 @@ import {
 import { isAdminUsername } from "./lib/rate-overrides.js";
 import { loadCoreSnapshot } from "./lib/snapshot.js";
 import { adminRoutes, publicAdRoutes } from "./routes/admin.js";
+import { badgeRoutes } from "./routes/badge.js";
 import { inboxRoutes } from "./routes/inbox.js";
 import { authRoutes } from "./routes/auth.js";
 import { goRedirectRoutes, sessionAndRevealRoutes } from "./routes/go.js";
@@ -90,6 +91,7 @@ const BOT_BLOCKED_PUBLIC_PREFIXES = [
   "/api/v1/quality",
   "/api/v1/governance/rate-audit-log",
   "/api/v1/governance/pipeline-status",
+  "/api/v1/verify/observations",
 ];
 
 function matchesAnyPrefix(path: string, prefixes: readonly string[]): boolean {
@@ -319,6 +321,7 @@ app.route("/api/v1", modelRoutes);
 app.route("/api/v1/playground", playgroundRoutes);
 app.route("/api/v1", signalRoutes);
 app.route("/api/v1", verifyRoutes);
+app.route("/api/v1", badgeRoutes);
 app.route("/api", ingestRoutes);
 app.route("/api", merchantRoutes);
 

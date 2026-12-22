@@ -1,4 +1,5 @@
 import { V3WorkspaceFrame, V3PageHeader, V3Toolbar } from "../components/V3Primitives";
+import { SponsoredTestNotice } from "../components/SponsoredTestNotice";
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "wouter";
 import {
@@ -71,8 +72,15 @@ function makeClientIdempotencyKey(): string {
 }
 
 export function SubmitPage() {
-  const [kind, setKind] = useState("收录");
-  const [domain, setDomain] = useState("");
+  const [kind, setKind] = useState(() => {
+    if (typeof window === "undefined") return "收录";
+    const k = new URLSearchParams(window.location.search).get("kind")?.trim() || "";
+    return KIND_OPTIONS.some((o) => o.value === k) ? k : "收录";
+  });
+  const [domain, setDomain] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return (new URLSearchParams(window.location.search).get("domain") || "").trim().slice(0, 120);
+  });
   const [pricing, setPricing] = useState("");
   const [ratio, setRatio] = useState("");
   const [contact, setContact] = useState("");
@@ -249,6 +257,7 @@ export function SubmitPage() {
   return (
     <V3WorkspaceFrame className="min-w-0 tnum">
       <V3PageHeader title="提交收录 / 纠错" subtitle="免费提交公开报价、纠错证据或合作申请。" />
+      <SponsoredTestNotice compact />
       <V3Toolbar><nav aria-label="提交指南" className="flex flex-wrap gap-2 text-xs">
           {[
             ["#criteria", "① 收录标准"],

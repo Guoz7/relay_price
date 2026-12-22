@@ -29,6 +29,8 @@ export interface Env {
   INQUIRY_WEBHOOK_URL?: string;
   /** Fallback operator webhook when `INQUIRY_WEBHOOK_URL` is not set. */
   ALERT_WEBHOOK_URL?: string;
+  /** Optional Baidu Search Resource Platform site verification token (`<meta name="baidu-site-verification">`). */
+  BAIDU_SITE_VERIFICATION?: string;
 }
 
 export async function timingSafeEqual(a: string, b: string): Promise<boolean> {
