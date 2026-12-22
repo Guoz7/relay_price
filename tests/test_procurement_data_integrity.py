@@ -1,5 +1,6 @@
 import gzip
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -253,6 +254,25 @@ class TestCompiledProcurementCatalogIntegrity(unittest.TestCase):
                 ):
                     bad.append((m["id"], r["domain"], r.get("callCny"), oc, r.get("walletRate")))
         self.assertEqual(bad, [], f"Found unconfigured $1/extreme placeholder rows: {bad[:10]}")
+
+    def test_uncensored_titled_projects_have_explicit_uncensored_rows(self) -> None:
+        title_unc_re = re.compile(r"(?:无审查|无限制|破限|NSFW|uncensor)", re.I)
+        row_unc_re = re.compile(r"(?:uncensor|nsfw|spicy|无限制|无审查|破限|破甲|宽审|成人|abliterat)", re.I)
+        bad = []
+        for p in self.projects:
+            meta = p["meta"]
+            title = str(meta.get("title") or "")
+            if not title_unc_re.search(title):
+                continue
+            rows = p.get("rows") or []
+            non_unc = [
+                (r.get("domain"), r.get("rawModel"), r.get("group"))
+                for r in rows
+                if not row_unc_re.search(f"{r.get('rawModel') or ''} {r.get('group') or ''}")
+            ]
+            if rows and len(non_unc) == len(rows):
+                bad.append((meta.get("id"), title, non_unc[:3]))
+        self.assertEqual(bad, [], f"Projects titled uncensored but with zero uncensored rows: {bad}")
 
     def test_kiosapi_and_tbtk_spot_checks(self) -> None:
         p63 = self.by_slug.get("gpt-6.3-astra")

@@ -49,6 +49,11 @@ import { ProcurementLiveConsoleModal } from "./ProcurementLiveConsoleModal";
 import {
   appStore,
 } from "../lib/store";
+import {
+  buildStandardProcurementDossier,
+  detectModelFamily,
+  type FrameworkTone,
+} from "../lib/procurementFramework";
 import { getUnifiedRating } from "./StationIdentity";
 import { AuthenticityShieldPill, resolveAuthenticityShield } from "./StabilityMeter";
 import {
@@ -276,6 +281,11 @@ interface EnterpriseDeliveryRecord {
     supportUrl?: string | null;
     shopUrl?: string | null;
     docsUrl?: string | null;
+  };
+  media?: {
+    imageActualPx?: string | null;
+    imageModel?: string | null;
+    imageLatencyMs?: number | null;
   };
   delivery?: {
     score?: number;
@@ -2327,8 +2337,10 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   <th className="w-[185px]">汇率 · 起充 &amp; 账号</th>
                   <th>
                     {activeProject.category === "text"
-                      ? "交付实测 · 防降智 / 并发 & 站长直连"
-                      : "体量 · 稳定性 & 商务联系"}
+                      ? `交付实测 · ${detectModelFamily(activeProject.modelSlug, activeProject.category).family}真伪 / 并发 & 站长直连`
+                      : activeProject.category === "image"
+                        ? "交付实测 · 出图像素 / 响应 & 站长直连"
+                        : "交付实测 · 出片实况 / 稳定 & 站长直连"}
                   </th>
                   <th className="w-[240px] text-right">操作 · 备注</th>
                 </tr>
@@ -2372,20 +2384,30 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   const st = ent?.stress;
                   const bill = ent?.billing;
                   const deliv = ent?.delivery;
-                  const rowTierPill = isTextProject ? formatCompactTierPill(ent?.verification?.tier) : null;
-                  const hasEnterpriseLine2 = Boolean(
-                    isTextProject &&
-                      ((ad?.status && ad.status !== "untested") ||
-                        st?.maxConcurrencyPassed != null ||
-                        st?.measuredTpm != null ||
-                        st?.rateLimit429At != null ||
-                        st?.l1Concurrency != null ||
-                        st?.channelMonitorCount != null ||
+                  const stdDossier = buildStandardProcurementDossier(activeProject, r, ent);
+                  const rowTierPill = formatCompactTierPill(stdDossier.effectiveTier);
+                  const hasMediaLine2 = Boolean(
+                    !isTextProject &&
+                      (ent?.media?.imageActualPx ||
                         (bill?.status && bill.status !== "untested") ||
                         bill?.errorStillCharged === true ||
-                        bill?.context16kOk === true ||
-                        bill?.toolCallOk === true ||
-                        bill?.promptCacheHit === true),
+                        st?.l1Concurrency != null ||
+                        st?.channelMonitorCount != null),
+                  );
+                  const hasEnterpriseLine2 = Boolean(
+                    hasMediaLine2 ||
+                      (isTextProject &&
+                        ((ad?.status && ad.status !== "untested") ||
+                          st?.maxConcurrencyPassed != null ||
+                          st?.measuredTpm != null ||
+                          st?.rateLimit429At != null ||
+                          st?.l1Concurrency != null ||
+                          st?.channelMonitorCount != null ||
+                          (bill?.status && bill.status !== "untested") ||
+                          bill?.errorStillCharged === true ||
+                          bill?.context16kOk === true ||
+                          bill?.toolCallOk === true ||
+                          bill?.promptCacheHit === true)),
                   );
                   const hasExtraL2 = Boolean(
                     ent ||
@@ -2628,43 +2650,39 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                             {rowTierPill && (
                               <span
                                 className={`inline-flex items-center rounded border px-1.5 py-[0.5px] text-[10px] font-semibold ${rowTierPill.cls}`}
-                                title={
-                                  ent?.verification?.headline ||
-                                  ent?.verification?.tierLabel ||
-                                  undefined
-                                }
+                                title={stdDossier.headline || undefined}
                               >
                                 {rowTierPill.label}
                               </span>
                             )}
-                            {isTextProject && deliv?.verdict === "enterprise_ready" && (
+                            {stdDossier.verdict === "enterprise_ready" && (
                               <span
                                 className="inline-flex items-center rounded bg-emerald-600 px-1.5 py-[1px] text-[10.5px] font-semibold text-white"
                                 title={
-                                  deliv.passedGates?.length
-                                    ? `通过项: ${deliv.passedGates.join(", ")}`
-                                    : "6 维企业交付实测达标"
+                                  stdDossier.passedLabels.length
+                                    ? `已通过：${stdDossier.passedLabels.join(" · ")}`
+                                    : "6 维标准核验达标"
                                 }
                               >
-                                企业交付 {deliv.score ?? 0}/{deliv.maxScore ?? 6} ✓
+                                交付达标 {stdDossier.score}/{stdDossier.maxScore} ✓
                               </span>
                             )}
-                            {isTextProject && deliv?.verdict === "partial_verified" && (
+                            {stdDossier.verdict === "partial_verified" && (
                               <span
                                 className="inline-flex items-center rounded bg-blue-50 px-1.5 py-[1px] text-[10.5px] font-semibold text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800"
                                 title={
-                                  deliv.passedGates?.length
-                                    ? `已通过: ${deliv.passedGates.join(", ")}`
-                                    : "已完成部分企业级实测"
+                                  stdDossier.passedLabels.length
+                                    ? `已通过：${stdDossier.passedLabels.join(" · ")}`
+                                    : "已完成部分维度核验"
                                 }
                               >
-                                部分实测 {deliv.score ?? 0}/{deliv.maxScore ?? 6}
+                                已核 {stdDossier.score}/{stdDossier.maxScore}
                               </span>
                             )}
-                            {deliv?.verdict === "veto_rejected" && (
+                            {stdDossier.verdict === "veto_rejected" && (
                               <span
                                 className="inline-flex items-center rounded bg-rose-100 px-1.5 py-[1px] text-[10.5px] font-semibold text-rose-700 ring-1 ring-rose-300 dark:bg-rose-950/70 dark:text-rose-300 dark:ring-rose-800"
-                                title={(deliv.vetoReasons ?? []).join("；") || "企业级实测命中一票否决项"}
+                                title={(deliv?.vetoReasons ?? []).join("；") || "命中风控否决项"}
                               >
                                 ⚠ 否决: {summarizeVetoText(ent)}
                               </span>
@@ -2759,10 +2777,25 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                             ) : null}
                           </div>
 
-                          {/* Line 2: Measured GPT Anti-Downgrade + Concurrency/TPM + Billing Proofs */}
+                          {/* Line 2: Category-Adaptive Measured Proofs (Text: Anti-Downgrade/TPM | Image: ActualPx | Media: Billing/Channels) */}
                           {hasEnterpriseLine2 ? (
                             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                              {ad?.status === "pass" && (
+                              {!isTextProject && ent?.media?.imageActualPx && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-[1px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                  title={[
+                                    ent.media.imageModel ? `实测模型：${ent.media.imageModel}` : "",
+                                    `输出像素：${ent.media.imageActualPx}`,
+                                    ent.media.imageLatencyMs != null ? `耗时：${(ent.media.imageLatencyMs / 1000).toFixed(1)}s` : "",
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                >
+                                  实测像素 {ent.media.imageActualPx}
+                                  {ent.media.imageLatencyMs != null ? ` · ${(ent.media.imageLatencyMs / 1000).toFixed(1)}s` : ""}
+                                </span>
+                              )}
+                              {isTextProject && ad?.status === "pass" && (
                                 <span
                                   className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-[1px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                                   title={[
@@ -2777,9 +2810,9 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                   满血不降智
                                   {(() => {
                                     const sub: string[] = [];
-                                    if (ad.rtHigh != null && ad.rtLow != null) sub.push(`rt ${ad.rtHigh}>${ad.rtLow}`);
+                                    if (ad.rtHigh != null && ad.rtLow != null) sub.push(`思考 ${ad.rtHigh}>${ad.rtLow}`);
                                     if (ad.iqPassed != null && ad.iqTotal != null && ad.iqTotal > 0) {
-                                      sub.push(`IQ ${ad.iqPassed}/${ad.iqTotal}`);
+                                      sub.push(`推理 ${ad.iqPassed}/${ad.iqTotal}`);
                                     }
                                     return sub.length > 0 ? (
                                       <span className="font-normal opacity-90">({sub.join(" · ")})</span>
@@ -2787,7 +2820,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                   })()}
                                 </span>
                               )}
-                              {ad?.status === "fail" && (
+                              {isTextProject && ad?.status === "fail" && (
                                 <span
                                   className="inline-flex items-center rounded bg-rose-100 px-1.5 py-[1px] font-semibold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
                                   title={ad.reason || (ad.echoModel ? `回显模型: ${ad.echoModel}` : "实测未通过防降智校验")}
@@ -2800,7 +2833,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                       : ""}
                                 </span>
                               )}
-                              {ad?.status === "suspect" && (
+                              {isTextProject && ad?.status === "suspect" && (
                                 <span
                                   className="inline-flex items-center rounded bg-amber-50 px-1.5 py-[1px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
                                   title={ad.reason || "防降智实测存在疑点"}
@@ -2810,6 +2843,19 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                               )}
 
                               {(() => {
+                                if (!isTextProject) {
+                                  if (st?.l1Concurrency != null || st?.channelMonitorCount != null) {
+                                    const l1Parts: string[] = [];
+                                    if (st.l1Concurrency != null) l1Parts.push(`后台并发 ${st.l1Concurrency}`);
+                                    if (st.channelMonitorCount != null) l1Parts.push(`${st.channelMonitorCount}通道`);
+                                    return (
+                                      <span className="inline-flex items-center rounded bg-slate-100 px-1.5 py-[1px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                        {l1Parts.join(" · ")}
+                                      </span>
+                                    );
+                                  }
+                                  return null;
+                                }
                                 const tpmText = formatTpm(st?.measuredTpm);
                                 const stressTooltip = [
                                   st?.p50Ms != null ? `P50 ${st.p50Ms}ms` : "",
@@ -2898,13 +2944,13 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                   ⚠ 报错扣钱
                                 </span>
                               )}
-                              {bill?.context16kOk === true && (
-                                <span className="text-emerald-700 dark:text-emerald-300">16K ✓</span>
+                              {isTextProject && bill?.context16kOk === true && (
+                                <span className="text-emerald-700 dark:text-emerald-300">16K 长文 ✓</span>
                               )}
-                              {bill?.toolCallOk === true && (
-                                <span className="text-emerald-700 dark:text-emerald-300">Tool ✓</span>
+                              {isTextProject && bill?.toolCallOk === true && (
+                                <span className="text-emerald-700 dark:text-emerald-300">工具调用 ✓</span>
                               )}
-                              {bill?.promptCacheHit === true && (
+                              {isTextProject && bill?.promptCacheHit === true && (
                                 <span className="text-emerald-700 dark:text-emerald-300">缓存 ✓</span>
                               )}
                             </div>
@@ -3146,617 +3192,236 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                         </td>
                       </tr>
 
-                      {/* L2 Inline Progressive Disclosure Row: Flat Hairline 6-Dimension Enterprise Delivery Dossier */}
-                      {isExpanded && (
+                      {/* L2 Inline Progressive Disclosure Row: Standard Category-Driven 4-Tier x 6-Dimension Dossier */}
+                      {isExpanded && (() => {
+                        const toneCls = (tone: FrameworkTone | undefined): string => {
+                          if (tone === "ok") return "font-semibold text-emerald-600 dark:text-emerald-400";
+                          if (tone === "fail") return "font-semibold text-rose-600 dark:text-rose-400";
+                          if (tone === "warn") return "font-medium text-amber-700 dark:text-amber-300";
+                          if (tone === "strong") return "font-medium text-slate-800 dark:text-slate-100";
+                          if (tone === "muted") return "text-slate-400 dark:text-slate-500";
+                          return "text-slate-700 dark:text-slate-200";
+                        };
+                        const pv = ent?.paidVerify;
+                        const hasPaidFacts = Boolean(
+                          isTextProject &&
+                            pv &&
+                            ((pv.topupCny != null && pv.topupCny > 0) ||
+                              (pv.effectiveRateCnyPerUsd != null && pv.effectiveRateCnyPerUsd > 0) ||
+                              pv.context32kOk != null ||
+                              pv.cacheHitVerified != null ||
+                              (pv.maxConcurrencyPassed != null && pv.maxConcurrencyPassed > 0) ||
+                              (pv.sustainedTpm != null && pv.sustainedTpm > 0)),
+                        );
+
+                        return (
                         <tr className="border-t border-slate-200/80 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/60">
                           <td colSpan={6} className="px-4 py-3 text-[11.5px] text-slate-600 dark:text-slate-300">
                             <div className="space-y-2.5">
-                              {ent && (
-                                <div className="overflow-hidden border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-                                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/90 px-3.5 py-2 dark:border-slate-800 dark:bg-slate-900">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className="text-xs font-bold text-slate-900 dark:text-white">
-                                        {isTextProject ? "供应商实测档案" : "供应商体量 · 稳定性与商务直连"}
+                              <div className="overflow-hidden border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/90 px-3.5 py-2 dark:border-slate-800 dark:bg-slate-900">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-bold text-slate-900 dark:text-white">
+                                      {stdDossier.categoryTitle}
+                                    </span>
+                                    {stdDossier.verdict === "enterprise_ready" && (
+                                      <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10.5px] font-semibold text-white">
+                                        交付达标 {stdDossier.score}/{stdDossier.maxScore}
                                       </span>
-                                      {isTextProject && deliv?.verdict === "enterprise_ready" && (
-                                        <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10.5px] font-semibold text-white">
-                                          企业交付达标 {deliv.score ?? 0}/{deliv.maxScore ?? 6}
-                                        </span>
-                                      )}
-                                      {isTextProject && deliv?.verdict === "partial_verified" && (
-                                        <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800">
-                                          部分实测 {deliv.score ?? 0}/{deliv.maxScore ?? 6}
-                                        </span>
-                                      )}
-                                      {deliv?.verdict === "veto_rejected" && (
-                                        <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-700 ring-1 ring-rose-300 dark:bg-rose-950/70 dark:text-rose-300 dark:ring-rose-800">
-                                          风控否决 · {summarizeVetoText(ent)}
+                                    )}
+                                    {stdDossier.verdict === "partial_verified" && (
+                                      <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800">
+                                        已核 {stdDossier.score}/{stdDossier.maxScore}
+                                      </span>
+                                    )}
+                                    {stdDossier.verdict === "veto_rejected" && (
+                                      <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-700 ring-1 ring-rose-300 dark:bg-rose-950/70 dark:text-rose-300 dark:ring-rose-800">
+                                        风控否决 · {summarizeVetoText(ent)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                                    {stdDossier.passedLabels.length > 0 && (
+                                      <span className="text-emerald-700 dark:text-emerald-300">
+                                        已通过：{stdDossier.passedLabels.join(" · ")}
+                                      </span>
+                                    )}
+                                    {stdDossier.failedLabels.length > 0 && (
+                                      <span className="text-rose-600 dark:text-rose-400">
+                                        异常：{stdDossier.failedLabels.join(" · ")}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Unified 4-Tier Layered Verification Summary Banner (Text / Image / Video) */}
+                                <div className="space-y-1.5 border-b border-slate-200/80 bg-white px-3.5 py-2.5 text-[11.5px] dark:border-slate-800 dark:bg-slate-900">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-semibold text-slate-900 dark:text-white">
+                                        {stdDossier.headline}
+                                      </span>
+                                      {stdDossier.clusterSize != null && stdDossier.clusterSize >= 2 && (
+                                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                          {stdDossier.isClusterPrimary ? "同源主站" : "同源域"} · 共 {stdDossier.clusterSize} 站
                                         </span>
                                       )}
                                     </div>
-                                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
-                                      {(() => {
-                                        const gateZh: Record<string, string> = {
-                                          traffic: "体量",
-                                          stability: "稳定",
-                                          antiDowngrade: "防降智",
-                                          anti_downgrade: "防降智",
-                                          billing: "账单",
-                                          stress: "并发",
-                                          contacts: "联系",
-                                        };
-                                        const relevant = isTextProject
-                                          ? (g: string) => Boolean(g)
-                                          : (g: string) => ["traffic", "stability", "contacts"].includes(g);
-                                        const pList = (deliv?.passedGates ?? []).filter(relevant).map((g) => gateZh[g] || g);
-                                        const fList = (deliv?.failedGates ?? []).filter(relevant).map((g) => gateZh[g] || g);
-                                        return (
-                                          <>
-                                            {pList.length > 0 && (
-                                              <span className="text-emerald-700 dark:text-emerald-300">
-                                                已通过：{pList.join(" · ")}
-                                              </span>
-                                            )}
-                                            {fList.length > 0 && (
-                                              <span className="text-rose-600 dark:text-rose-400">
-                                                异常：{fList.join(" · ")}
-                                              </span>
-                                            )}
-                                          </>
-                                        );
-                                      })()}
+                                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                                      {stdDossier.tiers.map((step) => (
+                                        <span
+                                          key={step.key}
+                                          title={step.summary}
+                                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-px font-medium ${
+                                            step.done
+                                              ? "border-emerald-200/85 bg-emerald-50/75 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                              : "border-slate-200/85 bg-slate-50/70 text-slate-400 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-500"
+                                          }`}
+                                        >
+                                          <span
+                                            aria-hidden="true"
+                                            className={`h-1.5 w-1.5 rounded-full ${
+                                              step.done
+                                                ? "bg-emerald-500"
+                                                : "border border-slate-300 bg-transparent dark:border-slate-600"
+                                            }`}
+                                          />
+                                          <span>{step.label}</span>
+                                        </span>
+                                      ))}
                                     </div>
                                   </div>
 
-                                  {/* Top Layered Verification & Paid-Verify Summary Banner (text projects only) */}
-                                  {isTextProject && (ent.verification || ent.paidVerify) && (() => {
-                                    const ver = ent.verification;
-                                    const pv = ent.paidVerify;
-                                    const blindspots = (ver?.blindspots ?? []).map((x) => x.trim()).filter(Boolean);
-                                    const layerChips = [
-                                      { code: "公开基线", item: ver?.layers?.t0 },
-                                      { code: "后台核验", item: ver?.layers?.t1 },
-                                      { code: "实压验真", item: ver?.layers?.t2 },
-                                      { code: "实充深测", item: ver?.layers?.t3 },
-                                    ] as const;
-                                    const hasPaidFacts = Boolean(
-                                      pv &&
-                                        ((pv.topupCny != null && pv.topupCny > 0) ||
-                                          (pv.effectiveRateCnyPerUsd != null && pv.effectiveRateCnyPerUsd > 0) ||
-                                          pv.context32kOk != null ||
-                                          pv.cacheHitVerified != null ||
-                                          (pv.maxConcurrencyPassed != null && pv.maxConcurrencyPassed > 0) ||
-                                          (pv.sustainedTpm != null && pv.sustainedTpm > 0)),
-                                    );
-
-                                    return (
-                                      <div className="space-y-1.5 border-b border-slate-200/80 bg-white px-3.5 py-2.5 text-[11.5px] dark:border-slate-800 dark:bg-slate-900">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                          <div className="flex flex-wrap items-center gap-2">
-                                            {ver?.headline && (
-                                              <span className="font-semibold text-slate-900 dark:text-white">
-                                                {ver.headline}
-                                              </span>
-                                            )}
-                                            {ver?.clusterSize != null && ver.clusterSize >= 2 && (
-                                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                                {ver.isClusterPrimary ? "同源主站" : "同源域"} · 共 {ver.clusterSize} 站
-                                              </span>
-                                            )}
-                                          </div>
-                                          {ver?.layers && (
-                                            <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                                              {layerChips.map((chip) => {
-                                                const done = Boolean(chip.item?.done);
-                                                return (
-                                                  <span
-                                                    key={chip.code}
-                                                    title={chip.item?.summary || (done ? "已完成" : "待核验")}
-                                                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-px font-medium ${
-                                                      done
-                                                        ? "border-emerald-200/85 bg-emerald-50/75 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
-                                                        : "border-slate-200/85 bg-slate-50/70 text-slate-400 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-500"
-                                                    }`}
-                                                  >
-                                                    <span
-                                                      aria-hidden="true"
-                                                      className={`h-1.5 w-1.5 rounded-full ${
-                                                        done
-                                                          ? "bg-emerald-500"
-                                                          : "border border-slate-300 bg-transparent dark:border-slate-600"
-                                                      }`}
-                                                    />
-                                                    <span>{chip.code}</span>
-                                                  </span>
-                                                );
-                                              })}
-                                            </div>
-                                          )}
-                                        </div>
-
-                                        {(blindspots.length > 0 || ver?.nextAction) && (
-                                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
-                                            {blindspots.length > 0 && (
-                                              <span className="text-slate-600 dark:text-slate-300">
-                                                <span className="font-semibold text-amber-700 dark:text-amber-300">
-                                                  未验边界：
-                                                </span>
-                                                {blindspots.join(" · ")}
-                                              </span>
-                                            )}
-                                            {ver?.nextAction && (
-                                              <span className="text-slate-700 dark:text-slate-200">
-                                                <span className="font-semibold text-blue-700 dark:text-blue-300">
-                                                  建议下一步：
-                                                </span>
-                                                {ver.nextAction}
-                                                {ver.nextCostCny != null && ver.nextCostCny > 0 && (
-                                                  <span className="ml-1 font-mono font-semibold text-slate-900 dark:text-white">
-                                                    （预计 ¥{formatCompactCny(ver.nextCostCny)}）
-                                                  </span>
-                                                )}
-                                              </span>
-                                            )}
-                                          </div>
-                                        )}
-
-                                        {hasPaidFacts && pv && (
-                                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-1.5 text-[11px] tabular-nums dark:border-slate-800">
-                                            <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                                              实充深测实证：
+                                  {(stdDossier.blindspots.length > 0 || stdDossier.nextAction) && (
+                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                                      {stdDossier.blindspots.length > 0 && (
+                                        <span className="text-slate-600 dark:text-slate-300">
+                                          <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                            未验边界：
+                                          </span>
+                                          {stdDossier.blindspots.join(" · ")}
+                                        </span>
+                                      )}
+                                      {stdDossier.nextAction && (
+                                        <span className="text-slate-700 dark:text-slate-200">
+                                          <span className="font-semibold text-blue-700 dark:text-blue-300">
+                                            建议下一步：
+                                          </span>
+                                          {stdDossier.nextAction}
+                                          {stdDossier.nextCostCny != null && stdDossier.nextCostCny > 0 && (
+                                            <span className="ml-1 font-mono font-semibold text-slate-900 dark:text-white">
+                                              （预计 ¥{formatCompactCny(stdDossier.nextCostCny)}）
                                             </span>
-                                            {pv.topupCny != null && pv.topupCny > 0 && (
-                                              <span className="text-slate-700 dark:text-slate-200">
-                                                实充 <strong>¥{formatCompactCny(pv.topupCny)}</strong>
-                                              </span>
-                                            )}
-                                            {pv.effectiveRateCnyPerUsd != null && pv.effectiveRateCnyPerUsd > 0 && (
-                                              <span
-                                                className={
-                                                  pv.rateMatchesClaimed === false
-                                                    ? "font-semibold text-rose-600 dark:text-rose-400"
-                                                    : "text-slate-700 dark:text-slate-200"
-                                                }
-                                              >
-                                                实到汇率{" "}
-                                                <strong className="font-mono">
-                                                  ¥{Number(pv.effectiveRateCnyPerUsd.toFixed(2))}=$1
-                                                </strong>
-                                                {pv.rateMatchesClaimed === true
-                                                  ? "（与标称一致 ✓）"
-                                                  : pv.rateMatchesClaimed === false
-                                                    ? "（与标称不符 ✗）"
-                                                    : ""}
-                                              </span>
-                                            )}
-                                            {pv.context32kOk != null && (
-                                              <span
-                                                className={
-                                                  pv.context32kOk
-                                                    ? "font-medium text-emerald-700 dark:text-emerald-300"
-                                                    : "font-semibold text-rose-600 dark:text-rose-400"
-                                                }
-                                              >
-                                                32K 大海捞针 {pv.context32kOk ? "通过 ✓" : "未通过 ✗"}
-                                              </span>
-                                            )}
-                                            {pv.cacheHitVerified != null && (
-                                              <span
-                                                className={
-                                                  pv.cacheHitVerified
-                                                    ? "font-medium text-emerald-700 dark:text-emerald-300"
-                                                    : "font-medium text-amber-700 dark:text-amber-300"
-                                                }
-                                              >
-                                                Prompt Cache {pv.cacheHitVerified ? "命中实证 ✓" : "未命中"}
-                                              </span>
-                                            )}
-                                            {pv.maxConcurrencyPassed != null && pv.maxConcurrencyPassed > 0 && (
-                                              <span className="text-slate-700 dark:text-slate-200">
-                                                付费并发 <strong>{pv.maxConcurrencyPassed}</strong> 路过
-                                              </span>
-                                            )}
-                                            {pv.sustainedTpm != null && pv.sustainedTpm > 0 && (
-                                              <span className="text-slate-700 dark:text-slate-200">
-                                                持续 <strong>{formatTpm(pv.sustainedTpm)}</strong>
-                                              </span>
-                                            )}
-                                          </div>
-                                        )}
-                                      </div>
-                                    );
-                                  })()}
+                                          )}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
 
-                                  <div className="grid grid-cols-1 gap-px bg-slate-200/80 md:grid-cols-2 lg:grid-cols-3 dark:bg-slate-800">
-                                    {/* 1. 流量体量 */}
-                                    <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
-                                      <div className="mb-1.5 text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                                        1. 流量体量
-                                      </div>
-                                      <dl className="space-y-1 text-[11px] tabular-nums">
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">体量档位</dt>
-                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
-                                            {trafficTierLabel || "未测"}
-                                            {ent.traffic?.label && ent.traffic.label !== trafficTierLabel
-                                              ? ` (${ent.traffic.label})`
+                                  {hasPaidFacts && pv && (
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-1.5 text-[11px] tabular-nums dark:border-slate-800">
+                                      <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                        实充深测实证：
+                                      </span>
+                                      {pv.topupCny != null && pv.topupCny > 0 && (
+                                        <span className="text-slate-700 dark:text-slate-200">
+                                          实充 <strong>¥{formatCompactCny(pv.topupCny)}</strong>
+                                        </span>
+                                      )}
+                                      {pv.effectiveRateCnyPerUsd != null && pv.effectiveRateCnyPerUsd > 0 && (
+                                        <span
+                                          className={
+                                            pv.rateMatchesClaimed === false
+                                              ? "font-semibold text-rose-600 dark:text-rose-400"
+                                              : "text-slate-700 dark:text-slate-200"
+                                          }
+                                        >
+                                          实到汇率{" "}
+                                          <strong className="font-mono">
+                                            ¥{Number(pv.effectiveRateCnyPerUsd.toFixed(2))}=$1
+                                          </strong>
+                                          {pv.rateMatchesClaimed === true
+                                            ? "（与标称一致 ✓）"
+                                            : pv.rateMatchesClaimed === false
+                                              ? "（与标称不符 ✗）"
                                               : ""}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">全球排名</dt>
-                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
-                                            {ent.traffic?.rank != null
-                                              ? `${formatTopRank(ent.traffic.rank)} (#${ent.traffic.rank.toLocaleString()})`
-                                              : r.trafficRank != null
-                                                ? `#${r.trafficRank.toLocaleString()}`
-                                                : "—"}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">24h 请求 / 成功率</dt>
-                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
-                                            {ent.traffic?.reqs24h != null
-                                              ? formatReqVol(ent.traffic.reqs24h)
-                                              : r.publicTelemetry?.perf24hReqs != null
-                                                ? formatReqVol(r.publicTelemetry.perf24hReqs)
-                                                : "—"}
-                                            {ent.traffic?.sr24h != null ? ` · ${ent.traffic.sr24h}%` : ""}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">站称周耗</dt>
-                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
-                                            {ent.traffic?.weekTokens != null
-                                              ? formatTokenVol(ent.traffic.weekTokens)
-                                              : r.publicTelemetry?.weekTokens != null
-                                                ? formatTokenVol(r.publicTelemetry.weekTokens)
-                                                : "—"}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">域龄 / 同源站</dt>
-                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
-                                            {ent.traffic?.ageDays != null
-                                              ? `${ent.traffic.ageDays} 天`
-                                              : r.domainAgeDays != null
-                                                ? `${r.domainAgeDays} 天`
-                                                : "—"}
-                                            {clusterSize != null && clusterSize > 0 ? ` · 同主 ${clusterSize} 站` : ""}
-                                          </dd>
-                                        </div>
-                                      </dl>
+                                        </span>
+                                      )}
+                                      {pv.context32kOk != null && (
+                                        <span
+                                          className={
+                                            pv.context32kOk
+                                              ? "font-medium text-emerald-700 dark:text-emerald-300"
+                                              : "font-semibold text-rose-600 dark:text-rose-400"
+                                          }
+                                        >
+                                          32K 长文实测 {pv.context32kOk ? "通过 ✓" : "未通过 ✗"}
+                                        </span>
+                                      )}
+                                      {pv.cacheHitVerified != null && (
+                                        <span
+                                          className={
+                                            pv.cacheHitVerified
+                                              ? "font-medium text-emerald-700 dark:text-emerald-300"
+                                              : "font-medium text-amber-700 dark:text-amber-300"
+                                          }
+                                        >
+                                          提示词缓存 {pv.cacheHitVerified ? "命中实证 ✓" : "未命中"}
+                                        </span>
+                                      )}
+                                      {pv.maxConcurrencyPassed != null && pv.maxConcurrencyPassed > 0 && (
+                                        <span className="text-slate-700 dark:text-slate-200">
+                                          付费并发 <strong>{pv.maxConcurrencyPassed}</strong> 路过
+                                        </span>
+                                      )}
+                                      {pv.sustainedTpm != null && pv.sustainedTpm > 0 && (
+                                        <span className="text-slate-700 dark:text-slate-200">
+                                          持续 <strong>{formatTpm(pv.sustainedTpm)}</strong>
+                                        </span>
+                                      )}
                                     </div>
+                                  )}
+                                </div>
 
-                                    {/* 2. 模型防降智（仅文本大模型项目展示，音视频/生图项目隐藏） */}
-                                    {isTextProject && (
-                                    <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
+                                {/* Standard 6-Dimension Hairline Matrix (Dims 1..5 declarative + Dim 6 interactive contacts) */}
+                                <div className="grid grid-cols-1 gap-px bg-slate-200/80 md:grid-cols-2 lg:grid-cols-3 dark:bg-slate-800">
+                                  {stdDossier.dimensions.map((dim) => (
+                                    <div key={dim.index} className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
                                       <div className="mb-1.5 flex items-center justify-between gap-2">
                                         <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                                          2. 模型防降智实测
+                                          {dim.title}
                                         </span>
-                                        <span
-                                          className={`text-[10.5px] font-semibold ${
-                                            ad?.status === "pass"
-                                              ? "text-emerald-600 dark:text-emerald-400"
-                                              : ad?.status === "fail"
-                                                ? "text-rose-600 dark:text-rose-400"
-                                                : ad?.status === "suspect"
-                                                  ? "text-amber-600 dark:text-amber-400"
-                                                  : "text-slate-400"
-                                          }`}
-                                        >
-                                          {ad?.status === "pass"
-                                            ? "通过 ✓"
-                                            : ad?.status === "fail"
-                                              ? "实锤降智 ✗"
-                                              : ad?.status === "suspect"
-                                                ? "疑似降智"
-                                                : "未测"}
-                                        </span>
-                                      </div>
-                                      <dl className="space-y-1 text-[11px] tabular-nums">
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">测试模型</dt>
-                                          <dd className="truncate font-mono text-slate-800 dark:text-slate-100" title={ad?.model || undefined}>
-                                            {ad?.model || "—"}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">回显模型</dt>
-                                          <dd
-                                            className={`truncate font-mono ${
-                                              ad?.status === "fail"
-                                                ? "font-semibold text-rose-600 dark:text-rose-400"
-                                                : "text-slate-800 dark:text-slate-100"
-                                            }`}
-                                            title={ad?.echoModel || undefined}
-                                          >
-                                            {ad?.echoModel || "—"}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">深度思考耗量</dt>
-                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
-                                            {ad?.rtLow != null || ad?.rtHigh != null
-                                              ? `低 ${ad?.rtLow ?? "—"} → 高 ${ad?.rtHigh ?? "—"}`
-                                              : "—"}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">推理题得分</dt>
-                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
-                                            {ad?.iqPassed != null && ad?.iqTotal != null
-                                              ? `${ad.iqPassed} / ${ad.iqTotal}`
-                                              : "—"}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">来源与日期</dt>
-                                          <dd className="truncate text-slate-600 dark:text-slate-300">
-                                            {[ad?.source, formatProbeDate(ad?.probedAt)].filter(Boolean).join(" · ") || "—"}
-                                          </dd>
-                                        </div>
-                                        {ad?.reason && (
-                                          <div className="pt-0.5 text-[10.5px] text-rose-600 dark:text-rose-400">
-                                            判定说明: {ad.reason}
-                                          </div>
+                                        {dim.statusText && (
+                                          <span className={`text-[10.5px] ${toneCls(dim.statusTone)}`}>
+                                            {dim.statusText}
+                                          </span>
                                         )}
-                                      </dl>
-                                    </div>
-                                    )}
-
-                                    {/* 3. 账单与长文能力（仅文本项目展示） */}
-                                    {isTextProject && (
-                                    <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
-                                      <div className="mb-1.5 flex items-center justify-between gap-2">
-                                        <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                                          3. 账单与长文能力
-                                        </span>
-                                        <span
-                                          className={`text-[10.5px] font-semibold ${
-                                            bill?.status === "pass"
-                                              ? "text-emerald-600 dark:text-emerald-400"
-                                              : bill?.status === "fail"
-                                                ? "text-rose-600 dark:text-rose-400"
-                                                : "text-slate-400"
-                                          }`}
-                                        >
-                                          {bill?.status === "pass"
-                                            ? "账单一致 ✓"
-                                            : bill?.status === "fail"
-                                              ? "扣费异常 ✗"
-                                              : "未测"}
-                                        </span>
                                       </div>
                                       <dl className="space-y-1 text-[11px] tabular-nums">
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">实测扣费倍率</dt>
-                                          <dd
-                                            className={`font-semibold ${
-                                              bill?.status === "fail"
-                                                ? "text-rose-600 dark:text-rose-400"
-                                                : bill?.status === "pass"
-                                                  ? "text-emerald-600 dark:text-emerald-400"
-                                                  : "text-slate-800 dark:text-slate-100"
-                                            }`}
-                                          >
-                                            {bill?.ratio != null ? formatBillingRatio(bill.ratio) : "未测"}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">报错是否扣费</dt>
-                                          <dd
-                                            className={
-                                              bill?.errorStillCharged === true
-                                                ? "font-semibold text-rose-600 dark:text-rose-400"
-                                                : bill?.errorStillCharged === false
-                                                  ? "font-medium text-emerald-600 dark:text-emerald-400"
-                                                  : "text-slate-400"
-                                            }
-                                          >
-                                            {bill?.errorStillCharged === true
-                                              ? "⚠ 报错仍扣钱"
-                                              : bill?.errorStillCharged === false
-                                                ? "不扣费 ✓"
-                                                : "未测"}
-                                          </dd>
-                                        </div>
-                                        {(
-                                          [
-                                            ["16K 长文", formatBoolGate(bill?.context16kOk)],
-                                            ["工具调用", formatBoolGate(bill?.toolCallOk)],
-                                            ["提示词缓存", formatBoolGate(bill?.promptCacheHit, "命中 ✓", "未命中")],
-                                          ] as const
-                                        ).map(([kLabel, res]) => (
-                                          <div key={kLabel} className="flex justify-between gap-2">
-                                            <dt className="text-slate-500">{kLabel}</dt>
+                                        {dim.rows.map((item) => (
+                                          <div key={item.label} className="flex justify-between gap-2">
+                                            <dt className="shrink-0 text-slate-500">{item.label}</dt>
                                             <dd
-                                              className={
-                                                res.tone === "ok"
-                                                  ? "font-medium text-emerald-600 dark:text-emerald-400"
-                                                  : res.tone === "fail"
-                                                    ? "font-medium text-amber-700 dark:text-amber-300"
-                                                    : "text-slate-400"
-                                              }
+                                              className={`truncate text-right ${item.mono ? "font-mono" : ""} ${toneCls(item.tone)}`}
+                                              title={item.title || item.value}
                                             >
-                                              {res.text}
+                                              {item.value}
                                             </dd>
                                           </div>
                                         ))}
-                                        {bill?.probedAt && (
-                                          <div className="flex justify-between gap-2">
-                                            <dt className="text-slate-500">实测日期</dt>
-                                            <dd className="text-slate-500">{formatProbeDate(bill.probedAt)}</dd>
-                                          </div>
-                                        )}
                                       </dl>
+                                      {dim.footnote && (
+                                        <div className="mt-1.5 text-[10.5px] leading-4 text-amber-700 dark:text-amber-300">
+                                          {dim.footnote}
+                                        </div>
+                                      )}
                                     </div>
-                                    )}
-
-                                    {/* 4. 阶梯并发与实测 TPM（仅文本项目展示） */}
-                                    {isTextProject && (
-                                    <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
-                                      <div className="mb-1.5 flex items-center justify-between gap-2">
-                                        <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                                          4. 阶梯并发与实测 TPM
-                                        </span>
-                                        <span
-                                          className={`text-[10.5px] font-semibold ${
-                                            st?.status === "pass"
-                                              ? "text-emerald-600 dark:text-emerald-400"
-                                              : st?.status === "fail"
-                                                ? "text-rose-600 dark:text-rose-400"
-                                                : "text-slate-400"
-                                          }`}
-                                        >
-                                          {st?.status === "pass"
-                                            ? "压测通过 ✓"
-                                            : st?.status === "fail"
-                                              ? "并发受限 ✗"
-                                              : "未测"}
-                                        </span>
-                                      </div>
-                                      <dl className="space-y-1 text-[11px] tabular-nums">
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">最高通过 / 测试并发</dt>
-                                          <dd className="font-semibold text-slate-800 dark:text-slate-100">
-                                            {st?.maxConcurrencyPassed != null || st?.maxConcurrencyTested != null
-                                              ? `${st?.maxConcurrencyPassed ?? "—"} / ${st?.maxConcurrencyTested ?? "—"} 路`
-                                              : "未测"}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">429 限流拐点</dt>
-                                          <dd
-                                            className={
-                                              st?.rateLimit429At != null
-                                                ? "font-semibold text-rose-600 dark:text-rose-400"
-                                                : "text-slate-600 dark:text-slate-300"
-                                            }
-                                          >
-                                            {st?.rateLimit429At != null ? `${st.rateLimit429At} 路触发 429` : "未触发 / 未测"}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">峰值 TPM / 聚合 TPS</dt>
-                                          <dd className="font-semibold text-slate-800 dark:text-slate-100">
-                                            {st?.measuredTpm != null ? formatTpm(st.measuredTpm) : "—"}
-                                            {st?.measuredAggTps != null ? ` · ${st.measuredAggTps} TPS` : ""}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">P50 / P95 / TTFT</dt>
-                                          <dd className="text-slate-700 dark:text-slate-200">
-                                            {st?.p50Ms != null || st?.p95Ms != null || st?.ttftP50Ms != null
-                                              ? `${st?.p50Ms ?? "—"}ms / ${st?.p95Ms ?? "—"}ms / ${st?.ttftP50Ms ?? "—"}ms`
-                                              : "—"}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">后台并发 / 通道数</dt>
-                                          <dd className="text-slate-700 dark:text-slate-200">
-                                            {st?.l1Concurrency != null || st?.channelMonitorCount != null
-                                              ? `${st?.l1Concurrency ?? "—"} 路 · ${st?.channelMonitorCount ?? "—"} 通道`
-                                              : "—"}
-                                          </dd>
-                                        </div>
-                                      </dl>
-                                    </div>
-                                    )}
-
-                                    {/* 5. 稳定性与调价史 */}
-                                    <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
-                                      <div className="mb-1.5 flex items-center justify-between gap-2">
-                                        <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                                          {isTextProject ? "5. 稳定性与调价史" : "2. 稳定性与调价史"}
-                                        </span>
-                                        <span
-                                          className={`text-[10.5px] font-semibold ${
-                                            ent.stability?.status === "pass"
-                                              ? "text-emerald-600 dark:text-emerald-400"
-                                              : ent.stability?.status === "fail"
-                                                ? "text-rose-600 dark:text-rose-400"
-                                                : ent.stability?.status === "warn"
-                                                  ? "text-amber-600 dark:text-amber-400"
-                                                  : "text-slate-400"
-                                          }`}
-                                        >
-                                          {ent.stability?.status === "pass"
-                                            ? "稳定 ✓"
-                                            : ent.stability?.status === "fail"
-                                              ? "不稳定 ✗"
-                                              : ent.stability?.status === "warn"
-                                                ? "波动关注"
-                                                : "未测"}
-                                        </span>
-                                      </div>
-                                      <dl className="space-y-1 text-[11px] tabular-nums">
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">30 天可达率</dt>
-                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
-                                            {ent.stability?.uptime30d != null
-                                              ? `${ent.stability.uptime30d}%`
-                                              : r.uptime30d != null
-                                                ? `${r.uptime30d}%`
-                                                : "—"}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">晚高峰 (20–24点)</dt>
-                                          <dd
-                                            className={`font-semibold ${
-                                              peakRate != null && peakRate >= 98
-                                                ? "text-emerald-600 dark:text-emerald-400"
-                                                : peakRate != null && peakRate < 90
-                                                  ? "text-amber-700 dark:text-amber-300"
-                                                  : "text-slate-800 dark:text-slate-100"
-                                            }`}
-                                          >
-                                            {peakRate != null ? `${peakRate}%` : "未测"}
-                                            {ent.stability?.peakMedianMs != null ? ` · ${ent.stability.peakMedianMs}ms` : ""}
-                                            {ent.stability?.peakDropPct != null ? ` (降${ent.stability.peakDropPct}%)` : ""}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">24h 成功率</dt>
-                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
-                                            {ent.stability?.sr24h != null
-                                              ? `${ent.stability.sr24h}%`
-                                              : r.publicTelemetry?.perf24hSr != null
-                                                ? `${r.publicTelemetry.perf24hSr}%`
-                                                : "—"}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">独立状态页 24h</dt>
-                                          <dd className="font-medium text-slate-800 dark:text-slate-100">
-                                            {ent.stability?.statusPage24h != null
-                                              ? `${ent.stability.statusPage24h}%`
-                                              : r.publicTelemetry?.uptimeKuma
-                                                ? "已接 Uptime"
-                                                : "—"}
-                                          </dd>
-                                        </div>
-                                        <div className="flex justify-between gap-2">
-                                          <dt className="text-slate-500">90 天涨价次数</dt>
-                                          <dd
-                                            className={
-                                              priceHikes90d != null && priceHikes90d > 0
-                                                ? "font-semibold text-amber-700 dark:text-amber-300"
-                                                : "text-slate-700 dark:text-slate-200"
-                                            }
-                                          >
-                                            {priceHikes90d != null ? `${priceHikes90d} 次` : "—"}
-                                          </dd>
-                                        </div>
-                                      </dl>
-                                    </div>
+                                  ))}
 
                                     {/* 6. 站长与商务直连 */}
                                     <div className="bg-white px-3.5 py-2.5 dark:bg-slate-900">
                                       <div className="mb-1.5 text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                                        {isTextProject ? "6. 站长与商务直连" : "3. 站长与商务直连"}
+                                        6. 站长与商务直连
                                       </div>
                                       {directContacts.length > 0 ? (
                                         <div className="space-y-1.5 text-[11px]">
@@ -3842,7 +3507,6 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                                     </div>
                                   </div>
                                 </div>
-                              )}
 
                               {(r.adminNote ||
                                 (r.verifiedNote && r.verifiedNote !== r.adminNote) ||
@@ -3910,7 +3574,8 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                             </div>
                           </td>
                         </tr>
-                      )}
+                        );
+                      })()}
                     </Fragment>
                   );
                 })}

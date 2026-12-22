@@ -951,6 +951,8 @@ export function buildMarketIntelSignals(
 
 export const UNCENSORED_MODEL_RE =
   /(?:uncensor|abliterat|heretic|spicy|nsfw|unfiltered|no[-_\s]?filter|no[-_\s]?censor|无审查|无限制|破限|破甲|不审核|无过滤|宽审|venice-uncensored|dolphin)/i;
+export const UNCENSORED_BAN_RE =
+  /(?:禁止破限|破限.{0,6}封号|禁破限|严禁破限|禁止.{0,4}nsfw|ban.{0,8}jailbreak)/i;
 export const VIDEO_MODALITY_RE =
   /(?:video|i2v|t2v|r2v|wan3|wan2|wan-|w3\.0|kling|seedance|sora|veo|hailuo|vidu|animate|minimax-h3)/i;
 export const IMAGE_MODALITY_RE =
@@ -994,6 +996,8 @@ export function isExplicitUncensoredModel(m: {
   displayName?: string | null;
   display_name?: string | null;
 }): boolean {
+  const full = modelLabelText(m);
+  if (UNCENSORED_BAN_RE.test(full)) return false;
   return (
     UNCENSORED_MODEL_RE.test(m.slug || "") ||
     UNCENSORED_MODEL_RE.test(m.canonical || "") ||

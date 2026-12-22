@@ -400,6 +400,11 @@ export interface EnterpriseDeliveryRecord {
     shopUrl?: string | null;
     docsUrl?: string | null;
   };
+  media?: {
+    imageActualPx?: string | null;
+    imageModel?: string | null;
+    imageLatencyMs?: number | null;
+  };
   delivery?: {
     score?: number;
     maxScore?: number;

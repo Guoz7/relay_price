@@ -29,6 +29,9 @@ const MODEL_TUPLES = [
   // Standard models — MUST NEVER appear in uncensored=1!
   ["z-image", "z-image", "Z Image Standard", "other", 0, null, null, null, 200, 10, 5, null, null],
   ["claude-sonnet-5-5", "claude-sonnet-5-5", "Claude Sonnet 5.5", "claude", 1, 13.34, 66.7, 0.667, 400, 20, 12, null, null],
+  // Anti-jailbreak / ban-warning models — MUST NEVER appear in uncensored=1!
+  ["gpt-6.3-astra--rp", "gpt-6.3-astra-破限rp封号", "gpt-6.3-astra-破限rp封号", "gpt", 0, null, null, null, 2, 10, 5, null, null],
+  ["claude-5.5--ban", "禁止破限-claude-5.5", "禁止破限-claude-5.5", "claude", 0, null, null, null, 1, 20, 10, null, null],
   // Explicit uncensored TEXT models
   ["deepseek-v4.1-flash-abliterated", "deepseek-v4.1-flash-abliterated", "DeepSeek V4.1 Flash Abliterated", "deepseek", 0, null, null, null, 158, 9.66, 0.54, null, null],
   ["claude-fable-5.1-uncensored", "claude-fable-5.1-uncensored", "Claude Fable 5.1 Uncensored", "claude", 0, null, null, null, 4, 287005387500, 287005387500, null, null],
@@ -300,9 +303,11 @@ describe("S11 uncensored models endpoint (snapshot & D1 fallback)", () => {
       expect(allRes.status).toBe(200);
       const slugs = allRes.json.rows.map((r) => r.slug);
 
-      // Standard models MUST NEVER be mixed into uncensored=1
+      // Standard & ban-warning models MUST NEVER be mixed into uncensored=1
       expect(slugs).not.toContain("z-image");
       expect(slugs).not.toContain("claude-sonnet-5-5");
+      expect(slugs).not.toContain("gpt-6.3-astra--rp");
+      expect(slugs).not.toContain("claude-5.5--ban");
 
       // Explicit uncensored models are all included
       expect(new Set(slugs)).toEqual(

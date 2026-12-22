@@ -2071,6 +2071,19 @@ def build_station_record(
             }
         )
 
+    img_px = _clean_short_str(cap.get("imageActualPx"), 32)
+    img_model = _clean_short_str(cap.get("imageModel"), 64)
+    img_lat_ms = _finite_int(cap.get("imageLatencyMs"), min_val=1, max_val=600_000)
+    media_obj: dict[str, Any] | None = None
+    if any(x is not None for x in (img_px, img_model, img_lat_ms)):
+        media_obj = _compact(
+            {
+                "imageActualPx": img_px,
+                "imageModel": img_model,
+                "imageLatencyMs": img_lat_ms,
+            }
+        )
+
     # Require at least 1 real signal across the 6 dimensions
     if not any((traffic_obj, anti_obj, billing_obj, stress_obj, stability_obj, contacts_obj)):
         return None
@@ -2161,6 +2174,8 @@ def build_station_record(
         record["stability"] = stability_obj
     if contacts_obj is not None:
         record["contacts"] = contacts_obj
+    if media_obj is not None:
+        record["media"] = media_obj
     if pv is not None:
         record["paidVerify"] = dict(pv)
     record["delivery"] = {
