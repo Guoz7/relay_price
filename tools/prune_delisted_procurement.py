@@ -214,11 +214,23 @@ def main() -> None:
                 kept_rows.append(r)
             else:
                 kept_rows.append(r)
-        proj["rows"] = kept_rows
-        proj["meta"]["traps"] = traps[:40]
-        proj["meta"]["updatedAt"] = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-        CATALOG_PATH.write_text(json.dumps(cat, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        print(f"\nAPPLIED to {CATALOG_PATH}: marked {len(delisted)} delisted stations as modelMissingPostLogin/trap_rejected!")
+        # Single-publisher invariant: never mutate procurement-catalog.json directly; write audit receipt to data/ops/
+        audit_out = ROOT / "data" / "ops" / f"delisted-audit-{args.project}.json"
+        audit_out.parent.mkdir(parents=True, exist_ok=True)
+        audit_out.write_text(
+            json.dumps(
+                {
+                    "project": args.project,
+                    "auditedAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+                    "delistedDomains": sorted(delisted),
+                    "traps": traps[:40],
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        print(f"\nWrote delisted audit receipt to {audit_out} ({len(delisted)} delisted). Run build_procurement_catalog.py --compile-only to publish.")
 
 
 if __name__ == "__main__":

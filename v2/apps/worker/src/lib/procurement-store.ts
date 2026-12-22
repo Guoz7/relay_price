@@ -1595,7 +1595,7 @@ function mergeCandidateRows(
     }
     const rateGrade =
       ov?.verifiedRateCny != null
-        ? "L-A(采购核定)"
+        ? "L-B(采购核定)"
         : lr
           ? `${lr.grade}(全站核定)`
           : b.rateGrade;
@@ -1636,7 +1636,8 @@ function mergeCandidateRows(
       rawModel: ov?.rawModelOverride || b.rawModel,
       rateGrade,
       walletRate,
-      loggedIn: b.loggedIn || stage !== "shortlisted",
+      // Never infer login observation from manual workflow stage changes
+      loggedIn: b.loggedIn,
       testKeyReady: ov?.testKeyReady ?? b.testKeyReady,
       testKeyGroup: ov?.testKeyGroup ?? b.testKeyGroup,
       minTopupCny,
@@ -1710,9 +1711,10 @@ function mergeCandidateRows(
       inCny: kind === "token" ? effectiveUnitCny : null,
       outCny: kind === "token" ? effectiveOutputCny : null,
       cacheCny: null,
-      rateGrade: ov.verifiedRateCny != null ? "L-A(采购核定)" : lr ? lr.grade : "手动录入",
-      walletRate: ov.verifiedRateCny ?? lr?.rateCny ?? 1.0,
-      loggedIn: ov.stage !== "shortlisted",
+      rateGrade: ov.verifiedRateCny != null ? "L-B(采购核定)" : lr ? lr.grade : "手动录入",
+      walletRate: ov.verifiedRateCny ?? lr?.rateCny ?? null,
+      // Manual entries have no observed post-login session unless backed by real login evidence
+      loggedIn: false,
       modelMissingPostLogin: ov.stage === "trap_rejected",
       testKeyReady: Boolean(ov.testKeyReady),
       testKeyGroup: ov.testKeyGroup || ov.groupOverride || "",

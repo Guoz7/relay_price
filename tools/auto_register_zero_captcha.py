@@ -101,34 +101,16 @@ def main() -> None:
 
     VAULT_PATH.write_text(json.dumps(vault, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    # Fast-enrich procurement-catalog.json in place with newly logged-in rate/key status
-    verified_map = {dom: (rate, mcnt, key_ok) for dom, rate, mcnt, key_ok in verified_domains}
+    # Single-publisher invariant: never mutate procurement-catalog.json in place.
+    # Run `py -3.12 tools/build_procurement_catalog.py --compile-only` to recompile from canonical facts.
     updated_rows = 0
-    for p in cat.get("projects") or []:
-        for r in p.get("rows") or []:
-            dl = str(r.get("domain") or "").strip().lower()
-            if dl in verified_map:
-                rate, _, key_ok = verified_map[dl]
-                if not r.get("loggedIn"):
-                    r["loggedIn"] = True
-                    r["rateGrade"] = "L-A"
-                    r["walletRate"] = rate
-                    if key_ok:
-                        r["testKeyReady"] = True
-                        r["testKeyGroup"] = r.get("testKeyGroup") or "default"
-                    old_note = str(r.get("verifiedNote") or "").strip()
-                    rate_tag = f"已建号并登录核实汇率 ¥{rate}=$1"
-                    r["verifiedNote"] = f"{rate_tag} · {old_note}" if old_note and rate_tag not in old_note else rate_tag
-                    updated_rows += 1
-
-    CATALOG_PATH.write_text(json.dumps(cat, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
     print("\n=== ZERO-CAPTCHA AUTO-REGISTRATION SUMMARY ===")
     for k, v in sorted(stats.items()):
         print(f"  {k:32s}: {v}")
     print(f"  TOTAL WORKING VAULT ACCOUNTS    : {len([a for a in accts.values() if isinstance(a, dict) and a.get('username')])}")
     print(f"  NEWLY REGISTERED THIS PASS      : {new_creds}")
-    print(f"  CATALOG ROWS MARKED LOGGED-IN   : {updated_rows}")
+    print("  NOTE: Catalog not mutated in place; run build_procurement_catalog.py --compile-only to publish.")
     print("\nSample newly verified stations:")
     for dom, rate, mcnt, key_ok in sorted(verified_domains)[:30]:
         print(f"  - {dom:26s} | rate=¥{rate} | models={mcnt:4d} | key={key_ok}")

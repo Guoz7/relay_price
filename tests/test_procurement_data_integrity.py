@@ -377,6 +377,61 @@ class TestCompiledProcurementCatalogIntegrity(unittest.TestCase):
             if meta["officialInputCny"] is not None and meta["officialOutputCny"] is not None:
                 self.assertLessEqual(meta["officialInputCny"], meta["officialOutputCny"], slug)
 
+    def test_pr1_stop_bleed_invariants(self) -> None:
+        self_rows = [
+            (p["meta"]["modelSlug"], r["domain"])
+            for p in self.projects
+            for r in p["rows"]
+            if str(r.get("domain") or "").strip().lower() == "agentied.top"
+        ]
+        self.assertEqual(self_rows, [], f"Self-domain agentied.top must never appear in procurement catalog: {self_rows}")
+
+        empty_rows = [
+            (p["meta"]["modelSlug"], r["domain"])
+            for p in self.projects
+            for r in p["rows"]
+            if all(r.get(k) is None for k in ("callCny", "inCny", "outCny", "cacheCny"))
+        ]
+        self.assertEqual(empty_rows, [], f"All-empty-price rows found: {empty_rows[:10]}")
+
+        zero_out = [
+            (p["meta"]["modelSlug"], r["domain"], r.get("inCny"), r.get("outCny"))
+            for p in self.projects
+            for r in p["rows"]
+            if r.get("kind") == "token" and (r.get("inCny") or 0) > 0 and r.get("outCny") is not None and float(r["outCny"]) <= 0
+        ]
+        self.assertEqual(zero_out, [], f"Broken zero-output token rows found: {zero_out}")
+
+        fake_la = [
+            (p["meta"]["modelSlug"], r["domain"], (self.ev_map.get(str(r["domain"]).lower()) or {}).get("rateFlag"))
+            for p in self.projects
+            for r in p["rows"]
+            if r.get("rateGrade") == "L-A"
+            and (self.ev_map.get(str(r["domain"]).lower()) or {}).get("rateFlag") != "VERIFIED"
+        ]
+        self.assertEqual(fake_la, [], f"Unverified L-A rows without VERIFIED flag: {fake_la[:10]}")
+
+        ed_path = ROOT / "v2" / "apps" / "web" / "public" / "_internal_snap" / "enterprise-delivery.json"
+        if ed_path.is_file():
+            ed = json.loads(ed_path.read_text(encoding="utf-8"))
+            by_dom = ed.get("byDomain") or {}
+            cluster_mismatch = [
+                (dom, (rec.get("traffic") or {}).get("clusterSize"), (rec.get("verification") or {}).get("clusterSize"))
+                for dom, rec in by_dom.items()
+                if (rec.get("traffic") or {}).get("clusterSize")
+                and (rec.get("verification") or {}).get("clusterSize")
+                and (rec.get("traffic") or {}).get("clusterSize") != (rec.get("verification") or {}).get("clusterSize")
+            ]
+            self.assertEqual(cluster_mismatch, [], f"traffic vs verification clusterSize mismatches: {cluster_mismatch[:10]}")
+
+            low_tier_ready = [
+                (dom, (rec.get("verification") or {}).get("tier"))
+                for dom, rec in by_dom.items()
+                if (rec.get("delivery") or {}).get("verdict") == "enterprise_ready"
+                and (rec.get("verification") or {}).get("tier") in ("T0", "T1")
+            ]
+            self.assertEqual(low_tier_ready, [], f"T0/T1 stations falsely marked enterprise_ready: {low_tier_ready[:10]}")
+
 
 if __name__ == "__main__":
     unittest.main()

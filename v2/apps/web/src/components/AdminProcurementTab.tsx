@@ -1118,12 +1118,13 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
         productionChannelId: f.productionChannelId.trim() || null,
         contactOverride: f.contactOverride.trim() || null,
         adminNote: f.adminNote.trim() || null,
-        syncLiveRateOverride: f.syncLiveRateOverride,
+        // Never let procurement manual input auto-write station-wide L-A / VERIFIED rate overrides
+        syncLiveRateOverride: false,
       }),
     onSuccess: (_, f) => {
       setToast({
         kind: "ok",
-        text: `已更新供应商 ${f.domain} 采购状态为「${STAGE_META[f.stage].label}」${f.syncLiveRateOverride ? "（已同步全站 L-A 实时汇率）" : ""}`,
+        text: `已更新供应商 ${f.domain} 核验推进阶段为「${STAGE_META[f.stage].label}」`,
       });
       setEditingDecision(null);
       invalidate();
@@ -1136,7 +1137,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
   const resetDecisionMut = useMutation({
     mutationFn: (domain: string) => deleteAdminProcurementDecision(secret, activeProject!.id, domain),
     onSuccess: (_, dom) => {
-      setToast({ kind: "ok", text: `已重置 ${dom} 至 SOP 原始基线` });
+      setToast({ kind: "ok", text: `已重置 ${dom} 至原始快照基线` });
       setEditingDecision(null);
       invalidate();
     },
@@ -1263,21 +1264,25 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
         ? selectedRows
         : (data?.rows ?? []).filter((r) => r.stage === "gate2_approved" || r.stage === "stage25_verified");
     const totalBudget = targets.reduce((acc, r) => acc + (r.pilotBudgetCny ?? 20), 0);
+    const expiresAt = new Date(Date.now() + 72 * 3600_000).toISOString();
     const yaml = [
-      `# Enterprise AI API Procurement - Gate 2 Pilot Authorization`,
+      `# Wholesale Procurement - Pilot Recharge Request (Pending Human Approval)`,
       `gate: 2`,
-      `gate_name: "pilot_recharge_authorization"`,
+      `gate_name: "pilot_recharge_plan"`,
+      `status: "pending_approval"`,
       `project_id: "${activeProject.id}"`,
       `run_id: "${activeProject.runId}"`,
-      `approved: true`,
-      `approver: "admin@agentied.work"`,
-      `approved_at: "${new Date().toISOString()}"`,
-      `authorized_pilot_budget_cny: ${totalBudget.toFixed(1)}`,
-      `approved_domains:`,
-      ...targets.map((r) => `  - "${r.domain}"`),
-      `notes: "Exported from 中转雷达 Admin Procurement Center (${activeProject.title})"`,
+      `model_slug: "${activeProject.modelSlug}"`,
+      `approved: false`,
+      `approver: null`,
+      `approved_at: null`,
+      `expires_at: "${expiresAt}"`,
+      `estimated_pilot_budget_cny: ${totalBudget.toFixed(1)}`,
+      `candidate_targets:`,
+      ...targets.map((r) => `  - domain: "${r.domain}"\n    group: "${r.group}"\n    raw_model: "${r.rawModel}"\n    est_budget_cny: ${r.pilotBudgetCny ?? 20}`),
+      `notes: "待批试充计划（未授权扣款）。请负责人核验预算并签署后，再由测试端校验执行。"`,
     ].join("\n");
-    downloadTextFile(`gate-2-${activeProject.id}.yaml`, yaml);
+    downloadTextFile(`pilot-plan-${activeProject.id}-pending.yaml`, yaml);
   };
 
   const exportBatchInquiries = () => {
@@ -1514,7 +1519,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
       {/* Project Cards Selector */}
       {isLoading ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-          正在加载全品类 SOP 采购立项与候选池...
+          正在加载全品类采购立项与候选池...
         </div>
       ) : (
         <div className="grid max-h-[300px] grid-cols-1 gap-2.5 overflow-y-auto pr-1 md:grid-cols-2 xl:grid-cols-4">
@@ -1578,7 +1583,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                     )}
                   </span>
                   <span className="text-[11px] text-slate-500 tnum">
-                    选站 {Math.max(p.counts.total, p.activeStationsCount).toLocaleString()} · SOP {p.counts.sopCore ?? p.counts.total} · 已核 {p.counts.verified}
+                    全库 {Math.max(p.counts.total, p.activeStationsCount).toLocaleString()} · 入围 {p.counts.sopCore ?? p.counts.total} · 已登 {p.counts.verified}
                   </span>
                 </div>
                 <div className="mt-1 line-clamp-1 text-[11px] text-slate-500 dark:text-slate-400">
@@ -1609,7 +1614,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                 <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-800">
                   选站同源升级底座 · 管理员进货视角 ({activeProject.counts.total.toLocaleString()} 站)
                 </span>
-                <span className="text-xs text-slate-400">SOP Run: {activeProject.runId}</span>
+                <span className="text-xs text-slate-400">核验批次: {activeProject.runId}</span>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300">
                 <b>现网状态：</b>
@@ -1621,7 +1626,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
 
             <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs dark:bg-slate-800/70">
               <label className="flex items-center gap-1.5 font-medium">
-                月采购量模拟：
+                预计采购量：
                 <input
                   type="number"
                   min="0"
@@ -1863,7 +1868,12 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                               const tierMeta = formatCompactTierPill(cand.currentTier);
                               const trafficLbl = formatTrafficTier(cand.trafficTier, cand.trafficLabel);
                               const rankLbl = formatTopRank(cand.rank);
-                              const t3Cmd = `py -3.12 tools/probe_t3_paid_verify.py --domain ${cand.domain} --topup-cny ${cand.estimatedCostCny} --api-key-env T3_PAID_KEY`;
+                              const matchedRow = (data?.rows ?? []).find(
+                                (r) => r.domain.toLowerCase() === cand.domain.toLowerCase(),
+                              );
+                              const cmdModel = matchedRow?.rawModel || activeProject.modelSlug;
+                              const cmdGroup = matchedRow?.group || "default";
+                              const t3Cmd = `py -3.12 tools/probe_t3_paid_verify.py --domain ${cand.domain} --model "${cmdModel}" --group "${cmdGroup}" --topup-cny <实付金额,参考${cand.estimatedCostCny}> --api-key-env T3_PAID_KEY`;
                               const cmdKey = `t3-roi-cmd:${cand.domain}`;
                               const cmdStatus = copyState[cmdKey];
 
@@ -3712,7 +3722,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
               )}
 
               <label className="space-y-1">
-                <span className="font-semibold">采购流程阶段 (SOP Stage)</span>
+                <span className="font-semibold">核验推进阶段（仅任务管理，不代替签发）</span>
                 <select
                   value={editingDecision.stage}
                   onChange={(e) =>
@@ -3873,16 +3883,9 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   隔离测试 Key 已就绪（禁止在此填写明文 Key）
                 </label>
 
-                <label className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
-                  <input
-                    type="checkbox"
-                    checked={editingDecision.syncLiveRateOverride}
-                    onChange={(e) =>
-                      setEditingDecision({ ...editingDecision, syncLiveRateOverride: e.target.checked })
-                    }
-                  />
-                  同步将实付汇率写入全站 L-A 实时汇率覆盖表
-                </label>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  注：此处填写的核定汇率仅用于当前采购台，不会自动改写全站公开汇率等级（实付汇率须在数据治理台凭充值订单核准）。
+                </div>
               </div>
 
               <label className="space-y-1 sm:col-span-2">
@@ -3906,7 +3909,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                   className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-xs text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  恢复 SOP 原始基线
+                  恢复原始快照基线
                 </button>
               ) : (
                 <div />
@@ -4187,7 +4190,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                           monthlyVolume: Math.max(1, Number(editingProject.monthlyVolume) || 10000),
                           agentiedStatus:
                             editingProject.agentiedStatus.trim() ||
-                            `全网 ${res.activeStationsCount} 站有报价 · SOP 入围 ${res.shortlistedCount} 站`,
+                            `全网 ${res.activeStationsCount} 站有报价 · 入围候选 ${res.shortlistedCount} 站`,
                           retailPriceNote: editingProject.retailPriceNote.trim(),
                           notes: editingProject.notes.trim(),
                           runId: res.runId,
@@ -4196,7 +4199,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                         });
                         setToast({
                           kind: "ok",
-                          text: `已扫描全网并生成「${editingProject.title}」SOP 立项（发现 ${res.activeStationsCount} 站 · 入围 ${res.shortlistedCount} 站）`,
+                          text: `已扫描全网并生成「${editingProject.title}」采购立项（发现 ${res.activeStationsCount} 站 · 入围 ${res.shortlistedCount} 站）`,
                         });
                         setSelectedProjectId(res.projectId);
                         setEditingProject(null);
@@ -4213,7 +4216,7 @@ export function AdminProcurementTab({ secret }: { secret: string }) {
                     className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
-                    {creatingDynamic ? "正在全网扫描跑 SOP..." : "一键全网扫描 + 跑 SOP 立项"}
+                    {creatingDynamic ? "正在全网扫描建池..." : "一键全网扫描 + 建立采购池"}
                   </button>
                 )}
                 <button

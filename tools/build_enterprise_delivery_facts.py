@@ -2084,8 +2084,8 @@ def build_station_record(
             }
         )
 
-    # Require at least 1 real signal across the 6 dimensions
-    if not any((traffic_obj, anti_obj, billing_obj, stress_obj, stability_obj, contacts_obj)):
+    # Require at least 1 real signal across the 6 dimensions or media fingerprint
+    if not any((traffic_obj, anti_obj, billing_obj, stress_obj, stability_obj, contacts_obj, media_obj)):
         return None
 
     # ------------------------------------------------------------------
@@ -2150,13 +2150,21 @@ def build_station_record(
         passed_gates.append("contacts")
 
     score = len(passed_gates)
-    has_active_probe_pass = any(s == "pass" for s in (anti_status, bill_status, stress_status))
+    # Require genuine T2/T3 active anti-downgrade or stress probe pass for enterprise_ready (never passive L3 booleans alone)
+    has_active_probe_pass = any(
+        (
+            anti_status == "pass",
+            has_stress_probe_run and stress_status == "pass",
+            pv is not None and pv_status == "pass",
+        )
+    )
+    has_any_probe_signal = has_active_probe_pass or any(s == "pass" for s in (bill_status, stress_status))
 
     if veto_reasons:
         verdict = "veto_rejected"
     elif score >= 4 and has_active_probe_pass and stability_status == "pass":
         verdict = "enterprise_ready"
-    elif has_active_probe_pass or score >= 3:
+    elif has_any_probe_signal or score >= 3:
         verdict = "partial_verified"
     else:
         verdict = "unprobed"
@@ -2884,6 +2892,13 @@ def build_enterprise_delivery_document(
 
     for dom, rec in by_domain.items():
         cid, csize, is_primary = cluster_info[dom]
+        # Synchronize traffic.clusterSize with canonical cluster_info so traffic and verification never disagree
+        tr_obj = rec.get("traffic")
+        if isinstance(tr_obj, dict):
+            if csize >= 2:
+                tr_obj["clusterSize"] = csize
+            else:
+                tr_obj.pop("clusterSize", None)
         if cid is not None and csize >= 2:
             dedup_cluster_ids.add(cid)
         if not is_primary:

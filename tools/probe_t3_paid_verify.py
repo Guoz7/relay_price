@@ -437,10 +437,30 @@ def run_t3_paid_verify(
             )
             if cur is not None and cur >= usage_start - 1e-9:
                 actual_spend_usd = round(max(0.0, cur - usage_start), 6)
-        return actual_spend_usd if actual_spend_usd is not None else round(est_spend_usd, 6)
+            else:
+                # Never rely solely on a stale usage snapshot if follow-up billing read failed
+                actual_spend_usd = round(max(actual_spend_usd or 0.0, est_spend_usd), 6)
+        return round(max(actual_spend_usd or 0.0, est_spend_usd), 6)
 
     def _current_spend_usd() -> float:
-        return actual_spend_usd if actual_spend_usd is not None else round(est_spend_usd, 6)
+        return round(max(actual_spend_usd or 0.0, est_spend_usd), 6)
+
+    budget_stopped = False
+    budget_stopped_stage: str | None = None
+    budget_stopped_wave: int | None = None
+
+    # Pre-flight budget guard BEFORE sending any paid model inference calls
+    est_anti_probe_cost = estimate_tokens_cost_usd(
+        600,
+        2400,
+        0,
+        in_usd_per_m=in_usd_per_m,
+        out_usd_per_m=out_usd_per_m,
+        cache_usd_per_m=cache_usd_per_m,
+    )
+    if budget_cap <= 0 or est_anti_probe_cost > budget_cap:
+        budget_stopped = True
+        budget_stopped_stage = "anti_downgrade_preflight"
 
     # ---------------- Check 2 · Paid-Group Anti-Downgrade ----------------
     chosen_protocol: str | None = None
@@ -456,109 +476,119 @@ def run_t3_paid_verify(
     any_http_200 = False
 
     # 2A-low: resolve protocol (/v1/responses -> /v1/chat/completions fallback)
-    p_low, raw_low = EPD._call_model_endpoint(
-        transport=transport,
-        origin=base_origin,
-        api_key=clean_key,
-        model=model,
-        prompt=EPD.EFFORT_DEDUCTION_PROMPT,
-        protocol="responses",
-        effort="low",
-        max_tokens=HARD_EFFORT_IQ_MAX_TOKENS,
-        token_cap=HARD_EFFORT_IQ_MAX_TOKENS,
-        timeout=timeout,
-        stream=True,
-        prefer_proxy=True,
-    )
-    if p_low["ok"]:
-        chosen_protocol = "responses"
-        working_proxy = raw_low.used_proxy
-        any_http_200 = True
-    elif EPD._is_responses_fallback_to_chat(raw_low):
+    if not budget_stopped:
         p_low, raw_low = EPD._call_model_endpoint(
             transport=transport,
             origin=base_origin,
             api_key=clean_key,
             model=model,
             prompt=EPD.EFFORT_DEDUCTION_PROMPT,
-            protocol="chat",
+            protocol="responses",
             effort="low",
             max_tokens=HARD_EFFORT_IQ_MAX_TOKENS,
             token_cap=HARD_EFFORT_IQ_MAX_TOKENS,
             timeout=timeout,
             stream=True,
-            prefer_proxy=raw_low.used_proxy,
+            prefer_proxy=True,
         )
         if p_low["ok"]:
-            chosen_protocol = "chat"
+            chosen_protocol = "responses"
             working_proxy = raw_low.used_proxy
             any_http_200 = True
-        else:
-            last_error_code = p_low["error_code"]
-    else:
-        last_error_code = p_low["error_code"]
-
-    if any_http_200 and chosen_protocol is not None:
-        _acc_usage(p_low.get("usage"), fallback_in=60, fallback_out=60)
-        echo_model = p_low.get("echo_model") or echo_model
-        if isinstance(p_low.get("usage"), dict):
-            rt_low = p_low["usage"].get("reasoning_tokens")
-
-        # 2A-high: effort=high
-        p_high, _raw_high = EPD._call_model_endpoint(
-            transport=transport,
-            origin=base_origin,
-            api_key=clean_key,
-            model=model,
-            prompt=EPD.EFFORT_DEDUCTION_PROMPT,
-            protocol=chosen_protocol,
-            effort="high",
-            max_tokens=HARD_EFFORT_IQ_MAX_TOKENS,
-            token_cap=HARD_EFFORT_IQ_MAX_TOKENS,
-            timeout=timeout,
-            stream=True,
-            prefer_proxy=working_proxy,
-            allow_fallback=False,
-        )
-        if p_high["ok"]:
-            _acc_usage(p_high.get("usage"), fallback_in=60, fallback_out=140)
-            echo_model = echo_model or p_high.get("echo_model")
-            if isinstance(p_high.get("usage"), dict):
-                rt_high = p_high["usage"].get("reasoning_tokens")
-
-        # 2B: 2 deterministic Python-computed IQ questions
-        for q_key, q_prompt, q_expected in (
-            ("q1", EPD.IQ_Q1_PROMPT, EPD.IQ_Q1_EXPECTED),
-            ("q2", EPD.IQ_Q2_PROMPT, EPD.IQ_Q2_EXPECTED),
-        ):
-            p_iq, _raw_iq = EPD._call_model_endpoint(
+        elif EPD._is_responses_fallback_to_chat(raw_low):
+            p_low, raw_low = EPD._call_model_endpoint(
                 transport=transport,
                 origin=base_origin,
                 api_key=clean_key,
                 model=model,
-                prompt=q_prompt,
-                protocol=chosen_protocol,
-                effort="low" if chosen_protocol == "responses" else None,
+                prompt=EPD.EFFORT_DEDUCTION_PROMPT,
+                protocol="chat",
+                effort="low",
                 max_tokens=HARD_EFFORT_IQ_MAX_TOKENS,
                 token_cap=HARD_EFFORT_IQ_MAX_TOKENS,
                 timeout=timeout,
                 stream=True,
-                prefer_proxy=working_proxy,
-                allow_fallback=False,
+                prefer_proxy=raw_low.used_proxy,
             )
-            if p_iq["ok"]:
-                _acc_usage(p_iq.get("usage"), fallback_in=55, fallback_out=35)
-                echo_model = echo_model or p_iq.get("echo_model")
-                reply_txt = str(p_iq.get("text") or "").strip()
-                if reply_txt:
-                    iq_valid_replies += 1
-                    passed = EPD.verify_exact_int_answer(reply_txt, q_expected)
-                    if passed:
-                        iq_passed += 1
-                    if q_key == "q1":
-                        iq_q1_ok = passed
-                    else:
-                        iq_q2_ok = passed
+            if p_low["ok"]:
+                chosen_protocol = "chat"
+                working_proxy = raw_low.used_proxy
+                any_http_200 = True
+            else:
+                last_error_code = p_low["error_code"]
+        else:
+            last_error_code = p_low["error_code"]
+
+        if any_http_200 and chosen_protocol is not None:
+            _acc_usage(p_low.get("usage"), fallback_in=60, fallback_out=60)
+            echo_model = p_low.get("echo_model") or echo_model
+            if isinstance(p_low.get("usage"), dict):
+                rt_low = p_low["usage"].get("reasoning_tokens")
+
+            if _current_spend_usd() >= budget_cap:
+                budget_stopped = True
+                budget_stopped_stage = "anti_downgrade_high"
+            else:
+                # 2A-high: effort=high
+                p_high, _raw_high = EPD._call_model_endpoint(
+                    transport=transport,
+                    origin=base_origin,
+                    api_key=clean_key,
+                    model=model,
+                    prompt=EPD.EFFORT_DEDUCTION_PROMPT,
+                    protocol=chosen_protocol,
+                    effort="high",
+                    max_tokens=HARD_EFFORT_IQ_MAX_TOKENS,
+                    token_cap=HARD_EFFORT_IQ_MAX_TOKENS,
+                    timeout=timeout,
+                    stream=True,
+                    prefer_proxy=working_proxy,
+                    allow_fallback=False,
+                )
+                if p_high["ok"]:
+                    _acc_usage(p_high.get("usage"), fallback_in=60, fallback_out=140)
+                    echo_model = echo_model or p_high.get("echo_model")
+                    if isinstance(p_high.get("usage"), dict):
+                        rt_high = p_high["usage"].get("reasoning_tokens")
+
+            # 2B: 2 deterministic Python-computed IQ questions
+            if not budget_stopped:
+                for q_key, q_prompt, q_expected in (
+                    ("q1", EPD.IQ_Q1_PROMPT, EPD.IQ_Q1_EXPECTED),
+                    ("q2", EPD.IQ_Q2_PROMPT, EPD.IQ_Q2_EXPECTED),
+                ):
+                    if _current_spend_usd() >= budget_cap:
+                        budget_stopped = True
+                        budget_stopped_stage = f"anti_downgrade_{q_key}"
+                        break
+                    p_iq, _raw_iq = EPD._call_model_endpoint(
+                        transport=transport,
+                        origin=base_origin,
+                        api_key=clean_key,
+                        model=model,
+                        prompt=q_prompt,
+                        protocol=chosen_protocol,
+                        effort="low" if chosen_protocol == "responses" else None,
+                        max_tokens=HARD_EFFORT_IQ_MAX_TOKENS,
+                        token_cap=HARD_EFFORT_IQ_MAX_TOKENS,
+                        timeout=timeout,
+                        stream=True,
+                        prefer_proxy=working_proxy,
+                        allow_fallback=False,
+                    )
+                    if p_iq["ok"]:
+                        _acc_usage(p_iq.get("usage"), fallback_in=55, fallback_out=35)
+                        echo_model = echo_model or p_iq.get("echo_model")
+                        reply_txt = str(p_iq.get("text") or "").strip()
+                        if reply_txt:
+                            iq_valid_replies += 1
+                            passed = EPD.verify_exact_int_answer(reply_txt, q_expected)
+                            if passed:
+                                iq_passed += 1
+                            if q_key == "q1":
+                                iq_q1_ok = passed
+                            else:
+                                iq_q2_ok = passed
 
     anti_res = EPD.evaluate_anti_downgrade(
         tested_model=model,
@@ -572,14 +602,10 @@ def run_t3_paid_verify(
         error_code=last_error_code,
     )
 
-    budget_stopped = False
-    budget_stopped_stage: str | None = None
-    budget_stopped_wave: int | None = None
-
     # ---------------- Check 3 · 32K Long-Context Needle (`context_hop`) ----------------
     context32k_ok: bool | None = None
     context32k_input_tokens: int | None = None
-    if chosen_protocol is not None:
+    if chosen_protocol is not None and not budget_stopped:
         spent_now = _refresh_actual_spend()
         needle_prompt, passphrase = build_32k_needle_prompt(dom, salt=f"t3-{tag}", num_records=needle_records)
         est_needle_in = max(1, int(round(len(needle_prompt) / 4.0)))
@@ -790,10 +816,11 @@ def run_t3_paid_verify(
     if hard_fail:
         overall_status = "fail"
     elif (
-        anti_status == "pass"
+        not budget_stopped
+        and anti_status == "pass"
         and context32k_ok is True
-        and rate_audit["rateMatchesClaimed"] is not False
-        and cache_billing_discount_ok is not False
+        and rate_audit["rateMatchesClaimed"] is True
+        and (cache_hit_verified is not True or cache_billing_discount_ok is True)
         and max_conc_passed >= wave_list[0]
     ):
         overall_status = "pass"

@@ -194,45 +194,14 @@ def enrich_desensitized_catalog_evidence() -> dict[str, int]:
                 if bits:
                     pl_meta[dom] = " / ".join(bits)
 
-    cat = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
-    enriched_rows = 0
-    for proj in cat.get("projects") or []:
-        for row in proj.get("rows") or []:
-            dom = str(row.get("domain") or "").strip().lower()
-            vm = vault_meta.get(dom)
-            pm = pl_meta.get(dom)
-            if not vm and not pm:
-                continue
-            tags = []
-            if vm:
-                if vm["has_pwd"] or vm["has_cookies"]:
-                    tags.append("云端E2EE已有号" + ("+Cookie" if vm["has_cookies"] else ""))
-                if vm["has_key"]:
-                    tags.append("已有Key")
-                if vm["models_count"] > 0:
-                    tags.append(f"登录后{vm['models_count']}模型")
-                if vm["groups_count"] > 0:
-                    tags.append(f"{vm['groups_count']}分组")
-                if vm["q_summary"]:
-                    tags.append(vm["q_summary"])
-                if vm["last_login_at"]:
-                    tags.append(f"登录{vm['last_login_at']}")
-                if vm["has_pwd"] or vm["has_cookies"]:
-                    row["loggedIn"] = True
-                if vm["has_key"]:
-                    row["testKeyReady"] = True
-            if pm:
-                tags.append(pm)
-            if tags:
-                ev_str = " · ".join(tags)
-                prev_note = str(row.get("verifiedNote") or "").strip()
-                if "云端E2EE已有号" not in prev_note and "登录后" not in prev_note:
-                    row["verifiedNote"] = f"{ev_str}｜{prev_note}" if prev_note else ev_str
-                    row["verifiedNote"] = row["verifiedNote"][:260]
-                    enriched_rows += 1
-
-    CATALOG_PATH.write_text(json.dumps(cat, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    return {"enriched_rows": enriched_rows, "vault_domains": len(vault_meta), "postlogin_domains": len(pl_meta)}
+    # Single-publisher invariant: never mutate procurement-catalog.json directly.
+    # Canonical `tools/build_procurement_catalog.py --compile-only` reads relay-vault-live.db directly.
+    return {
+        "enriched_rows": 0,
+        "vault_domains": len(vault_meta),
+        "postlogin_domains": len(pl_meta),
+        "note": "bypass_disabled_use_build_procurement_catalog",
+    }
 
 
 def upload_e2ee_vault(api_base: str, secret: str, batch_size: int = 80, limit: int = 0) -> dict[str, Any]:

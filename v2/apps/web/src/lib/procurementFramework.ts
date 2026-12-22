@@ -429,12 +429,17 @@ export function buildStandardProcurementDossier(
   } else if (category === "image") {
     const hasPx = Boolean(media?.imageActualPx);
     const sameImgFamily = isSameModelFamily(media?.imageModel, project.modelSlug, "image");
-    dim2Pass = hasPx;
+    // Only same-family target image probe counts as passed; cross-model fingerprint is reference-only
+    dim2Pass = Boolean(hasPx && sameImgFamily);
     dim2 = {
       index: 2,
       title: `2. ${familyLabel} 真伪与出图像素`,
-      statusText: hasPx ? `实测 ${media!.imageActualPx}` : "待生图实测",
-      statusTone: hasPx ? "ok" : "muted",
+      statusText: dim2Pass
+        ? `实测 ${media!.imageActualPx}`
+        : hasPx
+          ? `他模参考 ${media!.imageActualPx}`
+          : "待生图实测",
+      statusTone: dim2Pass ? "ok" : hasPx ? "warn" : "muted",
       rows: [
         {
           label: "匹配型号",
@@ -479,19 +484,19 @@ export function buildStandardProcurementDossier(
           : null,
     };
   } else {
-    // Video category
+    // Video category — 24h public telemetry is observational ONLY, never marks async video delivery green
     const hasLiveModelPerf = Boolean(mPerf && (mPerf.reqs ?? 0) > 0);
-    dim2Pass = Boolean(hasLiveModelPerf && mPerf!.sr >= 85);
+    dim2Pass = false;
     dim2Fail = Boolean(hasLiveModelPerf && mPerf!.sr < 50 && (mPerf!.reqs ?? 0) >= 5);
     dim2 = {
       index: 2,
       title: `2. ${familyLabel} 真伪与规格核验`,
       statusText: dim2Fail
         ? `24h 异常 (${mPerf!.sr}%)`
-        : dim2Pass
-          ? `24h 在线 ${mPerf!.sr}%`
+        : hasLiveModelPerf
+          ? `24h 观测 ${mPerf!.sr}%（待成片实测）`
           : "待出片实测",
-      statusTone: dim2Fail ? "fail" : dim2Pass ? "ok" : "muted",
+      statusTone: dim2Fail ? "fail" : "muted",
       rows: [
         {
           label: "匹配型号",
@@ -611,10 +616,8 @@ export function buildStandardProcurementDossier(
   }
 
   // --- Dimension 4: Concurrency, Throughput & Latency ---
-  const stressPass =
-    category === "text"
-      ? st?.status === "pass"
-      : Boolean(st?.status === "pass" || (mPerf && mPerf.sr >= 90 && (mPerf.reqs ?? 0) >= 10));
+  // Public 24h telemetry never substitutes for real concurrency/stress probes
+  const stressPass = st?.status === "pass";
   const stressFail = st?.status === "fail";
 
   let dim4: FrameworkDimensionCard;
@@ -807,28 +810,19 @@ export function buildStandardProcurementDossier(
             bill?.ratio != null,
         )
       : category === "image"
-        ? Boolean(media?.imageActualPx || (bill?.status && bill.status !== "untested"))
-        : Boolean((bill?.status && bill.status !== "untested") || row.billVerdict);
-  const t3Done =
-    category === "text"
-      ? Boolean(ver?.layers?.t3?.done || (pv?.topupCny != null && pv.topupCny > 0))
-      : Boolean(
-          row.billVerdict === "PASS" ||
-            row.stage === "pilot_testing" ||
-            row.stage === "gate3_primary" ||
-            row.stage === "gate3_backup",
-        );
+        ? Boolean(dim2Pass || bill?.ratio != null)
+        : Boolean(bill?.ratio != null);
+  // T3 strictly requires real paid recharge evidence (never manual stage labels)
+  const t3Done = Boolean(ver?.layers?.t3?.done || (pv?.topupCny != null && pv.topupCny > 0));
 
   const effectiveTier: "T0" | "T1" | "T2" | "T3" | "T4" =
-    row.stage === "gate3_primary" || row.stage === "gate3_backup"
-      ? "T4"
-      : t3Done
-        ? "T3"
-        : t2Done
-          ? "T2"
-          : t1Done
-            ? "T1"
-            : "T0";
+    t3Done
+      ? "T3"
+      : t2Done
+        ? "T2"
+        : t1Done
+          ? "T1"
+          : "T0";
 
   const tiers: FrameworkTierStep[] = [
     {
@@ -893,9 +887,10 @@ export function buildStandardProcurementDossier(
     (category === "text" && deliv?.verdict === "veto_rejected") ||
     billFail ||
     (category === "text" && ad?.status === "fail");
+  const hasActiveVerifyPass = dim2Pass || stressPass || (t3Done && billPass);
   const verdict: StandardProcurementDossier["verdict"] = hasVeto
     ? "veto_rejected"
-    : score >= 4 && !dim2Fail && !billFail && !stressFail
+    : score >= 4 && stabPass && hasActiveVerifyPass && !dim2Fail && !billFail && !stressFail
       ? "enterprise_ready"
       : score > 0
         ? "partial_verified"
