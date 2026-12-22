@@ -139,29 +139,29 @@ function fmtPublicTpm(tpm: number): string {
 function resolvePublicDepthBadge(vl: PublicVerificationLayers): { label: string; cls: string } {
   if (vl.tier === "T3" || vl.tier === "T4") {
     return {
-      label: "已验至：付费深测",
+      label: "已过实充深测",
       cls: "border-emerald-200/85 bg-emerald-50/85 text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/60 dark:text-emerald-300",
     };
   }
   if (vl.tier === "T2") {
     return vl.deliveryVerdict === "enterprise_ready"
       ? {
-          label: "已验至：零成本实压",
+          label: "已过实压验真",
           cls: "border-emerald-200/85 bg-emerald-50/85 text-emerald-700 dark:border-emerald-800/75 dark:bg-emerald-950/60 dark:text-emerald-300",
         }
       : {
-          label: "已验至：零成本实压",
+          label: "已过实压验真",
           cls: "border-blue-200/85 bg-blue-50/85 text-blue-700 dark:border-blue-800/75 dark:bg-blue-950/60 dark:text-blue-300",
         };
   }
   if (vl.tier === "T1") {
     return {
-      label: "已验至：后台核验",
+      label: "已登后台核验",
       cls: "border-blue-200/85 bg-blue-50/85 text-blue-700 dark:border-blue-800/75 dark:bg-blue-950/60 dark:text-blue-300",
     };
   }
   return {
-    label: "当前：公开情报",
+    label: "公开基线",
     cls: "border-slate-200/85 bg-slate-50/85 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
   };
 }
@@ -1111,27 +1111,36 @@ export function SiteDetailPage() {
   const displayLoginMethods = requiresInviteCode
     ? allLoginMethods.filter((m) => m !== "邀请码")
     : allLoginMethods;
-  const rateGuardedOrExpired =
-    isRateGuarded(passport) ||
-    Boolean(passport?.rateExpired) ||
-    Boolean(passport?.gates?.find((g) => g.key === "rate")?.expired);
-  const rateVerifBadge: { label: string; cls: string } = rateGuardedOrExpired
+  const rateStrictlyGuarded = isRateGuarded(passport);
+  const rateConfirmed =
+    passport?.rateGrade === "L-A" ||
+    passport?.rateGrade === "L-B" ||
+    passport?.rateFlag === "VERIFIED" ||
+    passport?.rateFlag === "MULTI_SOURCE";
+  const rateExpiredOnly =
+    !rateStrictlyGuarded &&
+    (Boolean(passport?.rateExpired) || Boolean(passport?.gates?.find((g) => g.key === "rate")?.expired));
+  // Confirmed-but-expired rates (L-A/L-B past 48h/72h TTL) keep their price fold visible instead of blocking as unverified.
+  const rateGuardedOrExpired = rateStrictlyGuarded;
+  const rateVerifBadge: { label: string; cls: string } = rateStrictlyGuarded
     ? {
         label: "汇率待核实",
         cls: "border-amber-200/90 bg-amber-50/85 text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300",
       }
-    : passport?.rateGrade === "L-A" ||
-        passport?.rateGrade === "L-B" ||
-        passport?.rateFlag === "VERIFIED" ||
-        passport?.rateFlag === "MULTI_SOURCE"
+    : rateConfirmed && rateExpiredOnly
       ? {
-          label: "汇率已核实",
-          cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
-        }
-      : {
-          label: "站方自报",
+          label: "汇率已核·待复检",
           cls: "border-slate-200/85 bg-slate-50/80 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
-        };
+        }
+      : rateConfirmed
+        ? {
+            label: "汇率已核实",
+            cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
+          }
+        : {
+            label: "站方自报",
+            cls: "border-slate-200/85 bg-slate-50/80 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
+          };
   const epLowerForOverview = (station.endpoints || []).map((e) => e.toLowerCase());
   const hasAnthropicProto = Boolean(
     cap.anthropicApi ||
@@ -3683,10 +3692,10 @@ export function SiteDetailPage() {
             }
 
             const stepItems = [
-              { key: "t0", title: "1. 公开情报", data: vl.layers?.t0 },
+              { key: "t0", title: "1. 公开基线", data: vl.layers?.t0 },
               { key: "t1", title: "2. 后台核验", data: vl.layers?.t1 },
-              { key: "t2", title: "3. 零成本实压", data: vl.layers?.t2 },
-              { key: "t3", title: "4. 付费深测", data: vl.layers?.t3 },
+              { key: "t2", title: "3. 实压防降智", data: vl.layers?.t2 },
+              { key: "t3", title: "4. 实充深测", data: vl.layers?.t3 },
             ] as const;
 
             return (

@@ -3543,7 +3543,7 @@ export function MarketPage({
                 resetPage();
               }}
               aria-pressed={onlyLiveProbed}
-              title="只看已完成零成本实压或付费深测的站点"
+              title="只看已完成实压验真或实充深测的站点"
               className={`hidden xl:inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11.5px] font-medium transition-colors tnum ${
                 onlyLiveProbed
                   ? "border-blue-600 bg-blue-600 font-semibold text-white shadow-2xs"
@@ -4240,7 +4240,7 @@ export function MarketPage({
                   type="button"
                   aria-pressed={onlyLiveProbed}
                   onClick={() => { setOnlyLiveProbed((v) => !v); resetPage(); }}
-                  title="只看已完成零成本实压或付费深测的站点"
+                  title="只看已完成实压验真或实充深测的站点"
                   className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors tnum ${
                     onlyLiveProbed
                       ? "border-blue-500 bg-blue-600 text-white shadow-2xs"
@@ -4973,7 +4973,7 @@ export function MarketPage({
                         </td>
                       </tr>
                       {Array.from({ length: 8 }).map((_, idx) => (
-                        <tr key={idx} className="animate-pulse">
+                        <tr key={idx}>
                           <td className="py-2.5 pl-3 pr-1.5 text-center">
                             <div className="mx-auto h-3.5 w-4 rounded bg-slate-100 dark:bg-slate-800" />
                           </td>
@@ -5419,7 +5419,7 @@ export function MarketPage({
                 }`}
               >
                 {isLoading && (
-                  <div className="divide-y divide-slate-100 p-3 dark:divide-slate-800 animate-pulse">
+                  <div className="divide-y divide-slate-100 p-3 dark:divide-slate-800">
                     <div className="pb-3 text-center text-[12px] font-medium text-blue-600 dark:text-blue-400">
                       <span className="inline-flex items-center gap-2">
                         <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent dark:border-blue-400 dark:border-t-transparent" />
@@ -5847,7 +5847,7 @@ export function MarketPage({
               }`}
             >
               {isLoading ? (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 animate-pulse">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {Array.from({ length: 8 }).map((_, i) => (
                     <div
                       key={i}

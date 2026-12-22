@@ -1820,15 +1820,23 @@ def build_station_record(
         if pv.get("probedAt"):
             bill_probed_at = pv["probedAt"]
 
+    ratio_overbill_fail = bill_ratio is not None and bill_ratio > 1.50
+    ratio_plausible_for_pass = bill_ratio is None or (0.45 <= bill_ratio <= 1.35)
+
     if (
         bill_consistent is False
         or err_still_charged is True
         or sb_explicit == "fail"
         or pv_rate_fail
         or pv_cache_bill_fail
+        or ratio_overbill_fail
     ):
         bill_status = "fail"
-    elif (bill_consistent is True or sb_explicit == "pass" or pv_bill_pass) and err_still_charged is not True:
+    elif (
+        (bill_consistent is True or sb_explicit == "pass" or pv_bill_pass)
+        and err_still_charged is not True
+        and ratio_plausible_for_pass
+    ):
         bill_status = "pass"
     else:
         bill_status = "untested"

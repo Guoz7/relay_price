@@ -1191,6 +1191,71 @@ class TestVerificationFunnelAndT3Plan(unittest.TestCase):
             self.assertTrue(r["verification"]["headline"].startswith("建议避开 · "))
             BED.serialize_checked_document(doc)
 
+    def test_overbill_ratio_vetoes_stale_billing_consistent_true(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            st_path = _write_json(
+                tmp / "stations.json",
+                {
+                    "rows": [
+                        [
+                            "hidden-5x.example.com",
+                            "Hidden5x",
+                            "B",
+                            70.0,
+                            1,
+                            "active",
+                            0,
+                            None,
+                            99.0,
+                            400,
+                            800,
+                            "ssssssssssss",
+                            100000,
+                            300,
+                        ]
+                    ]
+                },
+            )
+            intel_path = _write_json(
+                tmp / "intel.json",
+                {
+                    "byDomain": {
+                        "hidden-5x.example.com": {
+                            "capability": {
+                                "probedAt": "2026-12-21T09:40:00Z",
+                                "model": "deepseek-v4.1-flash",
+                                "modelMatch": True,
+                                "thinkingOk": True,
+                                "billingConsistent": True,
+                                "billingRatio": 5.94,
+                                "errorStillCharged": False,
+                            }
+                        }
+                    }
+                },
+            )
+            doc = BED.build_enterprise_delivery_document(
+                stations_path=st_path,
+                public_telemetry_path=tmp / "none.json",
+                dossier_extra_path=tmp / "none.json",
+                contacts_path=tmp / "none.json",
+                intel_dimensions_path=intel_path,
+                postlogin_l1_path=tmp / "none.json",
+                postlogin_l1_l2_path=tmp / "none.json",
+                owner_clusters_path=tmp / "none.json",
+                status_pages_path=tmp / "none.json",
+                evidence_stations_path=tmp / "none.json",
+                stress_results_path=tmp / "none.json",
+                audit_dir_20261215=tmp / "none15",
+                audit_dir_20261214=tmp / "none14",
+                generated_at="2026-12-22T08:00:00Z",
+            )
+            r = doc["byDomain"]["hidden-5x.example.com"]
+            self.assertEqual(r["billing"]["status"], "fail")
+            self.assertEqual(r["delivery"]["verdict"], "veto_rejected")
+            self.assertIn("billing", r["delivery"]["failedGates"])
+
 
 if __name__ == "__main__":
     unittest.main()
