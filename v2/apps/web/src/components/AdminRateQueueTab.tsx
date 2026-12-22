@@ -20,43 +20,168 @@ import { appStore } from "../lib/store";
 
 const QUICK_RATES = [1, 1.2, 1.5, 2, 7.2, 7.3];
 
-type Evidence = { grade: "L-A" | "L-B"; evidenceRef: string };
-const EMPTY_EVIDENCE: Evidence = { grade: "L-A", evidenceRef: "" };
+type Evidence = {
+  grade: "L-B" | "L-A";
+  evidenceRef: string;
+  rechargeOrderRef: string;
+  paidAmountCny: string;
+  creditedUsd: string;
+};
 
-function invalidEvidence({ grade, evidenceRef }: Evidence) {
-  const length = evidenceRef.trim().length;
-  return (grade === "L-A" || length > 0) && length < 3;
+const EMPTY_EVIDENCE: Evidence = {
+  grade: "L-B",
+  evidenceRef: "",
+  rechargeOrderRef: "",
+  paidAmountCny: "",
+  creditedUsd: "",
+};
+
+const FORBIDDEN_ORDER_PREFIX_RE =
+  /^(?:intel-shot|shot|screenshot|proc|procurement|stage|crowd|consensus|manual|quote|estimate|est)\s*[:_-]/i;
+const PLACEHOLDER_ORDER_REFS = new Set([
+  "ok",
+  "okay",
+  "yes",
+  "true",
+  "test",
+  "testing",
+  "manual",
+  "confirmed",
+  "confirm",
+  "verified",
+  "none",
+  "null",
+  "n/a",
+  "na",
+  "placeholder",
+  "todo",
+  "tbd",
+  "admin",
+  "screenshot",
+  "temp",
+  "fake",
+  "dummy",
+  "sample",
+]);
+
+function getEvidenceValidationError(ev: Evidence, rateCny?: number | null): string | null {
+  if (ev.grade === "L-B") {
+    const refLen = ev.evidenceRef.trim().length;
+    if (refLen > 0 && refLen < 3) return "备注凭证至少 3 个字符或留空";
+    return null;
+  }
+  const orderRef = ev.rechargeOrderRef.trim();
+  if (orderRef.length < 6) return "请填至少 6 位实充流水或凭证编号";
+  if (
+    FORBIDDEN_ORDER_PREFIX_RE.test(orderRef) ||
+    PLACEHOLDER_ORDER_REFS.has(orderRef.toLowerCase()) ||
+    /^([a-z0-9])\1+$/i.test(orderRef)
+  ) {
+    return "请填写可回读的实充流水号，勿用占位词或截图编号";
+  }
+  const paid = Number(ev.paidAmountCny);
+  const credited = Number(ev.creditedUsd);
+  if (!Number.isFinite(paid) || paid <= 0) return "请填写大于 0 的实付金额";
+  if (!Number.isFinite(credited) || credited <= 0) return "请填写大于 0 的到账额度";
+  const computed = paid / credited;
+  if (!Number.isFinite(computed) || computed < 0.05 || computed > 20) {
+    return "折算汇率超出合理范围（0.05~20）";
+  }
+  if (rateCny != null && Number.isFinite(rateCny) && rateCny > 0) {
+    if (Math.abs(computed - rateCny) / rateCny > 0.050001) {
+      return `折算 ¥${computed.toFixed(2)}/$1 与所填汇率偏差超 5%`;
+    }
+  }
+  return null;
 }
 
-function EvidenceFields({ value, onChange }: { value: Evidence; onChange: (next: Evidence) => void }) {
-  const fieldClass = "rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-950";
-  const required = value.grade === "L-A";
+function invalidEvidence(ev: Evidence, rateCny?: number | null): boolean {
+  return getEvidenceValidationError(ev, rateCny) !== null;
+}
+
+function EvidenceFields({
+  value,
+  rateCny,
+  onChange,
+}: {
+  value: Evidence;
+  rateCny?: number | null;
+  onChange: (next: Evidence) => void;
+}) {
+  const fieldClass =
+    "rounded border border-slate-200 bg-transparent px-2 py-1 text-xs text-slate-800 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none dark:border-slate-700 dark:text-slate-100";
+  const isLa = value.grade === "L-A";
+  const paidNum = Number(value.paidAmountCny);
+  const creditedNum = Number(value.creditedUsd);
+  const computedRate =
+    isLa && Number.isFinite(paidNum) && paidNum > 0 && Number.isFinite(creditedNum) && creditedNum > 0
+      ? paidNum / creditedNum
+      : null;
+  const err = getEvidenceValidationError(value, rateCny);
+
   return (
     <>
       <select
         aria-label="核验等级"
         value={value.grade}
-        onChange={(e) => onChange({ ...value, grade: e.target.value === "L-B" ? "L-B" : "L-A" })}
+        onChange={(e) => onChange({ ...value, grade: e.target.value === "L-A" ? "L-A" : "L-B" })}
         className={fieldClass}
       >
-        <option value="L-A">L-A</option>
-        <option value="L-B">L-B</option>
+        <option value="L-B">L-B 人工/截图</option>
+        <option value="L-A">L-A 实充核验</option>
       </select>
-      <input
-        aria-label="凭证编号或情报 ID"
-        value={value.evidenceRef}
-        required={required}
-        maxLength={120}
-        aria-invalid={invalidEvidence(value)}
-        onChange={(e) => onChange({ ...value, evidenceRef: e.target.value })}
-        placeholder={`凭证编号/情报 ID（${required ? "必填" : "选填"}）`}
-        className={`w-44 ${fieldClass}`}
-      />
-      {invalidEvidence(value) && (
-        <span className="text-[11px] text-amber-700 dark:text-amber-300">
-          {required ? "L-A 必填凭证编号，至少 3 个字符" : "凭证编号至少 3 个字符或留空"}
-        </span>
+      {isLa ? (
+        <>
+          <input
+            aria-label="实充流水/凭证编号"
+            value={value.rechargeOrderRef}
+            required
+            maxLength={120}
+            aria-invalid={err !== null}
+            onChange={(e) => onChange({ ...value, rechargeOrderRef: e.target.value })}
+            placeholder="实充流水/凭证编号"
+            className={`w-44 ${fieldClass}`}
+          />
+          <input
+            aria-label="实付金额 (¥)"
+            type="number"
+            step="0.01"
+            min="0.01"
+            required
+            value={value.paidAmountCny}
+            onChange={(e) => onChange({ ...value, paidAmountCny: e.target.value })}
+            placeholder="实付金额 (¥)"
+            className={`w-28 ${fieldClass}`}
+          />
+          <input
+            aria-label="到账额度 ($)"
+            type="number"
+            step="0.01"
+            min="0.01"
+            required
+            value={value.creditedUsd}
+            onChange={(e) => onChange({ ...value, creditedUsd: e.target.value })}
+            placeholder="到账额度 ($)"
+            className={`w-28 ${fieldClass}`}
+          />
+          {computedRate !== null && !err && (
+            <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
+              折算 ¥{computedRate.toFixed(2)}/$1
+            </span>
+          )}
+        </>
+      ) : (
+        <input
+          aria-label="凭证编号或情报 ID"
+          value={value.evidenceRef}
+          maxLength={120}
+          aria-invalid={err !== null}
+          onChange={(e) => onChange({ ...value, evidenceRef: e.target.value })}
+          placeholder="参考编号（选填）"
+          className={`w-36 ${fieldClass}`}
+        />
       )}
+      {err && <span className="text-[11px] text-amber-700 dark:text-amber-300">{err}</span>}
     </>
   );
 }
@@ -116,18 +241,40 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
   };
 
   const upsertMut = useMutation({
-    mutationFn: (p: Evidence & { domain: string; rateCny: number; minTopupCny?: number | null; note?: string }) =>
-      upsertAdminRateOverride(secret, p.domain, {
-        rateCny: p.rateCny,
-        minTopupCny: p.minTopupCny ?? null,
-        note: p.note,
-        grade: p.grade,
-        evidenceRef: p.evidenceRef.trim(),
-      }),
+    mutationFn: (p: Evidence & { domain: string; rateCny: number; minTopupCny?: number | null; note?: string }) => {
+      const payload =
+        p.grade === "L-A"
+          ? {
+              rateCny: p.rateCny,
+              minTopupCny: p.minTopupCny ?? null,
+              note: p.note,
+              grade: "L-A" as const,
+              evidenceRef: p.rechargeOrderRef.trim(),
+              paidEvidence: {
+                rechargeOrderRef: p.rechargeOrderRef.trim(),
+                paidAmountCny: Number(p.paidAmountCny),
+                creditedUsd: Number(p.creditedUsd),
+                currency: "CNY",
+                walletScope: "exact_domain" as const,
+              },
+            }
+          : {
+              rateCny: p.rateCny,
+              minTopupCny: p.minTopupCny ?? null,
+              note: p.note,
+              grade: "L-B" as const,
+              evidenceRef: p.evidenceRef.trim(),
+            };
+      return upsertAdminRateOverride(
+        secret,
+        p.domain,
+        payload as Parameters<typeof upsertAdminRateOverride>[2],
+      );
+    },
     onSuccess: (res) => {
       setToast({
         kind: "ok",
-        text: `已实时核定 ${res.domain} 实付汇率 ¥${res.override.rateCny}=$1（${res.override.grade} 立即生效，边缘缓存已刷新）`,
+        text: `已保存 ${res.domain} 汇率 ¥${res.override.rateCny}=$1（${res.override.grade}）`,
       });
       invalidateAll();
     },
@@ -149,11 +296,15 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
 
   const submitRow = (item: AdminRateQueueItem, overrideRate?: number) => {
     const evidence = draftEvidence[item.domain] ?? EMPTY_EVIDENCE;
-    if (invalidEvidence(evidence)) return;
     const rawRate = overrideRate != null ? String(overrideRate) : (draftRates[item.domain] ?? "").trim();
     const rateVal = Number(rawRate);
     if (!Number.isFinite(rateVal) || rateVal < 0.05 || rateVal > 20) {
-      setToast({ kind: "err", text: `请输入合法的实付汇率（0.05 ~ 20 元/$1），当前输入：${rawRate || "空"}` });
+      setToast({ kind: "err", text: `请输入合法汇率（0.05 ~ 20 元/$1），当前：${rawRate || "空"}` });
+      return;
+    }
+    const err = getEvidenceValidationError(evidence, rateVal);
+    if (err) {
+      setToast({ kind: "err", text: err });
       return;
     }
     const rawMin = (draftMinTopups[item.domain] ?? "").trim();
@@ -163,7 +314,9 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
       domain: item.domain,
       rateCny: rateVal,
       minTopupCny: minVal && Number.isFinite(minVal) && minVal > 0 ? minVal : null,
-      note: (draftNotes[item.domain] ?? "").trim() || `免费账号核验实付 ¥${rateVal}=$1`,
+      note:
+        (draftNotes[item.domain] ?? "").trim() ||
+        (evidence.grade === "L-A" ? `实充核验 ¥${rateVal}=$1` : `人工核定 ¥${rateVal}=$1`),
     });
   };
 
@@ -264,15 +417,30 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
             placeholder="核验说明，如 免费号钱包页实测 ¥1=$1"
             className="min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
           />
-          <EvidenceFields value={manualEvidence} onChange={setManualEvidence} />
+          <EvidenceFields
+            value={manualEvidence}
+            rateCny={Number.isFinite(Number(manualRate)) && Number(manualRate) > 0 ? Number(manualRate) : null}
+            onChange={setManualEvidence}
+          />
           <button
             type="button"
-            disabled={upsertMut.isPending || !manualDomain.trim() || invalidEvidence(manualEvidence)}
+            disabled={
+              upsertMut.isPending ||
+              !manualDomain.trim() ||
+              invalidEvidence(
+                manualEvidence,
+                Number.isFinite(Number(manualRate)) && Number(manualRate) > 0 ? Number(manualRate) : null,
+              )
+            }
             onClick={() => {
-              if (invalidEvidence(manualEvidence)) return;
               const r = Number(manualRate);
               if (!Number.isFinite(r) || r < 0.05 || r > 20) {
                 setToast({ kind: "err", text: "实付汇率须在 0.05 ~ 20 之间" });
+                return;
+              }
+              const err = getEvidenceValidationError(manualEvidence, r);
+              if (err) {
+                setToast({ kind: "err", text: err });
                 return;
               }
               const m = manualMinTopup.trim() ? Number(manualMinTopup) : null;
@@ -281,7 +449,9 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
                 domain: manualDomain.trim(),
                 rateCny: r,
                 minTopupCny: m && Number.isFinite(m) && m > 0 ? m : null,
-                note: manualNote.trim() || `免费账号核验实付 ¥${r}=$1`,
+                note:
+                  manualNote.trim() ||
+                  (manualEvidence.grade === "L-A" ? `实充核验 ¥${r}=$1` : `人工核定 ¥${r}=$1`),
               });
               setManualDomain("");
               setManualNote("");
@@ -289,7 +459,7 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
             }}
             className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
           >
-            <Zap className="h-3.5 w-3.5" /> 核实并立即生效
+            <Zap className="h-3.5 w-3.5" /> 保存并生效
           </button>
         </div>
       </div>
@@ -352,7 +522,10 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
             queue.map((item) => {
               const fm = FLAG_META[item.rateFlag] ?? FLAG_META.NULL_RATE!;
               const evidence = draftEvidence[item.domain] ?? EMPTY_EVIDENCE;
-              const blocked = upsertMut.isPending || invalidEvidence(evidence);
+              const draftRateNum = Number((draftRates[item.domain] ?? "").trim());
+              const validDraftRate = Number.isFinite(draftRateNum) && draftRateNum > 0 ? draftRateNum : null;
+              const blockedBase = upsertMut.isPending || invalidEvidence(evidence);
+              const blockedCustom = upsertMut.isPending || !validDraftRate || invalidEvidence(evidence, validDraftRate);
               return (
                 <div key={item.domain} className="p-3.5 hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -411,6 +584,7 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                     <EvidenceFields
                       value={evidence}
+                      rateCny={validDraftRate}
                       onChange={(next) => setDraftEvidence((prev) => ({ ...prev, [item.domain]: next }))}
                     />
                     <span className="text-[11px] font-semibold text-slate-500">秒核实付:</span>
@@ -418,7 +592,7 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
                       <button
                         key={r}
                         type="button"
-                        disabled={blocked}
+                        disabled={blockedBase}
                         onClick={() => submitRow(item, r)}
                         className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-700 hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                       >
@@ -453,11 +627,11 @@ export function AdminRateQueueTab({ secret }: { secret: string }) {
                     />
                     <button
                       type="button"
-                      disabled={blocked || !(draftRates[item.domain] ?? "").trim()}
+                      disabled={blockedCustom}
                       onClick={() => submitRow(item)}
                       className="rounded-md bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
                     >
-                      核实生效
+                      保存生效
                     </button>
                   </div>
                 </div>

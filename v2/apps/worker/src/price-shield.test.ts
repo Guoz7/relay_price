@@ -1,5 +1,22 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { beforeEach, describe, expect, it } from "vitest";
 import app from "./index.js";
+
+const INTAKE_MIGRATION_SQL = readFileSync(
+  new URL("../migrations/0013_intake_inbox.sql", import.meta.url),
+  "utf8",
+);
+const nodeRequire = createRequire(import.meta.url);
+const { DatabaseSync } = nodeRequire("node:sqlite") as {
+  DatabaseSync: new (loc: string) => {
+    exec: (sql: string) => void;
+    prepare: (sql: string) => {
+      all: (...params: unknown[]) => unknown[];
+      run: (...params: unknown[]) => { changes: number | bigint };
+    };
+  };
+};
 import {
   DEFAULT_PRICE_SHIELD_POLICY,
   PRICE_SHIELD_KV_KEY,
@@ -229,22 +246,49 @@ function makeSnapshotAssets(): Fetcher {
 
 function makeDummyDb(): D1Database {
   const err = new Error("D1_ERROR: mocked DB unused in snapshot/KV path");
+  const raw = new DatabaseSync(":memory:");
+  raw.exec("PRAGMA foreign_keys = ON;");
+  raw.exec(INTAKE_MIGRATION_SQL);
+  const isIntakeSql = (sql: string) => /\b(?:intake_items|intake_events|notification_outbox)\b/i.test(sql);
+  const runSingle = (sql: string, params: unknown[]) => {
+    if (!isIntakeSql(sql)) throw err;
+    const stmt = raw.prepare(sql);
+    if (sql.trim().toUpperCase().startsWith("SELECT")) {
+      return { success: true as const, results: stmt.all(...(params as never[])), meta: { changes: 0 } };
+    }
+    const info = stmt.run(...(params as never[]));
+    return { success: true as const, results: [], meta: { changes: Number(info.changes ?? 0) } };
+  };
+  const makeStmt = (sql: string, params: unknown[] = []) => ({
+    sql,
+    params,
+    bind(...next: unknown[]) {
+      return makeStmt(sql, next);
+    },
+    async first() {
+      return runSingle(sql, params).results[0] ?? null;
+    },
+    async all() {
+      return runSingle(sql, params);
+    },
+    async run() {
+      return runSingle(sql, params);
+    },
+  });
   return {
-    prepare() {
-      return {
-        bind() {
-          return this;
-        },
-        async first() {
-          throw err;
-        },
-        async all() {
-          throw err;
-        },
-        async run() {
-          throw err;
-        },
-      };
+    prepare(sql: string) {
+      return makeStmt(sql);
+    },
+    async batch(stmts: Array<{ sql: string; params: unknown[] }>) {
+      raw.exec("BEGIN IMMEDIATE");
+      try {
+        const out = stmts.map((s) => runSingle(s.sql, s.params));
+        raw.exec("COMMIT");
+        return out;
+      } catch (e) {
+        raw.exec("ROLLBACK");
+        throw e;
+      }
     },
   } as unknown as D1Database;
 }

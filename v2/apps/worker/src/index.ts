@@ -19,6 +19,7 @@ import {
 import { isAdminUsername } from "./lib/rate-overrides.js";
 import { loadCoreSnapshot } from "./lib/snapshot.js";
 import { adminRoutes, publicAdRoutes } from "./routes/admin.js";
+import { inboxRoutes } from "./routes/inbox.js";
 import { authRoutes } from "./routes/auth.js";
 import { goRedirectRoutes, sessionAndRevealRoutes } from "./routes/go.js";
 import { ingestRoutes } from "./routes/ingest.js";
@@ -304,6 +305,7 @@ app.route("/api/v1", sessionAndRevealRoutes);
 app.route("/api/v1", publicAdRoutes);
 app.route("/api/v1", shotsRoutes);
 app.route("/api/v1", adminRoutes);
+app.route("/api/v1", inboxRoutes);
 app.route("/api/v1", authRoutes);
 app.route("/api/v1", vaultAlertRoutes);
 app.route("/api/v1", marketRoutes);

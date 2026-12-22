@@ -1,5 +1,7 @@
 import { Hono, type Context } from "hono";
 import { isPrivateHost, type Env } from "../env.js";
+import { deliverOutboxItem, submitStationTicket } from "../lib/intake.js";
+import { getAuthenticatedUsername, hashClientIp } from "../lib/shield.js";
 
 export const merchantRoutes = new Hono<{ Bindings: Env }>();
 
@@ -8,7 +10,6 @@ type ProofMethod = (typeof PROOF_METHODS)[number];
 
 const USAGE_TIERS = new Set(["lt_1m", "1m_50m", "50m_500m", "gt_500m"]);
 const NOTICE_KINDS = new Set(["promo", "free", "charity", "maintenance"]);
-const SUBMIT_KINDS = new Set(["收录", "供Key实测认证", "纠错", "实测申请", "广告位合作", "认证与合作", "下架"]);
 
 const MAX_ACTIVE_NOTICES = 2;
 const MAX_NOTICE_DAYS = 30;
@@ -386,15 +387,15 @@ function sanitizeMerchantPublic(m: MerchantRecord) {
 }
 
 /**
- * POST /api/v1/submit
- * Online intake for station inclusion, correction, sponsor inquiry, probe-key onboarding, or takedown.
- * Stored in isolated AUTH_KV (zero D1 write dependency).
+ * POST /api/v1/submit (and /api/submit alias)
+ * Unified D1 intake for station inclusion, correction, sponsor inquiry, probe-key onboarding, or takedown.
+ * Fail-closed on D1 write error (HTTP 503, accepted=false, receiptState="failed", no fake ticketId).
  */
 merchantRoutes.post("/submit", async (c) => {
   c.header("Cache-Control", "no-store");
   const rawText = await c.req.text();
   if (rawText.length > MAX_BODY_BYTES) {
-    return c.json({ ok: false, error: "请求体过大" }, 413);
+    return c.json({ ok: false, accepted: false, receiptState: "rejected", storedInKv: false, error: "请求体过大" }, 413);
   }
   let body: {
     kind?: string;
@@ -403,75 +404,76 @@ merchantRoutes.post("/submit", async (c) => {
     ratio?: string;
     contact?: string;
     note?: string;
+    idempotencyKey?: string;
   };
   try {
     body = JSON.parse(rawText || "{}");
   } catch {
-    return c.json({ ok: false, error: "JSON 格式无效" }, 400);
+    return c.json({ ok: false, accepted: false, receiptState: "rejected", storedInKv: false, error: "JSON 格式无效" }, 400);
   }
 
-  const kind = String(body.kind || "收录").trim();
-  if (!SUBMIT_KINDS.has(kind)) {
-    return c.json({ ok: false, error: "无效的请求类型" }, 400);
-  }
-  const dom = normalizeClaimDomain(body.domain);
-  if (!dom) {
-    return c.json({ ok: false, error: "请填写真实公网域名（例如 example.com，拒绝内网/IP）" }, 400);
-  }
+  const idempotencyKey =
+    (c.req.header("Idempotency-Key") || c.req.header("X-Idempotency-Key") || body.idempotencyKey || "").trim() ||
+    undefined;
 
-  const note = cleanText(body.note || "", 1200);
-  const pricing = cleanText(body.pricing || "", 260);
-  const ratio = cleanText(body.ratio || "", 40);
-  const contact = cleanText(body.contact || "", 120);
+  const [submitterUsername, ipHash] = await Promise.all([
+    getAuthenticatedUsername(c).catch(() => null),
+    hashClientIp(c, c.env).catch(() => ""),
+  ]);
 
-  if (SECRET_LEAK_RE.test(note) || SECRET_LEAK_RE.test(pricing) || SECRET_LEAK_RE.test(contact)) {
+  const res = await submitStationTicket(c.env, {
+    kind: body.kind,
+    domain: body.domain,
+    pricing: body.pricing,
+    ratio: body.ratio,
+    contact: body.contact,
+    note: body.note,
+    idempotencyKey,
+    submitterUsername,
+    ipHash,
+  });
+
+  if (!res.ok) {
     return c.json(
       {
-        ok: false,
-        error: "请勿在公开表单中粘贴明文 API Key（sk-...）；供 Key 实测请先提交域名，我们通过邮件对接",
+        ok: false as const,
+        accepted: false as const,
+        receiptState: res.receiptState ?? ("failed" as const),
+        storedInKv: false as const,
+        code: res.code,
+        error: res.error,
       },
-      400,
+      res.status,
     );
   }
 
-  const receivedAt = new Date().toISOString();
-  const ticketId = `sub_${receivedAt.slice(0, 10).replace(/-/g, "")}_${randomCode(4)}`;
-  const record = {
-    ticketId,
-    kind,
-    domain: dom,
-    pricing,
-    ratio,
-    contact,
-    note,
-    receivedAt,
-    status: "queued",
-  };
-
-  const kv = c.env.AUTH_KV;
-  let storedInKv = false;
-  if (kv) {
+  if (!res.deduped && res.outboxId) {
+    const deliver = deliverOutboxItem(c.env, res.outboxId).catch(() => null);
     try {
-      await kv.put(`submit:${ticketId}`, JSON.stringify(record), {
-        expirationTtl: 180 * 24 * 60 * 60,
-      });
-      storedInKv = true;
-    } catch (err) {
-      console.error("submit_kv_error:", err instanceof Error ? err.message : String(err));
+      c.executionCtx.waitUntil(deliver);
+    } catch {
+      // No ExecutionContext in unit tests
     }
   }
 
-  return c.json({
-    ok: true as const,
-    ticketId,
-    kind,
-    domain: dom,
-    receivedAt,
-    storedInKv,
-    message: storedInKv
-      ? `已在线收录工单 ${ticketId}，我们将在 24 小时内复核处理；如需补充附件也可通过邮箱或 GitHub Issue 关联此编号。`
-      : `已生成规范提交单 ${ticketId}，请点击下方按钮通过邮件或 GitHub Issue 发送归档。`,
-  });
+  return c.json(
+    {
+      ok: true as const,
+      accepted: true as const,
+      receiptState: "queued_d1" as const,
+      storedInKv: false as const,
+      deduped: Boolean(res.deduped),
+      ticketId: res.item.externalId,
+      itemId: res.item.id,
+      kind: res.item.kind,
+      domain: res.item.domain,
+      receivedAt: res.item.createdAt,
+      message: res.deduped
+        ? `检测到重复提交，已复用原工单 ${res.item.externalId}（已入队等待人工复核）。`
+        : `已入队工单 ${res.item.externalId}，将在后台收件箱按序人工复核；如需补充材料可通过邮箱关联此编号。`,
+    },
+    200,
+  );
 });
 
 async function handleMerchantGet(c: Context<{ Bindings: Env }>) {

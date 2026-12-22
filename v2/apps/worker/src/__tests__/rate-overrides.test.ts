@@ -188,13 +188,20 @@ describe("Live KV Rate Overrides, Crowd Consensus & Admin Rate Queue", () => {
     expect(rec?.correctedTopupCny).toBe(1.01);
     expect(rec?.minTopupCny).toBe(10);
 
-    // 5) Admin upgrades to L-A VERIFIED; subsequent crowd consensus CANNOT downgrade L-A!
+    // 5) Admin upgrades to L-A VERIFIED with verifiable paidEvidence; subsequent crowd consensus CANNOT downgrade L-A!
     await upsertLiveRateOverride(env, "packyapi.com", {
       rateCny: 1.0,
       grade: "L-A",
-      source: "admin_free_account",
+      source: "admin_panel",
       verifiedBy: "admin",
-      evidenceRef: "test-intel-ref-001",
+      evidenceRef: "ORD-20261211-0001",
+      paidEvidence: {
+        rechargeOrderRef: "ORD-20261211-0001",
+        paidAmountCny: 10,
+        creditedUsd: 10,
+        currency: "CNY",
+        walletScope: "exact_domain",
+      },
     });
     const rAfterAdmin = await recordCrowdRateVote(env, "packyapi.com", {
       username: "vet2@example.com",
@@ -271,7 +278,8 @@ describe("Live KV Rate Overrides, Crowd Consensus & Admin Rate Queue", () => {
     expect(q1Body.queue.map((r) => r.domain)).toEqual(["packyapi.com", "chatfire.cn"]);
     expect(q1Body.queue[0]!.inFlagshipTop30).toBe(true);
 
-    // 2) Admin submits free-account inspection via POST /api/v1/sites/packyapi.com/intel -> immediately applies L-A!
+    // 2) Admin submits free-account inspection with redacted screenshot via POST /api/v1/sites/packyapi.com/intel
+    // Screenshots are supporting material (L-B / intel_screenshot), NEVER L-A / VERIFIED.
     const pingRes = await app.fetch(
       new Request("https://agentied.work/api/v1/session/ping", {
         headers: {
@@ -320,13 +328,13 @@ describe("Live KV Rate Overrides, Crowd Consensus & Admin Rate Queue", () => {
       effectiveRateCny: number;
     };
     expect(intelBody.liveOverrideApplied).toBe(true);
-    expect(intelBody.liveOverrideGrade).toBe("L-A");
+    expect(intelBody.liveOverrideGrade).toBe("L-B");
     expect(intelBody.effectiveRateCny).toBe(1.5);
 
-    // Verify evidence overlay & quote rescaling immediately reflect 1.5x (vs stored 1.0 -> scale=1.5)
+    // Verify evidence overlay & quote rescaling immediately reflect 1.5x as L-B MULTI_SOURCE (not VERIFIED)
     const evAfter = await loadEvidenceStations(env);
     const packyEv = evAfter.byDomain.get("packyapi.com");
-    expect(packyEv?.rateFlag).toBe("VERIFIED");
+    expect(packyEv?.rateFlag).toBe("MULTI_SOURCE");
     expect(packyEv?.correctedTopupCny).toBe(1.5);
     expect(packyEv?.trialGrade).toBe("FREE");
     const scaled = resolveCorrectedTopupScale(1.0, packyEv);

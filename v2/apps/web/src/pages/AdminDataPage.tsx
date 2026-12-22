@@ -17,6 +17,7 @@ import {
   FileText,
   GitFork,
   Handshake,
+  Inbox,
   Info,
   Link2,
   Lock,
@@ -47,6 +48,7 @@ import {
   fetchAdminAds,
   fetchAdminAnomalies,
   fetchAdminClusters,
+  fetchAdminInbox,
   fetchAdminOverview,
   fetchAdminStations,
   patchAdminAd,
@@ -65,6 +67,7 @@ import { downloadCsvFile } from "../lib/csv";
 import { clearAdminE2eeVault } from "../lib/e2eeCloudVault";
 import { appStore, useAppStore } from "../lib/store";
 
+import { AdminInboxTab } from "../components/AdminInboxTab";
 import { AdminPriceShieldTab } from "../components/AdminPriceShieldTab";
 import { AdminProcurementTab } from "../components/AdminProcurementTab";
 import { AdminRateQueueTab } from "../components/AdminRateQueueTab";
@@ -72,6 +75,7 @@ import { AdminRateQueueTab } from "../components/AdminRateQueueTab";
 const SESSION_SECRET_KEY = "rp_admin_secret";
 
 type AdminTab =
+  | "inbox"
   | "stations"
   | "procurement"
   | "rate_queue"
@@ -83,6 +87,7 @@ type AdminTab =
   | "shield";
 
 const VALID_ADMIN_TABS = new Set<AdminTab>([
+  "inbox",
   "stations",
   "procurement",
   "rate_queue",
@@ -104,6 +109,15 @@ function readInitialAdminTab(): AdminTab {
     // ignore SSR or restricted location environments
   }
   return "stations";
+}
+
+function readInitialInboxItemId(): string | null {
+  try {
+    const raw = (new URLSearchParams(window.location.search).get("item") || "").trim();
+    return raw || null;
+  } catch {
+    return null;
+  }
 }
 
 interface PartnerDraftForm {
@@ -916,8 +930,39 @@ export function AdminDataPage() {
 
   const notify = (tone: "ok" | "err", text: string) => setToast({ tone, text });
 
-  // Active Tab (supports ?tab=procurement deep link)
+  // Active Tab (supports ?tab=inbox&item=... & ?tab=procurement deep links)
   const [activeTab, setActiveTab] = useState<AdminTab>(readInitialAdminTab);
+  const [inboxItemId, setInboxItemId] = useState<string | null>(readInitialInboxItemId);
+  const [inboxInitialSource, setInboxInitialSource] = useState<"all" | "submit" | "inquiry">("all");
+
+  const switchAdminTab = (nextTab: AdminTab, opts?: { itemId?: string | null; inboxSource?: "all" | "submit" | "inquiry" }) => {
+    setActiveTab(nextTab);
+    const nextItemId = nextTab === "inbox" ? (opts?.itemId !== undefined ? opts.itemId : inboxItemId) : null;
+    if (nextTab === "inbox") {
+      if (opts?.inboxSource) setInboxInitialSource(opts.inboxSource);
+      if (opts?.itemId !== undefined) setInboxItemId(opts.itemId);
+    }
+    try {
+      const qs = new URLSearchParams();
+      qs.set("tab", nextTab);
+      if (nextTab === "inbox" && nextItemId) qs.set("item", nextItemId);
+      window.history.replaceState(null, "", `/admin?${qs.toString()}`);
+    } catch {
+      // ignore restricted history environments
+    }
+  };
+
+  const handleSelectInboxItem = (id: string | null) => {
+    setInboxItemId(id);
+    try {
+      const qs = new URLSearchParams();
+      qs.set("tab", "inbox");
+      if (id) qs.set("item", id);
+      window.history.replaceState(null, "", `/admin?${qs.toString()}`);
+    } catch {
+      // ignore
+    }
+  };
 
   // Tab 1: Stations Filter & Pagination
   const [tier, setTier] = useState<StationTier>("all");
@@ -1127,8 +1172,21 @@ export function AdminDataPage() {
     placeholderData: keepPreviousData,
   });
 
+  // Unified Inbox pending badge summary (only shown when > 0)
+  const inboxSummaryQ = useQuery({
+    queryKey: ["admin-inbox-summary", secret],
+    queryFn: () => fetchAdminInbox(secret, { limit: 1 }),
+    enabled: Boolean(secret) && overviewQ.isSuccess,
+    staleTime: 20_000,
+  });
+  const inboxPendingCount = inboxSummaryQ.data
+    ? inboxSummaryQ.data.counts.pendingSubmit + inboxSummaryQ.data.counts.pendingInquiry
+    : 0;
+
   const invalidateAdminAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
+    void queryClient.invalidateQueries({ queryKey: ["admin-inbox"] });
+    void queryClient.invalidateQueries({ queryKey: ["admin-inbox-summary"] });
     void queryClient.invalidateQueries({ queryKey: ["admin-stations"] });
     void queryClient.invalidateQueries({ queryKey: ["admin-clusters"] });
     void queryClient.invalidateQueries({ queryKey: ["admin-anomalies"] });
@@ -1780,7 +1838,25 @@ export function AdminDataPage() {
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => setActiveTab("stations")}
+          onClick={() => switchAdminTab("inbox", { inboxSource: "all" })}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
+            activeTab === "inbox"
+              ? "bg-blue-600 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+          }`}
+        >
+          <Inbox className="h-4 w-4" />
+          工单收件箱
+          {inboxPendingCount > 0 && (
+            <span className="rounded-full bg-black/10 px-1.5 py-0.2 text-[11px] tnum dark:bg-white/15">
+              {inboxPendingCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => switchAdminTab("stations")}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
             activeTab === "stations"
               ? "bg-blue-600 text-white shadow-xs"
@@ -1796,7 +1872,7 @@ export function AdminDataPage() {
 
         <button
           type="button"
-          onClick={() => setActiveTab("clusters")}
+          onClick={() => switchAdminTab("clusters")}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
             activeTab === "clusters"
               ? "bg-blue-600 text-white shadow-xs"
@@ -1814,7 +1890,7 @@ export function AdminDataPage() {
 
         <button
           type="button"
-          onClick={() => setActiveTab("anomalies")}
+          onClick={() => switchAdminTab("anomalies")}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
             activeTab === "anomalies"
               ? "bg-blue-600 text-white shadow-xs"
@@ -1830,7 +1906,7 @@ export function AdminDataPage() {
 
         <button
           type="button"
-          onClick={() => setActiveTab("ads")}
+          onClick={() => switchAdminTab("ads")}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
             activeTab === "ads"
               ? "bg-blue-600 text-white shadow-xs"
@@ -1846,7 +1922,7 @@ export function AdminDataPage() {
 
         <button
           type="button"
-          onClick={() => setActiveTab("partners")}
+          onClick={() => switchAdminTab("partners")}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
             activeTab === "partners"
               ? "bg-indigo-600 text-white shadow-xs"
@@ -1862,7 +1938,7 @@ export function AdminDataPage() {
 
         <button
           type="button"
-          onClick={() => setActiveTab("govlog")}
+          onClick={() => switchAdminTab("govlog")}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
             activeTab === "govlog"
               ? "bg-slate-900 text-white shadow-xs dark:bg-blue-600"
@@ -1875,7 +1951,7 @@ export function AdminDataPage() {
 
         <button
           type="button"
-          onClick={() => setActiveTab("shield")}
+          onClick={() => switchAdminTab("shield")}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
             activeTab === "shield"
               ? "bg-emerald-600 text-white shadow-xs"
@@ -1888,7 +1964,7 @@ export function AdminDataPage() {
 
         <button
           type="button"
-          onClick={() => setActiveTab("rate_queue")}
+          onClick={() => switchAdminTab("rate_queue")}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
             activeTab === "rate_queue"
               ? "bg-amber-600 text-white shadow-xs"
@@ -1901,7 +1977,7 @@ export function AdminDataPage() {
 
         <button
           type="button"
-          onClick={() => setActiveTab("procurement")}
+          onClick={() => switchAdminTab("procurement")}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
             activeTab === "procurement"
               ? "bg-indigo-600 text-white shadow-xs"
@@ -1912,6 +1988,17 @@ export function AdminDataPage() {
           企业进货采购台
         </button>
       </div>
+
+      {/* ================= TAB 0: UNIFIED INTAKE INBOX ================= */}
+      {activeTab === "inbox" && (
+        <AdminInboxTab
+          secret={secret}
+          notify={notify}
+          initialSource={inboxInitialSource}
+          initialItemId={inboxItemId}
+          onSelectItemId={handleSelectInboxItem}
+        />
+      )}
 
       {/* ================= TAB 1: STATIONS GOVERNANCE ================= */}
       {activeTab === "stations" && (
@@ -3076,7 +3163,11 @@ export function AdminDataPage() {
               分区标签、场景预过滤与外跳风险确认页处理。任何策略修改将自动写入公开治理审计日志。
             </p>
           </div>
-          <AdminPriceShieldTab secret={secret} notify={notify} />
+          <AdminPriceShieldTab
+            secret={secret}
+            notify={notify}
+            onOpenInquiryInbox={() => switchAdminTab("inbox", { itemId: null, inboxSource: "inquiry" })}
+          />
         </div>
       )}
 

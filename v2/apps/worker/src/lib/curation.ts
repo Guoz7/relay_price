@@ -28,7 +28,13 @@ import {
   type TrialGrade,
 } from "@relay/shared";
 import type { Env } from "../env.js";
-import { loadLiveRateOverrides, resetRateOverrideCacheForTests, type LiveRateOverride } from "./rate-overrides.js";
+import {
+  hasVerifiableLaEvidence,
+  loadLiveRateOverrides,
+  normalizeOverrideDomain,
+  resetRateOverrideCacheForTests,
+  type LiveRateOverride,
+} from "./rate-overrides.js";
 import { maskDomain } from "./shield.js";
 import { countHeartbeatSamples } from "./value.js";
 
@@ -132,6 +138,8 @@ export interface EvidenceStationRecord {
   contactBadges?: string[];
   groupSummary?: ModelGroupOffer[];
   hasSchema3?: boolean;
+  /** Non-null when derived from a KV live rate override; prevents root-domain fallback bleed. */
+  liveOverrideBoundDomain?: string | null;
 }
 
 export interface EvidenceStationsLoaded {
@@ -139,6 +147,8 @@ export interface EvidenceStationsLoaded {
   trackedModels: Set<string>;
   byDomain: Map<string, EvidenceStationRecord>;
   byRoot?: Map<string, EvidenceStationRecord>;
+  /** Static pre-override domain map so root fallback never inherits a KV override from the root domain. */
+  baseByDomain?: Map<string, EvidenceStationRecord>;
 }
 
 export type EvidenceModelTuple = [
@@ -377,9 +387,22 @@ function scoreEvidenceStationRichness(rec: EvidenceStationRecord): number {
   );
 }
 
+function stripSiblingVerifiedRate(rec: EvidenceStationRecord): EvidenceStationRecord {
+  if (rec.rateFlag !== "VERIFIED") return rec;
+  return {
+    ...rec,
+    rateFlag: null,
+    rateExtracted: null,
+    correctedTopupCny: null,
+    rateEvidence: null,
+  };
+}
+
 function buildEvidenceStationRootIndex(byDomain: ReadonlyMap<string, EvidenceStationRecord>): Map<string, EvidenceStationRecord> {
   const byRoot = new Map<string, EvidenceStationRecord>();
   for (const [dom, rec] of byDomain.entries()) {
+    // KV live rate overrides are strictly domain-scoped and NEVER enter the root fallback index.
+    if (rec.liveOverrideBoundDomain) continue;
     const dNorm = normalizeDomainHost(dom);
     if (!dNorm || sharedHostOf(dNorm) || isBarePublicSuffix(dNorm)) continue;
     const root = registrableRoot(dNorm);
@@ -387,11 +410,13 @@ function buildEvidenceStationRootIndex(byDomain: ReadonlyMap<string, EvidenceSta
       if (root) byRoot.set(root, rec);
       continue;
     }
+    // Never let a sibling subdomain's VERIFIED rate spill into the root fallback index.
+    const candidate = stripSiblingVerifiedRate(rec);
     const existing = byRoot.get(root);
     if (!existing) {
-      byRoot.set(root, rec);
-    } else if (!byDomain.has(root) && scoreEvidenceStationRichness(rec) > scoreEvidenceStationRichness(existing)) {
-      byRoot.set(root, rec);
+      byRoot.set(root, candidate);
+    } else if (!byDomain.has(root) && scoreEvidenceStationRichness(candidate) > scoreEvidenceStationRichness(existing)) {
+      byRoot.set(root, candidate);
     }
   }
   return byRoot;
@@ -415,9 +440,16 @@ export function lookupEvidenceStation(
   if (sharedHostOf(dNorm) || isBarePublicSuffix(dNorm)) return null;
   const root = registrableRoot(dNorm);
   if (!root) return null;
-  const rootExact = loaded.byDomain.get(root);
-  if (rootExact) return rootExact;
-  return loaded.byRoot?.get(root) ?? null;
+  // Root fallback MUST NEVER inherit a KV live rate override from root or sibling domains.
+  const rootExact = loaded.baseByDomain ? loaded.baseByDomain.get(root) : loaded.byDomain.get(root);
+  if (rootExact && !rootExact.liveOverrideBoundDomain) {
+    return rootExact;
+  }
+  const rootFallback = loaded.byRoot?.get(root) ?? null;
+  if (rootFallback && !rootFallback.liveOverrideBoundDomain) {
+    return rootFallback;
+  }
+  return null;
 }
 
 const evidenceModelRootCache = new WeakMap<EvidenceModelLoaded, Map<string, EvidenceModelTuple>>();
@@ -1094,6 +1126,7 @@ async function fetchEvidenceJson<T>(env: Env, filename: string): Promise<T | nul
 function applyLiveOverrideToRecord(
   base: EvidenceStationRecord | undefined,
   ov: LiveRateOverride,
+  boundDomain: string,
 ): EvidenceStationRecord {
   const nextMinTopup = ov.minTopupCny ?? base?.minTopupCny ?? null;
   const nextPayMethods = Array.from(new Set([...(base?.payMethods ?? []), ...ov.payments])).slice(0, 6);
@@ -1107,16 +1140,23 @@ function applyLiveOverrideToRecord(
   } else if (nextTrialGrade !== "FREE" && nextMinTopup != null) {
     nextTrialGrade = nextMinTopup <= 10 ? "LOW_ENTRY" : nextMinTopup <= 50 ? "MID_ENTRY" : "HIGH_ENTRY";
   }
+  // Only L-A entries carrying verifiable paid-recharge evidence map to VERIFIED.
+  // Legacy unverified L-A entries downgrade safely to MULTI_SOURCE (L-B display) instead of false VERIFIED.
+  const isVerifiedLa = hasVerifiableLaEvidence(ov);
+  const legacyUnverifiedLa = ov.grade === "L-A" && !isVerifiedLa;
+  const rateEvidence = legacyUnverifiedLa
+    ? (ov.note ? `${ov.note}（待补实充凭证，按 L-B 展示）` : `历史核价待补实充凭证 ¥${ov.rateCny}=$1`)
+    : (ov.note || `实时核实 ¥${ov.rateCny}=$1 (${ov.verifiedBy})`);
   return {
     minTopupCny: nextMinTopup,
     fetchedAt: base?.fetchedAt ?? ov.verifiedAt,
     gate1Policy: base?.gate1Policy ?? "UNKNOWN",
     gate1Detail: base?.gate1Detail ?? null,
     gate1ProbedAt: base?.gate1ProbedAt ?? null,
-    rateFlag: ov.grade === "L-A" ? "VERIFIED" : "MULTI_SOURCE",
+    rateFlag: isVerifiedLa ? "VERIFIED" : "MULTI_SOURCE",
     rateExtracted: ov.rateCny,
     correctedTopupCny: ov.rateCny,
-    rateEvidence: ov.note || `实时核实 ¥${ov.rateCny}=$1 (${ov.verifiedBy})`,
+    rateEvidence,
     trialGrade: nextTrialGrade,
     regFlags: base?.regFlags ?? 0,
     registrationEnabled: base?.registrationEnabled ?? null,
@@ -1140,6 +1180,7 @@ function applyLiveOverrideToRecord(
     signupBonus: base?.signupBonus ?? null,
     overallStability: base?.overallStability ?? null,
     hasSchema3: base?.hasSchema3 ?? false,
+    liveOverrideBoundDomain: boundDomain,
   };
 }
 
@@ -1189,20 +1230,36 @@ export async function loadEvidenceStations(env: Env): Promise<EvidenceStationsLo
     return base;
   }
 
-  const mergeKey = `${base.schema}:${base.byDomain.size}:${overrides.version}`;
+  const mergeKey = `${base.schema}:${base.byDomain.size}:${overrides.version}:${overrides.updatedAt}:${overrideEntries.length}`;
   if (cachedMergedEvidence && cachedMergedEvidence.version === mergeKey) {
     return cachedMergedEvidence.loaded;
   }
 
   const mergedByDomain = new Map<string, EvidenceStationRecord>(base.byDomain);
   for (const [dom, ov] of overrideEntries) {
-    mergedByDomain.set(dom, applyLiveOverrideToRecord(mergedByDomain.get(dom), ov));
+    mergedByDomain.set(dom, applyLiveOverrideToRecord(mergedByDomain.get(dom), ov, dom));
+    // Only expand a verified L-A override to other domains when explicitly declared as a verified shared wallet.
+    if (
+      hasVerifiableLaEvidence(ov) &&
+      ov.paidEvidence?.walletScope === "verified_shared_wallet" &&
+      Array.isArray(ov.paidEvidence.verifiedDomains)
+    ) {
+      for (const rawSharedDom of ov.paidEvidence.verifiedDomains) {
+        const sharedDom = normalizeOverrideDomain(rawSharedDom);
+        if (!sharedDom || sharedDom === dom) continue;
+        // Never overwrite an exact-domain KV override on the target domain.
+        if (overrides.entries[sharedDom]) continue;
+        mergedByDomain.set(sharedDom, applyLiveOverrideToRecord(mergedByDomain.get(sharedDom), ov, sharedDom));
+      }
+    }
   }
+  // Keep pre-override base.byRoot and base.byDomain intact so KV overrides NEVER bleed across sibling domains via registrableRoot.
   const mergedLoaded: EvidenceStationsLoaded = {
     schema: base.schema,
     trackedModels: base.trackedModels,
     byDomain: mergedByDomain,
-    byRoot: buildEvidenceStationRootIndex(mergedByDomain),
+    byRoot: base.byRoot,
+    baseByDomain: base.byDomain,
   };
   cachedMergedEvidence = { version: mergeKey, loaded: mergedLoaded };
   return mergedLoaded;

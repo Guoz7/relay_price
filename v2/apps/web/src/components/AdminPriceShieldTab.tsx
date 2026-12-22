@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "wouter";
 import {
+  ArrowRight,
   CheckCircle2,
   Inbox,
   Loader2,
@@ -10,9 +12,8 @@ import {
   Sliders,
 } from "lucide-react";
 import {
-  fetchAdminInquiries,
+  fetchAdminInbox,
   fetchAdminPriceShield,
-  patchAdminInquiryStatus,
   saveAdminPriceShield,
   type PriceShieldPolicyConfig,
 } from "../lib/api";
@@ -20,6 +21,7 @@ import {
 interface AdminPriceShieldTabProps {
   secret: string;
   notify: (tone: "ok" | "err", text: string) => void;
+  onOpenInquiryInbox?: () => void;
 }
 
 function LoadError({ label, query }: {
@@ -43,7 +45,7 @@ function splitLines(text: string): string[] {
     .filter(Boolean);
 }
 
-export function AdminPriceShieldTab({ secret, notify }: AdminPriceShieldTabProps) {
+export function AdminPriceShieldTab({ secret, notify, onOpenInquiryInbox }: AdminPriceShieldTabProps) {
   const qc = useQueryClient();
   const [draft, setDraft] = useState<PriceShieldPolicyConfig | null>(null);
   const [whitelistText, setWhitelistText] = useState("");
@@ -56,10 +58,11 @@ export function AdminPriceShieldTab({ secret, notify }: AdminPriceShieldTabProps
     enabled: Boolean(secret),
   });
 
-  const inqQ = useQuery({
-    queryKey: ["admin-inquiries", secret],
-    queryFn: () => fetchAdminInquiries(secret),
+  const inboxCountQ = useQuery({
+    queryKey: ["admin-inbox-summary", secret],
+    queryFn: () => fetchAdminInbox(secret, { limit: 1 }),
     enabled: Boolean(secret),
+    staleTime: 20_000,
   });
 
   useEffect(() => {
@@ -96,15 +99,6 @@ export function AdminPriceShieldTab({ secret, notify }: AdminPriceShieldTabProps
     },
   });
 
-  const statusMut = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: "new" | "contacted" | "closed" }) =>
-      patchAdminInquiryStatus(secret, id, status),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["admin-inquiries"] });
-    },
-    onError: (err) => notify("err", `收件箱状态更新失败：${err.message || "请稍后重试"}`),
-  });
-
   if (shieldQ.isError && !draft) return <LoadError label="市场价格保护策略" query={shieldQ} />;
   if (shieldQ.isLoading || !draft) {
     return (
@@ -116,7 +110,7 @@ export function AdminPriceShieldTab({ secret, notify }: AdminPriceShieldTabProps
   }
 
   const impact = shieldQ.data?.impact;
-  const inquiries = inqQ.data?.items ?? [];
+  const pendingInquiryCount = inboxCountQ.data?.counts.pendingInquiry ?? 0;
 
   return (
     <div className="space-y-6">
@@ -142,7 +136,7 @@ export function AdminPriceShieldTab({ secret, notify }: AdminPriceShieldTabProps
               onClick={() => {
                 setDraft(null);
                 void shieldQ.refetch();
-                void inqQ.refetch();
+                void inboxCountQ.refetch();
               }}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[12px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
             >
@@ -430,86 +424,39 @@ export function AdminPriceShieldTab({ secret, notify }: AdminPriceShieldTabProps
         </div>
       </div>
 
-      {/* Submitted Inquiries Inbox */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between">
-          <h3 className="flex items-center gap-2 text-[15px] font-bold text-slate-900 dark:text-white">
-            <Inbox className="h-4.5 w-4.5 text-indigo-600" />
-            企业采购 / 认证入驻 / 申诉复核收件箱（{inqQ.isSuccess ? inquiries.length : "—"}）
-          </h3>
-        </div>
-        {inqQ.isError ? (
-          <LoadError label="收件箱" query={inqQ} />
-        ) : inqQ.isLoading ? (
-          <p className="mt-3 text-[12.5px] text-slate-400">正在加载收件箱…</p>
-        ) : inquiries.length === 0 ? (
-          <p className="mt-3 text-[12.5px] text-slate-400">暂无访客提交的企业采购、认证或申诉意向。</p>
-        ) : (
-          <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
-            {inquiries.map((item) => (
-              <div key={item.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                        item.kind === "enterprise"
-                          ? "bg-purple-100 text-purple-700 dark:bg-purple-900/50 dark:text-purple-200"
-                          : item.kind === "whitelist"
-                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300"
-                            : "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300"
-                      }`}
-                    >
-                      {item.kind === "enterprise"
-                        ? "企业采购/开票"
-                        : item.kind === "whitelist"
-                          ? "申诉复核"
-                          : "认证入驻/合作"}
-                    </span>
-                    <span className="font-mono text-[12.5px] font-bold text-slate-900 dark:text-white">
-                      {item.contact}
-                    </span>
-                    {item.organization && <span className="text-[12px] text-slate-500">· {item.organization}</span>}
-                    {item.budget && (
-                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                        {item.budget}
-                      </span>
-                    )}
-                    {item.invoiceType && (
-                      <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[11px] font-semibold text-purple-700 dark:bg-purple-950/60 dark:text-purple-300">
-                        {item.invoiceType}
-                      </span>
-                    )}
-                    {item.domain && (
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                        {item.domain}
-                      </span>
-                    )}
-                    <span className="text-[11px] text-slate-400">
-                      {new Date(item.createdAt).toLocaleString()}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[12.5px] text-slate-600 dark:text-slate-300">{item.message}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {(["new", "contacted", "closed"] as const).map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      disabled={statusMut.isPending}
-                      onClick={() => statusMut.mutate({ id: item.id, status: st })}
-                      className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
-                        item.status === st
-                          ? "bg-slate-900 text-white dark:bg-blue-600"
-                          : "border border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400"
-                      }`}
-                    >
-                      {st === "new" ? "待处理" : st === "contacted" ? "已跟进" : "已归档"}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
+      {/* Unified Intake Inbox Handoff (zero duplicated inquiry management) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-y border-slate-200 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <Inbox className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            <h3 className="text-[14px] font-bold text-slate-900 dark:text-white">
+              企业咨询与站长工单已统一收纳至「工单收件箱」
+            </h3>
+            {pendingInquiryCount > 0 && (
+              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 tnum dark:bg-amber-950/60 dark:text-amber-300">
+                待处理咨询 {pendingInquiryCount}
+              </span>
+            )}
           </div>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            所有企业采购、认证入驻与申诉复核记录统一在同一收件箱处理、留痕与重试提醒。
+          </p>
+        </div>
+        {onOpenInquiryInbox ? (
+          <button
+            type="button"
+            onClick={onOpenInquiryInbox}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+          >
+            前往统一收件箱 <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        ) : (
+          <Link
+            href="/admin?tab=inbox"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+          >
+            前往统一收件箱 <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
         )}
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { V3WorkspaceFrame, V3PageHeader, V3Toolbar } from "../components/V3Primitives";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link } from "wouter";
 import {
   AlertCircle,
@@ -54,12 +54,21 @@ const PUBLIC_SCHEMA_EXAMPLE = JSON.stringify(
 
 const KIND_OPTIONS = [
   { value: "收录", label: "申请收录 / 升级公开报价" },
-  { value: "供Key实测认证", label: "站长自愿供 Key 接入定时实测（免费）" },
+  { value: "供Key实测认证", label: "站长申请免费公开送测（仅登记意向，勿填 Key）" },
   { value: "纠错", label: "数据纠错 / 异动复测" },
-  { value: "实测申请", label: "申请进入 V2 实测队列" },
+  { value: "实测申请", label: "申请进入复测队列" },
   { value: "广告位合作", label: "广告位出租 / 品牌合作咨询" },
   { value: "下架", label: "要求下架" },
 ];
+
+const PUBLIC_CONTACT_PLACEHOLDER = "站内私密留存，请通过站内工单编号核对";
+
+function makeClientIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `sub_${crypto.randomUUID()}`;
+  }
+  return `sub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export function SubmitPage() {
   const [kind, setKind] = useState("收录");
@@ -69,37 +78,58 @@ export function SubmitPage() {
   const [contact, setContact] = useState("");
   const [note, setNote] = useState("");
 
+  const idempotencyKeyRef = useRef<string>(makeClientIdempotencyKey());
+  const rotateIdempotencyKey = () => {
+    idempotencyKeyRef.current = makeClientIdempotencyKey();
+  };
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<{
+    mode: "queued_online";
     ticketId: string;
     message: string;
-    storedInKv: boolean;
-    markdown: string;
+    publicMarkdown: string;
+    mailtoHref: string;
+    githubHref: string;
+  } | null>(null);
+  const [offlineDraft, setOfflineDraft] = useState<{
+    publicMarkdown: string;
     mailtoHref: string;
     githubHref: string;
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const copyText = async (id: string, text: string) => {
+    setCopyError(null);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
       setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800);
     } catch {
-      // ignore clipboard errors
+      setCopyError("复制失败，请手动选中文本复制");
     }
   };
 
-  const buildMarkdown = (cleanDom: string, ticketId?: string) => {
+  const normalizeInputDomain = () =>
+    domain
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, "")
+      .replace(/[/?#].*$/, "")
+      .replace(/\.$/, "");
+
+  // Public template strictly omits private contact details so email/QQ never leak into public GitHub Issues.
+  const buildPublicMarkdown = (cleanDom: string, ticketId?: string) => {
     const lines = [
       `## [${kind}] ${cleanDom}`,
       ...(ticketId ? [`- **工单编号**：\`${ticketId}\``] : []),
       `- **请求类型**：${kind}`,
       `- **站点域名**：\`${cleanDom}\``,
       ...(pricing.trim() ? [`- **价格接口地址**：${pricing.trim()}`] : []),
-      ...(ratio.trim() ? [`- **公开充值比例**：${ratio.trim()} 元 / 1 美元额度`] : []),
-      ...(contact.trim() ? [`- **联系回执方式**：${contact.trim()}`] : []),
+      ...(ratio.trim() ? [`- **自报充值比例**：${ratio.trim()} 元 / 1 美元额度`] : []),
+      `- **联系回执方式**：${PUBLIC_CONTACT_PLACEHOLDER}`,
       "",
       "### 备注与客观证据",
       note.trim() || "（未补充）",
@@ -109,15 +139,45 @@ export function SubmitPage() {
     return lines.join("\n");
   };
 
+  const buildEmailMarkdown = (cleanDom: string, ticketId?: string) => {
+    const lines = [
+      `[${kind}] ${cleanDom}`,
+      ...(ticketId ? [`工单编号：${ticketId}`] : ["状态：离线邮件提交（未经过在线队列）"]),
+      `请求类型：${kind}`,
+      `站点域名：${cleanDom}`,
+      ...(pricing.trim() ? [`价格接口地址：${pricing.trim()}`] : []),
+      ...(ratio.trim() ? [`自报充值比例：${ratio.trim()} 元 / 1 美元额度`] : []),
+      ...(contact.trim() ? [`联系回执方式：${contact.trim()}`] : []),
+      "",
+      "备注与客观证据：",
+      note.trim() || "（未补充）",
+    ];
+    return lines.join("\n");
+  };
+
+  const generateOfflineFallback = () => {
+    const cleanDom = normalizeInputDomain();
+    if (!cleanDom || !cleanDom.includes(".")) {
+      setError("请先填写真实公网站点域名（例如 example.com）再生成离线模板");
+      return;
+    }
+    const publicMd = buildPublicMarkdown(cleanDom);
+    const emailMd = buildEmailMarkdown(cleanDom);
+    const subject = `[${kind}] ${cleanDom}`;
+    setOfflineDraft({
+      publicMarkdown: publicMd,
+      mailtoHref: `mailto:${SUBMIT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailMd)}`,
+      githubHref: `${GITHUB_ISSUES_URL}?title=${encodeURIComponent(subject)}&body=${encodeURIComponent(publicMd)}`,
+    });
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    const cleanDom = domain
-      .trim()
-      .toLowerCase()
-      .replace(/^https?:\/\//, "")
-      .replace(/[/?#].*$/, "")
-      .replace(/\.$/, "");
+    setCopyError(null);
+    setOfflineDraft(null);
+
+    const cleanDom = normalizeInputDomain();
     if (!cleanDom || !cleanDom.includes(".")) {
       setError("请填写真实公网站点域名（例如 example.com）");
       return;
@@ -127,7 +187,10 @@ export function SubmitPage() {
     try {
       const resp = await fetch("/api/v1/submit", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKeyRef.current,
+        },
         body: JSON.stringify({
           kind,
           domain: cleanDom,
@@ -139,40 +202,45 @@ export function SubmitPage() {
       });
       const data = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
+        accepted?: boolean;
+        receiptState?: string;
         error?: string;
         ticketId?: string;
         message?: string;
-        storedInKv?: boolean;
       };
-      if (!resp.ok || !data.ok || !data.ticketId) {
-        setError(data.error || `提交失败（HTTP ${resp.status}）`);
+
+      if (
+        !resp.ok ||
+        data.ok !== true ||
+        data.accepted !== true ||
+        data.receiptState !== "queued_d1" ||
+        !data.ticketId
+      ) {
+        setReceipt(null);
+        setError(
+          data.error || "收件服务暂时不可用，工单未入队，请保留当前内容稍后重试",
+        );
         return;
       }
 
-      const md = buildMarkdown(cleanDom, data.ticketId);
+      const publicMd = buildPublicMarkdown(cleanDom, data.ticketId);
+      const emailMd = buildEmailMarkdown(cleanDom, data.ticketId);
       const subject = `[${kind}] ${cleanDom} (${data.ticketId})`;
-      const mailtoHref = `mailto:${SUBMIT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(md)}`;
-      const githubHref = `${GITHUB_ISSUES_URL}?title=${encodeURIComponent(subject)}&body=${encodeURIComponent(md)}`;
+      const mailtoHref = `mailto:${SUBMIT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailMd)}`;
+      const githubHref = `${GITHUB_ISSUES_URL}?title=${encodeURIComponent(subject)}&body=${encodeURIComponent(publicMd)}`;
 
       setReceipt({
+        mode: "queued_online",
         ticketId: data.ticketId,
-        message: data.message || `已收到工单 ${data.ticketId}`,
-        storedInKv: Boolean(data.storedInKv),
-        markdown: md,
+        message: data.message || `已入队工单 ${data.ticketId}`,
+        publicMarkdown: publicMd,
         mailtoHref,
         githubHref,
       });
+      rotateIdempotencyKey();
     } catch {
-      const fallbackMd = buildMarkdown(cleanDom);
-      const subject = `[${kind}] ${cleanDom}`;
-      setReceipt({
-        ticketId: "LOCAL-DRAFT",
-        message: "网络波动未能直连在线队列，已为你本地生成标准提交模板，可直接发邮件或提 GitHub Issue。",
-        storedInKv: false,
-        markdown: fallbackMd,
-        mailtoHref: `mailto:${SUBMIT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(fallbackMd)}`,
-        githubHref: `${GITHUB_ISSUES_URL}?title=${encodeURIComponent(subject)}&body=${encodeURIComponent(fallbackMd)}`,
-      });
+      setReceipt(null);
+      setError("收件服务暂时不可用，工单未入队，请保留当前内容稍后重试");
     } finally {
       setSubmitting(false);
     }
@@ -188,7 +256,7 @@ export function SubmitPage() {
             ["#waf", "③ WAF 放行"],
             ["#sub-form", "④ 在线提交"],
             ["#sponsor", "⑤ 广告位合作"],
-            ["#probe", "⑥ 免费供 Key 实测"],
+            ["#probe", "⑥ 免费公开送测"],
           ].map(([href, label]) => (
             <a
               key={href}
@@ -243,10 +311,10 @@ export function SubmitPage() {
             </p>
           </div>
           <div className="p-4 min-w-0 border-b border-slate-100 dark:border-slate-800">
-            <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400">Stage 2 · 实测认证</div>
-            <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">解锁 A / S 级认证</div>
+            <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400">Stage 2 · 独立复核</div>
+            <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">独立自费实测评定</div>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              接入连续 7 天真金白银探针（可用率 ≥ 90%、账单实扣偏差 ≤ ±15% 且通过真伪/智商抽检），全程客观公开。
+              仅由本站独立自费探针与真实账单核验评定，与收录申请、纠错及站长送测完全分开，不承诺评级。
             </p>
           </div>
         </div>
@@ -401,7 +469,10 @@ export function SubmitPage() {
               <span className="font-semibold text-slate-700 dark:text-slate-300">请求类型</span>
               <select
                 value={kind}
-                onChange={(e) => setKind(e.target.value)}
+                onChange={(e) => {
+                  setKind(e.target.value);
+                  rotateIdempotencyKey();
+                }}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               >
                 {KIND_OPTIONS.map((o) => (
@@ -420,7 +491,10 @@ export function SubmitPage() {
                 type="text"
                 required
                 value={domain}
-                onChange={(e) => setDomain(e.target.value)}
+                onChange={(e) => {
+                  setDomain(e.target.value);
+                  rotateIdempotencyKey();
+                }}
                 placeholder="例如 example.com"
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
@@ -433,7 +507,10 @@ export function SubmitPage() {
               <input
                 type="text"
                 value={pricing}
-                onChange={(e) => setPricing(e.target.value)}
+                onChange={(e) => {
+                  setPricing(e.target.value);
+                  rotateIdempotencyKey();
+                }}
                 placeholder="https://example.com/api/pricing"
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
@@ -444,18 +521,24 @@ export function SubmitPage() {
               <input
                 type="text"
                 value={ratio}
-                onChange={(e) => setRatio(e.target.value)}
+                onChange={(e) => {
+                  setRatio(e.target.value);
+                  rotateIdempotencyKey();
+                }}
                 placeholder="例如 1 或 7.2"
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </label>
 
             <label className="block space-y-1 text-xs">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">回执联系（邮箱/QQ，选填）</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-300">回执联系（仅站内私密留存，选填）</span>
               <input
                 type="text"
                 value={contact}
-                onChange={(e) => setContact(e.target.value)}
+                onChange={(e) => {
+                  setContact(e.target.value);
+                  rotateIdempotencyKey();
+                }}
                 placeholder="方便通知处理结果"
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
@@ -467,17 +550,27 @@ export function SubmitPage() {
             <textarea
               rows={4}
               value={note}
-              onChange={(e) => setNote(e.target.value)}
+              onChange={(e) => {
+                setNote(e.target.value);
+                rotateIdempotencyKey();
+              }}
               placeholder="系统类型、分组说明、纠错页面链接、接口返回原文或时间戳证据等（请勿在此处粘贴明文 API Key）"
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </label>
 
           {error && (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
+            >
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
+          )}
+
+          {copyError && (
+            <div className="text-xs text-rose-600 dark:text-rose-400">{copyError}</div>
           )}
 
           <div className="flex flex-wrap items-center gap-2">
@@ -487,45 +580,90 @@ export function SubmitPage() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-blue-700 disabled:opacity-60"
             >
               {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-              {submitting ? "正在提交..." : "在线提交并生成模板"}
+              {submitting ? "正在提交..." : "在线提交工单"}
             </button>
 
-            {receipt && (
-              <>
+            <button
+              type="button"
+              onClick={generateOfflineFallback}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <Mail className="h-3.5 w-3.5" /> 改为离线邮件 / Issue 提交
+            </button>
+          </div>
+
+          {receipt && (
+            <div className="space-y-3 border-t border-emerald-200/80 pt-4 min-w-0 dark:border-emerald-900/60">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>在线已入队</span>
+                <code className="rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[11.5px] text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200">
+                  {receipt.ticketId}
+                </code>
+              </div>
+              <p className="text-xs text-slate-700 dark:text-slate-300">{receipt.message}</p>
+              <div className="flex flex-wrap items-center gap-2">
                 <a
                   href={receipt.mailtoHref}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
-                  <Mail className="h-3.5 w-3.5" /> 用邮件发送
+                  <Mail className="h-3.5 w-3.5" /> 用邮件补充材料
                 </a>
                 <a
                   href={receipt.githubHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
-                  <ExternalLink className="h-3.5 w-3.5" /> 打开 GitHub Issue
+                  <ExternalLink className="h-3.5 w-3.5" /> 同步公开 GitHub Issue（不含联系方式）
                 </a>
                 <button
                   type="button"
-                  onClick={() => copyText("md", receipt.markdown)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  onClick={() => copyText("md", receipt.publicMarkdown)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   {copiedId === "md" ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copiedId === "md" ? "已复制模板" : "复制 Markdown"}
+                  {copiedId === "md" ? "已复制公开模板" : "复制公开模板"}
                 </button>
-              </>
-            )}
-          </div>
-
-          {receipt && (
-            <div className="space-y-2 p-4 min-w-0 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                <span>{receipt.message}</span>
               </div>
               <pre className="overflow-x-auto rounded-lg bg-slate-950 p-3 font-mono text-[11px] leading-relaxed text-slate-100">
-                {receipt.markdown}
+                {receipt.publicMarkdown}
+              </pre>
+            </div>
+          )}
+
+          {offlineDraft && !receipt && (
+            <div className="space-y-3 border-t border-amber-200/80 pt-4 min-w-0 dark:border-amber-900/60">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-amber-800 dark:text-amber-300">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>离线模板（未入站内队列，需手动发邮件或提交 GitHub Issue）</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={offlineDraft.mailtoHref}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                >
+                  <Mail className="h-3.5 w-3.5" /> 通过邮件发送
+                </a>
+                <a
+                  href={offlineDraft.githubHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" /> 打开公开 GitHub Issue（不含联系方式）
+                </a>
+                <button
+                  type="button"
+                  onClick={() => copyText("offline-md", offlineDraft.publicMarkdown)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  {copiedId === "offline-md" ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedId === "offline-md" ? "已复制模板" : "复制公开模板"}
+                </button>
+              </div>
+              <pre className="overflow-x-auto rounded-lg bg-slate-950 p-3 font-mono text-[11px] leading-relaxed text-slate-100">
+                {offlineDraft.publicMarkdown}
               </pre>
             </div>
           )}
@@ -560,18 +698,18 @@ export function SubmitPage() {
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            六、站长自愿供 Key 接入定时实测（免费解锁实测速度与 A/S 级）
+            六、站长申请免费公开送测（不承诺评级）
           </h2>
         </div>
         <ul className="mt-2.5 list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
           <li>
-            <strong>提供方式</strong>：提供一个仅限 1–3 个主力模型的低额度测试 Key（建议限额 ¥5–¥20，随时可吊销；<strong>切勿在公开表单或 Issue 粘贴 Key</strong>，先提交域名预约，我们通过邮箱 <code className="font-mono">{SUBMIT_EMAIL}</code> 加密对接）。
+            <strong>先提交域名与分组，勿填 Key</strong>：请在上方表单登记域名与拟测分组，<strong>切勿在表单、邮件或 Issue 中粘贴明文 API Key</strong>。
           </li>
           <li>
-            <strong>免费解锁展示</strong>：在站点档案页点亮 <strong>L4 本站实扣实测</strong> 标识，自动展示持续拨测的可用率、首字耗时（TTFT）、吐字速度（tok/s）、真缓存与工具调用率；连续 7 天达标后自动解锁 Stage 2（A / S 级）。
+            <strong>隔离交接与限额</strong>：完成域名权属认领并确认公开范围后，再通过隔离渠道交接指定分组、低额度（建议 ¥5–¥20）、短期可撤销的无管理权限测试 Key。
           </li>
           <li>
-            <strong>4 条中立底线</strong>：全程免费绝不收费；与匿名小号运行完全相同的 Mulberry32 动态防作弊探针；若检出降智、篡改签名或虚报计费将如实公示；站长可随时吊销 Key 退出。
+            <strong>结果边界</strong>：报告将明确标注「站长送测」，如实公示成功与失败结果，不承诺评级，不进入实付核验与自然排名计算；站长可随时吊销 Key 退出。
           </li>
         </ul>
       </section>

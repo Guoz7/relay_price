@@ -1808,6 +1808,183 @@ export function patchAdminInquiryStatus(secret: string, id: string, status: "new
   );
 }
 
+// ---------- Unified Admin Intake Inbox (/api/v1/admin/inbox) ----------
+
+export type AdminInboxSource = "submit" | "inquiry";
+export type AdminInboxOutboxStatus = "pending" | "sent" | "failed" | "unconfigured";
+
+export interface AdminInboxNotification {
+  id: string;
+  itemId: string;
+  eventId: string;
+  channel: string;
+  status: AdminInboxOutboxStatus;
+  attempts: number;
+  provider: string;
+  httpStatus: number;
+  errorCode: string;
+  lastAttemptAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminInboxItem {
+  id: string;
+  source: AdminInboxSource;
+  externalId: string;
+  kind: string;
+  domain: string;
+  status: string;
+  revision: number;
+  idempotencyKey: string | null;
+  contentHash: string;
+  contact: string;
+  organization: string;
+  pricingUrl: string;
+  ratioClaim: string;
+  budget: string;
+  invoiceType: string;
+  sourcePage: string;
+  note: string;
+  submitterUsername: string;
+  ipHash: string;
+  assignee: string;
+  resolutionReason: string;
+  evidenceRef: string;
+  legacyKvKey: string | null;
+  legacyKvExpiresAt: string | null;
+  importBatch: string | null;
+  createdAt: string;
+  updatedAt: string;
+  latestNotification?: AdminInboxNotification | null;
+}
+
+export interface AdminInboxEvent {
+  id: string;
+  itemId: string;
+  revision: number;
+  eventType: string;
+  fromStatus: string;
+  toStatus: string;
+  actor: string;
+  reason: string;
+  evidenceRef: string;
+  createdAt: string;
+}
+
+export interface AdminInboxCounts {
+  pendingSubmit: number;
+  queuedSubmit: number;
+  pendingInquiry: number;
+  newInquiry: number;
+  failedOutbox: number;
+  unconfiguredOutbox: number;
+  total: number;
+}
+
+export interface AdminInboxListResponse {
+  ok: true;
+  items: AdminInboxItem[];
+  counts: AdminInboxCounts;
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export interface AdminInboxDetailResponse {
+  ok: true;
+  item: AdminInboxItem;
+  events: AdminInboxEvent[];
+  notifications: AdminInboxNotification[];
+}
+
+export interface AdminInboxBackfillResponse {
+  ok: true;
+  importBatch: string;
+  rawSubmit: number;
+  rawInquiryItems: number;
+  rawInquiryList: number;
+  dedupedTotal: number;
+  inserted: number;
+  alreadyExisted: number;
+  anomalies: Array<{ source: AdminInboxSource; key: string; reason: string }>;
+}
+
+export function fetchAdminInbox(
+  secret: string,
+  params?: {
+    source?: "all" | AdminInboxSource;
+    status?: string;
+    kind?: string;
+    q?: string;
+    limit?: number;
+    cursor?: string;
+  },
+) {
+  const qs = new URLSearchParams();
+  if (params?.source && params.source !== "all") qs.set("source", params.source);
+  if (params?.status && params.status !== "all") qs.set("status", params.status);
+  if (params?.kind) qs.set("kind", params.kind);
+  if (params?.q) qs.set("q", params.q);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  if (params?.cursor) qs.set("cursor", params.cursor);
+  const queryStr = qs.toString();
+  return fetchJson<AdminInboxListResponse>(
+    `${API_BASE}/admin/inbox${queryStr ? `?${queryStr}` : ""}`,
+    {
+      headers: { Authorization: `Bearer ${secret.trim()}` },
+    },
+  );
+}
+
+export function fetchAdminInboxDetail(secret: string, id: string) {
+  return fetchJson<AdminInboxDetailResponse>(
+    `${API_BASE}/admin/inbox/${encodeURIComponent(id)}`,
+    {
+      headers: { Authorization: `Bearer ${secret.trim()}` },
+    },
+  );
+}
+
+export function patchAdminInboxItem(
+  secret: string,
+  id: string,
+  body: {
+    status: string;
+    expectedRevision: number;
+    reason?: string;
+    evidenceRef?: string;
+    assignee?: string;
+  },
+) {
+  return fetchJson<AdminInboxDetailResponse & { event: AdminInboxEvent }>(
+    `${API_BASE}/admin/inbox/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: adminHeaders(secret),
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+export function retryAdminInboxNotify(secret: string, id: string) {
+  return fetchJson<{
+    ok: true;
+    delivered: boolean;
+    alreadySent: boolean;
+    notification: AdminInboxNotification;
+  }>(`${API_BASE}/admin/inbox/${encodeURIComponent(id)}/retry-notify`, {
+    method: "POST",
+    headers: adminHeaders(secret),
+  });
+}
+
+export function backfillAdminInboxKv(secret: string) {
+  return fetchJson<AdminInboxBackfillResponse>(`${API_BASE}/admin/inbox/backfill-kv`, {
+    method: "POST",
+    headers: adminHeaders(secret),
+  });
+}
+
 // ---------- Vault Price-Hike & Outage Watchlist Alerts ----------
 
 export interface VaultAlertItem {

@@ -13,6 +13,8 @@ import {
 import { fetchInternalJson, getAdsFromSnapshot, isD1QuotaError, loadCoreSnapshot, loadStationsSnapshot, type SnapAdSlot } from "../lib/snapshot.js";
 import { loadEvidenceModel, loadEvidenceStations } from "../lib/curation.js";
 import {
+  LA_PAID_EVIDENCE_ERROR_CODE,
+  LA_PAID_EVIDENCE_ERROR_MESSAGE,
   deleteLiveRateOverride,
   isAdminUsername,
   normalizeEvidenceRef,
@@ -21,6 +23,7 @@ import {
   parseMinTopupToCny,
   parseTopupActualToCny,
   upsertLiveRateOverride,
+  validateLaPaidEvidence,
 } from "../lib/rate-overrides.js";
 import {
   VALID_PROCUREMENT_CATEGORIES,
@@ -39,17 +42,22 @@ import {
   computeShieldImpactSummary,
   createActivationCodes,
   listActivationCodes,
-  listBusinessInquiries,
   isValidInquiryKind,
   loadPriceShieldPolicy,
   normalizeDomainToken,
   resolveShieldContext,
   savePriceShieldPolicy,
-  submitBusinessInquiry,
+  type BusinessInquiryRecord,
   type InquiryKind,
-  updateBusinessInquiryStatus,
 } from "../lib/price-shield.js";
-import { dispatchInquiryWebhook } from "./vault-alerts.js";
+import {
+  createInquiryIntakeItem,
+  deliverOutboxItem,
+  getInboxItemDetail,
+  listInboxItems,
+  mapIntakeItemToBusinessInquiry,
+  transitionInboxItem,
+} from "../lib/intake.js";
 import {
   batchUpsertVaultSiteItems,
   getVaultSiteItem,
@@ -1220,31 +1228,107 @@ publicAdRoutes.post("/inquiries", async (c) => {
   }
   const kind: InquiryKind = isValidInquiryKind(rawKind) ? rawKind : "business";
 
-  const contact = typeof body.contact === "string" ? body.contact : "";
-  const organization = typeof body.organization === "string" ? body.organization : "";
-  const domain = typeof body.domain === "string" ? body.domain : "";
-  const budget = typeof body.budget === "string" ? body.budget : "";
-  const invoiceType = typeof body.invoiceType === "string" ? body.invoiceType : "";
-  const message = typeof body.message === "string" ? body.message : "";
-  const sourcePage = typeof body.sourcePage === "string" ? body.sourcePage : "";
+  const contact = (typeof body.contact === "string" ? body.contact : "").trim().slice(0, 120);
+  const organization = (typeof body.organization === "string" ? body.organization : "").trim().slice(0, 80);
+  const domain = (typeof body.domain === "string" ? body.domain : "").trim().slice(0, 120);
+  const budget = (typeof body.budget === "string" ? body.budget : "").trim().slice(0, 60);
+  const invoiceType = (typeof body.invoiceType === "string" ? body.invoiceType : "").trim().slice(0, 60);
+  const message = (typeof body.message === "string" ? body.message : "").trim().slice(0, 600);
+  const sourcePage = (typeof body.sourcePage === "string" ? body.sourcePage : "").trim().slice(0, 120);
+  const idempotencyKey =
+    c.req.header("Idempotency-Key") ||
+    c.req.header("X-Idempotency-Key") ||
+    (typeof body.idempotencyKey === "string" ? body.idempotencyKey : null);
+
+  if (contact.length < 4) {
+    return c.json(
+      { ok: false, accepted: false, receiptState: "rejected", code: "invalid_contact", error: "请填写有效的联系方式（邮箱 / 微信 / QQ / Telegram）" },
+      400,
+    );
+  }
+  if (message.length < 4) {
+    return c.json(
+      { ok: false, accepted: false, receiptState: "rejected", code: "invalid_message", error: "请简述您的采购或商务合作需求" },
+      400,
+    );
+  }
 
   const [ipHash, username] = await Promise.all([hashClientIp(c, c.env), getAuthenticatedUsername(c)]);
-  const res = await submitBusinessInquiry(
-    c.env,
-    { kind, contact, organization, domain, budget, invoiceType, sourcePage, message, username },
-    ipHash,
-  );
+
+  // Hourly IP rate-limit stays in AUTH_KV (non-authoritative throttle only; never writes inquiry payloads to KV).
+  const hourBucket = new Date().toISOString().slice(0, 13);
+  const rlKey = `inq_ip:${ipHash}:${hourBucket}`;
+  let used = 0;
+  if (c.env.AUTH_KV) {
+    try {
+      used = Number((await c.env.AUTH_KV.get(rlKey)) || "0") || 0;
+      if (used >= 5) {
+        return c.json(
+          { ok: false, accepted: false, receiptState: "rejected", code: "rate_limited", error: "提交过于频繁，请稍后再试或直接发送邮件联系商务" },
+          429,
+        );
+      }
+    } catch {
+      // non-fatal rate-limit read failure
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const rand = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  const record: BusinessInquiryRecord = {
+    id: `inq_${Date.now().toString(36)}_${rand}`,
+    kind,
+    contact,
+    organization,
+    domain,
+    ...(budget ? { budget } : {}),
+    ...(invoiceType ? { invoiceType } : {}),
+    ...(sourcePage ? { sourcePage } : {}),
+    message,
+    username: username ?? null,
+    status: "new",
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  const res = await createInquiryIntakeItem(c.env, record, ipHash, idempotencyKey);
   if (!res.ok) {
-    return c.json({ ok: false, code: res.code, error: res.error }, res.status);
+    return c.json(
+      { ok: false, accepted: false, receiptState: res.receiptState, code: res.code, error: res.error },
+      res.status,
+    );
   }
-  // Instant, non-blocking push of the lead summary to the operator's own bot webhook.
-  const pushed = dispatchInquiryWebhook(c.env, res.record).catch(() => null);
-  try {
-    c.executionCtx.waitUntil(pushed);
-  } catch {
-    // No ExecutionContext (e.g. unit tests): the promise still runs, just unawaited.
+
+  if (c.env.AUTH_KV && !res.deduped) {
+    try {
+      await c.env.AUTH_KV.put(rlKey, String(used + 1), { expirationTtl: 7200 });
+    } catch {
+      // non-fatal
+    }
   }
-  return c.json({ ok: true as const, id: res.record.id, createdAt: res.record.createdAt }, 201);
+
+  // Safe metadata-only webhook delivery via unified outbox (no plaintext contact/note leakage).
+  if (res.outboxId) {
+    const pushed = deliverOutboxItem(c.env, res.outboxId).catch(() => null);
+    try {
+      c.executionCtx.waitUntil(pushed);
+    } catch {
+      // No ExecutionContext in unit tests
+    }
+  }
+
+  return c.json(
+    {
+      ok: true as const,
+      accepted: true as const,
+      receiptState: "queued_d1" as const,
+      deduped: res.deduped,
+      id: res.item.externalId,
+      itemId: res.item.id,
+      createdAt: res.item.createdAt,
+    },
+    201,
+  );
 });
 
 // --- Admin Price Shield & Business Inquiries Governance ---
@@ -1284,22 +1368,47 @@ adminRoutes.put("/admin/price-shield", async (c) => {
 });
 
 adminRoutes.get("/admin/inquiries", async (c) => {
-  const items = await listBusinessInquiries(c.env);
-  return c.json({ ok: true as const, items });
+  try {
+    const res = await listInboxItems(c.env, { source: "inquiry", limit: 100 });
+    return c.json({ ok: true as const, items: res.items.map(mapIntakeItemToBusinessInquiry) });
+  } catch {
+    return c.json({ ok: false, error: "storage_unavailable" }, 503);
+  }
 });
 
 adminRoutes.patch("/admin/inquiries/:id", async (c) => {
   const id = decodeURIComponent(c.req.param("id")).trim();
-  const body = (await c.req.json().catch(() => null)) as { status?: unknown } | null;
+  const body = (await c.req.json().catch(() => null)) as { status?: unknown; reason?: unknown } | null;
   const rawStatus = typeof body?.status === "string" ? body.status.trim() : "";
   if (rawStatus !== "new" && rawStatus !== "contacted" && rawStatus !== "closed") {
     return c.json({ ok: false, error: "invalid_status" }, 400);
   }
-  const updated = await updateBusinessInquiryStatus(c.env, id, rawStatus);
-  if (!updated) {
+  let detail;
+  try {
+    detail = await getInboxItemDetail(c.env, id);
+  } catch {
+    return c.json({ ok: false, error: "storage_unavailable" }, 503);
+  }
+  if (!detail) {
     return c.json({ ok: false, error: "inquiry_not_found" }, 404);
   }
-  return c.json({ ok: true as const, record: updated });
+  const actor = (await getAuthenticatedUsername(c)) || "admin-token";
+  const reason =
+    typeof body?.reason === "string" && body.reason.trim()
+      ? body.reason.trim()
+      : detail.item.status === "closed" && rawStatus !== "closed"
+        ? "compat_reopen"
+        : "";
+  const updated = await transitionInboxItem(c.env, detail.item.id, {
+    status: rawStatus,
+    expectedRevision: detail.item.revision,
+    actor,
+    reason,
+  });
+  if (!updated.ok) {
+    return c.json({ ok: false, error: updated.error }, updated.status);
+  }
+  return c.json({ ok: true as const, record: mapIntakeItemToBusinessInquiry(updated.item) });
 });
 
 // --- Admin One-Time Pro Activation Codes (Phase-1 Self-Hosted Redemption) ---
@@ -1741,32 +1850,68 @@ adminRoutes.put("/admin/rate-overrides/:domain", async (c) => {
   const trialBonus = typeof body.trialBonus === "string" ? body.trialBonus.trim().slice(0, 80) : null;
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 200) : "";
 
-  const grade: "L-A" | "L-B" = body.grade === "L-B" && body.rateFlag !== "VERIFIED" ? "L-B" : "L-A";
+  // Default confidence is L-B; L-A requires explicit opt-in AND verifiable paid-recharge evidence.
+  const requestedLa =
+    body.grade === "L-A" || body.confidence === "L-A" || body.rateFlag === "VERIFIED";
+  const grade: "L-A" | "L-B" = requestedLa ? "L-A" : "L-B";
   const evidenceRef = normalizeEvidenceRef(body.evidenceRef);
-  if (grade === "L-A" && !evidenceRef) {
+
+  let res: Awaited<ReturnType<typeof upsertLiveRateOverride>>;
+  if (grade === "L-A") {
+    const paidCheck = validateLaPaidEvidence({
+      source: "admin_panel",
+      rateCny,
+      paidEvidence: body.paidEvidence,
+      domain: dom,
+    });
+    if (!paidCheck.ok) {
+      return c.json(
+        {
+          ok: false,
+          error: LA_PAID_EVIDENCE_ERROR_CODE,
+          message: LA_PAID_EVIDENCE_ERROR_MESSAGE,
+        },
+        400,
+      );
+    }
+    res = await upsertLiveRateOverride(c.env, dom, {
+      rateCny,
+      minTopupCny,
+      payments,
+      trialBonus,
+      grade: "L-A",
+      source: "admin_panel",
+      verifiedBy: "admin",
+      note: note || `实充核验汇率 ¥${rateCny}=$1`,
+      evidenceRef: evidenceRef ?? paidCheck.evidence.rechargeOrderRef,
+      paidEvidence: paidCheck.evidence,
+      actor: "admin@agentied.work",
+    });
+  } else {
+    res = await upsertLiveRateOverride(c.env, dom, {
+      rateCny,
+      minTopupCny,
+      payments,
+      trialBonus,
+      grade: "L-B",
+      source: "admin_panel",
+      verifiedBy: "admin",
+      note: note || `管理员核定汇率 ¥${rateCny}=$1`,
+      evidenceRef,
+      actor: "admin@agentied.work",
+    });
+  }
+
+  if (!res.ok && res.error === LA_PAID_EVIDENCE_ERROR_CODE) {
     return c.json(
       {
         ok: false,
-        error: "evidence_ref_required",
-        message: "评定 L-A / VERIFIED 必须附情报 ID 或凭证编号（evidenceRef，至少 3 个字符）",
+        error: LA_PAID_EVIDENCE_ERROR_CODE,
+        message: LA_PAID_EVIDENCE_ERROR_MESSAGE,
       },
       400,
     );
   }
-
-  const res = await upsertLiveRateOverride(c.env, dom, {
-    rateCny,
-    minTopupCny,
-    payments,
-    trialBonus,
-    grade,
-    source: "admin_panel",
-    verifiedBy: "admin",
-    note: note || `管理员核定实付汇率 ¥${rateCny}=$1`,
-    evidenceRef,
-    actor: "admin@agentied.work",
-  });
-
   if (!res.ok && res.override) {
     return c.json({ ok: false, error: "would_downgrade_verified", message: "该站已有 L-A 覆盖，不能降级为 L-B，请先删除" }, 409);
   }
@@ -1951,23 +2096,108 @@ adminRoutes.put("/admin/procurement/decisions/:projectId/:domain", async (c) => 
     return c.json({ ok: false, error: "kv_unavailable" }, 503);
   }
 
-  // Optional one-click sync to station-wide L-A live rate override
-  if (body.syncLiveRateOverride === true && typeof verifiedRateCny === "number" && verifiedRateCny > 0) {
-    try {
-      await upsertLiveRateOverride(c.env, dom, {
-        rateCny: verifiedRateCny,
-        minTopupCny: minTopupCny ?? null,
-        payments: typeof body.payMethods === "string" ? normalizePaymentCodes(body.payMethods.split(/[,\s]+/)) : [],
-        trialBonus: null,
-        grade: "L-A",
-        source: "admin_panel",
-        verifiedBy: "admin",
-        note: `采购台(${pid})核定实付汇率 ¥${verifiedRateCny}=$1`,
-        evidenceRef: `proc-${pid}`,
-        actor: "admin@agentied.work",
-      });
-    } catch {
-      // non-fatal
+  // Optional sync to station-wide live rate override: project decision stays independent.
+  // NEVER writes L-A from procurement project name/stage; writes L-B (procurement_manual) unless
+  // full verifiable paidEvidence is explicitly provided, and reports explicit sync status.
+  let liveRateSync: {
+    attempted: boolean;
+    ok: boolean;
+    confidence: "L-A" | "L-B" | null;
+    error?: string;
+    message?: string;
+  } = {
+    attempted: false,
+    ok: false,
+    confidence: null,
+  };
+
+  if (body.syncLiveRateOverride === true) {
+    liveRateSync.attempted = true;
+    if (typeof verifiedRateCny !== "number" || verifiedRateCny <= 0) {
+      liveRateSync = {
+        attempted: true,
+        ok: false,
+        confidence: null,
+        error: "invalid_verified_rate_cny",
+        message: "未提供合法的实付汇率，未同步全站覆盖",
+      };
+    } else {
+      const requestedLa =
+        body.grade === "L-A" || body.confidence === "L-A" || body.rateFlag === "VERIFIED";
+      const hasPaidPayload = body.paidEvidence !== undefined && body.paidEvidence !== null;
+      const syncPayments =
+        typeof body.payMethods === "string" ? normalizePaymentCodes(body.payMethods.split(/[,\s]+/)) : [];
+      const syncNote = `采购台(${pid})记录汇率 ¥${verifiedRateCny}=$1`;
+
+      try {
+        if (requestedLa || hasPaidPayload) {
+          const paidCheck = validateLaPaidEvidence({
+            source: "procurement_manual",
+            rateCny: verifiedRateCny,
+            paidEvidence: body.paidEvidence,
+            domain: dom,
+          });
+          if (!paidCheck.ok) {
+            liveRateSync = {
+              attempted: true,
+              ok: false,
+              confidence: null,
+              error: paidCheck.error,
+              message: paidCheck.message,
+            };
+          } else {
+            const syncRes = await upsertLiveRateOverride(c.env, dom, {
+              rateCny: verifiedRateCny,
+              minTopupCny: minTopupCny ?? null,
+              payments: syncPayments,
+              trialBonus: null,
+              grade: "L-A",
+              source: "procurement_manual",
+              verifiedBy: "admin",
+              note: syncNote,
+              evidenceRef: paidCheck.evidence.rechargeOrderRef,
+              paidEvidence: paidCheck.evidence,
+              actor: "admin@agentied.work",
+            });
+            liveRateSync = {
+              attempted: true,
+              ok: syncRes.ok,
+              confidence: syncRes.ok ? "L-A" : null,
+              ...(syncRes.ok
+                ? {}
+                : { error: syncRes.error || "live_rate_sync_failed", ...(syncRes.message ? { message: syncRes.message } : {}) }),
+            };
+          }
+        } else {
+          const syncRes = await upsertLiveRateOverride(c.env, dom, {
+            rateCny: verifiedRateCny,
+            minTopupCny: minTopupCny ?? null,
+            payments: syncPayments,
+            trialBonus: null,
+            grade: "L-B",
+            source: "procurement_manual",
+            verifiedBy: "admin",
+            note: syncNote,
+            actor: "admin@agentied.work",
+          });
+          liveRateSync = {
+            attempted: true,
+            ok: syncRes.ok,
+            confidence: syncRes.ok ? "L-B" : null,
+            ...(syncRes.ok
+              ? {}
+              : { error: syncRes.error || "live_rate_sync_failed", ...(syncRes.message ? { message: syncRes.message } : {}) }),
+          };
+        }
+      } catch (e) {
+        liveRateSync = {
+          attempted: true,
+          ok: false,
+          confidence: null,
+          error: "live_rate_sync_exception",
+          message: e instanceof Error ? e.message : "sync_failed",
+        };
+      }
     }
   }
 
@@ -1984,7 +2214,7 @@ adminRoutes.put("/admin/procurement/decisions/:projectId/:domain", async (c) => 
   }
 
   const workspace = await loadProcurementWorkspace(c.env, pid);
-  return c.json({ ok: true as const, decision: res.decision, ...workspace });
+  return c.json({ ok: true as const, decision: res.decision, liveRateSync, ...workspace });
 });
 
 adminRoutes.post("/admin/procurement/batch-stage", async (c) => {

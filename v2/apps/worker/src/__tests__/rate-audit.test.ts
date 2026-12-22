@@ -201,6 +201,13 @@ describe("Rate audit log (append-only, independent keys)", () => {
       grade: "L-A",
       source: "admin_panel",
       evidenceRef: "voucher-9",
+      paidEvidence: {
+        rechargeOrderRef: "voucher-9",
+        paidAmountCny: 20,
+        creditedUsd: 10,
+        currency: "CNY",
+        walletScope: "exact_domain",
+      },
       note: "wallet page",
     });
     await upsertLiveRateOverride(env, "adm.example.com", {
@@ -208,6 +215,13 @@ describe("Rate audit log (append-only, independent keys)", () => {
       grade: "L-A",
       source: "admin_panel",
       evidenceRef: "voucher-10",
+      paidEvidence: {
+        rechargeOrderRef: "voucher-10",
+        paidAmountCny: 25,
+        creditedUsd: 10,
+        currency: "CNY",
+        walletScope: "exact_domain",
+      },
     });
     const del = await deleteLiveRateOverride(env, "adm.example.com");
     expect(del.removed).toBe(true);
@@ -242,7 +256,14 @@ describe("Rate audit log (append-only, independent keys)", () => {
       rateCny: 1.2,
       grade: "L-A",
       source: "admin_panel",
-      evidenceRef: "intel-1",
+      evidenceRef: "RCPT-20261211-01",
+      paidEvidence: {
+        rechargeOrderRef: "RCPT-20261211-01",
+        paidAmountCny: 12,
+        creditedUsd: 10,
+        currency: "CNY",
+        walletScope: "exact_domain",
+      },
     });
     expect(up.ok).toBe(true);
     expect(warn).toHaveBeenCalled();
@@ -250,23 +271,40 @@ describe("Rate audit log (append-only, independent keys)", () => {
     warn.mockRestore();
   });
 
-  it("PUT admin override: L-A without evidenceRef -> 400, with evidenceRef -> 200 + audit, DELETE audited", async () => {
+  it("PUT admin override: defaults to L-B; L-A without paidEvidence -> 400, with valid paidEvidence -> 200 + audit, DELETE audited", async () => {
     const { env, store } = makeEnv();
 
-    const bad = await adminPut(env, "chatfire.cn", { rateCny: 1.5 });
+    // Requesting L-A without paidEvidence is rejected with 400 la_requires_verifiable_paid_evidence
+    const bad = await adminPut(env, "chatfire.cn", { rateCny: 1.5, grade: "L-A" });
     expect(bad.status).toBe(400);
-    expect(((await bad.json()) as { error: string }).error).toBe("evidence_ref_required");
-    const short = await adminPut(env, "chatfire.cn", { rateCny: 1.5, evidenceRef: "  ab " });
-    expect(short.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toBe("la_requires_verifiable_paid_evidence");
+    const refOnly = await adminPut(env, "chatfire.cn", { rateCny: 1.5, grade: "L-A", evidenceRef: "intel-4242" });
+    expect(refOnly.status).toBe(400);
+    expect(((await refOnly.json()) as { error: string }).error).toBe("la_requires_verifiable_paid_evidence");
     const verifiedFlag = await adminPut(env, "chatfire.cn", { rateCny: 1.5, grade: "L-B", rateFlag: "VERIFIED" });
     expect(verifiedFlag.status).toBe(400);
+    expect(((await verifiedFlag.json()) as { error: string }).error).toBe("la_requires_verifiable_paid_evidence");
     expect(auditKeys(store)).toHaveLength(0);
     expect(store.has("rate:overrides:v1")).toBe(false);
 
-    const ok = await adminPut(env, "chatfire.cn", { rateCny: 1.5, evidenceRef: "  intel-4242  ", note: "wallet" });
+    // Valid L-A with verifiable paidEvidence succeeds and records audit
+    const ok = await adminPut(env, "chatfire.cn", {
+      rateCny: 1.5,
+      grade: "L-A",
+      evidenceRef: "  ORD-20261211-4242  ",
+      paidEvidence: {
+        rechargeOrderRef: "ORD-20261211-4242",
+        paidAmountCny: 15,
+        creditedUsd: 10,
+        currency: "CNY",
+        walletScope: "exact_domain",
+      },
+      note: "wallet",
+    });
     expect(ok.status).toBe(200);
-    const okBody = (await ok.json()) as { override: { evidenceRef?: string } };
-    expect(okBody.override.evidenceRef).toBe("intel-4242");
+    const okBody = (await ok.json()) as { override: { evidenceRef?: string; grade: string } };
+    expect(okBody.override.grade).toBe("L-A");
+    expect(okBody.override.evidenceRef).toBe("ORD-20261211-4242");
 
     const del = await app.fetch(
       new Request("https://agentied.work/api/v1/admin/rate-overrides/chatfire.cn", {
@@ -279,7 +317,7 @@ describe("Rate audit log (append-only, independent keys)", () => {
 
     const list = await listRateAuditRecords(env);
     expect(list.map((r) => r.action)).toEqual(["admin_delete", "admin_override"]);
-    expect(list[1]!.evidenceRef).toBe("intel-4242");
+    expect(list[1]!.evidenceRef).toBe("ORD-20261211-4242");
     expect(list[1]!.rate).toBe(1.5);
   });
 
@@ -328,7 +366,7 @@ describe("Rate audit log (append-only, independent keys)", () => {
     expect(body.records[1]!.evidenceRef).toBe("intel-1");
   });
 
-  it("R2: admin POST /sites/:domain/intel without redacted screenshot records intel ONLY (no L-A override); with redacted screenshot applies L-A + audit", async () => {
+  it("R2: admin POST /sites/:domain/intel without redacted screenshot records intel ONLY (no override); with redacted screenshot applies L-B (intel_screenshot) + audit, never L-A", async () => {
     const adminToken = "tok-admin-r2-test-0123456789abcdef";
     const digestBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(adminToken));
     const tokenHash = Array.from(new Uint8Array(digestBuf))
@@ -400,7 +438,7 @@ describe("Rate audit log (append-only, independent keys)", () => {
     expect(unredacted.status).toBe(400);
     expect(auditKeys(store)).toHaveLength(0);
 
-    // 3) Redacted screenshot attached -> L-A override + audit record with intel-shot evidenceRef
+    // 3) Redacted screenshot attached -> L-B (intel_screenshot) override + audit record with intel-shot evidenceRef, NEVER L-A
     const withShot = await app.fetch(
       new Request("https://agentied.work/api/v1/sites/r2.example.com/intel", {
         method: "POST",
@@ -417,9 +455,11 @@ describe("Rate audit log (append-only, independent keys)", () => {
     expect(withShot.status).toBe(201);
     const withShotBody = (await withShot.json()) as { liveOverrideApplied: boolean; liveOverrideGrade: string | null };
     expect(withShotBody.liveOverrideApplied).toBe(true);
-    expect(withShotBody.liveOverrideGrade).toBe("L-A");
+    expect(withShotBody.liveOverrideGrade).toBe("L-B");
     const audits = await listRateAuditRecords(env);
     expect(audits).toHaveLength(1);
+    expect(audits[0]!.grade).toBe("L-B");
+    expect(audits[0]!.rateFlag).toBe("MULTI_SOURCE");
     expect(audits[0]!.evidenceRef).toMatch(/^intel-shot:r2\.example\.com@/);
   });
 });

@@ -292,6 +292,7 @@ describe("Admin Enterprise Procurement Maintenance API & Internal Snapshot Isola
     expect(putDecRes.status).toBe(200);
     const putDecBody = (await putDecRes.json()) as {
       ok: boolean;
+      liveRateSync: { attempted: boolean; ok: boolean; confidence: string | null };
       rows: Array<{
         domain: string;
         stage: string;
@@ -303,11 +304,13 @@ describe("Admin Enterprise Procurement Maintenance API & Internal Snapshot Isola
     expect(updatedWcf?.stage).toBe("gate3_primary");
     expect(updatedWcf?.billVerdict).toBe("PASS");
     expect(updatedWcf?.productionChannelId).toBe("#168");
+    expect(putDecBody.liveRateSync).toEqual({ attempted: true, ok: true, confidence: "L-B" });
 
-    // Verify station-wide L-A live rate override was synced
+    // Verify station-wide live rate override synced as L-B (procurement_manual), NEVER forged L-A without paidEvidence
     const liveOverrides = await loadLiveRateOverrides(env);
     expect(liveOverrides.entries["wcf.coderapi.vip"]?.rateCny).toBe(1.0);
-    expect(liveOverrides.entries["wcf.coderapi.vip"]?.grade).toBe("L-A");
+    expect(liveOverrides.entries["wcf.coderapi.vip"]?.grade).toBe("L-B");
+    expect(liveOverrides.entries["wcf.coderapi.vip"]?.source).toBe("procurement_manual");
 
     // 3. Create a custom project dynamically hydrated from market-veo-3.1.json
     const putProjRes = await app.fetch(

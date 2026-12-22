@@ -12,18 +12,255 @@ const CROWD_TOLERANCE_RATIO = 0.08;
 const MAX_VOTES_PER_DOMAIN = 24;
 const VOTE_TTL_SEC = 30 * 24 * 60 * 60;
 
+export type PaidRechargeWalletScope = "exact_domain" | "verified_shared_wallet";
+
+export interface PaidRechargeEvidence {
+  rechargeOrderRef: string; // verifiable order/receipt/ledger/spot ID (>= 6 chars, not placeholder/screenshot/projectId)
+  paidAmountCny: number; // > 0
+  creditedUsd: number; // > 0
+  currency?: string; // default 'CNY'
+  verifiedAt?: string; // ISO timestamp
+  walletScope?: PaidRechargeWalletScope; // default 'exact_domain'
+  verifiedDomains?: string[]; // explicit domains when walletScope === 'verified_shared_wallet'
+}
+
+export type LiveRateOverrideSource =
+  | "admin_free_account"
+  | "admin_panel"
+  | "crowd_consensus"
+  | "intel_screenshot"
+  | "procurement_manual"
+  | "procurement_stage";
+
+export type LiveRateOverrideLaSource = Exclude<
+  LiveRateOverrideSource,
+  "crowd_consensus" | "intel_screenshot" | "procurement_stage"
+>;
+
+export const LA_PAID_EVIDENCE_ERROR_CODE = "la_requires_verifiable_paid_evidence" as const;
+export const LA_PAID_EVIDENCE_ERROR_MESSAGE =
+  "L-A 实付核验必须提供可回读的实充订单/流水凭证、实付人民币与实际到账美元额度；仅凭截图或人工估算请保存为 L-B";
+
+const VALID_OVERRIDE_SOURCES = new Set<LiveRateOverrideSource>([
+  "admin_free_account",
+  "admin_panel",
+  "crowd_consensus",
+  "intel_screenshot",
+  "procurement_manual",
+  "procurement_stage",
+]);
+
+const FORBIDDEN_LA_SOURCES = new Set<string>([
+  "crowd_consensus",
+  "intel_screenshot",
+  "procurement_stage",
+]);
+
+const FORBIDDEN_ORDER_REF_PREFIX_RE =
+  /^(?:intel-shot|shot|screenshot|proc|procurement|stage|crowd|consensus|manual|quote|estimate|est)\s*[:_-]/i;
+
+const PLACEHOLDER_ORDER_REFS = new Set<string>([
+  "ok",
+  "okay",
+  "yes",
+  "true",
+  "test",
+  "testing",
+  "test123",
+  "manual",
+  "confirmed",
+  "confirm",
+  "verified",
+  "none",
+  "null",
+  "undefined",
+  "n/a",
+  "na",
+  "placeholder",
+  "todo",
+  "tbd",
+  "admin",
+  "screenshot",
+  "temp",
+  "fake",
+  "dummy",
+  "sample",
+  "pending",
+  "unknown",
+  "123456",
+  "12345678",
+  "abcdef",
+  "qwerty",
+]);
+
 export interface LiveRateOverride {
   rateCny: number;
   minTopupCny: number | null;
   payments: string[];
   trialBonus: string | null;
   grade: "L-A" | "L-B";
-  source: "admin_free_account" | "admin_panel" | "crowd_consensus";
+  source: LiveRateOverrideSource;
   verifiedBy: string;
   verifiedAt: string;
   note: string;
-  /** Intel id or voucher number backing an L-A rating (required for admin L-A edits). */
+  /** Intel id or voucher number backing an override. */
   evidenceRef?: string;
+  /** Verifiable paid-recharge proof required for every L-A / VERIFIED override. */
+  paidEvidence?: PaidRechargeEvidence;
+}
+
+export type LiveRateOverrideEntry = LiveRateOverride;
+
+export interface ValidateLaPaidEvidenceInput {
+  source?: string | null;
+  rateCny?: number | null;
+  paidEvidence?: unknown;
+  domain?: string | null;
+}
+
+export type ValidateLaPaidEvidenceResult =
+  | { ok: true; evidence: PaidRechargeEvidence; computedRateCny: number }
+  | {
+      ok: false;
+      error: typeof LA_PAID_EVIDENCE_ERROR_CODE;
+      reason: string;
+      message: string;
+    };
+
+/**
+ * Pure validator enforcing verifiable paid-recharge proof for L-A overrides.
+ * Rejects forbidden sources (crowd_consensus / intel_screenshot / procurement_stage),
+ * missing or placeholder order references, non-positive / non-finite amounts, and >5% rate drift.
+ */
+export function validateLaPaidEvidence(input: ValidateLaPaidEvidenceInput): ValidateLaPaidEvidenceResult {
+  const fail = (reason: string): ValidateLaPaidEvidenceResult => ({
+    ok: false,
+    error: LA_PAID_EVIDENCE_ERROR_CODE,
+    reason,
+    message: LA_PAID_EVIDENCE_ERROR_MESSAGE,
+  });
+
+  const cleanSource = typeof input.source === "string" ? input.source.trim().toLowerCase() : "";
+  if (FORBIDDEN_LA_SOURCES.has(cleanSource)) {
+    return fail(`forbidden_source:${cleanSource}`);
+  }
+
+  if (!input.paidEvidence || typeof input.paidEvidence !== "object" || Array.isArray(input.paidEvidence)) {
+    return fail("missing_paid_evidence");
+  }
+  const raw = input.paidEvidence as Record<string, unknown>;
+
+  const rawRef = typeof raw.rechargeOrderRef === "string" ? raw.rechargeOrderRef.trim() : "";
+  if (rawRef.length < 6 || rawRef.length > 120) {
+    return fail("invalid_recharge_order_ref_length");
+  }
+  if (/[\r\n\t\x00-\x1f]/.test(rawRef)) {
+    return fail("invalid_recharge_order_ref_chars");
+  }
+  if (FORBIDDEN_ORDER_REF_PREFIX_RE.test(rawRef)) {
+    return fail("forbidden_order_ref_prefix");
+  }
+  if (/^(?:https?:|data:|javascript:)/i.test(rawRef)) {
+    return fail("invalid_order_ref_format");
+  }
+  const refLower = rawRef.toLowerCase();
+  if (PLACEHOLDER_ORDER_REFS.has(refLower) || /^([a-z0-9])\1+$/i.test(refLower) || !/[a-z0-9]/i.test(rawRef)) {
+    return fail("placeholder_order_ref");
+  }
+
+  const paidAmountCny = typeof raw.paidAmountCny === "number" ? raw.paidAmountCny : Number.NaN;
+  const creditedUsd = typeof raw.creditedUsd === "number" ? raw.creditedUsd : Number.NaN;
+  if (!Number.isFinite(paidAmountCny) || paidAmountCny <= 0 || paidAmountCny > 1_000_000) {
+    return fail("invalid_paid_amount_cny");
+  }
+  if (!Number.isFinite(creditedUsd) || creditedUsd <= 0 || creditedUsd > 1_000_000) {
+    return fail("invalid_credited_usd");
+  }
+
+  const computedRateCny = Math.round((paidAmountCny / creditedUsd) * 1000) / 1000;
+  if (!Number.isFinite(computedRateCny) || computedRateCny < 0.05 || computedRateCny > 20) {
+    return fail("computed_rate_out_of_range");
+  }
+
+  if (input.rateCny != null) {
+    const claimedRate = Number(input.rateCny);
+    if (!Number.isFinite(claimedRate) || claimedRate <= 0) {
+      return fail("invalid_claimed_rate");
+    }
+    const relDiff = Math.abs(computedRateCny - claimedRate) / claimedRate;
+    if (relDiff > 0.050001) {
+      return fail("rate_mismatch_exceeds_5pct");
+    }
+  }
+
+  let currency = "CNY";
+  if (raw.currency !== undefined && raw.currency !== null && raw.currency !== "") {
+    if (typeof raw.currency !== "string") return fail("invalid_currency");
+    const cur = raw.currency.trim().toUpperCase();
+    if (cur !== "CNY" && cur !== "RMB") return fail("unsupported_currency");
+    currency = "CNY";
+  }
+
+  let verifiedAt: string;
+  if (raw.verifiedAt !== undefined && raw.verifiedAt !== null && raw.verifiedAt !== "") {
+    if (typeof raw.verifiedAt !== "string" || !Number.isFinite(Date.parse(raw.verifiedAt))) {
+      return fail("invalid_verified_at");
+    }
+    verifiedAt = new Date(Date.parse(raw.verifiedAt)).toISOString();
+  } else {
+    verifiedAt = new Date().toISOString();
+  }
+
+  let walletScope: PaidRechargeWalletScope = "exact_domain";
+  if (raw.walletScope !== undefined && raw.walletScope !== null && raw.walletScope !== "") {
+    if (raw.walletScope !== "exact_domain" && raw.walletScope !== "verified_shared_wallet") {
+      return fail("invalid_wallet_scope");
+    }
+    walletScope = raw.walletScope;
+  }
+
+  let verifiedDomains: string[] | undefined;
+  if (walletScope === "verified_shared_wallet") {
+    if (!Array.isArray(raw.verifiedDomains)) {
+      return fail("shared_wallet_requires_verified_domains");
+    }
+    const normSet = new Set<string>();
+    for (const d of raw.verifiedDomains) {
+      const nd = normalizeOverrideDomain(d);
+      if (nd) normSet.add(nd);
+    }
+    const targetDom = input.domain ? normalizeOverrideDomain(input.domain) : "";
+    if (targetDom) normSet.add(targetDom);
+    if (normSet.size === 0) {
+      return fail("shared_wallet_requires_verified_domains");
+    }
+    verifiedDomains = Array.from(normSet).slice(0, 20);
+  }
+
+  const evidence: PaidRechargeEvidence = {
+    rechargeOrderRef: rawRef,
+    paidAmountCny: Math.round(paidAmountCny * 10000) / 10000,
+    creditedUsd: Math.round(creditedUsd * 10000) / 10000,
+    currency,
+    verifiedAt,
+    walletScope,
+    ...(verifiedDomains ? { verifiedDomains } : {}),
+  };
+
+  return { ok: true, evidence, computedRateCny };
+}
+
+/**
+ * Returns true ONLY when an override entry is grade L-A backed by verifiable paid-recharge evidence.
+ * Legacy unverified L-A KV rows lacking paidEvidence return false so read paths never emit false VERIFIED.
+ */
+export function hasVerifiableLaEvidence(entry: LiveRateOverride | null | undefined): boolean {
+  if (!entry || entry.grade !== "L-A") return false;
+  return validateLaPaidEvidence({
+    source: entry.source,
+    rateCny: entry.rateCny,
+    paidEvidence: entry.paidEvidence,
+  }).ok;
 }
 
 export interface RateOverrideStore {
@@ -170,6 +407,86 @@ function makeVersionTag(nowIso: string): string {
   return `ro${compact}${rand}`;
 }
 
+function parseStoredPaidEvidence(raw: unknown): PaidRechargeEvidence | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const rechargeOrderRef = typeof r.rechargeOrderRef === "string" ? r.rechargeOrderRef.trim().slice(0, 120) : "";
+  const paidAmountCny = typeof r.paidAmountCny === "number" && Number.isFinite(r.paidAmountCny) ? r.paidAmountCny : Number.NaN;
+  const creditedUsd = typeof r.creditedUsd === "number" && Number.isFinite(r.creditedUsd) ? r.creditedUsd : Number.NaN;
+  if (!rechargeOrderRef || !Number.isFinite(paidAmountCny) || !Number.isFinite(creditedUsd)) {
+    return undefined;
+  }
+  const currency =
+    typeof r.currency === "string" && r.currency.trim() ? r.currency.trim().toUpperCase().slice(0, 12) : "CNY";
+  const verifiedAt =
+    typeof r.verifiedAt === "string" && r.verifiedAt.trim() ? r.verifiedAt.trim().slice(0, 40) : undefined;
+  const walletScope: PaidRechargeWalletScope =
+    r.walletScope === "verified_shared_wallet" ? "verified_shared_wallet" : "exact_domain";
+  const verifiedDomains = Array.isArray(r.verifiedDomains)
+    ? Array.from(new Set(r.verifiedDomains.map((d) => normalizeOverrideDomain(d)).filter(Boolean))).slice(0, 20)
+    : undefined;
+  return {
+    rechargeOrderRef,
+    paidAmountCny: Math.round(paidAmountCny * 10000) / 10000,
+    creditedUsd: Math.round(creditedUsd * 10000) / 10000,
+    currency,
+    ...(verifiedAt ? { verifiedAt } : {}),
+    walletScope,
+    ...(verifiedDomains && verifiedDomains.length > 0 ? { verifiedDomains } : {}),
+  };
+}
+
+function parseRateOverrideStorePayload(raw: unknown): RateOverrideStore {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return EMPTY_STORE;
+  const rec = raw as Record<string, unknown>;
+  const rawEntries =
+    rec.entries && typeof rec.entries === "object" && !Array.isArray(rec.entries)
+      ? (rec.entries as Record<string, unknown>)
+      : {};
+  const cleanEntries: Record<string, LiveRateOverride> = {};
+  for (const [k, v] of Object.entries(rawEntries)) {
+    const dom = normalizeOverrideDomain(k);
+    if (!dom || !v || typeof v !== "object") continue;
+    const item = v as Record<string, unknown>;
+    const rateCny = Number(item.rateCny);
+    if (!Number.isFinite(rateCny) || rateCny < 0.05 || rateCny > 20) continue;
+    const minTopupRaw = item.minTopupCny == null ? null : Number(item.minTopupCny);
+    const minTopupCny =
+      minTopupRaw != null && Number.isFinite(minTopupRaw) && minTopupRaw > 0 && minTopupRaw <= 10000
+        ? Math.round(minTopupRaw * 100) / 100
+        : null;
+    const rawSource = typeof item.source === "string" ? (item.source as LiveRateOverrideSource) : "admin_panel";
+    const source: LiveRateOverrideSource = VALID_OVERRIDE_SOURCES.has(rawSource) ? rawSource : "admin_panel";
+    const paidEvidence = parseStoredPaidEvidence(item.paidEvidence);
+    cleanEntries[dom] = {
+      rateCny: Math.round(rateCny * 1000) / 1000,
+      minTopupCny,
+      payments: normalizePaymentCodes(item.payments),
+      trialBonus:
+        typeof item.trialBonus === "string" && item.trialBonus.trim() ? item.trialBonus.trim().slice(0, 80) : null,
+      grade: item.grade === "L-A" ? "L-A" : "L-B",
+      source,
+      verifiedBy: typeof item.verifiedBy === "string" ? item.verifiedBy.slice(0, 40) : "admin",
+      verifiedAt: typeof item.verifiedAt === "string" ? item.verifiedAt : new Date().toISOString(),
+      note: typeof item.note === "string" ? item.note.slice(0, 200) : "",
+      ...(typeof item.evidenceRef === "string" && item.evidenceRef.trim()
+        ? { evidenceRef: item.evidenceRef.trim().slice(0, 120) }
+        : {}),
+      ...(paidEvidence ? { paidEvidence } : {}),
+    };
+  }
+  return {
+    version: typeof rec.version === "string" ? rec.version : "",
+    updatedAt: typeof rec.updatedAt === "string" ? rec.updatedAt : "",
+    entries: cleanEntries,
+  };
+}
+
+async function readLiveRateOverridesStrict(kv: KVNamespace): Promise<RateOverrideStore> {
+  const raw = await kv.get<unknown>(KV_RATE_OVERRIDES_KEY, "json");
+  return parseRateOverrideStorePayload(raw);
+}
+
 export async function loadLiveRateOverrides(env: Env): Promise<RateOverrideStore> {
   const kv = env.AUTH_KV;
   if (!kv) return EMPTY_STORE;
@@ -180,51 +497,9 @@ export async function loadLiveRateOverrides(env: Env): Promise<RateOverrideStore
   }
 
   try {
-    const raw = await kv.get<unknown>(KV_RATE_OVERRIDES_KEY, "json");
-    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-      const rec = raw as Record<string, unknown>;
-      const rawEntries =
-        rec.entries && typeof rec.entries === "object" && !Array.isArray(rec.entries)
-          ? (rec.entries as Record<string, unknown>)
-          : {};
-      const cleanEntries: Record<string, LiveRateOverride> = {};
-      for (const [k, v] of Object.entries(rawEntries)) {
-        const dom = normalizeOverrideDomain(k);
-        if (!dom || !v || typeof v !== "object") continue;
-        const item = v as Record<string, unknown>;
-        const rateCny = Number(item.rateCny);
-        if (!Number.isFinite(rateCny) || rateCny < 0.05 || rateCny > 20) continue;
-        const minTopupRaw = item.minTopupCny == null ? null : Number(item.minTopupCny);
-        const minTopupCny =
-          minTopupRaw != null && Number.isFinite(minTopupRaw) && minTopupRaw > 0 && minTopupRaw <= 10000
-            ? Math.round(minTopupRaw * 100) / 100
-            : null;
-        cleanEntries[dom] = {
-          rateCny: Math.round(rateCny * 1000) / 1000,
-          minTopupCny,
-          payments: normalizePaymentCodes(item.payments),
-          trialBonus: typeof item.trialBonus === "string" && item.trialBonus.trim() ? item.trialBonus.trim().slice(0, 80) : null,
-          grade: item.grade === "L-A" ? "L-A" : "L-B",
-          source:
-            item.source === "admin_free_account" || item.source === "admin_panel" || item.source === "crowd_consensus"
-              ? item.source
-              : "admin_panel",
-          verifiedBy: typeof item.verifiedBy === "string" ? item.verifiedBy.slice(0, 40) : "admin",
-          verifiedAt: typeof item.verifiedAt === "string" ? item.verifiedAt : new Date().toISOString(),
-          note: typeof item.note === "string" ? item.note.slice(0, 200) : "",
-          ...(typeof item.evidenceRef === "string" && item.evidenceRef.trim()
-            ? { evidenceRef: item.evidenceRef.trim().slice(0, 120) }
-            : {}),
-        };
-      }
-      const store: RateOverrideStore = {
-        version: typeof rec.version === "string" ? rec.version : "",
-        updatedAt: typeof rec.updatedAt === "string" ? rec.updatedAt : "",
-        entries: cleanEntries,
-      };
-      memoStore = { store, expiresAt: now + OVERRIDE_MEM_TTL_MS, kvRef: kv };
-      return store;
-    }
+    const store = await readLiveRateOverridesStrict(kv);
+    memoStore = { store, expiresAt: now + OVERRIDE_MEM_TTL_MS, kvRef: kv };
+    return store;
   } catch {
     // Soft fail to empty overrides on transient KV error
   }
@@ -233,48 +508,88 @@ export async function loadLiveRateOverrides(env: Env): Promise<RateOverrideStore
   return EMPTY_STORE;
 }
 
+interface UpsertLiveRateOverrideBaseInput {
+  rateCny: number;
+  minTopupCny?: number | null;
+  payments?: string[];
+  trialBonus?: string | null;
+  verifiedBy?: string;
+  note?: string;
+  evidenceRef?: string | null;
+  /** Audit actor; defaults to 'consensus' for crowd_consensus, else the admin account. */
+  actor?: string;
+}
+
+export type UpsertLiveRateOverrideInput =
+  | (UpsertLiveRateOverrideBaseInput & {
+      grade: "L-A";
+      source: LiveRateOverrideLaSource;
+      paidEvidence: PaidRechargeEvidence;
+    })
+  | (UpsertLiveRateOverrideBaseInput & {
+      grade: "L-B";
+      source: LiveRateOverrideSource;
+      paidEvidence?: PaidRechargeEvidence | null;
+    });
+
 export async function upsertLiveRateOverride(
   env: Env,
   domain: string,
-  input: {
-    rateCny: number;
-    minTopupCny?: number | null;
-    payments?: string[];
-    trialBonus?: string | null;
-    grade: "L-A" | "L-B";
-    source: "admin_free_account" | "admin_panel" | "crowd_consensus";
-    verifiedBy?: string;
-    note?: string;
-    evidenceRef?: string | null;
-    /** Audit actor; defaults to 'consensus' for crowd_consensus, else the admin account. */
-    actor?: string;
-  },
-): Promise<{ ok: boolean; override?: LiveRateOverride; version: string }> {
+  input: UpsertLiveRateOverrideInput,
+): Promise<{
+  ok: boolean;
+  error?: string;
+  message?: string;
+  override?: LiveRateOverride;
+  version: string;
+}> {
   const kv = env.AUTH_KV;
   const dom = normalizeOverrideDomain(domain);
-  if (!kv || !dom) return { ok: false, version: "" };
+  if (!kv) return { ok: false, error: "kv_unavailable", version: "" };
+  if (!dom) return { ok: false, error: "invalid_domain", version: "" };
+
   const rateCny = Number(input.rateCny);
   if (!Number.isFinite(rateCny) || rateCny < 0.05 || rateCny > 20) {
-    return { ok: false, version: "" };
+    return { ok: false, error: "invalid_rate_cny", version: "" };
   }
 
-  // Admin L-A edits must carry a non-empty evidenceRef
-  if (
-    input.grade === "L-A" &&
-    input.source !== "crowd_consensus" &&
-    !normalizeEvidenceRef(input.evidenceRef ?? null)
-  ) {
-    return { ok: false, version: "" };
+  if (input.grade !== "L-A" && input.grade !== "L-B") {
+    return { ok: false, error: "invalid_grade", version: "" };
   }
 
-  // Bypass memo to read latest KV state before writing
+  // Strictly enforce verifiable paid-recharge evidence for EVERY L-A write — zero source exemptions.
+  let validatedPaidEvidence: PaidRechargeEvidence | undefined;
+  if (input.grade === "L-A") {
+    const check = validateLaPaidEvidence({
+      source: input.source,
+      rateCny,
+      paidEvidence: (input as { paidEvidence?: unknown }).paidEvidence,
+      domain: dom,
+    });
+    if (!check.ok) {
+      return {
+        ok: false,
+        error: check.error,
+        message: check.message,
+        version: "",
+      };
+    }
+    validatedPaidEvidence = check.evidence;
+  }
+
+  // Bypass memo to read latest KV state before writing; abort on read failure so we never wipe sibling entries.
   memoStore = null;
-  const current = await loadLiveRateOverrides(env);
+  let current: RateOverrideStore;
+  try {
+    current = await readLiveRateOverridesStrict(kv);
+  } catch {
+    return { ok: false, error: "kv_read_failed", version: "" };
+  }
   const prev = current.entries[dom];
 
-  // Do not let crowd_consensus downgrade an existing admin L-A override
+  // Do not let L-B (including crowd_consensus / intel_screenshot / procurement_manual) downgrade an existing L-A override
   if (prev && prev.grade === "L-A" && input.grade !== "L-A") {
-    return { ok: false, override: prev, version: current.version };
+    return { ok: false, error: "would_downgrade_verified", override: prev, version: current.version };
   }
 
   const nowIso = new Date().toISOString();
@@ -287,6 +602,10 @@ export async function upsertLiveRateOverride(
     new Set([...(prev?.payments ?? []), ...normalizePaymentCodes(input.payments ?? [])]),
   ).slice(0, 6);
 
+  const safeSource: LiveRateOverrideSource = VALID_OVERRIDE_SOURCES.has(input.source)
+    ? input.source
+    : "admin_panel";
+
   const nextEntry: LiveRateOverride = {
     rateCny: Math.round(rateCny * 1000) / 1000,
     minTopupCny: minVal,
@@ -296,12 +615,13 @@ export async function upsertLiveRateOverride(
         ? input.trialBonus.trim().slice(0, 80)
         : (prev?.trialBonus ?? null),
     grade: input.grade,
-    source: input.source,
+    source: safeSource,
     verifiedBy: (input.verifiedBy || (input.grade === "L-A" ? "admin" : "crowd")).slice(0, 40),
     verifiedAt: nowIso,
     note: typeof input.note === "string" ? input.note.trim().slice(0, 200) : (prev?.note ?? ""),
+    ...(validatedPaidEvidence ? { paidEvidence: validatedPaidEvidence } : {}),
   };
-  const evidenceRef = normalizeEvidenceRef(input.evidenceRef);
+  const evidenceRef = normalizeEvidenceRef(input.evidenceRef) ?? validatedPaidEvidence?.rechargeOrderRef ?? null;
   if (evidenceRef) nextEntry.evidenceRef = evidenceRef;
 
   const nextVersion = makeVersionTag(nowIso);
@@ -319,8 +639,8 @@ export async function upsertLiveRateOverride(
 
   await appendRateAudit(env, {
     ts: nowIso,
-    actor: input.actor || (input.source === "crowd_consensus" ? "consensus" : ADMIN_AUDIT_ACTOR),
-    action: input.source === "crowd_consensus" ? "consensus_promote" : "admin_override",
+    actor: input.actor || (safeSource === "crowd_consensus" ? "consensus" : ADMIN_AUDIT_ACTOR),
+    action: safeSource === "crowd_consensus" ? "consensus_promote" : "admin_override",
     domain: dom,
     grade: nextEntry.grade,
     rateFlag: nextEntry.grade === "L-A" ? "VERIFIED" : "MULTI_SOURCE",
@@ -342,7 +662,12 @@ export async function deleteLiveRateOverride(
   if (!kv || !dom) return { ok: false, removed: false, version: "" };
 
   memoStore = null;
-  const current = await loadLiveRateOverrides(env);
+  let current: RateOverrideStore;
+  try {
+    current = await readLiveRateOverridesStrict(kv);
+  } catch {
+    return { ok: false, removed: false, version: "" };
+  }
   if (!current.entries[dom]) {
     return { ok: true, removed: false, version: current.version };
   }

@@ -83,6 +83,7 @@ export interface WebhookCardInput {
   title: string;
   lines: string[];
   actionUrl: string;
+  actionLabel?: string;
   event?: string;
   severity?: "high" | "medium" | "info";
   timestamp?: string;
@@ -91,7 +92,7 @@ export interface WebhookCardInput {
 export interface WebhookSendResult {
   ok: boolean;
   delivered: boolean;
-  provider: WebhookProvider;
+  provider: WebhookProvider | "unconfigured";
   httpStatus: number;
   error?: string;
 }
@@ -186,6 +187,7 @@ export function buildWebhookPayload(provider: WebhookProvider, input: WebhookCar
   const title = input.title.trim();
   const lines = input.lines.map((l) => l.trim()).filter(Boolean);
   const actionUrl = input.actionUrl.trim();
+  const actionLabel = (input.actionLabel || "前往 RelayPrice 核查与切换").trim();
   const timestamp = input.timestamp || new Date().toISOString();
 
   if (provider === "feishu") {
@@ -208,7 +210,7 @@ export function buildWebhookPayload(provider: WebhookProvider, input: WebhookCar
             actions: [
               {
                 tag: "button",
-                text: { tag: "plain_text", content: "前往 RelayPrice 核查与切换" },
+                text: { tag: "plain_text", content: actionLabel },
                 type: "primary",
                 url: actionUrl,
               },
@@ -220,7 +222,7 @@ export function buildWebhookPayload(provider: WebhookProvider, input: WebhookCar
   }
 
   if (provider === "wecom") {
-    const content = [`### ${title}`, ...lines, "", `[立即前往核查与切换 →](${actionUrl})`].join("\n");
+    const content = [`### ${title}`, ...lines, "", `[${actionLabel} →](${actionUrl})`].join("\n");
     return {
       msgtype: "markdown",
       markdown: {
@@ -230,7 +232,7 @@ export function buildWebhookPayload(provider: WebhookProvider, input: WebhookCar
   }
 
   if (provider === "dingtalk") {
-    const text = [`### ${title}`, ...lines, `[立即前往核查与切换 →](${actionUrl})`].join("\n\n");
+    const text = [`### ${title}`, ...lines, `[${actionLabel} →](${actionUrl})`].join("\n\n");
     return {
       msgtype: "markdown",
       markdown: {
@@ -1146,6 +1148,90 @@ export async function dispatchInquiryWebhook(
       provider: "generic",
       httpStatus: 0,
       error: err instanceof Error ? err.message : "inquiry_webhook_failed",
+    };
+  }
+}
+
+export interface IntakeSummaryWebhookInput {
+  eventId: string;
+  itemId: string;
+  externalId: string;
+  source: "submit" | "inquiry";
+  kind: string;
+  domain?: string;
+  createdAt: string;
+}
+
+function sanitizeSafeWebhookToken(raw: string | undefined, maxLen: number): string {
+  return String(raw || "")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+/**
+ * Sends a strictly redacted metadata-only intake notification to the operator's dedicated intake webhook.
+ * Uses ONLY `INTAKE_WEBHOOK_URL` or `INQUIRY_WEBHOOK_URL` — never falls back to generic `ALERT_WEBHOOK_URL`.
+ * Never includes contact info, note/message body, pricing URLs, or any API keys.
+ */
+export async function dispatchIntakeSummaryWebhook(
+  env: Env,
+  summary: IntakeSummaryWebhookInput,
+): Promise<WebhookSendResult> {
+  const url = (env.INTAKE_WEBHOOK_URL || env.INQUIRY_WEBHOOK_URL || "").trim();
+  if (!url) {
+    return {
+      ok: false,
+      delivered: false,
+      provider: "unconfigured",
+      httpStatus: 0,
+      error: "webhook_unconfigured",
+    };
+  }
+
+  try {
+    const provider = detectWebhookProvider(url);
+    const origin = (env.SITE_ORIGIN || "https://agentied.work").trim().replace(/\/+$/, "") || "https://agentied.work";
+    const eventId = sanitizeSafeWebhookToken(summary.eventId, 64);
+    const itemId = sanitizeSafeWebhookToken(summary.itemId, 96);
+    const externalId = sanitizeSafeWebhookToken(summary.externalId, 64);
+    const source: "submit" | "inquiry" = summary.source === "inquiry" ? "inquiry" : "submit";
+    const kind = sanitizeSafeWebhookToken(summary.kind, 48);
+    const domain = sanitizeSafeWebhookToken(summary.domain, 120);
+    const createdAt = sanitizeSafeWebhookToken(summary.createdAt, 40) || new Date().toISOString();
+
+    const sourceLabel = source === "inquiry" ? "企业咨询" : "站长工单";
+    const kindLabel = source === "inquiry" ? (INQUIRY_KIND_LABELS[kind] ?? kind) : kind;
+    const actionUrl = `${origin}/admin?tab=inbox&item=${encodeURIComponent(itemId)}`;
+
+    const lines = [
+      `事件编号：${eventId}`,
+      `工单编号：${externalId}`,
+      `来源：${sourceLabel} (${source})`,
+      `类型：${kindLabel}`,
+      ...(domain ? [`涉及站点：${domain}`] : []),
+      `收到时间：${createdAt}`,
+    ];
+
+    const payload = buildWebhookPayload(provider, {
+      event: "intake_summary",
+      title: `[新来件] ${sourceLabel} · ${kindLabel}`,
+      lines,
+      actionUrl,
+      actionLabel: "前往后台收件箱处理",
+      severity: source === "inquiry" && kind === "enterprise" ? "high" : "medium",
+      timestamp: createdAt,
+    });
+
+    return await sendWebhookWithTimeout(url, payload, WEBHOOK_TIMEOUT_MS);
+  } catch (err) {
+    return {
+      ok: false,
+      delivered: false,
+      provider: detectWebhookProvider(url),
+      httpStatus: 0,
+      error: err instanceof Error ? err.message : "intake_webhook_failed",
     };
   }
 }

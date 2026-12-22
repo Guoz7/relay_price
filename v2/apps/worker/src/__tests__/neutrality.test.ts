@@ -1,8 +1,70 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../index.js";
 import type { Env } from "../env.js";
+
+const INTAKE_MIGRATION_SQL = readFileSync(
+  new URL("../../migrations/0013_intake_inbox.sql", import.meta.url),
+  "utf8",
+);
+const nodeRequire = createRequire(import.meta.url);
+const { DatabaseSync } = nodeRequire("node:sqlite") as {
+  DatabaseSync: new (loc: string) => {
+    exec: (sql: string) => void;
+    prepare: (sql: string) => {
+      all: (...params: unknown[]) => unknown[];
+      run: (...params: unknown[]) => { changes: number | bigint };
+    };
+  };
+};
+
+function makeIntakeD1(): D1Database {
+  const raw = new DatabaseSync(":memory:");
+  raw.exec("PRAGMA foreign_keys = ON;");
+  raw.exec(INTAKE_MIGRATION_SQL);
+  const runSingle = (sql: string, params: unknown[]) => {
+    const stmt = raw.prepare(sql);
+    if (sql.trim().toUpperCase().startsWith("SELECT")) {
+      return { success: true as const, results: stmt.all(...(params as never[])), meta: { changes: 0 } };
+    }
+    const info = stmt.run(...(params as never[]));
+    return { success: true as const, results: [], meta: { changes: Number(info.changes ?? 0) } };
+  };
+  const makeStmt = (sql: string, params: unknown[] = []) => ({
+    sql,
+    params,
+    bind(...next: unknown[]) {
+      return makeStmt(sql, next);
+    },
+    async first() {
+      return runSingle(sql, params).results[0] ?? null;
+    },
+    async all() {
+      return runSingle(sql, params);
+    },
+    async run() {
+      return runSingle(sql, params);
+    },
+  });
+  return {
+    prepare(sql: string) {
+      return makeStmt(sql);
+    },
+    async batch(stmts: Array<{ sql: string; params: unknown[] }>) {
+      raw.exec("BEGIN IMMEDIATE");
+      try {
+        const out = stmts.map((s) => runSingle(s.sql, s.params));
+        raw.exec("COMMIT");
+        return out;
+      } catch (err) {
+        raw.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  } as unknown as D1Database;
+}
 import {
   DEFAULT_BUSINESS_CONTACT,
   DEFAULT_PRICE_SHIELD_POLICY,
@@ -303,12 +365,13 @@ describe("B2B inquiries: retired subscription kind + instant operator webhook", 
     expect(rows[0]?.contact).toBe("old@corp.cn");
   });
 
-  it("stores an enterprise lead and pushes a summary (tier / budget / invoice / source page) to the operator webhook", async () => {
+  it("stores an enterprise lead in D1 and pushes a safe metadata-only summary (no plaintext contact/note) to the operator webhook", async () => {
     const { kv } = makeKv();
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(JSON.stringify({ code: 0 }), { status: 200 }));
-    const res = await postInquiry(makeEnv(kv, { INQUIRY_WEBHOOK_URL: HOOK }), {
+    const env = makeEnv(kv, { DB: makeIntakeD1(), INQUIRY_WEBHOOK_URL: HOOK });
+    const res = await postInquiry(env, {
       kind: "enterprise",
       contact: "cto@corp.cn",
       organization: "Corp Ltd",
@@ -318,15 +381,19 @@ describe("B2B inquiries: retired subscription kind + instant operator webhook", 
       message: "\u9700\u8981 DeepSeek \u6309\u91cf\u91c7\u8d2d\u4e0e\u5bf9\u516c\u5408\u540c",
     });
     expect(res.status).toBe(201);
-    await new Promise((r) => setTimeout(r, 20));
+    const body = (await res.json()) as { ok: boolean; accepted: boolean; receiptState: string; id: string };
+    expect(body.ok).toBe(true);
+    expect(body.accepted).toBe(true);
+    expect(body.receiptState).toBe("queued_d1");
+    await new Promise((r) => setTimeout(r, 25));
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0]!;
     expect(String(url)).toBe(HOOK);
     const sent = String((init as RequestInit).body);
-    expect(sent).toContain("\u6708\u9884\u7b97 2 \u4e07");
-    expect(sent).toContain("\u589e\u503c\u7a0e\u4e13\u7968");
-    expect(sent).toContain("/business");
-    expect(sent).toContain("\u4f01\u4e1a\u91c7\u8d2d");
+    expect(sent).toContain(body.id);
+    expect(sent).toContain("/admin?tab=inbox&item=");
+    expect(sent).not.toContain("cto@corp.cn");
+    expect(sent).not.toContain("\u5bf9\u516c\u5408\u540c");
   });
 
   it("does nothing when no webhook is configured, and never calls an SSRF / plain-http target", async () => {

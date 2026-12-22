@@ -1,9 +1,71 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import app from "../index.js";
 import type { Env } from "../env.js";
 import { DEFAULT_BUSINESS_CONTACT } from "../lib/price-shield.js";
+
+const INTAKE_MIGRATION_SQL = readFileSync(
+  new URL("../../migrations/0013_intake_inbox.sql", import.meta.url),
+  "utf8",
+);
+const nodeRequire = createRequire(import.meta.url);
+const { DatabaseSync } = nodeRequire("node:sqlite") as {
+  DatabaseSync: new (loc: string) => {
+    exec: (sql: string) => void;
+    prepare: (sql: string) => {
+      all: (...params: unknown[]) => unknown[];
+      run: (...params: unknown[]) => { changes: number | bigint };
+    };
+  };
+};
+
+function makeIntakeD1(): D1Database {
+  const raw = new DatabaseSync(":memory:");
+  raw.exec("PRAGMA foreign_keys = ON;");
+  raw.exec(INTAKE_MIGRATION_SQL);
+  const runSingle = (sql: string, params: unknown[]) => {
+    const stmt = raw.prepare(sql);
+    if (sql.trim().toUpperCase().startsWith("SELECT")) {
+      return { success: true as const, results: stmt.all(...(params as never[])), meta: { changes: 0 } };
+    }
+    const info = stmt.run(...(params as never[]));
+    return { success: true as const, results: [], meta: { changes: Number(info.changes ?? 0) } };
+  };
+  const makeStmt = (sql: string, params: unknown[] = []) => ({
+    sql,
+    params,
+    bind(...next: unknown[]) {
+      return makeStmt(sql, next);
+    },
+    async first() {
+      return runSingle(sql, params).results[0] ?? null;
+    },
+    async all() {
+      return runSingle(sql, params);
+    },
+    async run() {
+      return runSingle(sql, params);
+    },
+  });
+  return {
+    prepare(sql: string) {
+      return makeStmt(sql);
+    },
+    async batch(stmts: Array<{ sql: string; params: unknown[] }>) {
+      raw.exec("BEGIN IMMEDIATE");
+      try {
+        const out = stmts.map((s) => runSingle(s.sql, s.params));
+        raw.exec("COMMIT");
+        return out;
+      } catch (err) {
+        raw.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  } as unknown as D1Database;
+}
 
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -193,22 +255,24 @@ describe("IA routes: /api landing, legacy redirects, SEO surface", () => {
     expect(changesXml.headers.get("location")).toBe("/changes");
   });
 
-  it("accepts the certification/cooperation kind used by the advertise form and persists its receipt", async () => {
+  it("accepts the certification/cooperation kind used by the advertise form and persists its receipt to D1", async () => {
     const source = readFileSync(new URL("../../../web/src/pages/AdvertisePage.tsx", import.meta.url), "utf8");
     const kind = source.match(/kind:\s*"([^"\n]+)"/)?.[1];
     expect(kind).toBe("认证与合作");
-    const env = makeEnv();
+    const env = { ...makeEnv(), DB: makeIntakeD1() };
     const response = await app.fetch(new Request(`${ORIGIN}/api/v1/submit`, {
       method: "POST",
       headers: { "User-Agent": BROWSER_UA, "Content-Type": "application/json" },
       body: JSON.stringify({ kind, domain: "cooperation.example", contact: "local-test@example.com", note: "Local contract check" }),
     }), env);
     expect(response.status).toBe(200);
-    const body = await response.json() as { ok: boolean; ticketId: string; storedInKv: boolean };
+    const body = await response.json() as { ok: boolean; accepted: boolean; receiptState: string; ticketId: string; storedInKv: boolean };
     expect(body.ok).toBe(true);
-    expect(body.storedInKv).toBe(true);
-    const record = await env.AUTH_KV!.get(`submit:${body.ticketId}`, "json");
-    expect(record).toMatchObject({ kind, domain: "cooperation.example", status: "queued" });
+    expect(body.accepted).toBe(true);
+    expect(body.receiptState).toBe("queued_d1");
+    expect(body.storedInKv).toBe(false);
+    const row = await env.DB.prepare("SELECT kind, domain, status FROM intake_items WHERE external_id = ?").bind(body.ticketId).first<{ kind: string; domain: string; status: string }>();
+    expect(row).toEqual({ kind, domain: "cooperation.example", status: "queued" });
 
     const rejected = await app.fetch(new Request(`${ORIGIN}/api/v1/submit`, {
       method: "POST",

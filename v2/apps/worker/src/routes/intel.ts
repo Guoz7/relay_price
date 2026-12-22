@@ -430,25 +430,24 @@ intelRoutes.post("/sites/:domain/intel", async (c) => {
   const applyRateVerification = async () => {
     if (parsedRateCny == null) return;
     if (isAdminUsername(username, c.env)) {
-      // B3/R2: Admin free-account intel only auto-promotes to L-A when backed by a redacted screenshot.
-      // Text-only submissions still record the intel item, without bypassing the L-A evidence requirement.
+      // Screenshots are supporting material ONLY (L-B / intel_screenshot) — NEVER L-A / VERIFIED.
+      // Text-only submissions still record the intel item without creating a live override.
       if (!shot || !d.walletRedacted) return;
       const up = await upsertLiveRateOverride(c.env, dom, {
         rateCny: parsedRateCny,
         minTopupCny: parsedMinTopupCny,
         payments: normPayments,
         trialBonus: d.trialBonus || null,
-        grade: "L-A",
-        source: "admin_free_account",
+        grade: "L-B",
+        source: "intel_screenshot",
         verifiedBy: "admin",
-        note: d.notes || `实测汇率 ${d.topupActual}`,
-        // The attached redacted screenshot backs this L-A rating.
+        note: d.notes || `截图辅助汇率 ${d.topupActual}`,
         evidenceRef: `intel-shot:${dom}@${nowIso}`,
         actor: "admin@agentied.work",
       });
       if (up.ok) {
         liveOverrideApplied = true;
-        liveOverrideGrade = "L-A";
+        liveOverrideGrade = "L-B";
         effectiveRateCny = up.override?.rateCny ?? parsedRateCny;
       }
     } else if (username) {
