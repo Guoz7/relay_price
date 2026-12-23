@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import {
   Building2,
   Check,
@@ -317,6 +317,7 @@ export function SelfApiPage() {
   const consoleRef = useRef<GatewayConsoleHandle>(null);
 
   const [ephemeralKey, setEphemeralKey] = useState<string | null>(null);
+  const routeSearch = useSearch();
   const [family, setFamily] = useState<FamilyFilter>("all");
   const [tool, setTool] = useState<ToolShortcut>("all");
   const [unit, setUnit] = useState<PriceUnit>("1M");
@@ -333,19 +334,57 @@ export function SelfApiPage() {
   }, [authToken]);
 
   useEffect(() => {
-    if (!authToken || typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(routeSearch || window.location.search);
     const payOrder = (params.get("pay_order") || "").trim();
-    if (!payOrder || handledPayOrderRef.current === payOrder) return;
-    handledPayOrderRef.current = payOrder;
+    const action = (params.get("action") || "").trim().toLowerCase();
+    const tab = (params.get("tab") || "").trim().toLowerCase();
 
-    params.delete("pay_order");
-    const nextSearch = params.toString();
-    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
-    window.history.replaceState(window.history.state, "", nextUrl);
+    if (payOrder) {
+      if (!authToken || handledPayOrderRef.current === payOrder) return;
+      handledPayOrderRef.current = payOrder;
+      params.delete("pay_order");
+      const nextSearch = params.toString();
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`,
+      );
+      consoleRef.current?.openRecharge("online", payOrder);
+      return;
+    }
 
-    consoleRef.current?.openRecharge("online", payOrder);
-  }, [authToken]);
+    if (action === "recharge") {
+      params.delete("action");
+      const nextSearch = params.toString();
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`,
+      );
+      if (!authToken) {
+        appStore.openAuthGate("登录后即可在线充值或兑换自营 API 额度", "login");
+      } else {
+        consoleRef.current?.openRecharge("online");
+      }
+      return;
+    }
+
+    if (tab === "keys" || tab === "usage" || tab === "recharge") {
+      params.delete("tab");
+      const nextSearch = params.toString();
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`,
+      );
+      if (!authToken) {
+        appStore.openAuthGate("登录后即可管理自营 API 密钥与账单明细", "login");
+      } else {
+        consoleRef.current?.focusPanel(tab);
+      }
+    }
+  }, [authToken, routeSearch]);
 
   useEffect(() => {
     return () => window.clearTimeout(copyTimerRef.current);

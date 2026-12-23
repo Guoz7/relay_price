@@ -208,8 +208,8 @@ export function Layout({ children }: { children: ReactNode }) {
                 href="/admin?tab=procurement"
                 className={`hidden md:inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-2.5 py-1.5 text-[12.5px] font-semibold transition-colors ${
                   location.startsWith("/admin")
-                    ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300"
-                    : "border-indigo-200/90 bg-indigo-50/70 text-indigo-700 hover:bg-indigo-100/80 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300"
+                    ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-500/70 dark:bg-indigo-950 dark:text-indigo-200"
+                    : "border-slate-200/90 bg-white text-indigo-700 hover:border-indigo-300 hover:bg-indigo-50/70 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-300 dark:hover:border-indigo-500/70 dark:hover:bg-slate-800"
                 }`}
                 title="进入管理员企业进货采购工作台"
               >

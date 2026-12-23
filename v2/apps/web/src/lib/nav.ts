@@ -46,9 +46,9 @@ export function isFreePath(loc: string): boolean {
   return loc === "/free" || loc.startsWith("/free/");
 }
 
-/** 「密码本与工具」支柱覆盖的路径：密码本 & Key 舱 / 实测沙盒 / 10秒配置。 */
+/** 「实测与配端」公共工具支柱覆盖的路径（私人密码本已收口至右上角用户账户中心）。 */
 export function isToolsPath(loc: string): boolean {
-  return loc.startsWith("/playground") || loc.startsWith("/setup") || loc.startsWith("/verify");
+  return loc.startsWith("/playground") || loc.startsWith("/setup") || loc.startsWith("/community");
 }
 
 /** 「实测证据流」次级路径（从顶栏降级，保留路由与站内入口）。 */
@@ -56,7 +56,7 @@ export function isCommunityPath(loc: string): boolean {
   return loc.startsWith("/community");
 }
 
-/** 顶栏 4 根核心支柱：选站 / 公益免费 / 自营 API / 密码本与工具。低频与 B 端对接入口不占顶栏。 */
+/** 顶栏 4 根核心公共支柱：选站 / 公益免费 / 自营 API / 实测与配端（个人密码本、余额与充值归口右上角用户中心）。 */
 export const PRIMARY_NAV: readonly PrimaryNavItem[] = [
   { href: "/", label: "选站", isActive: isSelectionPath },
   { href: "/free", label: "公益免费", isActive: isFreePath },
@@ -65,7 +65,7 @@ export const PRIMARY_NAV: readonly PrimaryNavItem[] = [
     label: "自营 API",
     isActive: (loc) => loc === "/api" || loc.startsWith("/api/"),
   },
-  { href: "/verify", label: "密码本与工具", isActive: isToolsPath },
+  { href: "/playground", label: "实测与配端", isActive: isToolsPath },
 ];
 
 /** 选站页内 5 个视图切换（收回避坑红黑榜与调价监控）。 */
@@ -82,7 +82,7 @@ export const SELECTION_TABS: readonly SubNavTab[] = [
   { href: "/changes", label: "调价监控", isActive: (loc) => loc.startsWith("/changes") },
 ];
 
-/** 「密码本与工具」页内 3 个高频工具切换。 */
+/** 工具页内 3 个高频切换（密码本归口右上角用户中心，保留此处页内互通）。 */
 export const TOOLS_TABS: readonly SubNavTab[] = [
   { href: "/verify", label: "密码本 & Key 舱", isActive: (loc) => loc.startsWith("/verify") },
   { href: "/playground", label: "实测沙盒", isActive: (loc) => loc.startsWith("/playground") },

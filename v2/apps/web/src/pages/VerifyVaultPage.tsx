@@ -317,7 +317,7 @@ export function VerifyVaultPage() {
     const sp = new URLSearchParams(routeSearch);
     if (sp.get("mode") === "disposable" || sp.get("sandbox") === "1") {
       setPageMode("disposable");
-    } else if (sp.get("mode") === "vault") {
+    } else {
       setPageMode("vault");
     }
   }, [routeSearch]);
