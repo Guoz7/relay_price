@@ -1876,7 +1876,7 @@ export async function queryMarketFromSnapshot(
   ]);
   if (!stations || !mSnap) return null;
 
-  const [partnerMap, evidenceStations, evidenceModel, publicTelemetryByDomain, modelTraffic, dossierExtraMap, trustMap] = await Promise.all([
+  const [partnerMap, evidenceStations, evidenceModel, publicTelemetryByDomain, modelTraffic, dossierExtraMap, trustMap, charityProofSnap] = await Promise.all([
     loadPartnerRegistry(env),
     loadEvidenceStations(env),
     loadEvidenceModel(env, activeFlagship.slug),
@@ -1884,7 +1884,24 @@ export async function queryMarketFromSnapshot(
     loadModelTrafficSnapshot(env),
     loadStationDossierExtraSnapshot(env),
     loadMarketTrustMap(env).catch(() => new Map<string, EnterpriseDeliveryRecord>()),
+    loadCharityProofSnapshot(env),
   ]);
+  const hasCharityProofLoaded = charityProofSnap.byDomain.size > 0;
+  const resolveMarketHasFree = (s: SnapStation, evSt: EvidenceStationRecord | null): boolean => {
+    if (!hasCharityProofLoaded) return s.hasFree;
+    if (evSt?.registrationEnabled === false) return false;
+    if (((evSt?.featureFlags ?? 0) & FEATURE_FLAGS.selfUseMode) !== 0) return false;
+    const proof = charityProofSnap.byDomain.get(s.domainLower);
+    return Boolean(proof && (proof.freeModels.length > 0 || proof.freeGroups.length > 0));
+  };
+  const resolveMarketFreeEligible = (s: SnapStation, evSt: EvidenceStationRecord | null): boolean => {
+    if (!hasCharityProofLoaded) return s.hasFree;
+    if (evSt?.registrationEnabled === false) return false;
+    if (((evSt?.featureFlags ?? 0) & FEATURE_FLAGS.selfUseMode) !== 0) return false;
+    if ((evSt?.signupBonus?.observedUsd ?? 0) > 0 || (evSt?.signupBonus?.declaredUsd ?? 0) > 0) return true;
+    const proof = charityProofSnap.byDomain.get(s.domainLower);
+    return Boolean(proof && (proof.freeModels.length > 0 || proof.freeGroups.length > 0));
+  };
 
   const planCny = Number(env.OFFICIAL_PLAN_CNY || OFFICIAL_PLAN_CNY) || OFFICIAL_PLAN_CNY;
   const safePlan = Number.isFinite(planCny) && planCny > 0 ? planCny : OFFICIAL_PLAN_CNY;
@@ -2075,7 +2092,7 @@ export async function queryMarketFromSnapshot(
     if (matchesKpiLane && matchesKpiKind && !kpiSeen.has(sIdx)) {
       kpiSeen.add(sIdx);
       if (s.verifLevel === "L2+" || s.verifLevel === "L4+") kpiVerified++;
-      if (s.hasFree) kpiFree++;
+      if (resolveMarketFreeEligible(s, evStRow)) kpiFree++;
       if (isCapVerifiedPass(lookupDossierExtra(dossierExtraMap, s.domainLower, s.domain)?.capability)) {
         modelCapVerified++;
       }
@@ -2095,7 +2112,7 @@ export async function queryMarketFromSnapshot(
     }
     if (!matchesKpiKind) continue;
     if (onlyVerified && s.verifLevel !== "L2+" && s.verifLevel !== "L4+") continue;
-    if (onlyFree && !s.hasFree) continue;
+    if (onlyFree && !resolveMarketFreeEligible(s, evStRow)) continue;
     if (onlyWeb && !s.hasWebChat) continue;
     if (onlyCache && cacheCny == null) continue;
     if (onlyClaudeCode && !s.hasAnthropic) continue;
@@ -2240,7 +2257,7 @@ export async function queryMarketFromSnapshot(
       score: c.s.score,
       priceZone: c.priceZone,
       isFlagged: c.s.isFlagged,
-      hasFree: c.s.hasFree,
+      hasFree: resolveMarketFreeEligible(c.s, lookupEvidenceStation(evidenceStations, c.s.domainLower)),
       supportsInvoice: gov.supportsInvoice,
     });
   });
@@ -2253,10 +2270,12 @@ export async function queryMarketFromSnapshot(
     dossier: StationDossier | null;
     trustLayer: MarketRowTrustLayer | null;
     isTrapGroup: boolean;
+    effectiveHasFree: boolean;
   }> = sceneMatched.map((c) => {
     const evSt = lookupEvidenceStation(evidenceStations, c.s.domainLower);
     const evMod = lookupEvidenceModel(evidenceModel, c.s.domainLower);
     const rawVerifs = lookupDomainVerifications(core.verifications, c.s.domain);
+    const effectiveHasFree = resolveMarketHasFree(c.s, evSt);
     const curation = evaluateRowCuration({
       modelSlug: activeFlagship.slug,
       canonical: activeFlagship.canonical,
@@ -2265,7 +2284,7 @@ export async function queryMarketFromSnapshot(
       uptime30d: c.s.uptime30d,
       medianMs: c.s.medianMs,
       hbStrip: c.s.hbStrip,
-      hasFree: c.s.hasFree,
+      hasFree: effectiveHasFree,
       priceZone: c.priceZone,
       topupPrice: resolveCorrectedTopupScale(c.s.topupPrice, evSt).effectiveTopupPrice,
       minTopupCny: evSt?.minTopupCny ?? null,
@@ -2288,7 +2307,7 @@ export async function queryMarketFromSnapshot(
     const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), c.s.domain);
     const trustLayer = getTrustLayer(c.s.domainLower);
     const isTrapGroup = isWholesaleTrap(c.groupName, evMod?.[0] ?? "");
-    return { cand: c, curation, channelTags, modelGroups, dossier, trustLayer, isTrapGroup };
+    return { cand: c, curation, channelTags, modelGroups, dossier, trustLayer, isTrapGroup, effectiveHasFree };
   });
 
   const vetoMatched = hasAnyVetoFilter(vetoFilters)
@@ -2296,7 +2315,7 @@ export async function queryMarketFromSnapshot(
         matchesVetoFilters(
           {
             passport: x.curation.passport,
-            hasFree: x.cand.s.hasFree,
+            hasFree: x.effectiveHasFree,
             modelVerif: x.curation.modelVerif,
             dossier: x.dossier,
             uptime30d: x.cand.s.uptime30d,
@@ -2444,7 +2463,7 @@ export async function queryMarketFromSnapshot(
 
   const [rows, marqueeStations, recentDeals] = await Promise.all([
     Promise.all(
-      pageSlice.map(async ({ cand: r, curation, channelTags, modelGroups, dossier, trustLayer, isTrapGroup }) => {
+      pageSlice.map(async ({ cand: r, curation, channelTags, modelGroups, dossier, trustLayer, isTrapGroup, effectiveHasFree }) => {
         const dims = (r.s.dimsCompact || "50,50,50,50,50,50,50").split(",").map((x) => Number(x) || 50);
         const safeSav = clampPaidSavingsPct(r.savingsPct, r.monthlyCny, safePlan);
         const effTopup = resolveCorrectedTopupScale(r.s.topupPrice, lookupEvidenceStation(evidenceStations, r.s.domainLower)).effectiveTopupPrice;
@@ -2512,7 +2531,7 @@ export async function queryMarketFromSnapshot(
           domainAgeDays: r.s.domainAgeDays,
           modelCount: r.s.modelCount,
           groupCount: r.s.groupCount,
-          hasFree: r.s.hasFree,
+          hasFree: effectiveHasFree,
           hasWebChat: r.s.hasWebChat,
           hasCaveatGroups: r.s.hasCaveatGroups,
           hasAnthropic: r.s.hasAnthropic,
