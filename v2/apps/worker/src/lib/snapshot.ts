@@ -335,6 +335,32 @@ export interface CharityProofSnapshot {
   byDomain: Map<string, CharityFreeProof>;
 }
 
+export type CharityCategory =
+  | "all"
+  | "full_charity"
+  | "model_free"
+  | "signup_bonus"
+  | "low_price_deal"
+  | "checkin";
+
+export type CharityTierTag = Exclude<CharityCategory, "all">;
+
+export interface CharityCategoryCounts {
+  all: number;
+  full_charity: number;
+  model_free: number;
+  signup_bonus: number;
+  low_price_deal: number;
+  checkin: number;
+}
+
+export interface CharityPricingSnapshot {
+  dsIn?: number | null;
+  claudeIn?: number | null;
+  gptIn?: number | null;
+  offPct?: number | null;
+}
+
 export interface CharityEligibilityResult {
   eligible: boolean;
   charityPriority: 0 | 1 | 2 | 3 | 4;
@@ -343,6 +369,72 @@ export interface CharityEligibilityResult {
   hasFreeModels: boolean;
   hasFreeGroups: boolean;
   hasCheckin: boolean;
+  isDefaultCharity: boolean;
+  categories: {
+    full_charity: boolean;
+    model_free: boolean;
+    signup_bonus: boolean;
+    low_price_deal: boolean;
+    checkin: boolean;
+  };
+  primaryCategory: CharityTierTag | null;
+}
+
+export function parseCharityCategory(raw: string | undefined): CharityCategory {
+  const s = (raw || "").trim().toLowerCase();
+  if (
+    s === "full_charity" ||
+    s === "model_free" ||
+    s === "signup_bonus" ||
+    s === "low_price_deal" ||
+    s === "checkin"
+  ) {
+    return s;
+  }
+  return "all";
+}
+
+export function resolveEffectiveCharityCategory(
+  rawFreeCategory: string | undefined,
+  onlyCheckin: boolean,
+): CharityCategory {
+  const parsed = parseCharityCategory(rawFreeCategory);
+  if (parsed === "all" && onlyCheckin) return "checkin";
+  return parsed;
+}
+
+export function summarizeCharityCategoryCounts(
+  evals: ReadonlyArray<CharityEligibilityResult | null | undefined>,
+): CharityCategoryCounts {
+  const counts: CharityCategoryCounts = {
+    all: 0,
+    full_charity: 0,
+    model_free: 0,
+    signup_bonus: 0,
+    low_price_deal: 0,
+    checkin: 0,
+  };
+  for (const ev of evals) {
+    if (!ev) continue;
+    if (ev.isDefaultCharity) counts.all++;
+    if (ev.categories.full_charity) counts.full_charity++;
+    if (ev.categories.model_free) counts.model_free++;
+    if (ev.categories.signup_bonus) counts.signup_bonus++;
+    if (ev.categories.low_price_deal) counts.low_price_deal++;
+    if (ev.categories.checkin) counts.checkin++;
+  }
+  return counts;
+}
+
+export function listCharityCategories(ev: CharityEligibilityResult | null | undefined): CharityTierTag[] {
+  if (!ev) return [];
+  const out: CharityTierTag[] = [];
+  if (ev.categories.full_charity) out.push("full_charity");
+  if (ev.categories.model_free) out.push("model_free");
+  if (ev.categories.signup_bonus) out.push("signup_bonus");
+  if (ev.categories.low_price_deal) out.push("low_price_deal");
+  if (ev.categories.checkin) out.push("checkin");
+  return out;
 }
 
 const UTF8_ENCODER = new TextEncoder();
@@ -455,17 +547,20 @@ export async function loadCharityProofSnapshot(env: Env): Promise<CharityProofSn
 }
 
 /**
- * Strict `/free` (公益站) admission & priority evaluator shared by snapshot and D1 paths.
+ * Strict `/free` (公益站) admission, tier classification & priority evaluator shared by snapshot and D1 paths.
  *
  * - Hard-rejects closed registration (`registrationEnabled === false`) and self-use stations (`selfUseMode === true`).
- * - Default `/free` (`onlyCheckin === false`) ONLY admits stations with verifiable free quota or explicit $0 chat models/groups.
- * - `onlyCheckin === true` admits open non-self-use stations with `checkinEnabled === true`.
+ * - Default `/free` (`freeCategory === "all"` & `!onlyCheckin`) ONLY admits stations with verifiable free quota or explicit $0 chat models/groups.
+ * - `freeCategory === "checkin"` (or legacy `onlyCheckin === true`) admits open non-self-use stations with `checkinEnabled === true`.
+ * - `freeCategory === "full_charity" | "model_free" | "signup_bonus" | "low_price_deal"` admits stations matching that deterministic tier.
  */
 export function evaluateCharityEligibility(
   dossier: StationDossier | null | undefined,
   evSt: EvidenceStationRecord | null | undefined,
   charityProof: CharityFreeProof | null | undefined,
   onlyCheckin: boolean,
+  pricing?: CharityPricingSnapshot | null,
+  freeCategory?: CharityCategory,
 ): CharityEligibilityResult {
   const regEnabled = dossier?.registrationEnabled ?? evSt?.registrationEnabled ?? null;
   const selfUse =
@@ -480,21 +575,94 @@ export function evaluateCharityEligibility(
       hasFreeModels: false,
       hasFreeGroups: false,
       hasCheckin: false,
+      isDefaultCharity: false,
+      categories: {
+        full_charity: false,
+        model_free: false,
+        signup_bonus: false,
+        low_price_deal: false,
+        checkin: false,
+      },
+      primaryCategory: null,
     };
   }
 
   const bonus = dossier?.signupBonus ?? evSt?.signupBonus ?? null;
   const hasObservedBonus = (bonus?.observedUsd ?? 0) > 0;
   const hasDeclaredBonus = (bonus?.declaredUsd ?? 0) > 0;
-  const hasFreeModels = (charityProof?.freeModels?.length ?? 0) > 0;
-  const hasFreeGroups = (charityProof?.freeGroups?.length ?? 0) > 0;
+  const freeModelCount = charityProof?.freeModels?.length ?? 0;
+  const freeGroupCount = charityProof?.freeGroups?.length ?? 0;
+  const hasFreeModels = freeModelCount > 0;
+  const hasFreeGroups = freeGroupCount > 0;
   const hasCheckin =
     dossier?.checkinEnabled === true ||
+    dossier?.signupBonus?.checkinEnabled === true ||
     (typeof evSt?.featureFlags === "number" && (evSt.featureFlags & FEATURE_FLAGS.checkinEnabled) !== 0);
+  const minTopupCny = dossier?.minTopupCny ?? evSt?.minTopupCny ?? null;
 
-  const eligible = onlyCheckin
-    ? hasCheckin
-    : hasObservedBonus || hasDeclaredBonus || hasFreeModels || hasFreeGroups;
+  const isDefaultCharity = hasObservedBonus || hasDeclaredBonus || hasFreeModels || hasFreeGroups;
+
+  const fullCharity =
+    hasFreeGroups || (freeModelCount >= 3 && (minTopupCny == null || minTopupCny === 0));
+  const modelFree = hasFreeModels;
+  const signupBonus = hasObservedBonus || hasDeclaredBonus;
+  const dsIn = pricing?.dsIn ?? null;
+  const claudeIn = pricing?.claudeIn ?? null;
+  const gptIn = pricing?.gptIn ?? null;
+  const offPct = pricing?.offPct ?? null;
+  const hasUltraLowPricing =
+    (dsIn != null && Number.isFinite(dsIn) && dsIn <= 0.5) ||
+    (claudeIn != null && Number.isFinite(claudeIn) && claudeIn <= 6) ||
+    (gptIn != null && Number.isFinite(gptIn) && gptIn <= 4) ||
+    (offPct != null && Number.isFinite(offPct) && offPct >= 75) ||
+    (minTopupCny != null && Number.isFinite(minTopupCny) && minTopupCny > 0 && minTopupCny <= 1);
+  const lowPriceDeal = (isDefaultCharity || hasCheckin) && hasUltraLowPricing;
+
+  const categories = {
+    full_charity: fullCharity,
+    model_free: modelFree,
+    signup_bonus: signupBonus,
+    low_price_deal: lowPriceDeal,
+    checkin: hasCheckin,
+  };
+
+  let primaryCategory: CharityTierTag | null = null;
+  if (fullCharity) {
+    primaryCategory = "full_charity";
+  } else if (modelFree) {
+    primaryCategory = "model_free";
+  } else if (signupBonus) {
+    primaryCategory = "signup_bonus";
+  } else if (lowPriceDeal) {
+    primaryCategory = "low_price_deal";
+  } else if (hasCheckin) {
+    primaryCategory = "checkin";
+  }
+
+  const effectiveCategory: CharityCategory =
+    freeCategory && freeCategory !== "all" ? freeCategory : onlyCheckin ? "checkin" : "all";
+
+  let eligible: boolean;
+  switch (effectiveCategory) {
+    case "full_charity":
+      eligible = fullCharity;
+      break;
+    case "model_free":
+      eligible = modelFree;
+      break;
+    case "signup_bonus":
+      eligible = signupBonus;
+      break;
+    case "low_price_deal":
+      eligible = lowPriceDeal;
+      break;
+    case "checkin":
+      eligible = hasCheckin;
+      break;
+    default:
+      eligible = isDefaultCharity;
+      break;
+  }
 
   let charityPriority: 0 | 1 | 2 | 3 | 4 = 4;
   if (hasObservedBonus && (hasFreeModels || hasFreeGroups)) {
@@ -515,6 +683,9 @@ export function evaluateCharityEligibility(
     hasFreeModels,
     hasFreeGroups,
     hasCheckin,
+    isDefaultCharity,
+    categories,
+    primaryCategory,
   };
 }
 
@@ -3062,19 +3233,51 @@ export async function queryLeaderboardFromSnapshot(
     );
   });
 
+  const effectiveFreeCategory = resolveEffectiveCharityCategory(query.freeCategory, channelFilters.onlyCheckin);
+  const nonCheckinChannelFilters = { ...channelFilters, onlyCheckin: false };
+  const requireCheckinIntersection = onlyFree && effectiveFreeCategory !== "checkin" && channelFilters.onlyCheckin;
+
   const enrichedLb = filtered.map((s) => {
     const evSt = lookupEvidenceStation(evidenceStations, s.domainLower);
     const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), s.domain);
     const channelTags = dossier?.channelTags ?? [];
     const charityProof = charityProofSnap.byDomain.get(s.domainLower) ?? null;
     const charityEval = onlyFree
-      ? evaluateCharityEligibility(dossier, evSt, charityProof, channelFilters.onlyCheckin)
+      ? evaluateCharityEligibility(
+          dossier,
+          evSt,
+          charityProof,
+          channelFilters.onlyCheckin,
+          { dsIn: s.dsIn, claudeIn: s.claudeIn, gptIn: s.gptIn, offPct: s.offPct },
+          effectiveFreeCategory,
+        )
       : null;
     return { s, evSt, dossier, channelTags, charityProof, charityEval };
   });
 
+  const freeCategoryCounts = onlyFree
+    ? summarizeCharityCategoryCounts(
+        enrichedLb
+          .filter((x) => {
+            if (requireCheckinIntersection && x.charityEval?.hasCheckin !== true) return false;
+            if (
+              hasAnyChannelFilter(nonCheckinChannelFilters) &&
+              !matchesChannelFilters(x.channelTags, x.dossier, nonCheckinChannelFilters)
+            ) {
+              return false;
+            }
+            return true;
+          })
+          .map((x) => x.charityEval),
+      )
+    : undefined;
+
   const charityEligibleLb = onlyFree
-    ? enrichedLb.filter((x) => x.charityEval?.eligible === true)
+    ? enrichedLb.filter(
+        (x) =>
+          x.charityEval?.eligible === true &&
+          (!requireCheckinIntersection || x.charityEval?.hasCheckin === true),
+      )
     : enrichedLb;
 
   if (onlyFree && sort === "recommend" && dir !== "ASC") {
@@ -3087,8 +3290,10 @@ export async function queryLeaderboardFromSnapshot(
   // Compute channelTagCounts across matched tier stations BEFORE applying channel/excludeChannel filters
   const channelTagCounts = countChannelTags(charityEligibleLb.map((x) => x.channelTags));
 
-  const channelFilteredLb = hasAnyChannelFilter(channelFilters)
-    ? charityEligibleLb.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, channelFilters))
+  const activeChannelFilters = onlyFree ? nonCheckinChannelFilters : channelFilters;
+
+  const channelFilteredLb = hasAnyChannelFilter(activeChannelFilters)
+    ? charityEligibleLb.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, activeChannelFilters))
     : charityEligibleLb;
 
   const gatewayOnlyCount = Math.max(0, core.corpus.activeGateways - core.corpus.pricedStations);
@@ -3107,7 +3312,7 @@ export async function queryLeaderboardFromSnapshot(
   const pageSlice = channelFilteredLb.slice(offset, offset + pageSize);
 
   const maskedRows = await Promise.all(
-    pageSlice.map(async ({ s: r, evSt, dossier, channelTags, charityProof }) => {
+    pageSlice.map(async ({ s: r, evSt, dossier, channelTags, charityProof, charityEval }) => {
       const siteToken = await encodeSiteToken(r.domain, env);
       const masked = maskDomain(r.domain);
       const effectiveTopup = resolveCorrectedTopupScale(r.topupPrice, evSt).effectiveTopupPrice;
@@ -3169,6 +3374,12 @@ export async function queryLeaderboardFromSnapshot(
         freeProof: charityProof
           ? { freeModels: charityProof.freeModels, freeGroups: charityProof.freeGroups }
           : null,
+        ...(onlyFree
+          ? {
+              charityTier: charityEval?.primaryCategory ?? null,
+              charityCategories: listCharityCategories(charityEval),
+            }
+          : {}),
         weekTokens: resolvePublicTelemetryForModel(publicTelemetryByDomain[r.domainLower], "")?.weekTokens ?? null,
       };
     }),
@@ -3191,6 +3402,7 @@ export async function queryLeaderboardFromSnapshot(
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
     rows: maskedRows,
     channelTagCounts,
+    ...(onlyFree && freeCategoryCounts ? { freeCategoryCounts } : {}),
     ...(shieldCtx
       ? {
           priceShield: buildPublicShieldMeta(shieldCtx, {

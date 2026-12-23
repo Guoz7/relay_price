@@ -1200,6 +1200,25 @@ export interface EasyRating {
   hint: string;
 }
 
+export type CharityCategory =
+  | "all"
+  | "full_charity"
+  | "model_free"
+  | "signup_bonus"
+  | "low_price_deal"
+  | "checkin";
+
+export type CharityTierTag = Exclude<CharityCategory, "all">;
+
+export interface CharityCategoryCounts {
+  all: number;
+  full_charity: number;
+  model_free: number;
+  signup_bonus: number;
+  low_price_deal: number;
+  checkin: number;
+}
+
 export interface LeaderboardRow {
   domain: string;
   siteToken?: string;
@@ -1241,6 +1260,8 @@ export interface LeaderboardRow {
   dossier?: StationDossier | null;
   passport?: SevenGatePassport | null;
   freeProof?: { freeModels: string[]; freeGroups: string[] } | null;
+  charityTier?: CharityTierTag | null;
+  charityCategories?: CharityTierTag[];
 }
 
 export interface LeaderboardResponse {
@@ -1258,6 +1279,7 @@ export interface LeaderboardResponse {
   };
   tier?: string;
   channelTagCounts?: Record<string, number>;
+  freeCategoryCounts?: CharityCategoryCounts;
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   rows: LeaderboardRow[];
   priceShield?: PriceShieldMeta;
@@ -1274,6 +1296,7 @@ export function fetchLeaderboard(opts: {
   onlyVerified?: boolean;
   onlyClean?: boolean;
   onlyFree?: boolean;
+  freeCategory?: CharityCategory;
   onlyClaudeCode?: boolean;
   onlyCache?: boolean;
   channel?: ChannelTagId[];
@@ -1294,6 +1317,7 @@ export function fetchLeaderboard(opts: {
   if (opts.onlyVerified) qs.set("onlyVerified", "1");
   if (opts.onlyClean) qs.set("onlyClean", "1");
   if (opts.onlyFree) qs.set("onlyFree", "1");
+  if (opts.freeCategory && opts.freeCategory !== "all") qs.set("freeCategory", opts.freeCategory);
   if (opts.onlyClaudeCode) qs.set("onlyClaudeCode", "1");
   if (opts.onlyCache) qs.set("onlyCache", "1");
   if (opts.channel && opts.channel.length > 0) qs.set("channel", opts.channel.join(","));

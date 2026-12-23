@@ -10,10 +10,13 @@ import {
 } from "../lib/shield.js";
 import {
   evaluateCharityEligibility,
+  listCharityCategories,
   loadCharityProofSnapshot,
   queryLeaderboardFromSnapshot,
+  resolveEffectiveCharityCategory,
   resolveStationGovernanceMeta,
   sanitizePassportForPublic,
+  summarizeCharityCategoryCounts,
 } from "../lib/snapshot.js";
 import { loadPartnerRegistry } from "../lib/partners.js";
 import {
@@ -561,6 +564,13 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       unshieldedRows = rowsRes.results ?? [];
     }
 
+    const effectiveFreeCategory = resolveEffectiveCharityCategory(
+      c.req.query("freeCategory"),
+      channelFilters.onlyCheckin,
+    );
+    const nonCheckinChannelFilters = { ...channelFilters, onlyCheckin: false };
+    const requireCheckinIntersection = onlyFree && effectiveFreeCategory !== "checkin" && channelFilters.onlyCheckin;
+
     const enrichedD1Lb = unshieldedRows.map((r) => {
       const dLow = r.domain.trim().toLowerCase();
       const evSt = evidenceStations.byDomain.get(dLow) ?? null;
@@ -568,13 +578,41 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       const channelTags = dossier?.channelTags ?? [];
       const charityProof = charityProofSnap.byDomain.get(dLow) ?? null;
       const charityEval = onlyFree
-        ? evaluateCharityEligibility(dossier, evSt, charityProof, channelFilters.onlyCheckin)
+        ? evaluateCharityEligibility(
+            dossier,
+            evSt,
+            charityProof,
+            channelFilters.onlyCheckin,
+            { dsIn: r.ds_in, claudeIn: r.claude_in, gptIn: r.gpt_in, offPct: r.off_pct },
+            effectiveFreeCategory,
+          )
         : null;
       return { r, evSt, dossier, channelTags, charityProof, charityEval };
     });
 
+    const freeCategoryCounts = onlyFree
+      ? summarizeCharityCategoryCounts(
+          enrichedD1Lb
+            .filter((x) => {
+              if (requireCheckinIntersection && x.charityEval?.hasCheckin !== true) return false;
+              if (
+                hasAnyChannelFilter(nonCheckinChannelFilters) &&
+                !matchesChannelFilters(x.channelTags, x.dossier, nonCheckinChannelFilters)
+              ) {
+                return false;
+              }
+              return true;
+            })
+            .map((x) => x.charityEval),
+        )
+      : undefined;
+
     const charityEligibleD1Lb = onlyFree
-      ? enrichedD1Lb.filter((x) => x.charityEval?.eligible === true)
+      ? enrichedD1Lb.filter(
+          (x) =>
+            x.charityEval?.eligible === true &&
+            (!requireCheckinIntersection || x.charityEval?.hasCheckin === true),
+        )
       : enrichedD1Lb;
 
     if (onlyFree && sort === "recommend" && dir !== "ASC") {
@@ -585,8 +623,10 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
 
     const channelTagCounts = countChannelTags(charityEligibleD1Lb.map((x) => x.channelTags));
 
-    const channelFilteredD1Lb = hasAnyChannelFilter(channelFilters)
-      ? charityEligibleD1Lb.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, channelFilters))
+    const activeChannelFilters = onlyFree ? nonCheckinChannelFilters : channelFilters;
+
+    const channelFilteredD1Lb = hasAnyChannelFilter(activeChannelFilters)
+      ? charityEligibleD1Lb.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, activeChannelFilters))
       : charityEligibleD1Lb;
 
     let lbSlice: typeof enrichedD1Lb;
@@ -654,7 +694,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     }
 
     const maskedRows = await Promise.all(
-      lbSlice.map(async ({ r, evSt, dossier, channelTags, charityProof }) => {
+      lbSlice.map(async ({ r, evSt, dossier, channelTags, charityProof, charityEval }) => {
         const siteToken = await encodeSiteToken(r.domain, c.env);
         const masked = maskDomain(r.domain);
         const effectiveTopup = resolveCorrectedTopupScale(r.topup_price, evSt).effectiveTopupPrice;
@@ -722,6 +762,12 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
           freeProof: charityProof
             ? { freeModels: charityProof.freeModels, freeGroups: charityProof.freeGroups }
             : null,
+          ...(onlyFree
+            ? {
+                charityTier: charityEval?.primaryCategory ?? null,
+                charityCategories: listCharityCategories(charityEval),
+              }
+            : {}),
         };
       }),
     );
@@ -743,6 +789,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
       rows: maskedRows,
       channelTagCounts,
+      ...(onlyFree && freeCategoryCounts ? { freeCategoryCounts } : {}),
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
         lowPriceWatchCount: watchDomains.size,
