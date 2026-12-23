@@ -67,8 +67,10 @@ import {
 import { getAuthenticatedUsername, hashClientIp } from "../lib/shield.js";
 import {
   DEFAULT_DIRECT_PROVIDER_SLUG,
+  ProviderRegistryUnavailableError,
   deleteDirectProvider,
   listDirectProviders,
+  updateDirectProviderStatus,
   upsertDirectProvider,
 } from "../lib/direct-providers.js";
 import { buildBrandKeySql } from "./market.js";
@@ -2602,12 +2604,24 @@ adminRoutes.post("/admin/e2ee-vault/batch", async (c) => {
 
 adminRoutes.get("/admin/direct-providers", async (c) => {
   c.header("Cache-Control", "no-store");
-  const providers = await listDirectProviders(c.env, { includePaused: true });
-  return c.json({
-    ok: true as const,
-    defaultProvider: DEFAULT_DIRECT_PROVIDER_SLUG,
-    providers,
-  });
+  try {
+    const providers = await listDirectProviders(c.env, { includePaused: true });
+    const activeProviders = providers.filter((p) => p.status !== "paused");
+    const defaultProvider =
+      activeProviders.find((p) => p.slug === DEFAULT_DIRECT_PROVIDER_SLUG)?.slug ??
+      activeProviders[0]?.slug ??
+      null;
+    return c.json({
+      ok: true as const,
+      defaultProvider,
+      providers,
+    });
+  } catch (err: unknown) {
+    if (err instanceof ProviderRegistryUnavailableError) {
+      return c.json({ ok: false, error: err.code, message: err.message }, 503);
+    }
+    throw err;
+  }
 });
 
 adminRoutes.post("/admin/direct-providers", async (c) => {
@@ -2628,12 +2642,62 @@ adminRoutes.post("/admin/direct-providers", async (c) => {
   }
 
   invalidateSelfApiLiveStatusCache(res.provider.slug);
-  const providers = await listDirectProviders(c.env, { includePaused: true });
-  return c.json({
-    ok: true as const,
-    provider: res.provider,
-    providers,
-  });
+  try {
+    const providers = await listDirectProviders(c.env, { includePaused: true });
+    return c.json({
+      ok: true as const,
+      provider: res.provider,
+      providers,
+    });
+  } catch (err: unknown) {
+    if (err instanceof ProviderRegistryUnavailableError) {
+      return c.json({ ok: false, error: err.code, message: err.message }, 503);
+    }
+    throw err;
+  }
+});
+
+adminRoutes.patch("/admin/direct-providers/:slug/status", async (c) => {
+  c.header("Cache-Control", "no-store");
+  let decodedSlug = "";
+  try {
+    decodedSlug = decodeURIComponent(c.req.param("slug"));
+  } catch {
+    return c.json({ ok: false, error: "invalid_slug", message: "无效的渠道标识" }, 400);
+  }
+
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return c.json({ ok: false, error: "invalid_payload", message: "请求体必须为 JSON 对象" }, 400);
+  }
+
+  const res = await updateDirectProviderStatus(c.env, decodedSlug, (body as Record<string, unknown>).status);
+  if (!res.ok) {
+    return c.json(
+      { ok: false, error: res.error, message: res.message },
+      res.status ?? 400,
+    );
+  }
+
+  invalidateSelfApiLiveStatusCache(res.provider.slug);
+  try {
+    const providers = await listDirectProviders(c.env, { includePaused: true });
+    return c.json({
+      ok: true as const,
+      provider: res.provider,
+      providers,
+    });
+  } catch (err: unknown) {
+    if (err instanceof ProviderRegistryUnavailableError) {
+      return c.json({ ok: false, error: err.code, message: err.message }, 503);
+    }
+    throw err;
+  }
 });
 
 adminRoutes.delete("/admin/direct-providers/:slug", async (c) => {

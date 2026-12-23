@@ -50,7 +50,7 @@ export interface DirectProviderSummary {
 
 export interface SelfApiProvidersResponse {
   ok: true;
-  defaultProvider: string;
+  defaultProvider: string | null;
   providers: DirectProviderSummary[];
 }
 
@@ -74,6 +74,8 @@ export interface SelfApiLiveStatusResponse {
   providerName?: string;
   isSelfOperated?: boolean;
   adapter?: string;
+  upstreamReachable?: boolean;
+  partial?: boolean;
   turnstileSiteKey?: string;
   passwordLoginEnabled?: boolean;
   passwordLoginEncryptionEnabled?: boolean;
@@ -111,7 +113,7 @@ export interface SelfApiUser {
 
 export interface SelfApiAccountGroup {
   name: string;
-  ratio: number;
+  ratio: number | null;
   desc: string;
 }
 
@@ -149,6 +151,7 @@ export interface SelfApiToken {
   name: string;
   key: string;
   maskedKey: string;
+  canReveal?: boolean;
   status: number;
   group: string;
   unlimitedQuota: boolean;
@@ -164,6 +167,14 @@ export interface SelfApiToken {
 export interface SelfApiTokensResponse {
   ok: true;
   tokens: SelfApiToken[];
+  total?: number;
+}
+
+export interface RevealSelfApiTokenResponse {
+  ok: true;
+  id: number;
+  key: string;
+  maskedKey: string;
 }
 
 export interface CreateSelfApiTokenInput {
@@ -177,7 +188,10 @@ export interface CreateSelfApiTokenInput {
 export interface CreateSelfApiTokenResponse {
   ok: true;
   createdToken: SelfApiToken | null;
+  createdPendingConfirm?: boolean;
+  listReadScopeDenied?: boolean;
   tokens: SelfApiToken[];
+  total?: number;
 }
 
 export interface UpdateSelfApiTokenStatusResponse {
@@ -210,6 +224,10 @@ function withProviderQuery(path: string, provider?: string): string {
   return `${path}${sep}provider=${encodeURIComponent(slug)}`;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
 function fallbackErrorMessage(code: string, status: number): string {
   if (code === "session_expired" || code === "unauthorized" || code === "unauthenticated" || status === 401) {
     return "登录状态已失效，请重新登录";
@@ -222,6 +240,21 @@ function fallbackErrorMessage(code: string, status: number): string {
   }
   if (code === "two_factor_required") {
     return "该账号已开启二步验证，请改用「访问令牌直连」";
+  }
+  if (code === "password_encryption_required") {
+    return "该站已启用加密登录，请改用「访问令牌直连」";
+  }
+  if (code === "session_limit_reached") {
+    return "该账号活跃会话已达上限，请先清理旧会话或改用访问令牌直连";
+  }
+  if (code === "access_token_scope_denied") {
+    return "当前访问令牌缺少对应权限，请在站内重新授权后生成";
+  }
+  if (code === "upstream_rate_limited" || status === 429) {
+    return "请求过于频繁，请稍后重试";
+  }
+  if (code === "provider_registry_unavailable") {
+    return "渠道服务暂时不可用，请稍后重试";
   }
   if (code === "provider_not_found" || code === "provider_paused") {
     return "当前供应商暂不可用，请切换其他渠道重试";
@@ -266,14 +299,18 @@ async function selfApiRequest<T extends { ok: true }>(
     throw new SelfApiError("网络连接暂时中断，请检查网络后重试", 0, "network_error");
   }
 
-  const data = (await res.json().catch(() => null)) as (T & RawEnvelope) | RawEnvelope | null;
+  const raw = await res.json().catch(() => null);
+  const data = isPlainObject(raw) ? (raw as T & RawEnvelope) : null;
 
-  if (!res.ok || !data || data.ok === false) {
+  if (!res.ok || !data || data.ok !== true) {
     const code =
-      (data && typeof data.error === "string" && data.error.trim()) || `http_${res.status}`;
+      (data && typeof data.error === "string" && data.error.trim()) ||
+      (!res.ok ? `http_${res.status}` : "invalid_response");
     const rawMessage =
       data && typeof data.message === "string" && data.message.trim() ? data.message.trim() : "";
-    const message = rawMessage || fallbackErrorMessage(code, res.status);
+    const message =
+      rawMessage ||
+      (code === "invalid_response" ? "服务返回格式异常，请稍后重试" : fallbackErrorMessage(code, res.status));
     throw new SelfApiError(message, res.status, code);
   }
 
@@ -366,6 +403,21 @@ export function redeemSelfApiCode(key: string, provider?: string): Promise<SelfA
 
 export function fetchSelfApiTokens(provider?: string): Promise<SelfApiTokensResponse> {
   return selfApiRequest<SelfApiTokensResponse>(withProviderQuery("/tokens", provider), { noStore: true });
+}
+
+export function revealSelfApiToken(
+  id: number,
+  provider?: string,
+): Promise<RevealSelfApiTokenResponse> {
+  const providerSlug = normalizeProviderParam(provider);
+  return selfApiRequest<RevealSelfApiTokenResponse>(
+    withProviderQuery(`/tokens/${encodeURIComponent(String(id))}/reveal`, provider),
+    {
+      method: "POST",
+      body: providerSlug ? { provider: providerSlug } : undefined,
+      noStore: true,
+    },
+  );
 }
 
 export function createSelfApiToken(

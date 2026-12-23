@@ -12,6 +12,8 @@ export interface DirectRechargeChannel {
   url?: string;
   copyValue?: string;
   action?: string;
+  enabled?: boolean;
+  priority?: number;
 }
 
 export interface DirectProviderConfig {
@@ -53,10 +55,10 @@ export interface DirectProviderPublicSummary {
 
 export interface DirectProviderUpsertInput {
   slug: string;
-  name: string;
+  name?: string;
   domain?: string;
-  origin: string;
-  baseUrl?: string;
+  origin?: string;
+  baseUrl?: string | null;
   adapter?: DirectProviderAdapter;
   isSelfOperated?: boolean;
   status?: DirectProviderStatus;
@@ -69,6 +71,18 @@ export interface DirectProviderUpsertInput {
   notes?: string | null;
 }
 
+export class ProviderRegistryUnavailableError extends Error {
+  readonly code = "provider_registry_unavailable";
+
+  constructor(message = "供应商配置服务暂不可用，请稍后重试", cause?: unknown) {
+    super(message);
+    this.name = "ProviderRegistryUnavailableError";
+    if (cause !== undefined) {
+      (this as Error & { cause?: unknown }).cause = cause;
+    }
+  }
+}
+
 export const DEFAULT_DIRECT_PROVIDER_SLUG = "agentied";
 export const DEFAULT_QUOTA_PER_CNY = 500_000;
 
@@ -79,8 +93,25 @@ const PROVIDER_SLUG_RE = /^[a-z0-9][a-z0-9_-]{1,39}$/;
 const CHANNEL_ID_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/i;
 const CHANNEL_ACTION_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/i;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const CONTROL_CHAR_GLOBAL_RE = /[\u0000-\u001f\u007f]+/g;
 const NUMERIC_LABEL_RE = /^(?:0x[0-9a-f]+|0[0-7]+|\d+)$/i;
 const VALID_HOST_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+const STRICT_INT_STRING_RE = /^-?\d+$/;
+
+function parseStrictIntegerInRange(raw: unknown, min: number, max: number): number | null {
+  if (typeof raw === "number") {
+    if (!Number.isInteger(raw) || raw < min || raw > max) return null;
+    return raw;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!STRICT_INT_STRING_RE.test(trimmed)) return null;
+    const n = Number(trimmed);
+    if (!Number.isSafeInteger(n) || n < min || n > max) return null;
+    return n;
+  }
+  return null;
+}
 
 export const DEFAULT_AGENTIED_PROVIDER: DirectProviderConfig = {
   slug: "agentied",
@@ -264,8 +295,9 @@ export function normalizeSafeHttpsOrigin(raw: string): string | null {
 
 /**
  * Strict sanitizer for external recharge/register/wallet links.
- * Allows ONLY `https://` or `http://` public URLs (rejects `javascript:`, `data:`, `vbscript:`,
- * embedded credentials, control chars, and private/localhost hosts).
+ * Allows ONLY `https://` public domain URLs on standard HTTPS port (443),
+ * rejecting `http:`, `javascript:`, `data:`, `vbscript:`, non-standard ports,
+ * embedded credentials, control chars, and private/localhost hosts.
  */
 export function sanitizeRechargeChannelUrl(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
@@ -273,7 +305,7 @@ export function sanitizeRechargeChannelUrl(raw: unknown): string | null {
   if (!trimmed || trimmed.length > 512 || CONTROL_CHAR_RE.test(trimmed) || /\s/.test(trimmed)) {
     return null;
   }
-  if (!/^https?:\/\//i.test(trimmed)) return null;
+  if (!/^https:\/\//i.test(trimmed)) return null;
   if (trimmed.includes("\\")) return null;
 
   let parsed: URL;
@@ -283,7 +315,8 @@ export function sanitizeRechargeChannelUrl(raw: unknown): string | null {
     return null;
   }
 
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+  if (parsed.protocol !== "https:") return null;
+  if (parsed.port && parsed.port !== "443") return null;
   if (parsed.username || parsed.password) return null;
   if (!isPublicDomainHostname(parsed.hostname)) return null;
   return parsed.toString();
@@ -291,7 +324,7 @@ export function sanitizeRechargeChannelUrl(raw: unknown): string | null {
 
 function sanitizeOptionalText(raw: unknown, maxLen: number): string {
   if (typeof raw !== "string") return "";
-  return raw.replace(CONTROL_CHAR_RE, " ").replace(/\s+/g, " ").trim().slice(0, maxLen);
+  return raw.replace(CONTROL_CHAR_GLOBAL_RE, " ").replace(/\s+/g, " ").trim().slice(0, maxLen);
 }
 
 function sanitizeRechargeChannelsFromDb(rawJson: string | null | undefined): DirectRechargeChannel[] {
@@ -340,6 +373,13 @@ function sanitizeRechargeChannelsFromDb(rawJson: string | null | undefined): Dir
     if (typeof obj.action === "string" && CHANNEL_ACTION_RE.test(obj.action.trim())) {
       channel.action = obj.action.trim();
     }
+    if (typeof obj.enabled === "boolean") {
+      channel.enabled = obj.enabled;
+    }
+    const priority = parseStrictIntegerInRange(obj.priority, -9999, 99999);
+    if (priority !== null) {
+      channel.priority = priority;
+    }
     out.push(channel);
   }
   return out;
@@ -348,7 +388,7 @@ function sanitizeRechargeChannelsFromDb(rawJson: string | null | undefined): Dir
 function validateRechargeChannelsInput(
   raw: unknown,
 ): { ok: true; channels: DirectRechargeChannel[] } | { ok: false; error: string; message: string } {
-  if (raw === undefined || raw === null) {
+  if (raw === undefined) {
     return { ok: true, channels: [] };
   }
   if (!Array.isArray(raw)) {
@@ -388,7 +428,10 @@ function validateRechargeChannelsInput(
     const summary = sanitizeOptionalText(obj.summary, 200);
     let kind = "custom";
     if (obj.kind !== undefined && obj.kind !== null && String(obj.kind).trim() !== "") {
-      const k = String(obj.kind).trim();
+      if (typeof obj.kind !== "string") {
+        return { ok: false, error: "invalid_recharge_channel_kind", message: `充值通道 ${rawId} 的类型标识无效` };
+      }
+      const k = obj.kind.trim();
       if (!CHANNEL_ID_RE.test(k)) {
         return { ok: false, error: "invalid_recharge_channel_kind", message: `充值通道 ${rawId} 的类型标识无效` };
       }
@@ -410,7 +453,7 @@ function validateRechargeChannelsInput(
         return {
           ok: false,
           error: "invalid_recharge_channel_url",
-          message: `充值通道 ${rawId} 的跳转链接不安全或格式无效（仅支持公网 https/http）`,
+          message: `充值通道 ${rawId} 的跳转链接不安全或格式无效（仅支持标准端口公网 https://）`,
         };
       }
       channel.url = safeUrl;
@@ -420,11 +463,37 @@ function validateRechargeChannelsInput(
     if (copyValue) channel.copyValue = copyValue;
 
     if (obj.action !== undefined && obj.action !== null && String(obj.action).trim() !== "") {
-      const act = String(obj.action).trim();
+      if (typeof obj.action !== "string") {
+        return { ok: false, error: "invalid_recharge_channel_action", message: `充值通道 ${rawId} 的动作标识无效` };
+      }
+      const act = obj.action.trim();
       if (!CHANNEL_ACTION_RE.test(act)) {
         return { ok: false, error: "invalid_recharge_channel_action", message: `充值通道 ${rawId} 的动作标识无效` };
       }
       channel.action = act;
+    }
+
+    if (obj.enabled !== undefined) {
+      if (typeof obj.enabled !== "boolean") {
+        return {
+          ok: false,
+          error: "invalid_recharge_channel_enabled",
+          message: `充值通道 ${rawId} 的启用开关必须为布尔值`,
+        };
+      }
+      channel.enabled = obj.enabled;
+    }
+
+    if (obj.priority !== undefined && obj.priority !== null && obj.priority !== "") {
+      const parsedPriority = parseStrictIntegerInRange(obj.priority, -9999, 99999);
+      if (parsedPriority === null) {
+        return {
+          ok: false,
+          error: "invalid_recharge_channel_priority",
+          message: `充值通道 ${rawId} 的排序权重需为有效整数`,
+        };
+      }
+      channel.priority = parsedPriority;
     }
 
     out.push(channel);
@@ -460,8 +529,8 @@ function mapDbRowToProvider(row: DirectProviderDbRow): DirectProviderConfig | nu
 
   const parsedOrigin = new URL(origin);
   const name = sanitizeOptionalText(row.name, 80) || parsedOrigin.hostname;
-  const rawDomain = typeof row.domain === "string" ? row.domain.trim().toLowerCase() : "";
-  const domain = rawDomain && isPublicDomainHostname(rawDomain) ? rawDomain : parsedOrigin.hostname;
+  // P1-13: Always bind public domain strictly to the verified origin hostname so no row can spoof another station's domain.
+  const domain = parsedOrigin.hostname.toLowerCase();
   const baseUrl = normalizeSafeBaseUrl(row.base_url, origin) ?? `${origin}/v1`;
 
   const rawAdapter = typeof row.adapter === "string" ? row.adapter.trim() : "";
@@ -538,9 +607,18 @@ export function toDirectProviderPublicSummary(p: DirectProviderConfig): DirectPr
 
 export function getProviderShopUrl(p: DirectProviderConfig): string {
   const cardShop = p.rechargeChannels.find(
-    (ch) => (ch.id === "card_shop" || ch.kind === "card_shop") && typeof ch.url === "string" && ch.url,
+    (ch) =>
+      ch.enabled !== false &&
+      (ch.id === "card_shop" || ch.kind === "card_shop") &&
+      typeof ch.url === "string" &&
+      ch.url,
   );
   return cardShop?.url ?? "";
+}
+
+function isMissingDirectProvidersTableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /no such table/i.test(msg);
 }
 
 async function loadAllDirectProviders(env: Env): Promise<DirectProviderConfig[]> {
@@ -549,40 +627,45 @@ async function loadAllDirectProviders(env: Env): Promise<DirectProviderConfig[]>
     return providersCache.all.map(cloneProvider);
   }
 
-  const bySlug = new Map<string, DirectProviderConfig>();
-  let loadedFromDb = false;
-
-  if (env.DB) {
-    try {
-      const res = await env.DB.prepare(
-        `SELECT slug, name, domain, origin, base_url, adapter, is_self_operated, status,
-                sort_order, quota_per_cny, register_url, wallet_url, qq_group,
-                recharge_channels_json, notes, created_at, updated_at
-         FROM direct_providers`,
-      ).all<DirectProviderDbRow>();
-
-      loadedFromDb = true;
-      for (const row of res.results ?? []) {
-        const mapped = mapDbRowToProvider(row);
-        if (mapped) {
-          bySlug.set(mapped.slug, mapped);
-        }
-      }
-    } catch {
-      // Missing table (unmigrated test env) or transient D1 issue: fall back gracefully to flagship provider.
-      loadedFromDb = false;
-    }
+  if (!env.DB) {
+    return [cloneProvider(DEFAULT_AGENTIED_PROVIDER)];
   }
 
-  // Always guarantee flagship agentied provider is available if not explicitly configured in D1.
-  if (!bySlug.has(DEFAULT_DIRECT_PROVIDER_SLUG)) {
+  const bySlug = new Map<string, DirectProviderConfig>();
+  let rawRowCount = 0;
+
+  try {
+    const res = await env.DB.prepare(
+      `SELECT slug, name, domain, origin, base_url, adapter, is_self_operated, status,
+              sort_order, quota_per_cny, register_url, wallet_url, qq_group,
+              recharge_channels_json, notes, created_at, updated_at
+       FROM direct_providers`,
+    ).all<DirectProviderDbRow>();
+
+    const rows = res.results ?? [];
+    rawRowCount = rows.length;
+    for (const row of rows) {
+      const mapped = mapDbRowToProvider(row);
+      if (mapped) {
+        bySlug.set(mapped.slug, mapped);
+      }
+    }
+  } catch (err: unknown) {
+    // P1-2: Fall back to default flagship ONLY when the table does not exist yet (unmigrated env).
+    // On any runtime D1 failure, fail closed with 503 instead of silently resurrecting a paused flagship!
+    if (isMissingDirectProvidersTableError(err)) {
+      return [cloneProvider(DEFAULT_AGENTIED_PROVIDER)];
+    }
+    throw new ProviderRegistryUnavailableError("供应商配置服务暂不可用，请稍后重试", err);
+  }
+
+  // Empty unseeded table / empty mock DB fallback (never resurrects an existing paused row).
+  if (rawRowCount === 0 && !bySlug.has(DEFAULT_DIRECT_PROVIDER_SLUG)) {
     bySlug.set(DEFAULT_DIRECT_PROVIDER_SLUG, cloneProvider(DEFAULT_AGENTIED_PROVIDER));
   }
 
   const sorted = sortProviders(Array.from(bySlug.values()));
-  if (loadedFromDb) {
-    providersCache = { all: sorted.map(cloneProvider), expiresAt: now + DIRECT_PROVIDERS_CACHE_TTL_MS };
-  }
+  providersCache = { all: sorted.map(cloneProvider), expiresAt: now + DIRECT_PROVIDERS_CACHE_TTL_MS };
   return sorted;
 }
 
@@ -634,14 +717,71 @@ export async function upsertDirectProvider(
     };
   }
 
-  const name = sanitizeOptionalText(input.name, 80);
-  if (!name) {
+  if (!env.DB) {
+    return { ok: false, error: "db_unavailable", message: "数据库暂不可用", status: 503 };
+  }
+
+  // P1-1: Look up existing provider row so partial edits preserve omitted fields.
+  let existing: DirectProviderConfig | null = null;
+  try {
+    const row = await env.DB.prepare(
+      `SELECT slug, name, domain, origin, base_url, adapter, is_self_operated, status,
+              sort_order, quota_per_cny, register_url, wallet_url, qq_group,
+              recharge_channels_json, notes, created_at, updated_at
+       FROM direct_providers
+       WHERE slug = ?
+       LIMIT 1`,
+    )
+      .bind(slug)
+      .first<DirectProviderDbRow>();
+    if (row) {
+      existing = mapDbRowToProvider(row);
+    }
+  } catch (err: unknown) {
+    if (isMissingDirectProvidersTableError(err)) {
+      return {
+        ok: false,
+        error: "migration_required",
+        message: "direct_providers 数据表尚未迁移，请先执行 0015_direct_providers.sql",
+        status: 503,
+      };
+    }
+    return {
+      ok: false,
+      error: "provider_registry_unavailable",
+      message: "供应商配置服务暂不可用，请稍后重试",
+      status: 503,
+    };
+  }
+
+  let name: string;
+  if (input.name !== undefined) {
+    name = sanitizeOptionalText(input.name, 80);
+    if (!name) {
+      return { ok: false, error: "invalid_name", message: "请填写供应商展示名称", status: 400 };
+    }
+  } else if (existing) {
+    name = existing.name;
+  } else {
     return { ok: false, error: "invalid_name", message: "请填写供应商展示名称", status: 400 };
   }
 
-  const rawOrigin = typeof input.origin === "string" ? input.origin.trim() : "";
-  const normalizedOrigin = normalizeSafeHttpsOrigin(rawOrigin);
-  if (!normalizedOrigin) {
+  let normalizedOrigin: string;
+  if (input.origin !== undefined) {
+    const rawOrigin = typeof input.origin === "string" ? input.origin.trim() : "";
+    const parsedOrigin = normalizeSafeHttpsOrigin(rawOrigin);
+    if (!parsedOrigin) {
+      return {
+        ok: false,
+        error: "invalid_origin",
+        message: "上游 Origin 必须为合法公网 https:// 域名（禁止 IP、内网域名、路径、查询串或凭据）",
+        status: 400,
+      };
+    }
+    normalizedOrigin = parsedOrigin;
+  } else if (existing) {
+    normalizedOrigin = existing.origin;
+  } else {
     return {
       ok: false,
       error: "invalid_origin",
@@ -649,30 +789,65 @@ export async function upsertDirectProvider(
       status: 400,
     };
   }
+
   const originHost = new URL(normalizedOrigin).hostname.toLowerCase();
 
-  let domain = originHost;
+  // P1-13: Bind `domain` strictly to `origin` hostname.
   if (input.domain !== undefined && input.domain !== null && String(input.domain).trim() !== "") {
-    const rawDomain = String(input.domain).trim().toLowerCase();
+    if (typeof input.domain !== "string") {
+      return { ok: false, error: "invalid_domain", message: "供应商域名格式无效", status: 400 };
+    }
+    const rawDomain = input.domain.trim().toLowerCase();
     if (!isPublicDomainHostname(rawDomain)) {
       return { ok: false, error: "invalid_domain", message: "供应商域名格式无效", status: 400 };
     }
-    domain = rawDomain;
+    if (rawDomain !== originHost) {
+      return {
+        ok: false,
+        error: "domain_origin_mismatch",
+        message: "供应商域名必须与上游 Origin 主机名完全一致",
+        status: 400,
+      };
+    }
+  }
+  const domain = originHost;
+
+  let baseUrl: string;
+  if (input.baseUrl !== undefined) {
+    const normalizedBase = normalizeSafeBaseUrl(input.baseUrl, normalizedOrigin);
+    if (!normalizedBase) {
+      return {
+        ok: false,
+        error: "invalid_base_url",
+        message: "API Base URL 必须与 Origin 同源且为合法 https:// 路径",
+        status: 400,
+      };
+    }
+    baseUrl = normalizedBase;
+  } else if (existing) {
+    if (existing.origin === normalizedOrigin) {
+      baseUrl = existing.baseUrl;
+    } else {
+      const existingPath = new URL(existing.baseUrl).pathname;
+      baseUrl =
+        normalizeSafeBaseUrl(`${normalizedOrigin}${existingPath}`, normalizedOrigin) ??
+        `${normalizedOrigin}/v1`;
+    }
+  } else {
+    baseUrl = `${normalizedOrigin}/v1`;
   }
 
-  const baseUrl = normalizeSafeBaseUrl(input.baseUrl, normalizedOrigin);
-  if (!baseUrl) {
-    return {
-      ok: false,
-      error: "invalid_base_url",
-      message: "API Base URL 必须与 Origin 同源且为合法 https:// 路径",
-      status: 400,
-    };
-  }
-
-  let adapter: DirectProviderAdapter = "new-api-rc45";
-  if (input.adapter !== undefined && input.adapter !== null && String(input.adapter).trim() !== "") {
-    const rawAdapter = String(input.adapter).trim() as DirectProviderAdapter;
+  let adapter: DirectProviderAdapter = existing?.adapter ?? "new-api-rc45";
+  if (input.adapter !== undefined) {
+    if (typeof input.adapter !== "string") {
+      return {
+        ok: false,
+        error: "invalid_adapter",
+        message: "适配器仅支持 new-api-rc45 / new-api-cookie / one-api",
+        status: 400,
+      };
+    }
+    const rawAdapter = input.adapter.trim() as DirectProviderAdapter;
     if (!VALID_ADAPTERS.has(rawAdapter)) {
       return {
         ok: false,
@@ -684,68 +859,131 @@ export async function upsertDirectProvider(
     adapter = rawAdapter;
   }
 
-  let status: DirectProviderStatus = "active";
-  if (input.status !== undefined && input.status !== null && String(input.status).trim() !== "") {
-    const rawStatus = String(input.status).trim() as DirectProviderStatus;
+  let status: DirectProviderStatus = existing?.status ?? "active";
+  if (input.status !== undefined) {
+    if (typeof input.status !== "string") {
+      return { ok: false, error: "invalid_status", message: "渠道状态仅支持 active / pilot / paused", status: 400 };
+    }
+    const rawStatus = input.status.trim() as DirectProviderStatus;
     if (!VALID_STATUSES.has(rawStatus)) {
       return { ok: false, error: "invalid_status", message: "渠道状态仅支持 active / pilot / paused", status: 400 };
     }
     status = rawStatus;
   }
 
-  const isSelfOperated =
-    input.isSelfOperated === undefined ? slug === DEFAULT_DIRECT_PROVIDER_SLUG : Boolean(input.isSelfOperated);
+  let isSelfOperated: boolean;
+  if (input.isSelfOperated !== undefined) {
+    if (typeof input.isSelfOperated !== "boolean") {
+      return {
+        ok: false,
+        error: "invalid_is_self_operated",
+        message: "自营标识必须为布尔值（true/false）",
+        status: 400,
+      };
+    }
+    isSelfOperated = input.isSelfOperated;
+  } else if (existing) {
+    isSelfOperated = existing.isSelfOperated;
+  } else {
+    isSelfOperated = slug === DEFAULT_DIRECT_PROVIDER_SLUG;
+  }
 
-  let sortOrder = slug === DEFAULT_DIRECT_PROVIDER_SLUG ? 1 : 100;
+  let sortOrder = existing?.sortOrder ?? (slug === DEFAULT_DIRECT_PROVIDER_SLUG ? 1 : 100);
   if (input.sortOrder !== undefined && input.sortOrder !== null && input.sortOrder !== "") {
-    const n = Number(input.sortOrder);
-    if (!Number.isFinite(n) || n < -9999 || n > 99999) {
+    const parsedSort = parseStrictIntegerInRange(input.sortOrder, -9999, 99999);
+    if (parsedSort === null) {
       return { ok: false, error: "invalid_sort_order", message: "排序权重需为有效整数", status: 400 };
     }
-    sortOrder = Math.trunc(n);
+    sortOrder = parsedSort;
   }
 
-  let quotaPerCny = DEFAULT_QUOTA_PER_CNY;
+  let quotaPerCny = existing?.quotaPerCny ?? DEFAULT_QUOTA_PER_CNY;
   if (input.quotaPerCny !== undefined && input.quotaPerCny !== null && input.quotaPerCny !== "") {
-    const n = Number(input.quotaPerCny);
-    if (!Number.isFinite(n) || n < 1 || n > 100_000_000) {
-      return { ok: false, error: "invalid_quota_per_cny", message: "每元额度换算值需为 1–100000000 的正整数", status: 400 };
+    const parsedQuota = parseStrictIntegerInRange(input.quotaPerCny, 1, 100_000_000);
+    if (parsedQuota === null) {
+      return {
+        ok: false,
+        error: "invalid_quota_per_cny",
+        message: "每元额度换算值需为 1–100000000 的正整数",
+        status: 400,
+      };
     }
-    quotaPerCny = Math.trunc(n);
+    quotaPerCny = parsedQuota;
   }
 
-  let registerUrl = "";
-  if (input.registerUrl !== undefined && input.registerUrl !== null && String(input.registerUrl).trim() !== "") {
-    const safe = sanitizeRechargeChannelUrl(input.registerUrl);
-    if (!safe) {
-      return { ok: false, error: "invalid_register_url", message: "注册链接仅支持公网 https/http 地址", status: 400 };
+  let registerUrl = existing?.registerUrl ?? "";
+  if (input.registerUrl !== undefined) {
+    if (input.registerUrl === null || (typeof input.registerUrl === "string" && input.registerUrl.trim() === "")) {
+      registerUrl = "";
+    } else {
+      const safe = sanitizeRechargeChannelUrl(input.registerUrl);
+      if (!safe) {
+        return {
+          ok: false,
+          error: "invalid_register_url",
+          message: "注册链接仅支持标准端口公网 https:// 地址",
+          status: 400,
+        };
+      }
+      registerUrl = safe;
     }
-    registerUrl = safe;
   }
 
-  let walletUrl = "";
-  if (input.walletUrl !== undefined && input.walletUrl !== null && String(input.walletUrl).trim() !== "") {
-    const safe = sanitizeRechargeChannelUrl(input.walletUrl);
-    if (!safe) {
-      return { ok: false, error: "invalid_wallet_url", message: "钱包链接仅支持公网 https/http 地址", status: 400 };
+  let walletUrl = existing?.walletUrl ?? "";
+  if (input.walletUrl !== undefined) {
+    if (input.walletUrl === null || (typeof input.walletUrl === "string" && input.walletUrl.trim() === "")) {
+      walletUrl = "";
+    } else {
+      const safe = sanitizeRechargeChannelUrl(input.walletUrl);
+      if (!safe) {
+        return {
+          ok: false,
+          error: "invalid_wallet_url",
+          message: "钱包链接仅支持标准端口公网 https:// 地址",
+          status: 400,
+        };
+      }
+      walletUrl = safe;
     }
-    walletUrl = safe;
   }
 
-  const qqGroup = sanitizeOptionalText(input.qqGroup, 32);
-  const notes = sanitizeOptionalText(input.notes, 400);
-
-  const channelsCheck = validateRechargeChannelsInput(input.rechargeChannels);
-  if (!channelsCheck.ok) {
-    return { ...channelsCheck, status: 400 };
+  let qqGroup = existing?.qqGroup ?? "";
+  if (input.qqGroup !== undefined) {
+    if (input.qqGroup === null) {
+      qqGroup = "";
+    } else if (typeof input.qqGroup !== "string") {
+      return { ok: false, error: "invalid_qq_group", message: "QQ 群号必须为字符串", status: 400 };
+    } else {
+      qqGroup = sanitizeOptionalText(input.qqGroup, 32);
+    }
   }
 
-  if (!env.DB) {
-    return { ok: false, error: "db_unavailable", message: "数据库暂不可用", status: 503 };
+  let notes = existing?.notes ?? "";
+  if (input.notes !== undefined) {
+    if (input.notes === null) {
+      notes = "";
+    } else if (typeof input.notes !== "string") {
+      return { ok: false, error: "invalid_notes", message: "备注必须为字符串", status: 400 };
+    } else {
+      notes = sanitizeOptionalText(input.notes, 400);
+    }
+  }
+
+  let rechargeChannels: DirectRechargeChannel[];
+  if (input.rechargeChannels !== undefined) {
+    const channelsCheck = validateRechargeChannelsInput(input.rechargeChannels);
+    if (!channelsCheck.ok) {
+      return { ...channelsCheck, status: 400 };
+    }
+    rechargeChannels = channelsCheck.channels;
+  } else if (existing) {
+    rechargeChannels = existing.rechargeChannels.map((ch) => ({ ...ch }));
+  } else {
+    rechargeChannels = [];
   }
 
   const nowIso = new Date().toISOString();
-  const channelsJson = JSON.stringify(channelsCheck.channels);
+  const channelsJson = JSON.stringify(rechargeChannels);
 
   try {
     await env.DB.prepare(
@@ -787,13 +1025,12 @@ export async function upsertDirectProvider(
         qqGroup || null,
         channelsJson,
         notes || null,
-        nowIso,
+        existing?.createdAt ?? nowIso,
         nowIso,
       )
       .run();
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "";
-    if (msg.includes("no such table")) {
+    if (isMissingDirectProvidersTableError(err)) {
       return {
         ok: false,
         error: "migration_required",
@@ -801,7 +1038,12 @@ export async function upsertDirectProvider(
         status: 503,
       };
     }
-    throw err;
+    return {
+      ok: false,
+      error: "provider_registry_unavailable",
+      message: "供应商配置服务暂不可用，请稍后重试",
+      status: 503,
+    };
   }
 
   resetDirectProvidersCacheForTests();
@@ -822,11 +1064,88 @@ export async function upsertDirectProvider(
       registerUrl,
       walletUrl,
       qqGroup,
-      rechargeChannels: channelsCheck.channels,
+      rechargeChannels,
       notes,
+      createdAt: existing?.createdAt ?? nowIso,
       updatedAt: nowIso,
     },
   };
+}
+
+export async function updateDirectProviderStatus(
+  env: Env,
+  rawSlug: string,
+  rawStatus: unknown,
+): Promise<
+  | { ok: true; provider: DirectProviderConfig }
+  | { ok: false; error: string; message: string; status?: 400 | 404 | 503 }
+> {
+  const slug = typeof rawSlug === "string" ? rawSlug.trim().toLowerCase() : "";
+  if (!slug || !PROVIDER_SLUG_RE.test(slug)) {
+    return { ok: false, error: "invalid_slug", message: "无效的渠道标识", status: 400 };
+  }
+  if (typeof rawStatus !== "string" || !VALID_STATUSES.has(rawStatus.trim() as DirectProviderStatus)) {
+    return {
+      ok: false,
+      error: "invalid_status",
+      message: "渠道状态仅支持 active / pilot / paused",
+      status: 400,
+    };
+  }
+  const status = rawStatus.trim() as DirectProviderStatus;
+
+  if (!env.DB) {
+    return { ok: false, error: "db_unavailable", message: "数据库暂不可用", status: 503 };
+  }
+
+  const nowIso = new Date().toISOString();
+  try {
+    const res = await env.DB.prepare(
+      `UPDATE direct_providers
+       SET status = ?, updated_at = ?
+       WHERE slug = ?`,
+    )
+      .bind(status, nowIso, slug)
+      .run();
+    const changes = Number((res.meta as { changes?: unknown } | undefined)?.changes ?? 0);
+    if (changes === 0) {
+      return { ok: false, error: "provider_not_found", message: "未找到该直连供应商渠道", status: 404 };
+    }
+
+    const row = await env.DB.prepare(
+      `SELECT slug, name, domain, origin, base_url, adapter, is_self_operated, status,
+              sort_order, quota_per_cny, register_url, wallet_url, qq_group,
+              recharge_channels_json, notes, created_at, updated_at
+       FROM direct_providers
+       WHERE slug = ?
+       LIMIT 1`,
+    )
+      .bind(slug)
+      .first<DirectProviderDbRow>();
+
+    resetDirectProvidersCacheForTests();
+
+    const mapped = row ? mapDbRowToProvider(row) : null;
+    if (!mapped) {
+      return { ok: false, error: "provider_not_found", message: "未找到该直连供应商渠道", status: 404 };
+    }
+    return { ok: true, provider: mapped };
+  } catch (err: unknown) {
+    if (isMissingDirectProvidersTableError(err)) {
+      return {
+        ok: false,
+        error: "migration_required",
+        message: "direct_providers 数据表尚未迁移，请先执行 0015_direct_providers.sql",
+        status: 503,
+      };
+    }
+    return {
+      ok: false,
+      error: "provider_registry_unavailable",
+      message: "供应商配置服务暂不可用，请稍后重试",
+      status: 503,
+    };
+  }
 }
 
 export async function deleteDirectProvider(
@@ -858,8 +1177,7 @@ export async function deleteDirectProvider(
     const changes = Number((res.meta as { changes?: unknown } | undefined)?.changes ?? 0);
     return { ok: true, slug, deleted: changes > 0 };
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "";
-    if (msg.includes("no such table")) {
+    if (isMissingDirectProvidersTableError(err)) {
       return {
         ok: false,
         error: "migration_required",
@@ -867,6 +1185,11 @@ export async function deleteDirectProvider(
         status: 503,
       };
     }
-    throw err;
+    return {
+      ok: false,
+      error: "provider_registry_unavailable",
+      message: "供应商配置服务暂不可用，请稍后重试",
+      status: 503,
+    };
   }
 }

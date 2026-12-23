@@ -15,8 +15,6 @@ import {
   Eye,
   EyeOff,
   FileJson,
-  Gauge,
-  KeyRound,
   Languages,
   Loader2,
   Lock,
@@ -46,6 +44,7 @@ import {
   runPlaygroundCompare,
 } from "../lib/playground-api";
 import { appStore, useAppStore } from "../lib/store";
+import { normalizeRelayOrigin } from "../lib/clientConfigTemplates";
 import { ToolsSubNav } from "../components/ToolsSubNav";
 import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3SegmentedControl, V3SectionHeader, V3KpiStrip, V3EmptyState } from "../components/V3Primitives";
 import { LatencyBadge } from "../components/MarketDataVisuals";
@@ -62,6 +61,15 @@ interface ByokStationDraft {
   inputCnyPerM: string;
   outputCnyPerM: string;
   showKey: boolean;
+}
+
+interface SubmittedByokSlot {
+  channelId: string;
+  uid: string;
+  label: string;
+  baseUrl: string;
+  apiKey: string;
+  protocol: "openai" | "anthropic";
 }
 
 const FALLBACK_MODELS: PlaygroundConfigResponse["models"] = [
@@ -279,6 +287,31 @@ function normalizeUrlInput(raw: string): string {
   return `https://${s}`;
 }
 
+function normalizeBaseForMatch(raw: string): string {
+  const s = raw.trim();
+  if (!s) return "";
+  const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+  try {
+    const u = new URL(withProto);
+    const cleanPath = u.pathname
+      .replace(/\/+$/, "")
+      .replace(/\/(?:chat\/completions|messages|responses|models)$/i, "")
+      .replace(/\/v1$/i, "")
+      .replace(/\/+$/, "");
+    return `${u.origin}${cleanPath}`.toLowerCase();
+  } catch {
+    return normalizeRelayOrigin(s.replace(/\/+$/, ""), "").toLowerCase();
+  }
+}
+
+function formatTargetLabel(name: string | undefined, group: string | undefined, fallback: string): string {
+  const base = (name || "").trim() || fallback;
+  const cleanGroup = (group || "").trim();
+  if (!cleanGroup) return base;
+  if (base.toLowerCase().includes(cleanGroup.toLowerCase())) return base;
+  return `${base} (${cleanGroup})`;
+}
+
 function makeDraftStation(index: number, modelName: string): ByokStationDraft {
   const suffix = String.fromCharCode(65 + (index % 26));
   return {
@@ -386,17 +419,18 @@ export function PlaygroundPage() {
     null,
   );
   const [runResult, setRunResult] = useState<PlaygroundRunResponse | null>(null);
+  const [lastSubmittedByokSlots, setLastSubmittedByokSlots] = useState<SubmittedByokSlot[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Sync URL query params (?model=, ?mode=byok, ?baseUrl=, ?name=, ?rawModel=, ?group=)
   useEffect(() => {
     const qs = new URLSearchParams(searchStr);
-    const qModel = qs.get("model")?.trim();
-    const qMode = qs.get("mode")?.trim() || qs.get("tab")?.trim();
-    const qBaseUrl = qs.get("baseUrl")?.trim();
-    const qName = qs.get("name")?.trim();
-    const qRawModel = qs.get("rawModel")?.trim();
-    const qGroup = qs.get("group")?.trim();
+    const qModel = qs.get("model")?.trim() || "";
+    const qMode = qs.get("mode")?.trim() || qs.get("tab")?.trim() || "";
+    const qBaseUrl = qs.get("baseUrl")?.trim() || "";
+    const qName = qs.get("name")?.trim() || "";
+    const qRawModel = qs.get("rawModel")?.trim() || "";
+    const qGroup = qs.get("group")?.trim() || "";
 
     if (qName || qBaseUrl || qGroup || qRawModel) {
       setSourceContext({
@@ -410,23 +444,11 @@ export function PlaygroundPage() {
       setSourceContext(null);
     }
 
+    let nextModel = "";
     if (qModel) {
       const matched = models.find((m) => m.slug.toLowerCase() === qModel.toLowerCase());
-      const nextModel = matched ? matched.slug : qModel;
+      nextModel = matched ? matched.slug : qModel;
       setSelectedModel(nextModel);
-      setByokStations((prev) =>
-        prev.map((st, idx) =>
-          idx === 0 && !st.apiKey
-            ? {
-                ...st,
-                modelName: qRawModel || nextModel,
-                protocol: (qRawModel || nextModel).toLowerCase().includes("claude")
-                  ? "anthropic"
-                  : "openai",
-              }
-            : st,
-        ),
-      );
     }
 
     if (qMode === "byok" || qBaseUrl) {
@@ -437,34 +459,82 @@ export function PlaygroundPage() {
       setActiveTab("platform");
     }
 
-    if (qBaseUrl || qName || qRawModel) {
-      // Auto-match existing station & group key from local/cloud vault if available
-      const normBase = qBaseUrl ? qBaseUrl.replace(/\/+$/, "").toLowerCase() : "";
-      const normName = qName ? qName.toLowerCase() : "";
+    if (qBaseUrl || qName || qRawModel || qGroup) {
+      // Match local/cloud vault entries STRICTLY by normalized baseUrl when an explicit baseUrl is supplied
+      // (mirroring SetupCenterPage.tsx). Never fall back to display name or carry over another host's apiKey.
+      const hasExplicitBase = Boolean(qBaseUrl);
+      const normBase = hasExplicitBase ? normalizeBaseForMatch(qBaseUrl) : "";
+      const normName = qName.toLowerCase();
       const matchedVault = vault.find((v) => {
-        const vOrig = (v.baseUrl || `https://${v.domain}`).replace(/\/+$/, "").toLowerCase();
-        if (normBase && vOrig === normBase) return true;
+        const vOrig = normalizeBaseForMatch(v.baseUrl || `https://${v.domain}`);
+        if (hasExplicitBase) return Boolean(normBase) && vOrig === normBase;
         if (normName && v.name?.trim().toLowerCase() === normName) return true;
         return false;
       });
-      const normGrp = (qGroup || "").toLowerCase();
-      const matchedKey =
-        (normGrp && matchedVault?.keys?.find((k) => (k.groupName || "").trim().toLowerCase() === normGrp && k.apiKey?.trim())) ||
-        matchedVault?.keys?.find((k) => k.apiKey?.trim());
-      const prefillKey = matchedKey?.apiKey || matchedVault?.apiKey || "";
-      const prefillUrl = qBaseUrl ? normalizeUrlInput(qBaseUrl) : matchedVault?.baseUrl || "";
+
+      const normGrp = qGroup.toLowerCase();
+      const matchedKey = matchedVault
+        ? normGrp
+          ? matchedVault.keys?.find(
+              (k) => (k.groupName || "").trim().toLowerCase() === normGrp && k.apiKey?.trim(),
+            )
+          : matchedVault.keys?.find((k) => k.apiKey?.trim())
+        : undefined;
+      const prefillKey =
+        matchedKey?.apiKey?.trim() || (!normGrp && matchedVault?.apiKey?.trim() ? matchedVault.apiKey.trim() : "");
+      const prefillUrl = hasExplicitBase
+        ? normalizeUrlInput(qBaseUrl)
+        : matchedVault?.baseUrl
+          ? normalizeUrlInput(matchedVault.baseUrl)
+          : matchedVault?.domain
+            ? `https://${matchedVault.domain}`
+            : "";
+
+      let fallbackHostLabel = "";
+      if (prefillUrl) {
+        try {
+          fallbackHostLabel = new URL(prefillUrl).hostname;
+        } catch {
+          fallbackHostLabel = prefillUrl;
+        }
+      }
 
       setByokStations((prev) => {
-        const first = prev[0] ?? makeDraftStation(0, qRawModel || qModel || "deepseek-v3.2");
+        const resolvedModel = qRawModel || nextModel || qModel;
+        const first = prev[0] ?? makeDraftStation(0, resolvedModel || "deepseek-v3.2");
+        const targetModel = resolvedModel || first.modelName;
+        const targetProtocol: "openai" | "anthropic" =
+          matchedKey?.protocol ||
+          (!resolvedModel && matchedVault?.protocol) ||
+          (targetModel.toLowerCase().includes("claude") ? "anthropic" : "openai");
+
+        const switchingProvider = hasExplicitBase || Boolean(qName) || Boolean(qGroup);
         const updated: ByokStationDraft = {
           ...first,
-          baseUrl: prefillUrl || first.baseUrl,
-          apiKey: prefillKey || first.apiKey,
-          label: qName ? (qGroup ? `${qName} (${qGroup})` : qName) : first.label,
-          modelName: qRawModel || qModel || first.modelName,
+          baseUrl: hasExplicitBase ? prefillUrl : prefillUrl || first.baseUrl,
+          apiKey: switchingProvider ? prefillKey : first.apiKey,
+          label: qName
+            ? formatTargetLabel(qName, qGroup, first.label)
+            : hasExplicitBase
+              ? formatTargetLabel(matchedVault?.name || fallbackHostLabel, qGroup, first.label)
+              : first.label,
+          modelName: targetModel,
+          protocol: targetProtocol,
         };
         return [updated, ...prev.slice(1)];
       });
+    } else if (nextModel) {
+      setByokStations((prev) =>
+        prev.map((st, idx) =>
+          idx === 0 && !st.apiKey
+            ? {
+                ...st,
+                modelName: nextModel,
+                protocol: nextModel.toLowerCase().includes("claude") ? "anthropic" : "openai",
+              }
+            : st,
+        ),
+      );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchStr]);
@@ -579,13 +649,22 @@ export function PlaygroundPage() {
     uid: string,
     preset: { label: string; baseUrl: string; apiKey?: string; modelName?: string; protocol?: "openai" | "anthropic" },
   ) => {
-    updateByokStation(uid, {
-      label: preset.label,
-      baseUrl: normalizeUrlInput(preset.baseUrl),
-      ...(preset.apiKey !== undefined ? { apiKey: preset.apiKey } : {}),
-      ...(preset.modelName ? { modelName: preset.modelName } : {}),
-      ...(preset.protocol ? { protocol: preset.protocol } : {}),
-    });
+    const nextUrl = normalizeUrlInput(preset.baseUrl);
+    const nextNorm = normalizeBaseForMatch(nextUrl);
+    setByokStations((prev) =>
+      prev.map((st) => {
+        if (st.uid !== uid) return st;
+        const hostChanged = normalizeBaseForMatch(st.baseUrl) !== nextNorm;
+        return {
+          ...st,
+          label: preset.label,
+          baseUrl: nextUrl,
+          apiKey: preset.apiKey !== undefined ? preset.apiKey : hostChanged ? "" : st.apiKey,
+          ...(preset.modelName ? { modelName: preset.modelName } : {}),
+          ...(preset.protocol ? { protocol: preset.protocol } : {}),
+        };
+      }),
+    );
   };
 
   const handleRunPlatform = async (e: React.FormEvent) => {
@@ -638,6 +717,7 @@ export function PlaygroundPage() {
     setRunning(true);
     try {
       const out = await runPlaygroundCompare(payload);
+      setLastSubmittedByokSlots([]);
       setRunResult(out);
       void qc.invalidateQueries({ queryKey: ["playground-config"] });
     } catch (err) {
@@ -686,6 +766,7 @@ export function PlaygroundPage() {
     }
 
     const normalizedChannels: NonNullable<PlaygroundRunRequest["byokChannels"]> = [];
+    const submittedSlots: SubmittedByokSlot[] = [];
     for (let i = 0; i < nonEmpty.length; i++) {
       const st = nonEmpty[i]!;
       const label = st.label.trim() || `对比通道 ${i + 1}`;
@@ -744,6 +825,14 @@ export function PlaygroundPage() {
         ...(inPrice != null ? { inputCnyPerM: inPrice } : {}),
         ...(outPrice != null ? { outputCnyPerM: outPrice } : {}),
       });
+      submittedSlots.push({
+        channelId: `byok-${normalizedChannels.length}`,
+        uid: st.uid,
+        label,
+        baseUrl,
+        apiKey,
+        protocol: st.protocol,
+      });
     }
 
     const payload: PlaygroundRunRequest = {
@@ -756,6 +845,7 @@ export function PlaygroundPage() {
     setRunning(true);
     try {
       const out = await runPlaygroundCompare(payload);
+      setLastSubmittedByokSlots(submittedSlots);
       setRunResult(out);
     } catch (err) {
       if (err instanceof PlaygroundApiError) {
@@ -864,7 +954,7 @@ export function PlaygroundPage() {
           </>} />
 
       {/* Contextual honesty banner when arriving from a specific market/detail row */}
-      {sourceContext && sourceContext.name && (
+      {sourceContext && (sourceContext.name || sourceContext.baseUrl) && (
         <div
           className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-[11.5px] ${
             activeTab === "platform"
@@ -876,7 +966,7 @@ export function PlaygroundPage() {
             {activeTab === "platform" ? (
               <>
                 <strong className="font-semibold">
-                  当前从「{sourceContext.name}
+                  当前从「{sourceContext.name || sourceContext.baseUrl}
                   {sourceContext.group ? ` · ${sourceContext.group}` : ""}」带入模型 {sourceContext.rawModel || selectedModel}：
                 </strong>
                 <span>下方为「平台体验样例池」公共对比通道，结果仅代表样例通道表现，不代表该站真实链路；验证目标站请切到「自带 Key 直连该站」。</span>
@@ -884,7 +974,7 @@ export function PlaygroundPage() {
             ) : (
               <>
                 <strong className="font-semibold">
-                  已锁定目标站「{sourceContext.name}
+                  已锁定目标站「{sourceContext.name || sourceContext.baseUrl}
                   {sourceContext.group ? ` · ${sourceContext.group}` : ""}」· 调用名 {sourceContext.rawModel || selectedModel}
                 </strong>
                 <span>（仅内存直连，填入该站 Key 即可实测真实首字延迟与输出）</span>
@@ -901,7 +991,7 @@ export function PlaygroundPage() {
               }}
               className="shrink-0 rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
             >
-              切到直连「{sourceContext.name}」→
+              切到直连「{sourceContext.name || sourceContext.baseUrl}」→
             </button>
           )}
         </div>
@@ -1490,14 +1580,26 @@ export function PlaygroundPage() {
                         </div>
 
                         {item.ok && (() => {
-                          const matchedDraft =
+                          const targetDomain = item.domain.toLowerCase();
+                          const candidateSlot =
                             runResult.mode === "byok"
-                              ? byokStations.find(
-                                  (st) =>
-                                    (st.label && item.label && st.label === item.label) ||
-                                    (st.baseUrl && item.domain && st.baseUrl.toLowerCase().includes(item.domain.toLowerCase())),
-                                )
+                              ? lastSubmittedByokSlots.find((slot) => slot.channelId === item.channelId)
                               : undefined;
+                          const matchedSlot = (() => {
+                            if (!candidateSlot) return undefined;
+                            try {
+                              return new URL(normalizeUrlInput(candidateSlot.baseUrl)).hostname.toLowerCase() === targetDomain
+                                ? candidateSlot
+                                : undefined;
+                            } catch {
+                              return undefined;
+                            }
+                          })();
+                          const matchesSource =
+                            Boolean(sourceContext?.baseUrl && matchedSlot?.baseUrl) &&
+                            normalizeBaseForMatch(matchedSlot!.baseUrl) ===
+                              normalizeBaseForMatch(sourceContext!.baseUrl!);
+                          const resultGroup = matchesSource ? sourceContext?.group : undefined;
                           return (
                           <div className="mt-2.5 flex items-center gap-1.5 border-t border-slate-100 pt-2 dark:border-slate-800">
                             <button
@@ -1505,10 +1607,11 @@ export function PlaygroundPage() {
                               onClick={() =>
                                 appStore.openConfigGenerator({
                                   name: item.label,
-                                  baseUrl: matchedDraft?.baseUrl || (item.domain.startsWith("http") ? item.domain : `https://${item.domain}`),
-                                  apiKey: matchedDraft?.apiKey || undefined,
+                                  baseUrl: matchedSlot?.baseUrl || (item.domain.startsWith("http") ? item.domain : `https://${item.domain}`),
+                                  apiKey: matchedSlot?.apiKey || undefined,
                                   model: item.rawModelEcho || runResult.model,
-                                  group: sourceContext?.group,
+                                  group: resultGroup,
+                                  protocol: matchedSlot?.protocol,
                                 })
                               }
                               className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-md bg-blue-600 px-2.5 py-1.5 text-[11.5px] font-semibold text-white hover:bg-blue-700 sm:min-h-0 sm:py-1 sm:text-[11px]"
@@ -1516,7 +1619,7 @@ export function PlaygroundPage() {
                               <Terminal className="h-3 w-3" /> 一键配客户端
                             </button>
                             <Link
-                              href={buildSetupLinkForResult(item, runResult.model, runResult.mode, matchedDraft?.baseUrl, sourceContext?.group)}
+                              href={buildSetupLinkForResult(item, runResult.model, runResult.mode, matchedSlot?.baseUrl, resultGroup)}
                               className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-slate-200 px-2.5 py-1.5 text-[11.5px] font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 sm:min-h-0 sm:py-1 sm:text-[11px] dark:border-slate-700 dark:text-slate-300"
                             >
                               详细配置 →

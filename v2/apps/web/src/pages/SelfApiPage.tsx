@@ -38,6 +38,7 @@ import {
   type DirectProviderSummary,
   type SelfApiAnnouncement,
 } from "../lib/selfApiClient";
+import { normalizeRelayOrigin } from "../lib/clientConfigTemplates";
 import { appStore, useAppStore } from "../lib/store";
 
 const DOMAIN = "agentied.top";
@@ -52,6 +53,8 @@ type ProviderCtx = {
   origin: string;
   baseUrl: string;
   signupUrl: string;
+  isSelfOperated: boolean;
+  quotaPerCny: number;
 };
 
 const DEFAULT_PROVIDER_CTX: ProviderCtx = {
@@ -61,6 +64,8 @@ const DEFAULT_PROVIDER_CTX: ProviderCtx = {
   origin: ORIGIN,
   baseUrl: BASE,
   signupUrl: SIGNUP,
+  isSelfOperated: true,
+  quotaPerCny: 500000,
 };
 
 type Quote = SiteQuotesResponse["rows"][number];
@@ -164,6 +169,12 @@ function routeUnitCost(row: Quote): number {
   if (row.output_cny != null && Number.isFinite(row.output_cny)) return row.output_cny;
   return Number.POSITIVE_INFINITY;
 }
+function compareUnitCost(a: Quote, b: Quote): number {
+  const aCost = routeUnitCost(a);
+  const bCost = routeUnitCost(b);
+  if (aCost === bCost) return 0;
+  return aCost < bCost ? -1 : 1;
+}
 function versionWeight(id: string): number {
   const m = id.match(/(?:^|[-_\s])v?(\d+)(?:[._-](\d+))?/);
   if (!m) return 0;
@@ -177,16 +188,16 @@ function flagshipPriority(row: Quote): number {
   if (row.kind === "call") return 200;
 
   const id = `${row.model_slug} ${row.canonical || ""} ${callId(row)}`.toLowerCase();
-  if (/(?:^|[-_.\s])(image|imagen|veo|video|sora|kling|wan|seedance|seedream|flux|tts|whisper|embedding|rerank)(?:$|[-_.\s])/.test(id)) {
+  if (/(?:^|[-_.\s/])(image|imagen|veo|video|sora|kling|wan|seedance|seedream|flux|tts|whisper|embedding|rerank)\d*(?:$|[-_.\s/])/.test(id)) {
     return 160;
   }
 
   // Priority 0: Core flagship per-token models (DeepSeek V4.1 -> Claude Sonnet/Opus -> GPT-6/5 -> Gemini token -> GLM-5 -> Qwen-3 -> Kimi)
   if (/deepseek/.test(id)) {
-    if (/v4[._-]?1[._-]?flash/.test(id)) return 10;
-    if (/v4[._-]?1/.test(id)) return 11;
-    if (/v4\b/.test(id)) return 12;
-    if (/r1|v3/.test(id)) return 16;
+    if (/v4[._-]?1(?!\d)[._-]?flash/.test(id)) return 10;
+    if (/v4[._-]?1(?!\d)/.test(id)) return 11;
+    if (/v4(?!\d)/.test(id)) return 12;
+    if (/r1(?!\d)|v3(?!\d)/.test(id)) return 16;
     return 18;
   }
   if (/claude/.test(id)) {
@@ -196,19 +207,19 @@ function flagshipPriority(row: Quote): number {
     if (/haiku/.test(id)) return 28;
     return 29;
   }
-  if (/(?:^|[-_\s])gpt[-_.\s]?(6|5)/.test(id)) {
-    if (/gpt[-_.\s]?6[._-]?2/.test(id)) return 30;
-    if (/gpt[-_.\s]?6[._-]?1/.test(id)) return 32;
-    if (/gpt[-_.\s]?6/.test(id)) return 34;
+  if (/(?:^|[-_\s/])gpt[-_.\s]?(?:6|5)(?!\d)/.test(id)) {
+    if (/(?:^|[-_\s/])gpt[-_.\s]?6[._-]?2(?!\d)/.test(id)) return 30;
+    if (/(?:^|[-_\s/])gpt[-_.\s]?6[._-]?1(?!\d)/.test(id)) return 32;
+    if (/(?:^|[-_\s/])gpt[-_.\s]?6(?!\d)/.test(id)) return 34;
     return 36;
   }
-  if (/gemini[-_.\s]?(4|3|2\.5)/.test(id)) {
-    if (/gemini[-_.\s]?4/.test(id)) return 40;
-    if (/gemini[-_.\s]?3/.test(id)) return 42;
+  if (/(?:^|[-_\s/])gemini[-_.\s]?(?:4|3|2\.5)(?!\d)/.test(id)) {
+    if (/(?:^|[-_\s/])gemini[-_.\s]?4(?!\d)/.test(id)) return 40;
+    if (/(?:^|[-_\s/])gemini[-_.\s]?3(?!\d)/.test(id)) return 42;
     return 44;
   }
-  if (/glm[-_.\s]?5/.test(id)) return 50;
-  if (/qwen[-_.\s]?3/.test(id)) return 55;
+  if (/(?:^|[-_\s/])glm[-_.\s]?5(?!\d)/.test(id)) return 50;
+  if (/(?:^|[-_\s/])qwen[-_.\s]?3(?!\d)/.test(id)) return 55;
   if (/kimi/.test(id)) return 60;
 
   // Priority 1: Other per-token non-free models
@@ -225,7 +236,7 @@ function byDefaultOrder(a: Quote, b: Quote): number {
     if (anomalyDiff !== 0) return anomalyDiff;
     const caveatDiff = Number(a.lane === "caveat") - Number(b.lane === "caveat");
     if (caveatDiff !== 0) return caveatDiff;
-    const costDiff = routeUnitCost(a) - routeUnitCost(b);
+    const costDiff = compareUnitCost(a, b);
     if (costDiff !== 0) return costDiff;
     return Number(a.group_name !== "default") - Number(b.group_name !== "default");
   }
@@ -239,14 +250,20 @@ function byDefaultOrder(a: Quote, b: Quote): number {
 function byPrice(a: Quote, b: Quote) {
   const kindDiff = Number(a.kind === "call") - Number(b.kind === "call");
   if (kindDiff !== 0) return kindDiff;
-  const costDiff = routeUnitCost(a) - routeUnitCost(b);
+  const costDiff = compareUnitCost(a, b);
   if (costDiff !== 0) return costDiff;
-  if (a.monthly_cny == null) return b.monthly_cny == null ? 0 : 1;
-  return b.monthly_cny == null ? -1 : a.monthly_cny - b.monthly_cny;
+  const aMonthly = a.monthly_cny != null && Number.isFinite(a.monthly_cny) ? a.monthly_cny : Number.POSITIVE_INFINITY;
+  const bMonthly = b.monthly_cny != null && Number.isFinite(b.monthly_cny) ? b.monthly_cny : Number.POSITIVE_INFINITY;
+  if (aMonthly === bMonthly) return 0;
+  return aMonthly < bMonthly ? -1 : 1;
 }
 function bySavings(a: Quote, b: Quote) {
-  if (a.savings_pct == null) return b.savings_pct == null ? 0 : 1;
-  return b.savings_pct == null ? -1 : b.savings_pct - a.savings_pct;
+  const aSav = a.savings_pct != null && Number.isFinite(a.savings_pct) ? a.savings_pct : null;
+  const bSav = b.savings_pct != null && Number.isFinite(b.savings_pct) ? b.savings_pct : null;
+  if (aSav === bSav) return 0;
+  if (aSav == null) return 1;
+  if (bSav == null) return -1;
+  return bSav - aSav;
 }
 function catalog(rows: Quote[], sort: Sort) {
   const ordered = sort === "default"
@@ -353,9 +370,9 @@ function MoreQuotes({ query, beforeLogin }: { query: Quotes; beforeLogin?: () =>
     </div>
   );
 }
-function useStation(domain: string, signedIn: boolean) {
+function useStation(domain: string, signedIn: boolean, enabled = true) {
   return useQuery({
-    enabled: Boolean(domain),
+    enabled: enabled && Boolean(domain),
     queryKey: ["site-detail", domain, signedIn],
     queryFn: () => fetchSiteDetail(domain),
     staleTime: 120_000,
@@ -371,17 +388,27 @@ function RetryStation({ detail }: { detail: Detail }) {
 
 function CopyButton({ value, label, children }: { value: string; label: string; children?: ReactNode }) {
   const [notice, setNotice] = useState("");
+  const copyNonceRef = useRef(0);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 1800);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  useEffect(() => setNotice(""), [value]);
+  useEffect(() => {
+    copyNonceRef.current += 1;
+    setNotice("");
+  }, [value]);
+  useEffect(() => () => {
+    copyNonceRef.current += 1;
+  }, []);
   async function copy() {
+    const nonce = ++copyNonceRef.current;
     try {
       await navigator.clipboard.writeText(value);
+      if (copyNonceRef.current !== nonce) return;
       setNotice("已复制");
     } catch {
+      if (copyNonceRef.current !== nonce) return;
       setNotice("请手动复制");
     }
   }
@@ -452,7 +479,12 @@ function matchToolIntent(row: Quote, intent: ToolIntentId | null): boolean {
     return row.kind !== "call" && (id.includes("deepseek") || id.includes("claude") || id.includes("gpt-") || id.includes("qwen") || id.includes("kimi"));
   }
   if (intent === "image") {
-    return row.kind === "call" || protos.includes("Images") || /image|flux|seedream|seedance|video|veo|kling|minimax-h|sora|wan/.test(id) || row.group_name.includes("图片") || row.group_name.includes("视频");
+    return (
+      protos.includes("Images") ||
+      /(?:^|[-_.\s/])(image|flux|seedream|seedance|video|veo|kling|minimax-h|sora|wan|imagen|dall-e|gpt-image|midjourney|mj|ideogram|recraft|qwen-image|z-image)\d*(?:$|[-_.\s/])/i.test(id) ||
+      row.group_name.includes("图片") ||
+      row.group_name.includes("视频")
+    );
   }
   if (intent === "chat") {
     return row.kind !== "call" && (id.includes("deepseek") || id.includes("flash") || id.includes("mini") || row.is_free === 1);
@@ -844,8 +876,12 @@ function supportsMessages(row: Quote, station?: Station) {
 function setupHref(row: Quote, ctx: ProviderCtx, station?: Station) {
   const messages = supportsMessages(row, station);
   const params = new URLSearchParams({
-    mode: "onekey", baseUrl: ctx.origin, name: ctx.name || station?.name || "Agentied API",
-    model: row.model_slug, rawModel: callId(row),
+    mode: ctx.isSelfOperated && ctx.domain === DOMAIN ? "onekey" : "custom",
+    baseUrl: ctx.baseUrl,
+    name: ctx.name || station?.name || ctx.domain,
+    model: row.model_slug,
+    rawModel: callId(row),
+    group: row.group_name,
     client: messages ? "claude_code" : /gpt|codex/i.test(row.model_slug) ? "codex_cli" : "cherry_studio",
   });
   if (messages) params.set("protocol", "anthropic");
@@ -857,8 +893,9 @@ function apiKeyEnvVar(ctx: ProviderCtx): string {
 function buildSnippet(row: Quote, language: Language, ctx: ProviderCtx) {
   const envVar = apiKeyEnvVar(ctx);
   if (language === "Claude Code") {
+    const claudeBaseUrl = normalizeRelayOrigin(ctx.baseUrl, ctx.origin);
     return [
-      `export ANTHROPIC_BASE_URL='${ctx.origin}'`,
+      `export ANTHROPIC_BASE_URL='${claudeBaseUrl}'`,
       `export ANTHROPIC_AUTH_TOKEN="$${envVar}"`,
       `export ANTHROPIC_MODEL='${callId(row).replace(/'/g, "'\"'\"'")}'`,
       "claude",
@@ -927,7 +964,7 @@ function ApiAccess({ row, station, ctx }: { row: Quote; station?: Station; ctx: 
           <p>此处切换展示不同通道的实时报价，实际请求路由由所持 Key 绑定的通道决定。</p>
         </div>
         <h3 className={`${ink} border-t border-slate-100 pt-3 dark:border-slate-800`}>2 · 填写接口地址与调用名</h3>
-        {([["Base URL", lang === "Claude Code" ? ctx.origin : ctx.baseUrl], ["模型 ID", callId(row)]] as const).map(([label, value]) => (
+        {([["Base URL", lang === "Claude Code" ? normalizeRelayOrigin(ctx.baseUrl, ctx.origin) : ctx.baseUrl], ["模型 ID", callId(row)]] as const).map(([label, value]) => (
           <div key={label} className="flex items-start gap-2">
             <span className={`w-16 shrink-0 ${muted}`}>{label}</span>
             <CopyButton label={`复制${label}`} value={value}><code className="break-all">{value}</code></CopyButton>
@@ -1744,7 +1781,7 @@ function ModelDrawer({ selection, detail, ctx, signedIn, unit, change, close, ma
         <code className="break-all text-[11.5px]">{callId(row)}</code>
       </span>}
       footer={<>
-        <Link href={`/playground?model=${encodeURIComponent(slug)}&baseUrl=${encodeURIComponent(ctx.origin)}&name=${encodeURIComponent(ctx.name)}`} className={secondary}><FlaskConical className="h-3.5 w-3.5" />试跑模型</Link>
+        <Link href={`/playground?model=${encodeURIComponent(slug)}&rawModel=${encodeURIComponent(callId(row))}&baseUrl=${encodeURIComponent(ctx.baseUrl)}&name=${encodeURIComponent(ctx.name)}&group=${encodeURIComponent(row.group_name)}`} className={secondary}><FlaskConical className="h-3.5 w-3.5" />试跑模型</Link>
         {tab === "api" || blocked
           ? <button type="button" className={secondary} onClick={() => setTab("overview")}>切换通道</button>
           : <button type="button" className={primary} onClick={() => setTab("api")}>接入此通道 <ChevronRight className="h-3.5 w-3.5" /></button>}
@@ -2061,9 +2098,12 @@ function Comparison({
                         type="button"
                         onClick={() =>
                           appStore.openConfigGenerator({
-                            name: `${ctx.name} · ${groupStd.label || row.group_name}`,
-                            baseUrl: ctx.origin,
+                            name: ctx.name,
+                            baseUrl: ctx.baseUrl,
                             model: callId(row),
+                            rawModel: callId(row),
+                            group: row.group_name,
+                            protocol: supportsMessages(row, station) ? "anthropic" : "openai",
                           })
                         }
                         className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-blue-700"
@@ -2073,7 +2113,7 @@ function Comparison({
                         配端
                       </button>
                       <Link
-                        href={`/playground?model=${encodeURIComponent(row.model_slug)}&baseUrl=${encodeURIComponent(ctx.origin)}&name=${encodeURIComponent(`${ctx.name} · ${groupStd.label || row.group_name}`)}&rawModel=${encodeURIComponent(callId(row))}`}
+                        href={`/playground?model=${encodeURIComponent(row.model_slug)}&rawModel=${encodeURIComponent(callId(row))}&baseUrl=${encodeURIComponent(ctx.baseUrl)}&name=${encodeURIComponent(ctx.name)}&group=${encodeURIComponent(row.group_name)}`}
                         className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                         title="带入此模型与线路去实测沙盒验证 TTFT 与原始回显"
                       >
@@ -2146,7 +2186,9 @@ function Comparison({
                           <div className="space-y-1.5 text-[11.5px]">
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-semibold text-slate-800 dark:text-slate-100">快速接入信息</span>
-                              <span className="text-[10.5px] text-slate-400">1:1 人民币 · 统一余额</span>
+                              <span className="text-[10.5px] text-slate-400">
+                                {ctx.isSelfOperated && ctx.quotaPerCny === 500000 ? "1:1 人民币 · 统一余额" : "按站方额度口径 · 统一余额"}
+                              </span>
                             </div>
                             <div className="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1 font-mono text-[11px] dark:bg-slate-950">
                               <span className="truncate text-slate-600 dark:text-slate-300">Base URL: {ctx.baseUrl}</span>
@@ -2333,9 +2375,12 @@ function Comparison({
                     type="button"
                     onClick={() =>
                       appStore.openConfigGenerator({
-                        name: `${ctx.name} · ${groupStd.label || row.group_name}`,
-                        baseUrl: ctx.origin,
+                        name: ctx.name,
+                        baseUrl: ctx.baseUrl,
                         model: callId(row),
+                        rawModel: callId(row),
+                        group: row.group_name,
+                        protocol: supportsMessages(row, station) ? "anthropic" : "openai",
                       })
                     }
                     className="inline-flex min-h-[34px] items-center justify-center gap-1 whitespace-nowrap rounded-md bg-blue-600 px-2.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-blue-700"
@@ -2345,7 +2390,7 @@ function Comparison({
                     <span>配端</span>
                   </button>
                   <Link
-                    href={`/playground?model=${encodeURIComponent(row.model_slug)}&baseUrl=${encodeURIComponent(ctx.origin)}&name=${encodeURIComponent(`${ctx.name} · ${groupStd.label || row.group_name}`)}&rawModel=${encodeURIComponent(callId(row))}`}
+                    href={`/playground?model=${encodeURIComponent(row.model_slug)}&rawModel=${encodeURIComponent(callId(row))}&baseUrl=${encodeURIComponent(ctx.baseUrl)}&name=${encodeURIComponent(ctx.name)}&group=${encodeURIComponent(row.group_name)}`}
                     className="inline-flex min-h-[34px] items-center justify-center gap-0.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                   >
                     <FlaskConical className="h-3 w-3 shrink-0" />
@@ -2436,7 +2481,9 @@ function Comparison({
                   <div className="space-y-1.5 border-t border-slate-100 pt-2 dark:border-slate-800">
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="font-semibold text-slate-800 dark:text-slate-100">快速接入信息</span>
-                      <span className="text-[10.5px] text-slate-400">1:1 人民币 · 统一余额</span>
+                      <span className="text-[10.5px] text-slate-400">
+                        {ctx.isSelfOperated && ctx.quotaPerCny === 500000 ? "1:1 人民币 · 统一余额" : "按站方额度口径 · 统一余额"}
+                      </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1.5 font-mono text-[11px] dark:bg-slate-950">
                       <span className="min-w-0 truncate text-slate-600 dark:text-slate-300">Base: {ctx.baseUrl}</span>
@@ -2487,7 +2534,7 @@ function Comparison({
 export function SelfApiPage() {
   const { authToken } = useAppStore();
   const signedIn = Boolean(authToken);
-  const [selectedProviderSlug, setSelectedProviderSlug] = useState("agentied");
+  const [selectedProviderSlug, setSelectedProviderSlug] = useState("");
   const [toolIntent, setToolIntent] = useState<ToolIntentId | null>(null);
   const [series, setSeries] = useState("");
   const [group, setGroup] = useState("");
@@ -2513,13 +2560,20 @@ export function SelfApiPage() {
     () => (providersQuery.data?.providers ?? []).filter((p) => p.status !== "paused"),
     [providersQuery.data?.providers],
   );
+  const hasLoadedEmptyProviders = Boolean(providersQuery.data) && providers.length === 0;
   const activeProvider = useMemo(
-    () => providers.find((p) => p.slug === selectedProviderSlug) ?? providers[0],
-    [providers, selectedProviderSlug],
+    () =>
+      providers.find((p) => p.slug === selectedProviderSlug) ??
+      providers.find((p) => p.slug === providersQuery.data?.defaultProvider) ??
+      providers[0],
+    [providers, providersQuery.data?.defaultProvider, selectedProviderSlug],
   );
-  const providerSlug = activeProvider?.slug || selectedProviderSlug || "agentied";
+  const providerSlug = hasLoadedEmptyProviders
+    ? ""
+    : activeProvider?.slug || selectedProviderSlug || "agentied";
 
   const liveStatusQuery = useQuery({
+    enabled: !hasLoadedEmptyProviders && Boolean(providerSlug),
     queryKey: ["self-api-live-status", providerSlug],
     queryFn: () => fetchSelfApiLiveStatus(providerSlug),
     staleTime: 60_000,
@@ -2532,11 +2586,24 @@ export function SelfApiPage() {
     const origin = (liveStatus?.origin || activeProvider?.origin || `https://${domain}`).replace(/\/+$/, "");
     const baseUrl = (liveStatus?.baseUrl || activeProvider?.baseUrl || `${origin}/v1`).replace(/\/+$/, "");
     const name = activeProvider?.name || liveStatus?.providerName || DEFAULT_PROVIDER_CTX.name;
-    const signupUrl = activeProvider?.registerUrl || liveStatus?.registerUrl || (domain === DOMAIN ? SIGNUP : `${origin}/register`);
-    return { slug: providerSlug, name, domain, origin, baseUrl, signupUrl };
+    const signupUrl =
+      activeProvider?.registerUrl ||
+      liveStatus?.registerUrl ||
+      (domain === DOMAIN ? SIGNUP : `${origin}/register`);
+    const isSelfOperated =
+      activeProvider != null
+        ? Boolean(activeProvider.isSelfOperated)
+        : liveStatus?.isSelfOperated != null
+          ? Boolean(liveStatus.isSelfOperated)
+          : DEFAULT_PROVIDER_CTX.isSelfOperated;
+    const quotaPerCny =
+      liveStatus?.quotaPerCny ??
+      activeProvider?.quotaPerCny ??
+      DEFAULT_PROVIDER_CTX.quotaPerCny;
+    return { slug: providerSlug, name, domain, origin, baseUrl, signupUrl, isSelfOperated, quotaPerCny };
   }, [activeProvider, liveStatus, providerSlug]);
 
-  const detail = useStation(ctx.domain, signedIn);
+  const detail = useStation(ctx.domain, signedIn, !hasLoadedEmptyProviders);
   const supplyPool = detail.data?.supplyPool;
   const market = useBenchmarks(signedIn);
   const station = detail.data?.station;
@@ -2555,13 +2622,19 @@ export function SelfApiPage() {
 
   const matrix = view === "supply";
   const seriesQuery = series === "Hunyuan" ? "hy" : series;
-  const baseQuotes = useQuotes(ctx.domain, "", "", signedIn);
+  const baseQuotes = useQuotes(ctx.domain, "", "", signedIn, !hasLoadedEmptyProviders);
   const groupMetaMap = useMemo(
     () => new Map(station?.groups.map((g) => [g.name, g] as const)),
     [station],
   );
   const activeGroup = group && !isPrivateOrPausedGroup(group, groupMetaMap.get(group)) ? group : "";
-  const quotes = useQuotes(ctx.domain, matrix ? "" : search || seriesQuery, matrix ? "" : activeGroup, signedIn);
+  const quotes = useQuotes(
+    ctx.domain,
+    matrix ? "" : search || seriesQuery,
+    matrix ? "" : activeGroup,
+    signedIn,
+    !hasLoadedEmptyProviders,
+  );
   const unfiltered = useQuotes(ctx.domain, search || seriesQuery, "", signedIn, false);
   const knownRows = useMemo(
     () =>
@@ -2600,8 +2673,12 @@ export function SelfApiPage() {
     () => partitionSupplyTracks(supplyPool?.tracks, liveTrackMap),
     [supplyPool?.tracks, liveTrackMap],
   );
+  const liveReachable = liveStatus?.upstreamReachable;
+  const showLiveFresh = Boolean(
+    liveStatus?.ok && !liveStatusQuery.isError && liveReachable !== false,
+  );
   const liveModelCount = Math.max(
-    liveStatus?.modelCount ?? 0,
+    liveReachable === false ? 0 : (liveStatus?.modelCount ?? 0),
     station?.modelCount ?? 0,
     liveCatalog.models.size,
   );
@@ -2666,25 +2743,48 @@ export function SelfApiPage() {
     appStore.openInquiryModal("enterprise", "自营 API 页 · 团队直采与对公开票");
   }
 
+  const firstNonCallRow = useMemo(
+    () =>
+      liveCatalog.ordered.find((r) => r.kind !== "call" && r.group_name === "default") ??
+      liveCatalog.ordered.find((r) => r.kind !== "call"),
+    [liveCatalog.ordered],
+  );
+  const headerDefaultModel =
+    ctx.slug === "agentied"
+      ? (firstNonCallRow ? callId(firstNonCallRow) : "deepseek-v4.1-flash")
+      : (firstNonCallRow ? callId(firstNonCallRow) : "");
+  const headerPlaygroundHref = useMemo(() => {
+    const qs = new URLSearchParams();
+    if (firstNonCallRow) {
+      qs.set("model", firstNonCallRow.model_slug);
+      qs.set("rawModel", callId(firstNonCallRow));
+      qs.set("group", firstNonCallRow.group_name);
+    } else if (ctx.slug === "agentied") {
+      qs.set("model", "deepseek-v4.1-flash");
+      qs.set("rawModel", "deepseek-v4.1-flash");
+    }
+    qs.set("baseUrl", ctx.baseUrl);
+    qs.set("name", ctx.name);
+    return `/playground?${qs.toString()}`;
+  }, [firstNonCallRow, ctx.slug, ctx.baseUrl, ctx.name]);
+
   function handleConfigureKey(apiKey: string, tokenGroup?: string) {
     const cleanGroup = (tokenGroup || "").trim();
     const matchedRow = cleanGroup
-      ? baseQuotes.rows.find(
-          (r) =>
-            r.group_name === cleanGroup &&
-            r.kind !== "call" &&
-            !isPrivateOrPausedGroup(r.group_name, groupMetaMap.get(r.group_name)),
-        )
+      ? liveCatalog.ordered.find((r) => r.group_name === cleanGroup && r.kind !== "call")
       : undefined;
+    const pickedRow = matchedRow ?? firstNonCallRow;
     const model = matchedRow
       ? callId(matchedRow)
-      : /claude/i.test(cleanGroup)
-        ? "claude-sonnet-5-5"
-        : "deepseek-v4.1-flash";
+      : ctx.slug === "agentied"
+        ? (/claude/i.test(cleanGroup) ? "claude-sonnet-5-5" : "deepseek-v4.1-flash")
+        : pickedRow
+          ? callId(pickedRow)
+          : "";
     const protocol: "openai" | "anthropic" =
-      matchedRow && supportsMessages(matchedRow, station)
+      pickedRow && supportsMessages(pickedRow, station)
         ? "anthropic"
-        : /claude/i.test(cleanGroup)
+        : /claude/i.test(cleanGroup || model)
           ? "anthropic"
           : "openai";
     appStore.openConfigGenerator({
@@ -2727,20 +2827,68 @@ export function SelfApiPage() {
     setExpandedKey((prev) => (prev === key ? null : key));
   };
 
-  const liveOnline = Boolean(liveStatus?.ok || station?.status === "active" || station?.status === "gateway");
+  if (hasLoadedEmptyProviders) {
+    return (
+      <div className="min-w-0 space-y-2 pb-10 text-slate-700 dark:text-slate-200">
+        <V3WorkspaceFrame>
+          <V3PageHeader
+            title={
+              <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+                <span>自营聚合 API</span>
+                <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                  直连通道暂已暂停
+                </span>
+                <button
+                  type="button"
+                  onClick={openSupplierOnboarding}
+                  className="text-[11.5px] font-medium text-slate-400 transition-colors hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
+                >
+                  合作供应商接入
+                </button>
+              </span>
+            }
+          />
+          <div className="px-4 py-10">
+            <V3EmptyState
+              title="当前暂无可用的直连供应商"
+              description="所有已登记直连通道当前处于维护或暂停状态，暂不支持登录、建 Key 或直连报价查询。"
+              action={
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void providersQuery.refetch()}
+                    className={secondary}
+                  >
+                    刷新通道列表
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openSupplierOnboarding}
+                    className={primary}
+                  >
+                    申请合作供应商接入
+                  </button>
+                </div>
+              }
+            />
+          </div>
+        </V3WorkspaceFrame>
+      </div>
+    );
+  }
 
   return (
     <div className="min-w-0 space-y-2 pb-10 text-slate-700 dark:text-slate-200">
       <V3WorkspaceFrame>
         <V3PageHeader
           title={
-            <span className="flex flex-wrap items-center gap-2">
-              <span>自营聚合 API</span>
+            <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+              <span className="shrink-0">自营聚合 API</span>
               {providers.length > 1 ? (
                 <span
                   role="tablist"
                   aria-label="切换直连供应商"
-                  className="inline-flex items-center rounded-lg bg-slate-100/90 p-0.5 text-[11.5px] font-medium dark:bg-slate-800"
+                  className="rp-no-scrollbar inline-flex max-w-full items-center overflow-x-auto rounded-lg bg-slate-100/90 p-0.5 text-[11.5px] font-medium dark:bg-slate-800"
                 >
                   {providers.map((p) => {
                     const active = p.slug === providerSlug;
@@ -2750,24 +2898,31 @@ export function SelfApiPage() {
                         type="button"
                         role="tab"
                         aria-selected={active}
+                        title={p.name}
                         onClick={() => setSelectedProviderSlug(p.slug)}
-                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
+                        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 transition-colors ${
                           active
                             ? "bg-white font-semibold text-blue-700 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
                             : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
                         }`}
                       >
-                        <span>{p.name}</span>
+                        <span className="max-w-[180px] truncate">{p.name}</span>
                         {p.isSelfOperated && (
-                          <span className="text-[10px] text-blue-600/80 dark:text-blue-300/80">自营</span>
+                          <span className="shrink-0 text-[10px] text-blue-600/80 dark:text-blue-300/80">自营</span>
                         )}
                       </button>
                     );
                   })}
                 </span>
               ) : (
-                <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                  {ctx.name} · 自营示范
+                <span
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                    ctx.isSelfOperated
+                      ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                      : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                  }`}
+                >
+                  {ctx.name} · {ctx.isSelfOperated ? "自营示范" : "认证合作站"}
                 </span>
               )}
               <button
@@ -2784,8 +2939,12 @@ export function SelfApiPage() {
               <CopyButton label="复制接口地址" value={ctx.baseUrl}>
                 <code className="font-mono">{ctx.baseUrl}</code>
               </CopyButton>
-              <span>1:1 人民币</span>
-              {liveOnline ? (
+              <span>
+                {ctx.isSelfOperated && ctx.quotaPerCny === 500000 ? "1:1 人民币" : "按站方额度口径"}
+              </span>
+              {liveReachable === false ? (
+                <StatusDot label="实时接口暂不可达" tone="warn" />
+              ) : showLiveFresh ? (
                 <StatusDot label="在线" tone="ok" />
               ) : (
                 <SiteStatus station={station} />
@@ -2816,7 +2975,10 @@ export function SelfApiPage() {
                   appStore.openConfigGenerator({
                     name: ctx.name,
                     baseUrl: ctx.baseUrl,
-                    model: "deepseek-v4.1-flash",
+                    model: headerDefaultModel,
+                    rawModel: headerDefaultModel,
+                    group: firstNonCallRow?.group_name,
+                    protocol: firstNonCallRow && supportsMessages(firstNonCallRow, station) ? "anthropic" : "openai",
                   })
                 }
                 className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 sm:py-1 text-[12px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
@@ -2878,7 +3040,7 @@ export function SelfApiPage() {
 
             <div className="flex shrink-0 items-center gap-2 text-[11px]">
               <Link
-                href={`/playground?model=deepseek-v4.1-flash&baseUrl=${encodeURIComponent(ctx.origin)}&name=${encodeURIComponent(ctx.name)}`}
+                href={headerPlaygroundHref}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-200 bg-emerald-50/80 px-2 py-1 font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
               >
                 <FlaskConical className="h-3 w-3 shrink-0" />

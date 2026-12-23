@@ -3,6 +3,7 @@ import type { Env } from "../env.js";
 import {
   DEFAULT_DIRECT_PROVIDER_SLUG,
   DEFAULT_QUOTA_PER_CNY,
+  ProviderRegistryUnavailableError,
   getProviderShopUrl,
   isSafePublicHttpsOrigin,
   listDirectProviders,
@@ -23,15 +24,34 @@ const UPSTREAM_TIMEOUT_MS = 8_000;
 const LIVE_STATUS_CACHE_TTL_MS = 60_000;
 const LIVE_STATUS_PARTIAL_TTL_MS = 10_000;
 const ACCESS_TOKEN_REFRESH_SKEW_SEC = 60;
-const MAX_HYDRATE_KEYS = 10;
-const MAX_BATCH_HYDRATE_KEYS = 100;
-const MAX_TOKEN_NAME_LEN = 50;
+const MAX_TOKEN_NAME_BYTES = 50;
+const MAX_TOKEN_GROUP_LEN = 64;
+const DEFAULT_TOKENS_PAGE = 1;
+const DEFAULT_TOKENS_PAGE_SIZE = 50;
+const MAX_TOKENS_PAGE = 1000;
+const MAX_TOKENS_PAGE_SIZE = 100;
 
 const PRIVATE_GROUP_RE = /^(?:自用|gptweek-|p-[0-9a-f]{4}|internal|admin)/i;
 const SESSION_TOKEN_RE = /^[0-9a-f]{64}$/i;
 const POSITIVE_INT_RE = /^\d{1,12}$/;
+const PROVIDER_SLUG_RE = /^[a-z0-9][a-z0-9_-]{1,39}$/;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const TURNSTILE_ERR_RE = /turnstile|人机验证|人机安全验证/i;
+const PASSWORD_ENCRYPTION_ERR_RE = /password_encrypted|encryption_key|encrypted password|密码加密|加密登录|加密密码/i;
+const WAF_COOKIE_RE = /^(?:__cf_bm|cf_clearance|__cflb|__cfduid|acw_tc|acw_sc__v2|cdn_sec_tc|SERVERID)$/i;
+
+const VALID_ADAPTERS = new Set<DirectProviderAdapter>(["new-api-rc45", "new-api-cookie", "one-api"]);
+const REVOKED_ERROR_CODES = new Set([
+  "AUTH_SESSION_REVOKED",
+  "AUTH_SESSION_MISMATCH",
+  "AUTH_REFRESH_TOKEN_INVALID",
+  "AUTH_TOKEN_INVALID",
+  "AUTH_UNAUTHORIZED",
+  "AUTH_TOKEN_EXPIRED",
+  "AUTH_USER_DISABLED",
+]);
+
+const UTF8_ENCODER = new TextEncoder();
 
 export type SelfApiAuthMode = "rc45_bearer" | "pat" | "cookie";
 
@@ -58,6 +78,8 @@ export interface SelfApiLiveStatusPayload {
   origin: string;
   baseUrl: string;
   fetchedAt: string;
+  upstreamReachable: boolean;
+  partial: boolean;
   systemName: string;
   version: string;
   modelCount: number;
@@ -92,7 +114,7 @@ export interface SelfApiUser {
 
 export interface SelfApiAccountGroup {
   name: string;
-  ratio: number;
+  ratio: number | null;
   desc: string;
 }
 
@@ -101,6 +123,7 @@ export interface SelfApiToken {
   name: string;
   key: string;
   maskedKey: string;
+  canReveal: boolean;
   status: number;
   group: string;
   unlimitedQuota: boolean;
@@ -116,6 +139,9 @@ export interface SelfApiToken {
 interface SelfApiProviderSession {
   authMode: SelfApiAuthMode;
   providerId: string;
+  providerOrigin: string;
+  providerAdapter: DirectProviderAdapter;
+  providerUpdatedAt?: string;
   userId: number;
   username: string;
   accessToken?: string;
@@ -127,14 +153,12 @@ interface SelfApiProviderSession {
   updatedAt?: string;
 }
 
-interface SelfApiSessionStoreV2 {
-  v: 2;
-  sessions: Record<string, SelfApiProviderSession>;
-}
-
-interface LoadedSessionStore {
+interface LoadedProviderSession {
+  slug: string;
   tokenHash: string;
-  store: SelfApiSessionStoreV2;
+  kvKey: string;
+  legacyKvKey: string | null;
+  session: SelfApiProviderSession;
 }
 
 interface UpstreamCallResult {
@@ -147,15 +171,23 @@ interface UpstreamCallResult {
 type RefreshRc45Result =
   | { state: "ok"; session: SelfApiProviderSession }
   | { state: "revoked" }
-  | { state: "transient" };
+  | { state: "transient" }
+  | { state: "mismatch" };
 
 interface AuthenticatedCallResult {
   res: UpstreamCallResult;
   unauthorized: boolean;
   refreshTransient?: boolean;
+  providerMismatch?: boolean;
 }
 
-const liveStatusCache = new Map<string, { payload: SelfApiLiveStatusPayload; expiresAt: number }>();
+interface LiveStatusCacheEntry {
+  payload: SelfApiLiveStatusPayload;
+  expiresAt: number;
+  maxAgeSec: number;
+}
+
+const liveStatusCache = new Map<string, LiveStatusCacheEntry>();
 const inflightRefreshes = new Map<string, Promise<RefreshRc45Result>>();
 
 export function resetSelfApiCacheForTests(): void {
@@ -170,6 +202,21 @@ export function invalidateSelfApiLiveStatusCache(slug?: string): void {
     return;
   }
   liveStatusCache.clear();
+}
+
+export function getProviderSessionCookieName(slug: string): string {
+  const clean = slug.trim().toLowerCase();
+  return clean === DEFAULT_DIRECT_PROVIDER_SLUG
+    ? SELF_SESSION_COOKIE
+    : `${SELF_SESSION_COOKIE}_${clean}`;
+}
+
+function getProviderSessionKvKey(slug: string, tokenHash: string): string {
+  return `${SELF_KV_PREFIX}${slug}:${tokenHash}`;
+}
+
+function getLegacyAgentiedKvKey(tokenHash: string): string {
+  return `${SELF_KV_PREFIX}${tokenHash}`;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -191,7 +238,7 @@ function randomHex(byteLen: number): string {
 }
 
 async function sha256Hex(input: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  const digest = await crypto.subtle.digest("SHA-256", UTF8_ENCODER.encode(input));
   return toHex(new Uint8Array(digest));
 }
 
@@ -213,10 +260,24 @@ function finiteNumber(raw: unknown, fallback = 0): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function parseOptionalRatio(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
 function sanitizeUpstreamMessage(raw: unknown, fallback: string): string {
   if (typeof raw !== "string") return fallback;
   const cleaned = raw
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
     .replace(/<[^>]*>/g, "")
     .replace(/\bBearer\s+[A-Za-z0-9._-]{8,}\b/gi, "Bearer ***")
     .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, "sk-***")
@@ -239,9 +300,15 @@ function isLocalDevHttpRequest(req: Request): boolean {
   }
 }
 
-function buildSelfSessionCookie(req: Request, token: string, maxAgeSec: number): string {
+function buildProviderSessionCookie(
+  req: Request,
+  slug: string,
+  token: string,
+  maxAgeSec: number,
+): string {
   const secure = isLocalDevHttpRequest(req) ? "" : "; Secure";
-  return `${SELF_SESSION_COOKIE}=${token}; Path=/api/v1/self-api; HttpOnly${secure}; SameSite=Lax; Max-Age=${maxAgeSec}`;
+  const cookieName = getProviderSessionCookieName(slug);
+  return `${cookieName}=${token}; Path=/api/v1/self-api; HttpOnly${secure}; SameSite=Lax; Max-Age=${maxAgeSec}`;
 }
 
 function readCookie(cookieHeader: string | null | undefined, name: string): string | null {
@@ -271,6 +338,16 @@ function parseCookieHeaderToMap(cookieHeader: string | undefined): Map<string, s
     }
   }
   return map;
+}
+
+function hasNonWafSessionCookie(cookieHeader: string): boolean {
+  const map = parseCookieHeaderToMap(cookieHeader);
+  for (const [name, value] of map.entries()) {
+    if (value && !WAF_COOKIE_RE.test(name)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function parseSetCookieHeadersToMap(headers: Headers): Map<string, string> {
@@ -401,18 +478,133 @@ function providerNotFound(c: Context<{ Bindings: Env }>) {
   );
 }
 
+function providerRegistryUnavailable(c: Context<{ Bindings: Env }>) {
+  c.header("Cache-Control", "no-store");
+  return c.json(
+    { ok: false, error: "provider_registry_unavailable", message: "供应商配置服务暂不可用，请稍后重试" },
+    503,
+  );
+}
+
+function sessionStoreUnavailable(c: Context<{ Bindings: Env }>, message = "会话存储服务暂不可用，请稍后重试") {
+  c.header("Cache-Control", "no-store");
+  return c.json(
+    { ok: false, error: "session_store_unavailable", message },
+    503,
+  );
+}
+
+function providerConfigChangedResponse(c: Context<{ Bindings: Env }>) {
+  c.header("Cache-Control", "no-store");
+  return c.json(
+    { ok: false, error: "session_expired", message: "供应商配置已变更，请重新登录" },
+    401,
+  );
+}
+
+function invalidJsonResponse(c: Context<{ Bindings: Env }>) {
+  c.header("Cache-Control", "no-store");
+  return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+}
+
+async function parseRequiredJsonObjectBody(
+  c: Context<{ Bindings: Env }>,
+): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false }> {
+  let parsed: unknown;
+  try {
+    parsed = await c.req.json();
+  } catch {
+    return { ok: false };
+  }
+  if (!isPlainObject(parsed)) {
+    return { ok: false };
+  }
+  return { ok: true, body: parsed };
+}
+
+async function parseOptionalJsonObjectBody(
+  c: Context<{ Bindings: Env }>,
+): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false }> {
+  let rawText = "";
+  try {
+    rawText = await c.req.text();
+  } catch {
+    return { ok: false };
+  }
+  if (!rawText.trim()) {
+    return { ok: true, body: {} };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return { ok: false };
+  }
+  if (!isPlainObject(parsed)) {
+    return { ok: false };
+  }
+  return { ok: true, body: parsed };
+}
+
+function extractRequestedProviderSlug(
+  c: Context<{ Bindings: Env }>,
+  bodyProvider?: unknown,
+):
+  | { ok: true; slug: string }
+  | { ok: false; response: Response } {
+  if (bodyProvider !== undefined && bodyProvider !== null && typeof bodyProvider !== "string") {
+    c.header("Cache-Control", "no-store");
+    return {
+      ok: false,
+      response: c.json({ ok: false, error: "invalid_provider", message: "供应商参数格式无效" }, 400),
+    };
+  }
+  const fromBody = typeof bodyProvider === "string" ? bodyProvider.trim().toLowerCase() : "";
+  const fromQuery = (c.req.query("provider") || "").trim().toLowerCase();
+  if (fromBody && fromQuery && fromBody !== fromQuery) {
+    c.header("Cache-Control", "no-store");
+    return {
+      ok: false,
+      response: c.json(
+        { ok: false, error: "provider_conflict", message: "请求路径与正文中的供应商标识不一致" },
+        400,
+      ),
+    };
+  }
+
+  const slug = fromBody || fromQuery || DEFAULT_DIRECT_PROVIDER_SLUG;
+  if (!PROVIDER_SLUG_RE.test(slug)) {
+    return { ok: false, response: providerNotFound(c) };
+  }
+  return { ok: true, slug };
+}
+
 async function resolveRequestProvider(
   c: Context<{ Bindings: Env }>,
   bodyProvider?: unknown,
-): Promise<DirectProviderConfig | null> {
-  const fromBody = typeof bodyProvider === "string" ? bodyProvider.trim() : "";
-  const fromQuery = (c.req.query("provider") || "").trim();
-  const requested = fromBody || fromQuery || DEFAULT_DIRECT_PROVIDER_SLUG;
-  return resolveDirectProvider(c.env, requested);
+): Promise<
+  | { ok: true; provider: DirectProviderConfig }
+  | { ok: false; response: Response }
+> {
+  const extracted = extractRequestedProviderSlug(c, bodyProvider);
+  if (!extracted.ok) {
+    return extracted;
+  }
+  try {
+    const provider = await resolveDirectProvider(c.env, extracted.slug);
+    if (!provider) {
+      return { ok: false, response: providerNotFound(c) };
+    }
+    return { ok: true, provider };
+  } catch (err: unknown) {
+    if (err instanceof ProviderRegistryUnavailableError) {
+      return { ok: false, response: providerRegistryUnavailable(c) };
+    }
+    throw err;
+  }
 }
 
-function isValidProviderSession(rec: unknown): rec is SelfApiProviderSession {
-  if (!isPlainObject(rec)) return false;
+function hasValidSessionCredentials(rec: Record<string, unknown>): boolean {
   const authMode = rec.authMode;
   if (authMode !== "rc45_bearer" && authMode !== "pat" && authMode !== "cookie") return false;
   if (typeof rec.userId !== "number" || !Number.isInteger(rec.userId) || rec.userId <= 0) return false;
@@ -423,144 +615,296 @@ function isValidProviderSession(rec: unknown): rec is SelfApiProviderSession {
   return typeof rec.accessToken === "string" && rec.accessToken.length > 0;
 }
 
-async function loadSelfSessionStore(c: Context<{ Bindings: Env }>): Promise<LoadedSessionStore | null> {
-  const token = readCookie(c.req.header("cookie"), SELF_SESSION_COOKIE);
-  if (!token || !SESSION_TOKEN_RE.test(token)) return null;
-  if (!c.env.AUTH_KV) return null;
+function parseStoredProviderSession(
+  raw: unknown,
+  opts?: { legacyAgentiedDefaults?: boolean },
+): SelfApiProviderSession | null {
+  if (!isPlainObject(raw)) return null;
+
+  // Legacy v1 flat session compatibility (maps to flagship agentied bound strictly to SELF_ORIGIN + new-api-rc45)
+  if (
+    opts?.legacyAgentiedDefaults &&
+    raw.authMode === undefined &&
+    typeof raw.userId === "number" &&
+    Number.isInteger(raw.userId) &&
+    raw.userId > 0 &&
+    typeof raw.upstreamCookie === "string" &&
+    raw.upstreamCookie.length > 0
+  ) {
+    return {
+      authMode: "cookie",
+      providerId: DEFAULT_DIRECT_PROVIDER_SLUG,
+      providerOrigin: SELF_ORIGIN,
+      providerAdapter: "new-api-rc45",
+      userId: raw.userId,
+      username: typeof raw.username === "string" ? raw.username : "",
+      upstreamCookie: raw.upstreamCookie,
+      createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
+    };
+  }
+
+  if (!hasValidSessionCredentials(raw)) return null;
+
+  const providerId = String(raw.providerId).trim().toLowerCase();
+  let providerOrigin =
+    typeof raw.providerOrigin === "string" ? raw.providerOrigin.trim() : "";
+  let providerAdapter =
+    typeof raw.providerAdapter === "string" ? (raw.providerAdapter.trim() as DirectProviderAdapter) : undefined;
+
+  if (opts?.legacyAgentiedDefaults && providerId === DEFAULT_DIRECT_PROVIDER_SLUG) {
+    if (!providerOrigin) providerOrigin = SELF_ORIGIN;
+    if (!providerAdapter) providerAdapter = "new-api-rc45";
+  }
+
+  if (!providerOrigin || !providerAdapter || !VALID_ADAPTERS.has(providerAdapter)) {
+    return null;
+  }
+
+  return {
+    authMode: raw.authMode as SelfApiAuthMode,
+    providerId,
+    providerOrigin,
+    providerAdapter,
+    providerUpdatedAt: typeof raw.providerUpdatedAt === "string" ? raw.providerUpdatedAt : undefined,
+    userId: raw.userId as number,
+    username: typeof raw.username === "string" ? raw.username : "",
+    accessToken: typeof raw.accessToken === "string" ? raw.accessToken : undefined,
+    accessExpiresAt:
+      typeof raw.accessExpiresAt === "number" && Number.isFinite(raw.accessExpiresAt)
+        ? Math.trunc(raw.accessExpiresAt)
+        : undefined,
+    refreshCookie: typeof raw.refreshCookie === "string" ? raw.refreshCookie : undefined,
+    sessionId: typeof raw.sessionId === "string" ? raw.sessionId : undefined,
+    upstreamCookie: typeof raw.upstreamCookie === "string" ? raw.upstreamCookie : undefined,
+    createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : undefined,
+  };
+}
+
+function isSessionBoundToProvider(
+  session: SelfApiProviderSession,
+  provider: DirectProviderConfig,
+): boolean {
+  return (
+    session.providerId === provider.slug &&
+    session.providerOrigin === provider.origin &&
+    session.providerAdapter === provider.adapter
+  );
+}
+
+/**
+ * P0-4: Loads ONLY the requested provider's isolated KV session (`self_s:${slug}:${tokenHash}`).
+ * For flagship `agentied`, also reads legacy `self_s:${tokenHash}` (v1 flat or v2 map) for
+ * zero-downtime migration while still strictly verifying origin+adapter binding before use.
+ * Surfaces KV read failures as `session_store_unavailable` instead of pretending anonymous.
+ */
+async function loadProviderSession(
+  c: Context<{ Bindings: Env }>,
+  slug: string,
+): Promise<
+  | { ok: true; loaded: LoadedProviderSession | null }
+  | { ok: false; error: "session_store_unavailable" }
+> {
+  const cookieName = getProviderSessionCookieName(slug);
+  const token = readCookie(c.req.header("cookie"), cookieName);
+  if (!token || !SESSION_TOKEN_RE.test(token)) {
+    return { ok: true, loaded: null };
+  }
+  if (!c.env.AUTH_KV) {
+    return { ok: false, error: "session_store_unavailable" };
+  }
+
   const tokenHash = await sha256Hex(token);
+  const kvKey = getProviderSessionKvKey(slug, tokenHash);
+
+  let raw: unknown;
   try {
-    const raw = await c.env.AUTH_KV.get<unknown>(`${SELF_KV_PREFIX}${tokenHash}`, "json");
-    if (!isPlainObject(raw)) return null;
+    raw = await c.env.AUTH_KV.get<unknown>(kvKey, "json");
+  } catch {
+    return { ok: false, error: "session_store_unavailable" };
+  }
 
-    // v2 unified multi-provider store
-    if (raw.v === 2 && isPlainObject(raw.sessions)) {
-      const sessions: Record<string, SelfApiProviderSession> = {};
-      for (const [slug, entry] of Object.entries(raw.sessions)) {
-        if (isValidProviderSession(entry)) {
-          sessions[slug] = entry;
-        }
-      }
-      if (Object.keys(sessions).length === 0) return null;
-      return { tokenHash, store: { v: 2, sessions } };
-    }
-
-    // Legacy v1 flat KV session compatibility (maps seamlessly to flagship `agentied`)
-    if (
-      typeof raw.userId === "number" &&
-      Number.isInteger(raw.userId) &&
-      raw.userId > 0 &&
-      typeof raw.upstreamCookie === "string" &&
-      raw.upstreamCookie
-    ) {
+  if (raw !== null && raw !== undefined) {
+    const parsed = parseStoredProviderSession(raw, { legacyAgentiedDefaults: false });
+    if (parsed) {
       return {
-        tokenHash,
-        store: {
-          v: 2,
-          sessions: {
-            [DEFAULT_DIRECT_PROVIDER_SLUG]: {
-              authMode: "cookie",
-              providerId: DEFAULT_DIRECT_PROVIDER_SLUG,
-              userId: raw.userId,
-              username: typeof raw.username === "string" ? raw.username : "",
-              upstreamCookie: raw.upstreamCookie,
-              createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
-            },
-          },
+        ok: true,
+        loaded: {
+          slug,
+          tokenHash,
+          kvKey,
+          legacyKvKey: null,
+          session: parsed,
         },
       };
     }
-
-    return null;
-  } catch {
-    return null;
+    return { ok: true, loaded: null };
   }
+
+  // Zero-downtime read compatibility for legacy `agentied` records stored under `self_s:${tokenHash}`
+  if (slug === DEFAULT_DIRECT_PROVIDER_SLUG) {
+    const legacyKvKey = getLegacyAgentiedKvKey(tokenHash);
+    let legacyRaw: unknown;
+    try {
+      legacyRaw = await c.env.AUTH_KV.get<unknown>(legacyKvKey, "json");
+    } catch {
+      return { ok: false, error: "session_store_unavailable" };
+    }
+
+    if (isPlainObject(legacyRaw)) {
+      let candidate: unknown = legacyRaw;
+      if (legacyRaw.v === 2 && isPlainObject(legacyRaw.sessions)) {
+        candidate = legacyRaw.sessions[DEFAULT_DIRECT_PROVIDER_SLUG];
+      }
+      const parsed = parseStoredProviderSession(candidate, { legacyAgentiedDefaults: true });
+      if (parsed) {
+        return {
+          ok: true,
+          loaded: {
+            slug,
+            tokenHash,
+            kvKey,
+            legacyKvKey,
+            session: parsed,
+          },
+        };
+      }
+    }
+  }
+
+  return { ok: true, loaded: null };
 }
 
-async function persistSessionStore(
+async function persistProviderSession(
   env: Env,
-  tokenHash: string,
-  store: SelfApiSessionStoreV2,
+  kvKey: string,
+  session: SelfApiProviderSession,
 ): Promise<void> {
   if (!env.AUTH_KV) {
     throw new Error("session_store_unavailable");
   }
-  await env.AUTH_KV.put(`${SELF_KV_PREFIX}${tokenHash}`, JSON.stringify(store), {
+  await env.AUTH_KV.put(kvKey, JSON.stringify(session), {
     expirationTtl: SELF_SESSION_TTL_SEC,
   });
 }
 
 async function saveLoginProviderSession(
   c: Context<{ Bindings: Env }>,
+  provider: DirectProviderConfig,
   providerSession: SelfApiProviderSession,
 ): Promise<boolean> {
   if (!c.env.AUTH_KV) return false;
 
-  const existing = await loadSelfSessionStore(c);
-  const nextSessions: Record<string, SelfApiProviderSession> = existing
-    ? { ...existing.store.sessions }
-    : {};
-  nextSessions[providerSession.providerId] = providerSession;
+  const cookieName = getProviderSessionCookieName(provider.slug);
+  const existingToken = readCookie(c.req.header("cookie"), cookieName);
+  const oldTokenHash =
+    existingToken && SESSION_TOKEN_RE.test(existingToken)
+      ? await sha256Hex(existingToken)
+      : null;
 
-  const nextStore: SelfApiSessionStoreV2 = {
-    v: 2,
-    sessions: nextSessions,
-  };
-
-  // Always rotate the outer session cookie token on login to prevent session fixation
-  // while preserving other providers' sessions in the unified store.
+  // Always rotate ONLY this provider's cookie token to prevent session fixation without touching other providers.
   const newToken = randomHex(32);
   const newTokenHash = await sha256Hex(newToken);
+  const newKvKey = getProviderSessionKvKey(provider.slug, newTokenHash);
 
   try {
-    await persistSessionStore(c.env, newTokenHash, nextStore);
+    await persistProviderSession(c.env, newKvKey, providerSession);
   } catch {
     return false;
   }
 
-  if (existing && existing.tokenHash !== newTokenHash) {
+  if (oldTokenHash && oldTokenHash !== newTokenHash) {
     try {
-      await c.env.AUTH_KV.delete(`${SELF_KV_PREFIX}${existing.tokenHash}`);
+      await c.env.AUTH_KV.delete(getProviderSessionKvKey(provider.slug, oldTokenHash));
     } catch {
       // non-fatal cleanup of rotated key
     }
+    if (provider.slug === DEFAULT_DIRECT_PROVIDER_SLUG) {
+      try {
+        await c.env.AUTH_KV.delete(getLegacyAgentiedKvKey(oldTokenHash));
+      } catch {
+        // non-fatal cleanup of legacy key
+      }
+    }
   }
 
-  c.header("Set-Cookie", buildSelfSessionCookie(c.req.raw, newToken, SELF_SESSION_TTL_SEC), {
-    append: true,
-  });
+  c.header(
+    "Set-Cookie",
+    buildProviderSessionCookie(c.req.raw, provider.slug, newToken, SELF_SESSION_TTL_SEC),
+    { append: true },
+  );
   return true;
 }
 
-async function clearProviderSession(
+async function clearProviderSessionBestEffort(
   c: Context<{ Bindings: Env }>,
-  loaded: LoadedSessionStore | null,
-  providerSlug: string,
+  slug: string,
+  loaded: LoadedProviderSession | null,
 ): Promise<void> {
+  if (loaded && c.env.AUTH_KV) {
+    try {
+      await c.env.AUTH_KV.delete(loaded.kvKey);
+    } catch {
+      // ignore KV delete error on best-effort expiration cleanup
+    }
+    if (loaded.legacyKvKey && loaded.legacyKvKey !== loaded.kvKey) {
+      try {
+        await c.env.AUTH_KV.delete(loaded.legacyKvKey);
+      } catch {
+        // ignore legacy KV delete error
+      }
+    }
+  }
+  c.header("Set-Cookie", buildProviderSessionCookie(c.req.raw, slug, "", 0), { append: true });
+}
+
+async function clearProviderSessionStrict(
+  c: Context<{ Bindings: Env }>,
+  slug: string,
+  loaded: LoadedProviderSession | null,
+): Promise<boolean> {
+  if (loaded) {
+    if (!c.env.AUTH_KV) return false;
+    try {
+      await c.env.AUTH_KV.delete(loaded.kvKey);
+      if (loaded.legacyKvKey && loaded.legacyKvKey !== loaded.kvKey) {
+        await c.env.AUTH_KV.delete(loaded.legacyKvKey);
+      }
+    } catch {
+      return false;
+    }
+  }
+  c.header("Set-Cookie", buildProviderSessionCookie(c.req.raw, slug, "", 0), { append: true });
+  return true;
+}
+
+async function requireBoundProviderSession(
+  c: Context<{ Bindings: Env }>,
+  provider: DirectProviderConfig,
+): Promise<
+  | { ok: true; loaded: LoadedProviderSession }
+  | { ok: false; response: Response }
+> {
+  const sessionLoad = await loadProviderSession(c, provider.slug);
+  if (!sessionLoad.ok) {
+    return { ok: false, response: sessionStoreUnavailable(c) };
+  }
+  const loaded = sessionLoad.loaded;
   if (!loaded) {
-    c.header("Set-Cookie", buildSelfSessionCookie(c.req.raw, "", 0), { append: true });
-    return;
+    c.header("Cache-Control", "no-store");
+    return {
+      ok: false,
+      response: c.json(
+        { ok: false, error: "unauthenticated", message: `请先登录 ${provider.name} 账号` },
+        401,
+      ),
+    };
   }
-
-  delete loaded.store.sessions[providerSlug];
-  const remainingCount = Object.keys(loaded.store.sessions).length;
-
-  if (remainingCount > 0 && c.env.AUTH_KV) {
-    try {
-      await persistSessionStore(c.env, loaded.tokenHash, loaded.store);
-      return;
-    } catch {
-      // fall through to full cleanup if write fails
-    }
+  if (!isSessionBoundToProvider(loaded.session, provider)) {
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
+    return { ok: false, response: providerConfigChangedResponse(c) };
   }
-
-  if (c.env.AUTH_KV) {
-    try {
-      await c.env.AUTH_KV.delete(`${SELF_KV_PREFIX}${loaded.tokenHash}`);
-    } catch {
-      // ignore KV delete errors on cleanup
-    }
-  }
-  c.header("Set-Cookie", buildSelfSessionCookie(c.req.raw, "", 0), { append: true });
+  return { ok: true, loaded };
 }
 
 async function upstreamCall(
@@ -580,6 +924,10 @@ async function upstreamCall(
   if (!isSafePublicHttpsOrigin(provider.origin)) {
     throw new Error("invalid_upstream_origin");
   }
+  if (options.session && !isSessionBoundToProvider(options.session, provider)) {
+    throw new Error("provider_session_mismatch");
+  }
+
   const url = `${provider.origin}${path}`;
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -654,17 +1002,19 @@ function isAccessTokenScopeDenied(res: UpstreamCallResult): boolean {
 
 function scopeDeniedResponse(
   c: Context<{ Bindings: Env }>,
-  scopeKind: "api_key:write" | "api_key:read" | "api_key:reveal" | "wallet:write",
+  scopeKind: "profile:read" | "api_key:write" | "api_key:read" | "api_key:reveal" | "wallet:write",
 ) {
   c.header("Cache-Control", "no-store");
   const message =
-    scopeKind === "api_key:write"
-      ? "当前访问令牌缺少「创建/管理 API Key」权限（api_key:write），请在目标站勾选对应权限或改用账号密码登录"
-      : scopeKind === "api_key:read"
-        ? "当前访问令牌缺少「查看 API Key」权限（api_key:read），请在目标站勾选对应权限或改用账号密码登录"
-        : scopeKind === "api_key:reveal"
-          ? "当前访问令牌缺少「查看完整 API Key」权限（api_key:reveal），请在目标站勾选对应权限或改用账号密码登录"
-          : "当前访问令牌缺少「充值兑换」权限（wallet:write），请在目标站勾选对应权限或改用账号密码登录";
+    scopeKind === "profile:read"
+      ? "该访问令牌缺少「基础资料读取」权限（profile:read）"
+      : scopeKind === "api_key:write"
+        ? "当前访问令牌缺少「创建/管理 API Key」权限（api_key:write），请在目标站勾选对应权限或改用账号密码登录"
+        : scopeKind === "api_key:read"
+          ? "当前访问令牌缺少「查看 API Key」权限（api_key:read），请在目标站勾选对应权限或改用账号密码登录"
+          : scopeKind === "api_key:reveal"
+            ? "当前访问令牌缺少「查看完整 API Key」权限（api_key:reveal），请在目标站勾选对应权限或改用账号密码登录"
+            : "当前访问令牌缺少「充值兑换」权限（wallet:write），请在目标站勾选对应权限或改用账号密码登录";
   return c.json({ ok: false, error: "access_token_scope_denied", message }, 403);
 }
 
@@ -683,18 +1033,12 @@ function refreshTransientResponse(c: Context<{ Bindings: Env }>) {
 function isUpstreamUnauthorized(res: UpstreamCallResult): boolean {
   if (isAccessTokenScopeDenied(res)) return false;
   const code = typeof res.json?.code === "string" ? res.json.code.trim().toUpperCase() : "";
-  if (
-    code === "AUTH_SESSION_REQUIRED" ||
-    code === "AUTH_INSUFFICIENT_PRIVILEGE"
-  ) {
+  if (code === "AUTH_SESSION_REQUIRED" || code === "AUTH_INSUFFICIENT_PRIVILEGE") {
     return false;
   }
   if (
     res.status === 401 ||
-    code === "AUTH_TOKEN_EXPIRED" ||
-    code === "AUTH_UNAUTHORIZED" ||
-    code === "AUTH_SESSION_REVOKED" ||
-    code === "AUTH_USER_DISABLED" ||
+    REVOKED_ERROR_CODES.has(code) ||
     code === "ACCESS_TOKEN_EXPIRED" ||
     code === "ACCESS_TOKEN_LEGACY_RETIRED"
   ) {
@@ -721,11 +1065,14 @@ function isUpstreamUnauthorized(res: UpstreamCallResult): boolean {
 async function refreshRc45SessionOnce(
   c: Context<{ Bindings: Env }>,
   provider: DirectProviderConfig,
-  loaded: LoadedSessionStore,
+  loaded: LoadedProviderSession,
   failedAccessToken?: string,
 ): Promise<RefreshRc45Result> {
-  const current = loaded.store.sessions[provider.slug];
-  if (!current || current.authMode !== "rc45_bearer" || !current.refreshCookie) {
+  const current = loaded.session;
+  if (!isSessionBoundToProvider(current, provider)) {
+    return { state: "mismatch" };
+  }
+  if (current.authMode !== "rc45_bearer" || !current.refreshCookie) {
     return { state: "revoked" };
   }
   // If a sibling concurrent call already rotated the token away from the one that failed, reuse it!
@@ -736,7 +1083,11 @@ async function refreshRc45SessionOnce(
   const key = `${loaded.tokenHash}:${provider.slug}`;
   const existingPromise = inflightRefreshes.get(key);
   if (existingPromise) {
-    return existingPromise;
+    const outcome = await existingPromise;
+    if (outcome.state === "ok") {
+      loaded.session = outcome.session;
+    }
+    return outcome;
   }
 
   const refreshPromise = (async (): Promise<RefreshRc45Result> => {
@@ -759,6 +1110,10 @@ async function refreshRc45SessionOnce(
       if (!refreshRes.ok || !refreshRes.json || refreshRes.json.success !== true) {
         const code =
           typeof refreshRes.json?.code === "string" ? refreshRes.json.code.trim().toUpperCase() : "";
+        // P1-4: Check definitive revoked codes FIRST (including 409 AUTH_SESSION_MISMATCH!)
+        if (REVOKED_ERROR_CODES.has(code)) {
+          return { state: "revoked" };
+        }
         if (
           refreshRes.status === 429 ||
           refreshRes.status >= 500 ||
@@ -769,15 +1124,7 @@ async function refreshRc45SessionOnce(
         ) {
           return { state: "transient" };
         }
-        if (
-          refreshRes.status === 401 ||
-          code === "AUTH_SESSION_REVOKED" ||
-          code === "AUTH_REFRESH_TOKEN_INVALID" ||
-          code === "AUTH_TOKEN_INVALID" ||
-          code === "AUTH_UNAUTHORIZED" ||
-          code === "AUTH_TOKEN_EXPIRED" ||
-          code === "AUTH_USER_DISABLED"
-        ) {
+        if (refreshRes.status === 401) {
           return { state: "revoked" };
         }
         return { state: "transient" };
@@ -807,14 +1154,26 @@ async function refreshRc45SessionOnce(
         updatedAt: new Date().toISOString(),
       };
 
-      loaded.store.sessions[provider.slug] = updated;
-      if (c.env.AUTH_KV) {
+      // P1-4: Require KV write confirmation before reporting refreshed credentials as active.
+      if (!c.env.AUTH_KV) {
+        return { state: "transient" };
+      }
+      try {
+        await persistProviderSession(c.env, loaded.kvKey, updated);
+      } catch {
+        return { state: "transient" };
+      }
+
+      if (loaded.legacyKvKey && loaded.legacyKvKey !== loaded.kvKey) {
         try {
-          await persistSessionStore(c.env, loaded.tokenHash, loaded.store);
+          await c.env.AUTH_KV.delete(loaded.legacyKvKey);
+          loaded.legacyKvKey = null;
         } catch {
-          // keep refreshed token in memory for the current request even if KV write transiently fails
+          // non-fatal legacy key cleanup after new key is safely persisted
         }
       }
+
+      loaded.session = updated;
       return { state: "ok", session: updated };
     } catch {
       return { state: "transient" };
@@ -830,7 +1189,7 @@ async function refreshRc45SessionOnce(
 async function authenticatedUpstreamCall(
   c: Context<{ Bindings: Env }>,
   provider: DirectProviderConfig,
-  loaded: LoadedSessionStore,
+  loaded: LoadedProviderSession,
   path: string,
   options: {
     method?: "GET" | "POST" | "PUT" | "DELETE";
@@ -838,11 +1197,15 @@ async function authenticatedUpstreamCall(
     timeoutMs?: number;
   } = {},
 ): Promise<AuthenticatedCallResult> {
-  let session = loaded.store.sessions[provider.slug];
-  if (!session) {
-    throw new Error("provider_session_missing");
+  if (!isSessionBoundToProvider(loaded.session, provider)) {
+    return {
+      res: { status: 401, ok: false, headers: new Headers(), json: null },
+      unauthorized: false,
+      providerMismatch: true,
+    };
   }
 
+  let session = loaded.session;
   let attemptedRefresh = false;
   let proactiveOutcome: RefreshRc45Result | null = null;
   const nowSec = Math.floor(Date.now() / 1000);
@@ -855,8 +1218,20 @@ async function authenticatedUpstreamCall(
   ) {
     attemptedRefresh = true;
     proactiveOutcome = await refreshRc45SessionOnce(c, provider, loaded);
+    if (proactiveOutcome.state === "mismatch") {
+      return {
+        res: { status: 401, ok: false, headers: new Headers(), json: null },
+        unauthorized: false,
+        providerMismatch: true,
+      };
+    }
     if (proactiveOutcome.state === "ok") {
       session = proactiveOutcome.session;
+    } else if (proactiveOutcome.state === "revoked" && session.accessExpiresAt <= nowSec) {
+      return {
+        res: { status: 401, ok: false, headers: new Headers(), json: null },
+        unauthorized: true,
+      };
     } else if (proactiveOutcome.state === "transient" && session.accessExpiresAt <= nowSec) {
       return {
         res: { status: 503, ok: false, headers: new Headers(), json: null },
@@ -877,6 +1252,9 @@ async function authenticatedUpstreamCall(
     }
     if (!attemptedRefresh && session.authMode === "rc45_bearer" && session.refreshCookie) {
       const reactiveOutcome = await refreshRc45SessionOnce(c, provider, loaded, session.accessToken);
+      if (reactiveOutcome.state === "mismatch") {
+        return { res, unauthorized: false, providerMismatch: true };
+      }
       if (reactiveOutcome.state === "ok") {
         res = await upstreamCall(provider, path, {
           ...options,
@@ -937,7 +1315,7 @@ function mapAccountGroups(rawData: unknown): SelfApiAccountGroup[] {
           : typeof obj.description === "string"
             ? obj.description
             : "";
-      out.push({ name, ratio: finiteNumber(obj.ratio, 1), desc });
+      out.push({ name, ratio: parseOptionalRatio(obj.ratio), desc });
     }
     return out;
   }
@@ -946,7 +1324,7 @@ function mapAccountGroups(rawData: unknown): SelfApiAccountGroup[] {
       const name = rawName.trim();
       if (!name) continue;
       if (typeof val === "string") {
-        out.push({ name, ratio: 1, desc: val });
+        out.push({ name, ratio: null, desc: val });
       } else if (val && typeof val === "object") {
         const obj = val as Record<string, unknown>;
         const desc =
@@ -955,7 +1333,7 @@ function mapAccountGroups(rawData: unknown): SelfApiAccountGroup[] {
             : typeof obj.description === "string"
               ? obj.description
               : "";
-        out.push({ name, ratio: finiteNumber(obj.ratio, 1), desc });
+        out.push({ name, ratio: parseOptionalRatio(obj.ratio), desc });
       }
     }
   }
@@ -1063,15 +1441,42 @@ function extractTokenItems(rawData: unknown): Record<string, unknown>[] {
   return [];
 }
 
+function extractTokenTotal(rawData: unknown, fallbackLen: number): number {
+  if (isPlainObject(rawData) && rawData.total !== undefined && rawData.total !== null) {
+    const n = Number(rawData.total);
+    if (Number.isFinite(n) && n >= 0) {
+      return Math.trunc(n);
+    }
+  }
+  return fallbackLen;
+}
+
+function buildUpstreamTokenListPath(
+  provider: DirectProviderConfig,
+  page: number,
+  size: number,
+): string {
+  // rc.45 & modern New API use 1-indexed `p`; legacy One API uses 0-indexed `p`.
+  const upstreamPage = provider.adapter === "one-api" ? Math.max(0, page - 1) : page;
+  return `/api/token/?p=${upstreamPage}&size=${size}`;
+}
+
+/**
+ * P0-2: Maps token metadata with ZERO plaintext secrets (`key` is always `""`).
+ * Plaintext reveal is ONLY performed on explicit user action via `POST /tokens/:id/reveal`.
+ */
 function mapSelfApiToken(raw: Record<string, unknown>, quotaPerCny: number): SelfApiToken {
-  const key = normalizeTokenKey(raw.key);
+  const id = Math.trunc(finiteNumber(raw.id, 0));
+  const normalizedRaw = normalizeTokenKey(raw.key);
+  const maskedKey = normalizedRaw ? maskTokenKey(normalizedRaw) : "";
   const remainQuota = Math.trunc(finiteNumber(raw.remain_quota, 0));
   const usedQuota = Math.trunc(finiteNumber(raw.used_quota, 0));
   return {
-    id: Math.trunc(finiteNumber(raw.id, 0)),
+    id,
     name: typeof raw.name === "string" ? raw.name : "",
-    key,
-    maskedKey: maskTokenKey(key),
+    key: "",
+    maskedKey,
+    canReveal: id > 0,
     status: Math.trunc(finiteNumber(raw.status, 1)),
     group: typeof raw.group === "string" ? raw.group : "",
     unlimitedQuota: Boolean(raw.unlimited_quota),
@@ -1083,85 +1488,6 @@ function mapSelfApiToken(raw: Record<string, unknown>, quotaPerCny: number): Sel
     createdTime: Math.trunc(finiteNumber(raw.created_time, 0)),
     accessedTime: Math.trunc(finiteNumber(raw.accessed_time, 0)),
   };
-}
-
-/**
- * In New API v1.0.0-rc.45, GET /api/token/ may return masked or empty `key` values,
- * while POST /api/token/batch/keys reveals up to 100 raw usable keys in a single request.
- * Falls back to individual POST /api/token/:id/key calls (capped at 10) only when older
- * New API / One API adapters return 404/405/501 for the batch endpoint.
- */
-async function hydrateMaskedTokenKeys(
-  c: Context<{ Bindings: Env }>,
-  provider: DirectProviderConfig,
-  loaded: LoadedSessionStore,
-  tokens: SelfApiToken[],
-  fallbackLimit = MAX_HYDRATE_KEYS,
-): Promise<void> {
-  const candidates = tokens
-    .filter((t) => t.id > 0 && isKeyMaskedOrEmpty(t.key))
-    .slice(0, MAX_BATCH_HYDRATE_KEYS);
-  if (candidates.length === 0) return;
-
-  try {
-    const { res: batchRes } = await authenticatedUpstreamCall(
-      c,
-      provider,
-      loaded,
-      "/api/token/batch/keys",
-      {
-        method: "POST",
-        body: { ids: candidates.map((t) => t.id) },
-        timeoutMs: 5_000,
-      },
-    );
-
-    if (batchRes.ok && batchRes.json && batchRes.json.success !== false) {
-      const dataObj = isPlainObject(batchRes.json.data) ? batchRes.json.data : null;
-      const keysObj = isPlainObject(dataObj?.keys) ? dataObj.keys : dataObj;
-      if (keysObj) {
-        for (const token of candidates) {
-          const rawKey = keysObj[String(token.id)];
-          const fullKey = normalizeTokenKey(rawKey);
-          if (fullKey && !isKeyMaskedOrEmpty(fullKey)) {
-            token.key = fullKey;
-            token.maskedKey = maskTokenKey(fullKey);
-          }
-        }
-      }
-      return;
-    }
-
-    // Only fall back to per-token reveal on older adapters where /batch/keys is unsupported.
-    if (batchRes.status !== 404 && batchRes.status !== 405 && batchRes.status !== 501) {
-      return;
-    }
-  } catch {
-    return;
-  }
-
-  await Promise.allSettled(
-    candidates.slice(0, fallbackLimit).map(async (token) => {
-      const { res } = await authenticatedUpstreamCall(c, provider, loaded, `/api/token/${token.id}/key`, {
-        method: "POST",
-        body: {},
-        timeoutMs: 4_500,
-      });
-      if (!res.ok || !res.json || res.json.success === false) return;
-      const dataObj = isPlainObject(res.json.data) ? res.json.data : null;
-      const rawKey =
-        typeof dataObj?.key === "string"
-          ? dataObj.key
-          : typeof res.json.key === "string"
-            ? res.json.key
-            : "";
-      const fullKey = normalizeTokenKey(rawKey);
-      if (fullKey && !isKeyMaskedOrEmpty(fullKey)) {
-        token.key = fullKey;
-        token.maskedKey = maskTokenKey(fullKey);
-      }
-    }),
-  );
 }
 
 export const selfApiRoutes = new Hono<{ Bindings: Env }>();
@@ -1178,30 +1504,42 @@ selfApiRoutes.use("*", async (c, next) => {
  * 0. GET /api/v1/self-api/providers
  */
 selfApiRoutes.get("/providers", async (c) => {
-  const providers = (await listDirectProviders(c.env, { includePaused: false })).map(
-    toDirectProviderPublicSummary,
-  );
-  c.header("Cache-Control", "public, max-age=60");
-  return c.json({
-    ok: true as const,
-    defaultProvider: DEFAULT_DIRECT_PROVIDER_SLUG,
-    providers,
-  });
+  try {
+    const providers = (await listDirectProviders(c.env, { includePaused: false })).map(
+      toDirectProviderPublicSummary,
+    );
+    const defaultProvider =
+      providers.find((p) => p.slug === DEFAULT_DIRECT_PROVIDER_SLUG)?.slug ??
+      providers[0]?.slug ??
+      null;
+    c.header("Cache-Control", "public, max-age=60");
+    return c.json({
+      ok: true as const,
+      defaultProvider,
+      providers,
+    });
+  } catch (err: unknown) {
+    if (err instanceof ProviderRegistryUnavailableError) {
+      return providerRegistryUnavailable(c);
+    }
+    throw err;
+  }
 });
 
 /**
  * 1. GET /api/v1/self-api/live-status
  */
 selfApiRoutes.get("/live-status", async (c) => {
-  const provider = await resolveRequestProvider(c);
-  if (!provider) {
-    return providerNotFound(c);
+  const resolved = await resolveRequestProvider(c);
+  if (!resolved.ok) {
+    return resolved.response;
   }
+  const provider = resolved.provider;
 
   const now = Date.now();
   const cached = liveStatusCache.get(provider.slug);
   if (cached && cached.expiresAt > now) {
-    c.header("Cache-Control", "public, max-age=60");
+    c.header("Cache-Control", `public, max-age=${cached.maxAgeSec}`);
     return c.json(cached.payload);
   }
 
@@ -1215,6 +1553,8 @@ selfApiRoutes.get("/live-status", async (c) => {
 
   const statusOk = Boolean(statusRes?.ok && statusRes.json && statusRes.json.success !== false);
   const pricingOk = Boolean(pricingRes?.ok && pricingRes.json && pricingRes.json.success !== false);
+  const upstreamReachable = statusOk || pricingOk;
+  const partial = statusOk !== pricingOk;
 
   const statusData = statusOk && isPlainObject(statusRes?.json?.data) ? statusRes.json.data : null;
   const pricingJson = pricingOk ? (pricingRes?.json ?? null) : null;
@@ -1230,6 +1570,8 @@ selfApiRoutes.get("/live-status", async (c) => {
     origin: provider.origin,
     baseUrl: provider.baseUrl,
     fetchedAt: new Date(now).toISOString(),
+    upstreamReachable,
+    partial,
     systemName:
       typeof statusData?.system_name === "string" && statusData.system_name.trim()
         ? statusData.system_name.trim()
@@ -1261,11 +1603,19 @@ selfApiRoutes.get("/live-status", async (c) => {
   };
 
   if (statusOk && pricingOk) {
-    liveStatusCache.set(provider.slug, { payload, expiresAt: now + LIVE_STATUS_CACHE_TTL_MS });
+    liveStatusCache.set(provider.slug, {
+      payload,
+      expiresAt: now + LIVE_STATUS_CACHE_TTL_MS,
+      maxAgeSec: 60,
+    });
     c.header("Cache-Control", "public, max-age=60");
-  } else if (statusOk || pricingOk) {
-    liveStatusCache.set(provider.slug, { payload, expiresAt: now + LIVE_STATUS_PARTIAL_TTL_MS });
-    c.header("Cache-Control", "public, max-age=60");
+  } else if (partial) {
+    liveStatusCache.set(provider.slug, {
+      payload,
+      expiresAt: now + LIVE_STATUS_PARTIAL_TTL_MS,
+      maxAgeSec: 10,
+    });
+    c.header("Cache-Control", "public, max-age=10");
   } else {
     c.header("Cache-Control", "no-store");
   }
@@ -1282,22 +1632,17 @@ selfApiRoutes.post("/login", async (c) => {
     return csrfRejected(c);
   }
 
-  let body: {
-    username?: unknown;
-    password?: unknown;
-    turnstileToken?: unknown;
-    provider?: unknown;
-  };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  const bodyParsed = await parseRequiredJsonObjectBody(c);
+  if (!bodyParsed.ok) {
+    return invalidJsonResponse(c);
   }
+  const body = bodyParsed.body;
 
-  const provider = await resolveRequestProvider(c, body.provider);
-  if (!provider) {
-    return providerNotFound(c);
+  const resolved = await resolveRequestProvider(c, body.provider);
+  if (!resolved.ok) {
+    return resolved.response;
   }
+  const provider = resolved.provider;
 
   const username = typeof body.username === "string" ? body.username.trim() : "";
   const password = typeof body.password === "string" ? body.password : "";
@@ -1319,9 +1664,23 @@ selfApiRoutes.post("/login", async (c) => {
   }
 
   if (!c.env.AUTH_KV) {
+    return sessionStoreUnavailable(c);
+  }
+
+  // P1-10: If live status already revealed password encryption is required on this provider, reject cleanly upfront.
+  const cachedStatus = liveStatusCache.get(provider.slug);
+  if (
+    cachedStatus &&
+    cachedStatus.expiresAt > Date.now() &&
+    cachedStatus.payload.passwordLoginEncryptionEnabled
+  ) {
     return c.json(
-      { ok: false, error: "session_store_unavailable", message: "会话存储服务暂不可用，请稍后重试" },
-      503,
+      {
+        ok: false,
+        error: "password_encryption_required",
+        message: "目标站已开启登录密码加密，请切换「访问令牌直连」方式登录",
+      },
+      400,
     );
   }
 
@@ -1343,6 +1702,8 @@ selfApiRoutes.post("/login", async (c) => {
   }
 
   if (!upRes.ok || !upRes.json || upRes.json.success !== true) {
+    const rawCode =
+      typeof upRes.json?.code === "string" ? upRes.json.code.trim().toUpperCase() : "";
     const rawMsg = typeof upRes.json?.message === "string" ? upRes.json.message : "";
     if (TURNSTILE_ERR_RE.test(rawMsg)) {
       return c.json(
@@ -1352,6 +1713,49 @@ selfApiRoutes.post("/login", async (c) => {
           message: "请先完成人机安全验证后再登录",
         },
         400,
+      );
+    }
+    if (
+      rawCode === "PASSWORD_ENCRYPTION_REQUIRED" ||
+      PASSWORD_ENCRYPTION_ERR_RE.test(rawMsg)
+    ) {
+      return c.json(
+        {
+          ok: false,
+          error: "password_encryption_required",
+          message: "目标站已开启登录密码加密，请切换「访问令牌直连」方式登录",
+        },
+        400,
+      );
+    }
+    if (upRes.status === 409 || rawCode === "AUTH_SESSION_LIMIT") {
+      return c.json(
+        {
+          ok: false,
+          error: "session_limit_reached",
+          message: "该账号在目标站的登录会话数已达上限，请先清理旧会话或使用访问令牌直连",
+        },
+        409,
+      );
+    }
+    if (upRes.status === 429) {
+      return c.json(
+        {
+          ok: false,
+          error: "upstream_rate_limited",
+          message: "目标站登录请求过于频繁，请稍后再试",
+        },
+        429,
+      );
+    }
+    if (upRes.status >= 500) {
+      return c.json(
+        {
+          ok: false,
+          error: "upstream_error",
+          message: `${provider.name} 服务暂时不可用，请稍后重试`,
+        },
+        502,
       );
     }
     const status = upRes.status === 400 ? 400 : 401;
@@ -1403,8 +1807,19 @@ selfApiRoutes.post("/login", async (c) => {
   const user = mapSelfApiUser(rawUser, quotaPerCny);
   const nowIso = new Date().toISOString();
 
+  // P1-11: Adapter-aware credential validation (reject WAF-only cookies; never downgrade rc.45 to cookie mode).
   let providerSession: SelfApiProviderSession;
-  if (accessToken) {
+  if (provider.adapter === "new-api-rc45") {
+    if (!accessToken) {
+      return c.json(
+        {
+          ok: false,
+          error: "upstream_session_missing",
+          message: "上游未返回有效登录令牌，请稍后重试或改用访问令牌直连",
+        },
+        502,
+      );
+    }
     const rawExp = finiteNumber(rawData.access_expires_at, 0);
     const sessionObj = isPlainObject(rawData.session) ? rawData.session : null;
     const sessionId =
@@ -1415,38 +1830,46 @@ selfApiRoutes.post("/login", async (c) => {
     providerSession = {
       authMode: "rc45_bearer",
       providerId: provider.slug,
+      providerOrigin: provider.origin,
+      providerAdapter: provider.adapter,
+      providerUpdatedAt: provider.updatedAt,
       userId,
       username: user.username || username,
       accessToken,
       accessExpiresAt: rawExp > 0 ? Math.trunc(rawExp) : undefined,
-      refreshCookie: rawCookies || undefined,
+      refreshCookie: rawCookies && hasNonWafSessionCookie(rawCookies) ? rawCookies : undefined,
       sessionId,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
-  } else if (rawCookies) {
+  } else {
+    if (!rawCookies || !hasNonWafSessionCookie(rawCookies)) {
+      return c.json(
+        {
+          ok: false,
+          error: "upstream_session_missing",
+          message: "上游未返回有效登录会话，请稍后重试",
+        },
+        502,
+      );
+    }
     providerSession = {
       authMode: "cookie",
       providerId: provider.slug,
+      providerOrigin: provider.origin,
+      providerAdapter: provider.adapter,
+      providerUpdatedAt: provider.updatedAt,
       userId,
       username: user.username || username,
       upstreamCookie: rawCookies,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
-  } else {
-    return c.json(
-      { ok: false, error: "upstream_session_missing", message: "上游未返回有效登录会话，请稍后重试" },
-      502,
-    );
   }
 
-  const saved = await saveLoginProviderSession(c, providerSession);
+  const saved = await saveLoginProviderSession(c, provider, providerSession);
   if (!saved) {
-    return c.json(
-      { ok: false, error: "session_store_unavailable", message: "会话存储服务暂不可用，请稍后重试" },
-      503,
-    );
+    return sessionStoreUnavailable(c);
   }
 
   return c.json({
@@ -1466,17 +1889,17 @@ selfApiRoutes.post("/login-token", async (c) => {
     return csrfRejected(c);
   }
 
-  let body: { accessToken?: unknown; userId?: unknown; provider?: unknown };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  const bodyParsed = await parseRequiredJsonObjectBody(c);
+  if (!bodyParsed.ok) {
+    return invalidJsonResponse(c);
   }
+  const body = bodyParsed.body;
 
-  const provider = await resolveRequestProvider(c, body.provider);
-  if (!provider) {
-    return providerNotFound(c);
+  const resolved = await resolveRequestProvider(c, body.provider);
+  if (!resolved.ok) {
+    return resolved.response;
   }
+  const provider = resolved.provider;
 
   const accessToken = typeof body.accessToken === "string" ? body.accessToken.trim() : "";
   if (
@@ -1500,10 +1923,7 @@ selfApiRoutes.post("/login-token", async (c) => {
   }
 
   if (!c.env.AUTH_KV) {
-    return c.json(
-      { ok: false, error: "session_store_unavailable", message: "会话存储服务暂不可用，请稍后重试" },
-      503,
-    );
+    return sessionStoreUnavailable(c);
   }
 
   const extraHeaders: Record<string, string> = {
@@ -1522,6 +1942,23 @@ selfApiRoutes.post("/login-token", async (c) => {
   } catch {
     return c.json(
       { ok: false, error: "upstream_unreachable", message: `暂时无法连接到 ${provider.name}，请稍后重试` },
+      502,
+    );
+  }
+
+  // P1-10: Distinguish PAT missing profile:read scope, rate limiting, and 5xx from invalid token.
+  if (isAccessTokenScopeDenied(selfRes)) {
+    return scopeDeniedResponse(c, "profile:read");
+  }
+  if (selfRes.status === 429) {
+    return c.json(
+      { ok: false, error: "upstream_rate_limited", message: "目标站请求过于频繁，请稍后再试" },
+      429,
+    );
+  }
+  if (selfRes.status >= 500) {
+    return c.json(
+      { ok: false, error: "upstream_error", message: `${provider.name} 服务暂时不可用，请稍后重试` },
       502,
     );
   }
@@ -1559,6 +1996,9 @@ selfApiRoutes.post("/login-token", async (c) => {
   const providerSession: SelfApiProviderSession = {
     authMode: "pat",
     providerId: provider.slug,
+    providerOrigin: provider.origin,
+    providerAdapter: provider.adapter,
+    providerUpdatedAt: provider.updatedAt,
     userId: user.id,
     username: user.username,
     accessToken,
@@ -1566,12 +2006,9 @@ selfApiRoutes.post("/login-token", async (c) => {
     updatedAt: nowIso,
   };
 
-  const saved = await saveLoginProviderSession(c, providerSession);
+  const saved = await saveLoginProviderSession(c, provider, providerSession);
   if (!saved) {
-    return c.json(
-      { ok: false, error: "session_store_unavailable", message: "会话存储服务暂不可用，请稍后重试" },
-      503,
-    );
+    return sessionStoreUnavailable(c);
   }
 
   return c.json({
@@ -1584,6 +2021,7 @@ selfApiRoutes.post("/login-token", async (c) => {
 
 /**
  * 3. POST /api/v1/self-api/logout
+ * P0-1 & P0-4: Always allows local logout even if provider is paused/deleted or changed origin/adapter.
  */
 selfApiRoutes.post("/logout", async (c) => {
   c.header("Cache-Control", "no-store");
@@ -1591,28 +2029,33 @@ selfApiRoutes.post("/logout", async (c) => {
     return csrfRejected(c);
   }
 
-  let bodyProvider: unknown;
+  const bodyParsed = await parseOptionalJsonObjectBody(c);
+  if (!bodyParsed.ok) {
+    return invalidJsonResponse(c);
+  }
+
+  const extracted = extractRequestedProviderSlug(c, bodyParsed.body.provider);
+  if (!extracted.ok) {
+    return extracted.response;
+  }
+  const slug = extracted.slug;
+
+  const sessionLoad = await loadProviderSession(c, slug);
+  if (!sessionLoad.ok) {
+    return sessionStoreUnavailable(c, "退出失败，请稍后重试");
+  }
+  const loaded = sessionLoad.loaded;
+
+  // Resolve provider best-effort; paused/deleted/unavailable providers still permit local logout.
+  let provider: DirectProviderConfig | null = null;
   try {
-    const rawText = await c.req.text();
-    if (rawText.trim()) {
-      const parsed: unknown = JSON.parse(rawText);
-      if (isPlainObject(parsed)) {
-        bodyProvider = parsed.provider;
-      }
-    }
+    provider = await resolveDirectProvider(c.env, slug);
   } catch {
-    // empty or non-JSON body on logout is acceptable
+    provider = null;
   }
 
-  const provider = await resolveRequestProvider(c, bodyProvider);
-  if (!provider) {
-    return providerNotFound(c);
-  }
-
-  const loaded = await loadSelfSessionStore(c);
-  const ps = loaded?.store.sessions[provider.slug];
-
-  if (loaded && ps) {
+  if (loaded && provider && isSessionBoundToProvider(loaded.session, provider)) {
+    const ps = loaded.session;
     if (ps.authMode === "rc45_bearer") {
       try {
         const extraHeaders: Record<string, string> = {
@@ -1648,12 +2091,14 @@ selfApiRoutes.post("/logout", async (c) => {
       }
     }
     // For `pat`, intentionally do NOT call upstream logout so we never disturb the user's PAT.
-    await clearProviderSession(c, loaded, provider.slug);
-  } else if (!loaded) {
-    await clearProviderSession(c, null, provider.slug);
   }
 
-  return c.json({ ok: true, providerId: provider.slug });
+  const cleared = await clearProviderSessionStrict(c, slug, loaded);
+  if (!cleared) {
+    return sessionStoreUnavailable(c, "退出失败，请稍后重试");
+  }
+
+  return c.json({ ok: true, providerId: slug });
 });
 
 /**
@@ -1661,14 +2106,18 @@ selfApiRoutes.post("/logout", async (c) => {
  */
 selfApiRoutes.get("/account", async (c) => {
   c.header("Cache-Control", "no-store");
-  const provider = await resolveRequestProvider(c);
-  if (!provider) {
-    return providerNotFound(c);
+  const resolved = await resolveRequestProvider(c);
+  if (!resolved.ok) {
+    return resolved.response;
   }
+  const provider = resolved.provider;
 
-  const loaded = await loadSelfSessionStore(c);
-  const ps = loaded?.store.sessions[provider.slug];
-  if (!loaded || !ps) {
+  const sessionLoad = await loadProviderSession(c, provider.slug);
+  if (!sessionLoad.ok) {
+    return sessionStoreUnavailable(c);
+  }
+  const loaded = sessionLoad.loaded;
+  if (!loaded) {
     return c.json({
       ok: true,
       providerId: provider.slug,
@@ -1676,6 +2125,12 @@ selfApiRoutes.get("/account", async (c) => {
       user: null,
       groups: [],
     });
+  }
+
+  // P0-1: Verify immutable provider identity BEFORE any authenticated upstream call or refresh!
+  if (!isSessionBoundToProvider(loaded.session, provider)) {
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
+    return providerConfigChangedResponse(c);
   }
 
   const [selfSettled, groupsSettled] = await Promise.allSettled([
@@ -1690,12 +2145,16 @@ selfApiRoutes.get("/account", async (c) => {
     );
   }
 
-  const { res: selfRes, unauthorized, refreshTransient } = selfSettled.value;
+  const { res: selfRes, unauthorized, refreshTransient, providerMismatch } = selfSettled.value;
+  if (providerMismatch) {
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
+    return providerConfigChangedResponse(c);
+  }
   if (refreshTransient) {
     return refreshTransientResponse(c);
   }
   if (unauthorized) {
-    await clearProviderSession(c, loaded, provider.slug);
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
     return c.json({
       ok: true,
       providerId: provider.slug,
@@ -1704,6 +2163,10 @@ selfApiRoutes.get("/account", async (c) => {
       groups: [],
       sessionExpired: true,
     });
+  }
+
+  if (isAccessTokenScopeDenied(selfRes)) {
+    return scopeDeniedResponse(c, "profile:read");
   }
 
   if (
@@ -1732,11 +2195,10 @@ selfApiRoutes.get("/account", async (c) => {
     }
   }
 
-  const activeSession = loaded.store.sessions[provider.slug] ?? ps;
   return c.json({
     ok: true,
     providerId: provider.slug,
-    authMode: activeSession.authMode,
+    authMode: loaded.session.authMode,
     authenticated: true,
     user,
     groups,
@@ -1752,23 +2214,23 @@ selfApiRoutes.post("/topup/redeem", async (c) => {
     return csrfRejected(c);
   }
 
-  let body: { key?: unknown; provider?: unknown };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  const bodyParsed = await parseRequiredJsonObjectBody(c);
+  if (!bodyParsed.ok) {
+    return invalidJsonResponse(c);
   }
+  const body = bodyParsed.body;
 
-  const provider = await resolveRequestProvider(c, body.provider);
-  if (!provider) {
-    return providerNotFound(c);
+  const resolved = await resolveRequestProvider(c, body.provider);
+  if (!resolved.ok) {
+    return resolved.response;
   }
+  const provider = resolved.provider;
 
-  const loaded = await loadSelfSessionStore(c);
-  const ps = loaded?.store.sessions[provider.slug];
-  if (!loaded || !ps) {
-    return c.json({ ok: false, error: "unauthenticated", message: `请先登录 ${provider.name} 账号` }, 401);
+  const auth = await requireBoundProviderSession(c, provider);
+  if (!auth.ok) {
+    return auth.response;
   }
+  const loaded = auth.loaded;
 
   const key = typeof body.key === "string" ? body.key.trim() : "";
   if (key.length < 4 || key.length > 128 || CONTROL_CHAR_RE.test(key)) {
@@ -1788,17 +2250,33 @@ selfApiRoutes.post("/topup/redeem", async (c) => {
     );
   }
 
-  const { res: topupRes, unauthorized, refreshTransient } = topupCall;
+  const { res: topupRes, unauthorized, refreshTransient, providerMismatch } = topupCall;
+  if (providerMismatch) {
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
+    return providerConfigChangedResponse(c);
+  }
   if (refreshTransient) {
     return refreshTransientResponse(c);
   }
   if (unauthorized) {
-    await clearProviderSession(c, loaded, provider.slug);
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
     return c.json({ ok: false, error: "session_expired", message: "登录状态已过期，请重新登录" }, 401);
   }
 
   if (isAccessTokenScopeDenied(topupRes)) {
     return scopeDeniedResponse(c, "wallet:write");
+  }
+  if (topupRes.status === 429) {
+    return c.json(
+      { ok: false, error: "upstream_rate_limited", message: "兑换请求过于频繁，请稍后再试" },
+      429,
+    );
+  }
+  if (topupRes.status >= 500) {
+    return c.json(
+      { ok: false, error: "upstream_error", message: `${provider.name} 充值服务暂时不可用，请稍后重试` },
+      502,
+    );
   }
 
   if (!topupRes.ok || !topupRes.json || topupRes.json.success !== true) {
@@ -1848,23 +2326,56 @@ selfApiRoutes.post("/topup/redeem", async (c) => {
 
 /**
  * 6. GET /api/v1/self-api/tokens
+ * P0-2 & P1-7: Returns ONLY masked token metadata (`key: ""`, `canReveal: true`) + pagination (`page`, `size`, `total`).
  */
 selfApiRoutes.get("/tokens", async (c) => {
   c.header("Cache-Control", "no-store");
-  const provider = await resolveRequestProvider(c);
-  if (!provider) {
-    return providerNotFound(c);
+  const resolved = await resolveRequestProvider(c);
+  if (!resolved.ok) {
+    return resolved.response;
+  }
+  const provider = resolved.provider;
+
+  const auth = await requireBoundProviderSession(c, provider);
+  if (!auth.ok) {
+    return auth.response;
+  }
+  const loaded = auth.loaded;
+
+  let page = DEFAULT_TOKENS_PAGE;
+  const rawPage = (c.req.query("page") || "").trim();
+  if (rawPage) {
+    if (!POSITIVE_INT_RE.test(rawPage)) {
+      return c.json({ ok: false, error: "invalid_pagination", message: "页码参数无效" }, 400);
+    }
+    const parsedPage = Number(rawPage);
+    if (!Number.isInteger(parsedPage) || parsedPage < 1 || parsedPage > MAX_TOKENS_PAGE) {
+      return c.json({ ok: false, error: "invalid_pagination", message: "页码需为 1–1000 的整数" }, 400);
+    }
+    page = parsedPage;
   }
 
-  const loaded = await loadSelfSessionStore(c);
-  const ps = loaded?.store.sessions[provider.slug];
-  if (!loaded || !ps) {
-    return c.json({ ok: false, error: "unauthenticated", message: `请先登录 ${provider.name} 账号` }, 401);
+  let size = DEFAULT_TOKENS_PAGE_SIZE;
+  const rawSize = (c.req.query("size") || "").trim();
+  if (rawSize) {
+    if (!POSITIVE_INT_RE.test(rawSize)) {
+      return c.json({ ok: false, error: "invalid_pagination", message: "每页数量参数无效" }, 400);
+    }
+    const parsedSize = Number(rawSize);
+    if (!Number.isInteger(parsedSize) || parsedSize < 1 || parsedSize > MAX_TOKENS_PAGE_SIZE) {
+      return c.json({ ok: false, error: "invalid_pagination", message: "每页数量需为 1–100 的整数" }, 400);
+    }
+    size = parsedSize;
   }
 
   let listCall: AuthenticatedCallResult;
   try {
-    listCall = await authenticatedUpstreamCall(c, provider, loaded, "/api/token/?p=0&size=50");
+    listCall = await authenticatedUpstreamCall(
+      c,
+      provider,
+      loaded,
+      buildUpstreamTokenListPath(provider, page, size),
+    );
   } catch {
     return c.json(
       { ok: false, error: "upstream_unreachable", message: "暂时无法获取令牌列表，请稍后重试" },
@@ -1872,17 +2383,27 @@ selfApiRoutes.get("/tokens", async (c) => {
     );
   }
 
-  const { res: listRes, unauthorized, refreshTransient } = listCall;
+  const { res: listRes, unauthorized, refreshTransient, providerMismatch } = listCall;
+  if (providerMismatch) {
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
+    return providerConfigChangedResponse(c);
+  }
   if (refreshTransient) {
     return refreshTransientResponse(c);
   }
   if (unauthorized) {
-    await clearProviderSession(c, loaded, provider.slug);
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
     return c.json({ ok: false, error: "session_expired", message: "登录状态已过期，请重新登录" }, 401);
   }
 
   if (isAccessTokenScopeDenied(listRes)) {
     return scopeDeniedResponse(c, "api_key:read");
+  }
+  if (listRes.status === 429) {
+    return c.json(
+      { ok: false, error: "upstream_rate_limited", message: "请求过于频繁，请稍后再试" },
+      429,
+    );
   }
 
   if (!listRes.ok || !listRes.json || listRes.json.success !== true) {
@@ -1898,13 +2419,178 @@ selfApiRoutes.get("/tokens", async (c) => {
 
   const quotaPerCny = effectiveQuotaPerCny(provider);
   const tokens = extractTokenItems(listRes.json.data).map((item) => mapSelfApiToken(item, quotaPerCny));
-  await hydrateMaskedTokenKeys(c, provider, loaded, tokens, MAX_HYDRATE_KEYS);
+  const total = extractTokenTotal(listRes.json.data, tokens.length);
 
-  return c.json({ ok: true, providerId: provider.slug, tokens });
+  return c.json({
+    ok: true,
+    providerId: provider.slug,
+    page,
+    size,
+    total,
+    tokens,
+  });
+});
+
+/**
+ * 6b. POST /api/v1/self-api/tokens/:id/reveal
+ * P0-2: Explicit single-key on-demand plaintext reveal (CSRF-protected, Cache-Control: no-store).
+ */
+selfApiRoutes.post("/tokens/:id/reveal", async (c) => {
+  c.header("Cache-Control", "no-store");
+  if (!verifySameOriginCsrf(c)) {
+    return csrfRejected(c);
+  }
+
+  const bodyParsed = await parseOptionalJsonObjectBody(c);
+  if (!bodyParsed.ok) {
+    return invalidJsonResponse(c);
+  }
+
+  const resolved = await resolveRequestProvider(c, bodyParsed.body.provider);
+  if (!resolved.ok) {
+    return resolved.response;
+  }
+  const provider = resolved.provider;
+
+  const auth = await requireBoundProviderSession(c, provider);
+  if (!auth.ok) {
+    return auth.response;
+  }
+  const loaded = auth.loaded;
+
+  const rawId = (c.req.param("id") || "").trim();
+  if (!POSITIVE_INT_RE.test(rawId) || Number(rawId) <= 0) {
+    return c.json({ ok: false, error: "invalid_token_id", message: "令牌编号无效" }, 400);
+  }
+  const id = Number(rawId);
+
+  let revealCall: AuthenticatedCallResult;
+  try {
+    revealCall = await authenticatedUpstreamCall(c, provider, loaded, `/api/token/${id}/key`, {
+      method: "POST",
+      body: {},
+    });
+  } catch {
+    return c.json(
+      { ok: false, error: "upstream_unreachable", message: "暂时无法获取完整密钥，请稍后重试" },
+      502,
+    );
+  }
+
+  if (revealCall.providerMismatch) {
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
+    return providerConfigChangedResponse(c);
+  }
+  if (revealCall.refreshTransient) {
+    return refreshTransientResponse(c);
+  }
+  if (revealCall.unauthorized) {
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
+    return c.json({ ok: false, error: "session_expired", message: "登录状态已过期，请重新登录" }, 401);
+  }
+  if (isAccessTokenScopeDenied(revealCall.res)) {
+    return scopeDeniedResponse(c, "api_key:reveal");
+  }
+
+  let revealRes = revealCall.res;
+
+  // Legacy One API / older New API fallback: GET /api/token/:id ONLY on non-rc45 adapters when POST /:id/key is unsupported.
+  if (
+    provider.adapter !== "new-api-rc45" &&
+    (revealRes.status === 404 || revealRes.status === 405 || revealRes.status === 501)
+  ) {
+    try {
+      const legacyCall = await authenticatedUpstreamCall(c, provider, loaded, `/api/token/${id}`, {
+        method: "GET",
+      });
+      if (legacyCall.providerMismatch) {
+        await clearProviderSessionBestEffort(c, provider.slug, loaded);
+        return providerConfigChangedResponse(c);
+      }
+      if (legacyCall.refreshTransient) {
+        return refreshTransientResponse(c);
+      }
+      if (legacyCall.unauthorized) {
+        await clearProviderSessionBestEffort(c, provider.slug, loaded);
+        return c.json({ ok: false, error: "session_expired", message: "登录状态已过期，请重新登录" }, 401);
+      }
+      if (isAccessTokenScopeDenied(legacyCall.res)) {
+        return scopeDeniedResponse(c, "api_key:reveal");
+      }
+      revealRes = legacyCall.res;
+    } catch {
+      return c.json(
+        { ok: false, error: "upstream_unreachable", message: "暂时无法获取完整密钥，请稍后重试" },
+        502,
+      );
+    }
+  }
+
+  if (revealRes.status === 429) {
+    return c.json(
+      { ok: false, error: "upstream_rate_limited", message: "查看密钥请求过于频繁，请稍后再试" },
+      429,
+    );
+  }
+  if (revealRes.status >= 500) {
+    return c.json(
+      { ok: false, error: "upstream_error", message: `${provider.name} 服务暂时不可用，请稍后重试` },
+      502,
+    );
+  }
+
+  if (!revealRes.ok || !revealRes.json || revealRes.json.success === false) {
+    if (revealRes.status === 404) {
+      return c.json(
+        {
+          ok: false,
+          error: "token_not_found",
+          message: sanitizeUpstreamMessage(revealRes.json?.message, "未找到该令牌或无权查看"),
+        },
+        404,
+      );
+    }
+    return c.json(
+      {
+        ok: false,
+        error: "token_reveal_failed",
+        message: sanitizeUpstreamMessage(revealRes.json?.message, "获取完整密钥失败，请稍后重试"),
+      },
+      400,
+    );
+  }
+
+  const dataObj = isPlainObject(revealRes.json.data) ? revealRes.json.data : null;
+  const rawKey =
+    typeof dataObj?.key === "string"
+      ? dataObj.key
+      : typeof revealRes.json.key === "string"
+        ? revealRes.json.key
+        : "";
+  const normalizedKey = normalizeTokenKey(rawKey);
+  if (!normalizedKey || isKeyMaskedOrEmpty(normalizedKey)) {
+    return c.json(
+      {
+        ok: false,
+        error: "token_reveal_unavailable",
+        message: "上游未返回完整密钥，请前往原站控制台查看",
+      },
+      502,
+    );
+  }
+
+  return c.json({
+    ok: true,
+    providerId: provider.slug,
+    id,
+    key: normalizedKey,
+    maskedKey: maskTokenKey(normalizedKey),
+  });
 });
 
 /**
  * 7. POST /api/v1/self-api/tokens
+ * P0-2, P1-6, P1-7, P1-8: Strict input validation, diff-based unique creation matching, zero plaintext in response.
  */
 selfApiRoutes.post("/tokens", async (c) => {
   c.header("Cache-Control", "no-store");
@@ -1912,56 +2598,124 @@ selfApiRoutes.post("/tokens", async (c) => {
     return csrfRejected(c);
   }
 
-  let body: {
-    name?: unknown;
-    group?: unknown;
-    unlimitedQuota?: unknown;
-    remainCny?: unknown;
-    expiredTime?: unknown;
-    provider?: unknown;
-  };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  const bodyParsed = await parseRequiredJsonObjectBody(c);
+  if (!bodyParsed.ok) {
+    return invalidJsonResponse(c);
   }
+  const body = bodyParsed.body;
 
-  const provider = await resolveRequestProvider(c, body.provider);
-  if (!provider) {
-    return providerNotFound(c);
+  const resolved = await resolveRequestProvider(c, body.provider);
+  if (!resolved.ok) {
+    return resolved.response;
   }
+  const provider = resolved.provider;
 
-  const loaded = await loadSelfSessionStore(c);
-  const ps = loaded?.store.sessions[provider.slug];
-  if (!loaded || !ps) {
-    return c.json({ ok: false, error: "unauthenticated", message: `请先登录 ${provider.name} 账号` }, 401);
+  const auth = await requireBoundProviderSession(c, provider);
+  if (!auth.ok) {
+    return auth.response;
   }
+  const loaded = auth.loaded;
 
+  // P1-6: Validate name length by UTF-8 byte length <= 50 (matching Go len(token.Name) > 50).
   const name = typeof body.name === "string" ? body.name.trim() : "";
-  if (!name || name.length > MAX_TOKEN_NAME_LEN) {
-    return c.json({ ok: false, error: "invalid_token_name", message: "令牌名称需为 1–50 个字符" }, 400);
+  const nameBytes = UTF8_ENCODER.encode(name).length;
+  if (!name || nameBytes > MAX_TOKEN_NAME_BYTES || CONTROL_CHAR_RE.test(name)) {
+    return c.json(
+      { ok: false, error: "invalid_token_name", message: "令牌名称需为 1–50 字节且不含控制字符（约 16 个汉字）" },
+      400,
+    );
   }
 
-  const group = typeof body.group === "string" ? body.group.trim().slice(0, 64) : "";
-  const unlimitedQuota = Boolean(body.unlimitedQuota);
+  // P1-8: Strict group validation — reject > 64 chars or control chars instead of silently slicing.
+  let group = "";
+  if (body.group !== undefined && body.group !== null) {
+    if (typeof body.group !== "string") {
+      return c.json({ ok: false, error: "invalid_token_group", message: "分组参数必须为字符串" }, 400);
+    }
+    const trimmedGroup = body.group.trim();
+    if (trimmedGroup.length > MAX_TOKEN_GROUP_LEN || CONTROL_CHAR_RE.test(trimmedGroup)) {
+      return c.json(
+        { ok: false, error: "invalid_token_group", message: "分组名称长度不能超过 64 个字符且不能包含控制字符" },
+        400,
+      );
+    }
+    group = trimmedGroup;
+  }
+
+  // P1-6: Strictly require boolean for unlimitedQuota (never coerce string "false" -> true!).
+  let unlimitedQuota = false;
+  if (body.unlimitedQuota !== undefined) {
+    if (typeof body.unlimitedQuota !== "boolean") {
+      return c.json(
+        { ok: false, error: "invalid_unlimited_quota", message: "无限额度开关必须为布尔值（true/false）" },
+        400,
+      );
+    }
+    unlimitedQuota = body.unlimitedQuota;
+  }
+
   const quotaPerCny = effectiveQuotaPerCny(provider);
 
+  // P1-6: When limited, require remainQuota >= 1 after rounding.
   let remainQuota = 0;
   if (!unlimitedQuota) {
-    const rawCny = body.remainCny === undefined || body.remainCny === null ? 10 : Number(body.remainCny);
-    if (!Number.isFinite(rawCny) || rawCny < 0 || rawCny > 1_000_000) {
-      return c.json({ ok: false, error: "invalid_remain_cny", message: "额度上限需为大于等于 0 的有效金额" }, 400);
+    let rawCny: number;
+    if (body.remainCny === undefined || body.remainCny === null) {
+      rawCny = 10;
+    } else if (typeof body.remainCny === "boolean") {
+      return c.json({ ok: false, error: "invalid_remain_cny", message: "额度上限需为大于 0 的有效金额" }, 400);
+    } else {
+      rawCny = Number(body.remainCny);
+    }
+    if (!Number.isFinite(rawCny) || rawCny <= 0 || rawCny > 1_000_000) {
+      return c.json({ ok: false, error: "invalid_remain_cny", message: "额度上限需为大于 0 且不超过 1000000 的有效金额" }, 400);
     }
     remainQuota = Math.round(rawCny * quotaPerCny);
+    if (remainQuota < 1) {
+      return c.json(
+        { ok: false, error: "invalid_remain_cny", message: "额度换算后须至少为 1 单位，请适当提高限额金额" },
+        400,
+      );
+    }
   }
 
   let expiredTime = -1;
   if (body.expiredTime !== undefined && body.expiredTime !== null) {
+    if (typeof body.expiredTime === "boolean") {
+      return c.json({ ok: false, error: "invalid_expired_time", message: "过期时间参数无效" }, 400);
+    }
     const parsedExp = Number(body.expiredTime);
     if (!Number.isFinite(parsedExp) || !Number.isInteger(parsedExp) || (parsedExp !== -1 && parsedExp < 0)) {
       return c.json({ ok: false, error: "invalid_expired_time", message: "过期时间参数无效" }, 400);
     }
     expiredTime = parsedExp;
+  }
+
+  const listPath = buildUpstreamTokenListPath(provider, 1, DEFAULT_TOKENS_PAGE_SIZE);
+
+  // P1-7: Snapshot existing token IDs before creation (non-fatal fallback null if list fails or lacks read scope).
+  let prevIds: Set<number> | null = null;
+  try {
+    const preList = await authenticatedUpstreamCall(c, provider, loaded, listPath);
+    if (preList.providerMismatch) {
+      await clearProviderSessionBestEffort(c, provider.slug, loaded);
+      return providerConfigChangedResponse(c);
+    }
+    if (preList.refreshTransient) {
+      return refreshTransientResponse(c);
+    }
+    if (preList.unauthorized) {
+      await clearProviderSessionBestEffort(c, provider.slug, loaded);
+      return c.json({ ok: false, error: "session_expired", message: "登录状态已过期，请重新登录" }, 401);
+    }
+    if (preList.res.ok && preList.res.json && preList.res.json.success !== false) {
+      const items = extractTokenItems(preList.res.json.data);
+      prevIds = new Set(
+        items.map((item) => Math.trunc(finiteNumber(item.id, 0))).filter((id) => id > 0),
+      );
+    }
+  } catch {
+    prevIds = null;
   }
 
   let createCall: AuthenticatedCallResult;
@@ -1985,17 +2739,33 @@ selfApiRoutes.post("/tokens", async (c) => {
     );
   }
 
-  const { res: createRes, unauthorized, refreshTransient } = createCall;
+  const { res: createRes, unauthorized, refreshTransient, providerMismatch } = createCall;
+  if (providerMismatch) {
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
+    return providerConfigChangedResponse(c);
+  }
   if (refreshTransient) {
     return refreshTransientResponse(c);
   }
   if (unauthorized) {
-    await clearProviderSession(c, loaded, provider.slug);
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
     return c.json({ ok: false, error: "session_expired", message: "登录状态已过期，请重新登录" }, 401);
   }
 
   if (isAccessTokenScopeDenied(createRes)) {
     return scopeDeniedResponse(c, "api_key:write");
+  }
+  if (createRes.status === 429) {
+    return c.json(
+      { ok: false, error: "upstream_rate_limited", message: "创建令牌请求过于频繁，请稍后再试" },
+      429,
+    );
+  }
+  if (createRes.status >= 500) {
+    return c.json(
+      { ok: false, error: "upstream_error", message: `${provider.name} 服务暂时不可用，请稍后重试` },
+      502,
+    );
   }
 
   if (!createRes.ok || !createRes.json || createRes.json.success !== true) {
@@ -2009,29 +2779,48 @@ selfApiRoutes.post("/tokens", async (c) => {
     );
   }
 
+  // P1-7 & P0-2: Re-list masked tokens, match strictly unique new ID + name + group, never guess tokens[0], never return plaintext.
   let tokens: SelfApiToken[] = [];
+  let total = 0;
+  let postListOk = false;
+  let listReadScopeDenied = false;
   try {
-    const { res: listRes } = await authenticatedUpstreamCall(c, provider, loaded, "/api/token/?p=0&size=50");
-    if (listRes.ok && listRes.json && listRes.json.success !== false) {
-      tokens = extractTokenItems(listRes.json.data).map((item) => mapSelfApiToken(item, quotaPerCny));
+    const postList = await authenticatedUpstreamCall(c, provider, loaded, listPath);
+    if (isAccessTokenScopeDenied(postList.res)) {
+      listReadScopeDenied = true;
+    } else if (postList.res.ok && postList.res.json && postList.res.json.success !== false) {
+      postListOk = true;
+      tokens = extractTokenItems(postList.res.json.data).map((item) =>
+        mapSelfApiToken(item, quotaPerCny),
+      );
+      total = extractTokenTotal(postList.res.json.data, tokens.length);
     }
   } catch {
-    tokens = [];
+    postListOk = false;
   }
 
-  const matched = tokens
-    .filter((t) => t.name === name)
-    .sort((a, b) => b.createdTime - a.createdTime || b.id - a.id);
-  const createdToken = matched[0] ?? null;
-
-  if (createdToken && isKeyMaskedOrEmpty(createdToken.key)) {
-    await hydrateMaskedTokenKeys(c, provider, loaded, [createdToken], 1);
+  let createdToken: SelfApiToken | null = null;
+  let createdPendingConfirm = false;
+  if (postListOk && prevIds !== null) {
+    const newMatches = tokens.filter(
+      (t) => t.id > 0 && !prevIds.has(t.id) && t.name === name && t.group === group,
+    );
+    if (newMatches.length === 1) {
+      createdToken = newMatches[0]!;
+    } else {
+      createdPendingConfirm = true;
+    }
+  } else {
+    createdPendingConfirm = true;
   }
 
   return c.json({
     ok: true,
     providerId: provider.slug,
     createdToken,
+    createdPendingConfirm,
+    ...(listReadScopeDenied ? { listReadScopeDenied: true } : {}),
+    total,
     tokens,
   });
 });
@@ -2045,23 +2834,23 @@ selfApiRoutes.put("/tokens/:id/status", async (c) => {
     return csrfRejected(c);
   }
 
-  let body: { status?: unknown; provider?: unknown };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  const bodyParsed = await parseRequiredJsonObjectBody(c);
+  if (!bodyParsed.ok) {
+    return invalidJsonResponse(c);
   }
+  const body = bodyParsed.body;
 
-  const provider = await resolveRequestProvider(c, body.provider);
-  if (!provider) {
-    return providerNotFound(c);
+  const resolved = await resolveRequestProvider(c, body.provider);
+  if (!resolved.ok) {
+    return resolved.response;
   }
+  const provider = resolved.provider;
 
-  const loaded = await loadSelfSessionStore(c);
-  const ps = loaded?.store.sessions[provider.slug];
-  if (!loaded || !ps) {
-    return c.json({ ok: false, error: "unauthenticated", message: `请先登录 ${provider.name} 账号` }, 401);
+  const auth = await requireBoundProviderSession(c, provider);
+  if (!auth.ok) {
+    return auth.response;
   }
+  const loaded = auth.loaded;
 
   const rawId = (c.req.param("id") || "").trim();
   if (!POSITIVE_INT_RE.test(rawId) || Number(rawId) <= 0) {
@@ -2090,17 +2879,33 @@ selfApiRoutes.put("/tokens/:id/status", async (c) => {
     );
   }
 
-  const { res: updateRes, unauthorized, refreshTransient } = updateCall;
+  const { res: updateRes, unauthorized, refreshTransient, providerMismatch } = updateCall;
+  if (providerMismatch) {
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
+    return providerConfigChangedResponse(c);
+  }
   if (refreshTransient) {
     return refreshTransientResponse(c);
   }
   if (unauthorized) {
-    await clearProviderSession(c, loaded, provider.slug);
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
     return c.json({ ok: false, error: "session_expired", message: "登录状态已过期，请重新登录" }, 401);
   }
 
   if (isAccessTokenScopeDenied(updateRes)) {
     return scopeDeniedResponse(c, "api_key:write");
+  }
+  if (updateRes.status === 429) {
+    return c.json(
+      { ok: false, error: "upstream_rate_limited", message: "请求过于频繁，请稍后再试" },
+      429,
+    );
+  }
+  if (updateRes.status >= 500) {
+    return c.json(
+      { ok: false, error: "upstream_error", message: `${provider.name} 服务暂时不可用，请稍后重试` },
+      502,
+    );
   }
 
   if (!updateRes.ok || !updateRes.json || updateRes.json.success !== true) {
@@ -2126,29 +2931,22 @@ selfApiRoutes.delete("/tokens/:id", async (c) => {
     return csrfRejected(c);
   }
 
-  let bodyProvider: unknown;
-  try {
-    const rawText = await c.req.text();
-    if (rawText.trim()) {
-      const parsed: unknown = JSON.parse(rawText);
-      if (isPlainObject(parsed)) {
-        bodyProvider = parsed.provider;
-      }
-    }
-  } catch {
-    // empty or non-JSON body on delete is acceptable
+  const bodyParsed = await parseOptionalJsonObjectBody(c);
+  if (!bodyParsed.ok) {
+    return invalidJsonResponse(c);
   }
 
-  const provider = await resolveRequestProvider(c, bodyProvider);
-  if (!provider) {
-    return providerNotFound(c);
+  const resolved = await resolveRequestProvider(c, bodyParsed.body.provider);
+  if (!resolved.ok) {
+    return resolved.response;
   }
+  const provider = resolved.provider;
 
-  const loaded = await loadSelfSessionStore(c);
-  const ps = loaded?.store.sessions[provider.slug];
-  if (!loaded || !ps) {
-    return c.json({ ok: false, error: "unauthenticated", message: `请先登录 ${provider.name} 账号` }, 401);
+  const auth = await requireBoundProviderSession(c, provider);
+  if (!auth.ok) {
+    return auth.response;
   }
+  const loaded = auth.loaded;
 
   const rawId = (c.req.param("id") || "").trim();
   if (!POSITIVE_INT_RE.test(rawId) || Number(rawId) <= 0) {
@@ -2168,17 +2966,33 @@ selfApiRoutes.delete("/tokens/:id", async (c) => {
     );
   }
 
-  const { res: delRes, unauthorized, refreshTransient } = delCall;
+  const { res: delRes, unauthorized, refreshTransient, providerMismatch } = delCall;
+  if (providerMismatch) {
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
+    return providerConfigChangedResponse(c);
+  }
   if (refreshTransient) {
     return refreshTransientResponse(c);
   }
   if (unauthorized) {
-    await clearProviderSession(c, loaded, provider.slug);
+    await clearProviderSessionBestEffort(c, provider.slug, loaded);
     return c.json({ ok: false, error: "session_expired", message: "登录状态已过期，请重新登录" }, 401);
   }
 
   if (isAccessTokenScopeDenied(delRes)) {
     return scopeDeniedResponse(c, "api_key:write");
+  }
+  if (delRes.status === 429) {
+    return c.json(
+      { ok: false, error: "upstream_rate_limited", message: "请求过于频繁，请稍后再试" },
+      429,
+    );
+  }
+  if (delRes.status >= 500) {
+    return c.json(
+      { ok: false, error: "upstream_error", message: `${provider.name} 服务暂时不可用，请稍后重试` },
+      502,
+    );
   }
 
   if (!delRes.ok || !delRes.json || delRes.json.success !== true) {

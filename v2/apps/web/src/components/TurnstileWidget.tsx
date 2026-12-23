@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ShieldAlert, ShieldCheck } from "lucide-react";
+import { RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 
 declare global {
   interface Window {
@@ -23,31 +23,73 @@ declare global {
 }
 
 const TURNSTILE_SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+const TURNSTILE_SCRIPT_SELECTOR = 'script[src^="https://challenges.cloudflare.com/turnstile/v0/api.js"]';
 let scriptLoadPromise: Promise<void> | null = null;
 
-function loadTurnstileScript(): Promise<void> {
+function loadTurnstileScript(forceReload = false): Promise<void> {
   if (typeof window === "undefined") return Promise.resolve();
   if (window.turnstile) return Promise.resolve();
+
+  if (forceReload) {
+    scriptLoadPromise = null;
+    document.querySelectorAll<HTMLScriptElement>(TURNSTILE_SCRIPT_SELECTOR).forEach((el) => el.remove());
+  }
+
   if (scriptLoadPromise) return scriptLoadPromise;
 
   scriptLoadPromise = new Promise<void>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>(`script[src^="https://challenges.cloudflare.com/turnstile/v0/api.js"]`);
+    const existing = document.querySelector<HTMLScriptElement>(TURNSTILE_SCRIPT_SELECTOR);
     if (existing) {
       if (window.turnstile) {
         resolve();
         return;
       }
-      existing.addEventListener("load", () => resolve(), { once: true });
-      existing.addEventListener("error", () => reject(new Error("Turnstile script failed")), { once: true });
-      return;
+      if (existing.dataset.turnstileState === "loading") {
+        existing.addEventListener(
+          "load",
+          () => {
+            if (window.turnstile) {
+              resolve();
+            } else {
+              existing.remove();
+              scriptLoadPromise = null;
+              reject(new Error("Turnstile script loaded without global"));
+            }
+          },
+          { once: true },
+        );
+        existing.addEventListener(
+          "error",
+          () => {
+            existing.remove();
+            scriptLoadPromise = null;
+            reject(new Error("Turnstile script failed"));
+          },
+          { once: true },
+        );
+        return;
+      }
+      // Remove stale or previously failed script tag so reload can proceed cleanly
+      existing.remove();
     }
 
     const s = document.createElement("script");
     s.src = TURNSTILE_SCRIPT_SRC;
     s.async = true;
     s.defer = true;
-    s.onload = () => resolve();
+    s.dataset.turnstileState = "loading";
+    s.onload = () => {
+      if (window.turnstile) {
+        s.dataset.turnstileState = "loaded";
+        resolve();
+      } else {
+        s.remove();
+        scriptLoadPromise = null;
+        reject(new Error("Turnstile script loaded without global"));
+      }
+    };
     s.onerror = () => {
+      s.remove();
       scriptLoadPromise = null;
       reject(new Error("Turnstile script load failed"));
     };
@@ -72,6 +114,19 @@ export function TurnstileWidget({ sitekey, action, resetNonce, onToken }: Turnst
 
   const [loadErr, setLoadErr] = useState(false);
   const [verified, setVerified] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [isDark, setIsDark] = useState(
+    () => typeof document !== "undefined" && document.documentElement.classList.contains("dark"),
+  );
+
+  useEffect(() => {
+    if (typeof MutationObserver === "undefined" || typeof document === "undefined") return;
+    const observer = new MutationObserver(() => {
+      setIsDark(document.documentElement.classList.contains("dark"));
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,34 +134,40 @@ export function TurnstileWidget({ sitekey, action, resetNonce, onToken }: Turnst
     setVerified(false);
     onTokenRef.current(null);
 
-    void loadTurnstileScript()
+    void loadTurnstileScript(retryNonce > 0)
       .then(() => {
         if (cancelled || !containerRef.current || !window.turnstile) return;
         containerRef.current.innerHTML = "";
-        const isDark = document.documentElement.classList.contains("dark");
-        widgetIdRef.current = window.turnstile.render(containerRef.current, {
-          sitekey,
-          action,
-          theme: isDark ? "dark" : "light",
-          size: "flexible",
-          callback: (token: string) => {
-            if (cancelled) return;
-            setVerified(true);
-            setLoadErr(false);
-            onTokenRef.current(token);
-          },
-          "expired-callback": () => {
-            if (cancelled) return;
-            setVerified(false);
-            onTokenRef.current(null);
-          },
-          "error-callback": () => {
-            if (cancelled) return;
-            setVerified(false);
+        try {
+          widgetIdRef.current = window.turnstile.render(containerRef.current, {
+            sitekey,
+            action,
+            theme: isDark ? "dark" : "light",
+            size: "flexible",
+            callback: (token: string) => {
+              if (cancelled) return;
+              setVerified(true);
+              setLoadErr(false);
+              onTokenRef.current(token);
+            },
+            "expired-callback": () => {
+              if (cancelled) return;
+              setVerified(false);
+              onTokenRef.current(null);
+            },
+            "error-callback": () => {
+              if (cancelled) return;
+              setVerified(false);
+              setLoadErr(true);
+              onTokenRef.current(null);
+            },
+          });
+        } catch {
+          if (!cancelled) {
             setLoadErr(true);
             onTokenRef.current(null);
-          },
-        });
+          }
+        }
       })
       .catch(() => {
         if (!cancelled) {
@@ -126,7 +187,7 @@ export function TurnstileWidget({ sitekey, action, resetNonce, onToken }: Turnst
       }
       widgetIdRef.current = null;
     };
-  }, [sitekey, action]);
+  }, [sitekey, action, retryNonce, isDark]);
 
   // Single-use token lifecycle: reset widget after each submission attempt
   useEffect(() => {
@@ -137,7 +198,7 @@ export function TurnstileWidget({ sitekey, action, resetNonce, onToken }: Turnst
       try {
         window.turnstile.reset(widgetIdRef.current);
       } catch {
-        // ignore reset error
+        setLoadErr(true);
       }
     }
   }, [resetNonce]);
@@ -157,10 +218,23 @@ export function TurnstileWidget({ sitekey, action, resetNonce, onToken }: Turnst
         className="min-h-[65px] w-full overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50/70 p-1 dark:border-slate-800 dark:bg-slate-950/60"
       />
       {loadErr && (
-        <p className="flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-          <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-          人机验证组件加载异常，请检查网络拦截插件后刷新重试。
-        </p>
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+        >
+          <span className="inline-flex items-center gap-1">
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+            人机验证加载异常，请检查网络拦截插件后重试。
+          </span>
+          <button
+            type="button"
+            onClick={() => setRetryNonce((n) => n + 1)}
+            className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-800 transition-colors hover:bg-amber-50 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200 dark:hover:bg-amber-950/60"
+          >
+            <RefreshCw className="h-3 w-3" />
+            <span>重试加载验证</span>
+          </button>
+        </div>
       )}
     </div>
   );
