@@ -13,6 +13,7 @@ import {
   Search,
   Store,
   Terminal,
+  Wallet,
   Zap,
 } from "lucide-react";
 import {
@@ -325,9 +326,25 @@ export function SelfApiPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copyFailedId, setCopyFailedId] = useState<string | null>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
+  const handledPayOrderRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!authToken) setEphemeralKey(null);
+  }, [authToken]);
+
+  useEffect(() => {
+    if (!authToken || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const payOrder = (params.get("pay_order") || "").trim();
+    if (!payOrder || handledPayOrderRef.current === payOrder) return;
+    handledPayOrderRef.current = payOrder;
+
+    params.delete("pay_order");
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    window.history.replaceState(window.history.state, "", nextUrl);
+
+    consoleRef.current?.openRecharge("online", payOrder);
   }, [authToken]);
 
   useEffect(() => {
@@ -460,6 +477,10 @@ export function SelfApiPage() {
     consoleRef.current?.focusPanel("keys");
   };
 
+  const handlePrimaryRechargeAction = () => {
+    consoleRef.current?.openRecharge("online");
+  };
+
   const openEnterpriseInquiry = () => {
     appStore.openInquiryModal("enterprise", "中转雷达 API · 团队充值与对公开票");
   };
@@ -529,6 +550,14 @@ export function SelfApiPage() {
               >
                 <Zap className="h-3.5 w-3.5 shrink-0" />
                 <span>一键配客户端</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePrimaryRechargeAction}
+                className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 sm:py-1 text-[12px] font-medium text-emerald-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-800/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/80"
+              >
+                <Wallet className="h-3.5 w-3.5 shrink-0" />
+                <span>去充值</span>
               </button>
               <button
                 type="button"
@@ -658,10 +687,10 @@ export function SelfApiPage() {
                 <table className="w-full border-collapse text-left text-[12.5px] tnum">
                   <thead>
                     <tr className="border-b border-slate-100 bg-slate-50/35 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/25 dark:text-slate-400">
-                      <th className="px-4 py-2">模型</th>
-                      <th className="px-3 py-2">按量单价（{unitLabel}）</th>
-                      <th className="px-3 py-2">上下文</th>
-                      <th className="px-4 py-2 text-right">快捷操作</th>
+                      <th className="whitespace-nowrap px-4 py-2">模型</th>
+                      <th className="whitespace-nowrap px-3 py-2">按量单价（{unitLabel}）</th>
+                      <th className="whitespace-nowrap px-3 py-2">上下文</th>
+                      <th className="whitespace-nowrap px-4 py-2 text-right">快捷操作</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">

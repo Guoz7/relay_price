@@ -32,6 +32,18 @@ export interface Env {
   ALERT_WEBHOOK_URL?: string;
   /** Optional Baidu Search Resource Platform site verification token (`<meta name="baidu-site-verification">`). */
   BAIDU_SITE_VERIFICATION?: string;
+  /** Online payment gateway bindings (plug-and-play Epay / custom signed webhook). */
+  PAY_PROVIDER?: string;
+  PAY_EPAY_URL?: string;
+  PAY_EPAY_PID?: string;
+  PAY_EPAY_KEY?: string;
+  PAY_EPAY_MODE?: string;
+  PAY_CHANNELS?: string;
+  PAY_MIN_CNY?: string;
+  PAY_MAX_CNY?: string;
+  PAY_PRESETS_CNY?: string;
+  PAY_WEBHOOK_SECRET?: string;
+  PAY_CARD_SHOP_URL?: string;
 }
 
 export async function timingSafeEqual(a: string, b: string): Promise<boolean> {

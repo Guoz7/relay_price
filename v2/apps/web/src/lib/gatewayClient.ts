@@ -30,10 +30,18 @@ export interface GatewayCatalogModel {
   sortOrder: number;
 }
 
+export type GatewayOnlinePayChannel = "alipay" | "wxpay";
+export type GatewayPayChannel = "alipay" | "wxpay" | "card";
+export type GatewayPayOrderStatus = "pending" | "paid" | "expired" | "failed" | "closed";
+
 export interface GatewayRechargeNotice {
-  supportQq: string;
-  cardShopUrl: string | null;
-  onlinePayAvailable: boolean;
+  supportQq?: string;
+  cardShopUrl?: string | null;
+  onlinePayAvailable?: boolean;
+  channels?: GatewayOnlinePayChannel[];
+  presetsCny?: number[];
+  minCny?: number;
+  maxCny?: number;
 }
 
 export interface GatewayCatalogResponse {
@@ -43,7 +51,46 @@ export interface GatewayCatalogResponse {
   anthropicBaseUrl: string;
   billingUnit: "CNY";
   models: GatewayCatalogModel[];
-  rechargeNotice: GatewayRechargeNotice;
+  rechargeNotice?: GatewayRechargeNotice;
+}
+
+export interface GatewayPaymentOrder {
+  orderNo: string;
+  amountCny: number;
+  payAmountFen: number;
+  channel: GatewayPayChannel;
+  status: GatewayPayOrderStatus;
+  payUrl: string | null;
+  qrCode: string | null;
+  paidAt: string | null;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface CreateGatewayPayOrderInput {
+  amountCny: number;
+  channel: GatewayOnlinePayChannel;
+}
+
+export interface CreateGatewayPayOrderResponse {
+  ok: true;
+  order: GatewayPaymentOrder;
+}
+
+export interface GatewayPayOrdersResponse {
+  ok: true;
+  orders: GatewayPaymentOrder[];
+}
+
+export interface GatewayPayOrderDetailResponse {
+  ok: true;
+  order: GatewayPaymentOrder;
+  walletBalanceCny: number;
+}
+
+export interface CloseGatewayPayOrderResponse {
+  ok: true;
+  order: GatewayPaymentOrder;
 }
 
 export interface GatewayWallet {
@@ -213,6 +260,33 @@ function fallbackErrorMessage(code: string, status: number): string {
   }
   if (code === "key_not_found") {
     return "该密钥不存在或已被删除";
+  }
+  if (code === "payment_not_configured") {
+    return "微信 / 支付宝收款通道接入中，请先使用充值码或联系客服充值";
+  }
+  if (code === "invalid_amount" || code === "amount_out_of_range") {
+    return "充值金额超出允许范围，请重新输入";
+  }
+  if (code === "invalid_channel" || code === "channel_unavailable") {
+    return "当前所选支付方式暂不可用，请切换其他方式";
+  }
+  if (code === "order_not_found") {
+    return "未找到该充值订单";
+  }
+  if (code === "order_already_paid") {
+    return "该订单已完成支付并到账";
+  }
+  if (code === "order_expired") {
+    return "该充值订单已过期，请重新发起充值";
+  }
+  if (code === "order_closed" || code === "order_not_pending" || code === "order_not_closable") {
+    return "该订单当前状态无法执行此操作";
+  }
+  if (code === "too_many_pending_orders") {
+    return "待支付订单过多，请先完成或取消已有待支付订单";
+  }
+  if (code === "payment_gateway_error" || code === "payment_create_failed") {
+    return "下单失败，请稍后重试";
   }
   if (code === "rate_limited" || status === 429) {
     return "操作过于频繁，请稍后再试";
@@ -418,9 +492,111 @@ export function deleteGatewayKey(
   });
 }
 
+/**
+ * Pure non-secret session scope tag derived synchronously during render so
+ * switching accounts (A -> B) isolates React Query keys and ephemeral UI on frame 0.
+ */
+export function tokenScopeTag(token: string | null): string {
+  if (!token) return "anon";
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < token.length; i += 1) {
+    const ch = token.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ((ch + i * 31) & 0xff), 0x85ebca6b) >>> 0;
+  }
+  return `s_${h1.toString(36)}_${h2.toString(36)}`;
+}
+
+/**
+ * Strictly validates external URLs to https:// with no embedded credentials.
+ */
+export function safeHttpsUrl(raw: string | null | undefined): string | null {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+const SQLITE_UTC_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
+
+/**
+ * Parses API timestamps safely, normalizing bare SQLite UTC strings
+ * ("YYYY-MM-DD HH:MM:SS[.fff]") to explicit UTC ISO strings before Date parsing.
+ */
+export function parseGatewayTimestamp(raw: string | null | undefined): Date | null {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return null;
+  const normalized = SQLITE_UTC_RE.test(trimmed) ? `${trimmed.replace(" ", "T")}Z` : trimmed;
+  const parsed = new Date(normalized);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 export function fetchGatewayUsage(authToken?: string | null): Promise<GatewayUsageResponse> {
   return gatewayRequest<GatewayUsageResponse>("/usage", {
     noStore: true,
     authToken,
   });
+}
+
+export function createGatewayPayOrder(
+  input: CreateGatewayPayOrderInput,
+  authToken?: string | null,
+): Promise<CreateGatewayPayOrderResponse> {
+  return gatewayRequest<CreateGatewayPayOrderResponse>("/pay/orders", {
+    method: "POST",
+    body: {
+      amountCny: input.amountCny,
+      channel: input.channel,
+    },
+    noStore: true,
+    authToken,
+  });
+}
+
+export function fetchGatewayPayOrders(
+  authToken?: string | null,
+  limit = 20,
+): Promise<GatewayPayOrdersResponse> {
+  const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.min(50, Math.floor(limit))) : 20;
+  return gatewayRequest<GatewayPayOrdersResponse>(
+    `/pay/orders?limit=${encodeURIComponent(String(safeLimit))}`,
+    {
+      noStore: true,
+      authToken,
+    },
+  );
+}
+
+export function fetchGatewayPayOrder(
+  orderNo: string,
+  authToken?: string | null,
+): Promise<GatewayPayOrderDetailResponse> {
+  return gatewayRequest<GatewayPayOrderDetailResponse>(
+    `/pay/orders/${encodeURIComponent(orderNo.trim())}`,
+    {
+      noStore: true,
+      authToken,
+    },
+  );
+}
+
+export function closeGatewayPayOrder(
+  orderNo: string,
+  authToken?: string | null,
+): Promise<CloseGatewayPayOrderResponse> {
+  return gatewayRequest<CloseGatewayPayOrderResponse>(
+    `/pay/orders/${encodeURIComponent(orderNo.trim())}/close`,
+    {
+      method: "POST",
+      noStore: true,
+      authToken,
+    },
+  );
 }

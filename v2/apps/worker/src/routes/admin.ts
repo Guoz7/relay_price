@@ -74,6 +74,13 @@ import {
   upsertDirectProvider,
 } from "../lib/direct-providers.js";
 import {
+  ORDER_NO_RE,
+  getAdminPaymentSummary,
+  getPaymentOrderByNo,
+  listAdminPaymentOrders,
+  settlePaymentOrderAtomically,
+} from "../lib/gateway-payments.js";
+import {
   creditWalletByAdmin,
   deleteUpstreamChannel,
   listModels,
@@ -2880,4 +2887,99 @@ adminRoutes.post("/admin/gateway/wallets/:username/credit", async (c) => {
     return c.json({ ok: false, error: res.error, message: res.message }, res.status);
   }
   return c.json(res);
+});
+
+adminRoutes.get("/admin/gateway/pay/status", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const summary = await getAdminPaymentSummary(c.env.DB, c.env);
+  return c.json({
+    ok: true as const,
+    ...summary,
+  });
+});
+
+adminRoutes.get("/admin/gateway/pay/orders", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const status = (c.req.query("status") || "").trim();
+  const username = (c.req.query("username") || "").trim();
+  const rawLimit = Number(c.req.query("limit") || 50);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.trunc(rawLimit))) : 50;
+  const orders = await listAdminPaymentOrders(c.env.DB, {
+    status: status || undefined,
+    username: username || undefined,
+    limit,
+  });
+  return c.json({
+    ok: true as const,
+    orders,
+  });
+});
+
+adminRoutes.post("/admin/gateway/pay/orders/:orderNo/confirm", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const orderNo = c.req.param("orderNo").trim();
+  if (!ORDER_NO_RE.test(orderNo)) {
+    return c.json({ ok: false, error: "invalid_order_no", message: "无效的订单号" }, 400);
+  }
+
+  let note: string | undefined;
+  let explicitExpectedFen: number | undefined;
+  const rawText = await c.req.text();
+  if (rawText.trim()) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return c.json({ ok: false, error: "invalid_payload", message: "请求体必须为 JSON 对象" }, 400);
+    }
+    const body = parsed as Record<string, unknown>;
+    if (typeof body.note === "string" && body.note.trim()) {
+      note = body.note.trim();
+    }
+    if (body.expectedPayAmountFen !== undefined) {
+      if (
+        typeof body.expectedPayAmountFen !== "number" ||
+        !Number.isSafeInteger(body.expectedPayAmountFen) ||
+        body.expectedPayAmountFen <= 0
+      ) {
+        return c.json({ ok: false, error: "invalid_amount", message: "金额校验值无效" }, 400);
+      }
+      explicitExpectedFen = body.expectedPayAmountFen;
+    }
+  }
+
+  const order = await getPaymentOrderByNo(c.env.DB, orderNo);
+  if (!order) {
+    return c.json({ ok: false, error: "order_not_found", message: "未找到该支付订单" }, 404);
+  }
+
+  const operator = (await getAuthenticatedUsername(c)) || "admin-secret";
+  const tradeNo = `manual:${operator}:${Date.now()}`;
+
+  try {
+    const settled = await settlePaymentOrderAtomically(c.env.DB, {
+      orderNo: order.orderNo,
+      provider: "manual",
+      tradeNo,
+      expectedPayAmountFen: explicitExpectedFen ?? order.payAmountFen,
+      note,
+    });
+    if (!settled.ok) {
+      return c.json({ ok: false, error: settled.error, message: settled.message }, settled.status);
+    }
+    return c.json({
+      ok: true as const,
+      alreadyPaid: settled.alreadyPaid,
+      order: settled.order,
+      wallet: settled.wallet,
+    });
+  } catch {
+    return c.json(
+      { ok: false, error: "settlement_error", message: "确认入账暂时失败，订单状态已回滚，请稍后重试" },
+      503,
+    );
+  }
 });

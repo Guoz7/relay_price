@@ -1,5 +1,18 @@
 import { Hono, type Context } from "hono";
-import type { Env } from "../env.js";
+import { type Env, timingSafeEqual } from "../env.js";
+import {
+  ORDER_NO_RE,
+  closeUserPaymentOrder,
+  createUserPaymentOrder,
+  getUserPaymentOrder,
+  listUserPaymentOrders,
+  parseYuanStringToFen,
+  resolvePaymentConfig,
+  sanitizeTradeNo,
+  settlePaymentOrderAtomically,
+  verifyCustomPayWebhookSignature,
+  verifyEpaySignature,
+} from "../lib/gateway-payments.js";
 import {
   ensureWallet,
   listModels,
@@ -11,28 +24,53 @@ import {
   revokeUserApiKey,
   updateUserApiKey,
 } from "../lib/gateway-store.js";
-import { getAuthenticatedUsername, hashClientIp, isAllowedOrigin } from "../lib/shield.js";
+import {
+  getAuthenticatedUsername,
+  getClientIp,
+  hashClientIp,
+  isAllowedOrigin,
+} from "../lib/shield.js";
 
 export const gatewayAccountRoutes = new Hono<{ Bindings: Env }>();
 
 const REDEEM_MAX_PER_MIN = 10;
 const redeemAttempts = new Map<string, number[]>();
 
+const PAY_ORDER_MAX_PER_MIN = 10;
+const payOrderAttempts = new Map<string, number[]>();
+
 export function resetGatewayRedeemRateLimitForTests(): void {
   redeemAttempts.clear();
 }
 
-function checkRedeemRateLimit(key: string, nowMs = Date.now()): boolean {
+export function resetGatewayPayRateLimitForTests(): void {
+  payOrderAttempts.clear();
+}
+
+function checkWindowRateLimit(
+  bucket: Map<string, number[]>,
+  maxPerMin: number,
+  key: string,
+  nowMs = Date.now(),
+): boolean {
   const windowStart = nowMs - 60_000;
-  const recent = (redeemAttempts.get(key) ?? []).filter((ts) => ts >= windowStart);
-  if (recent.length >= REDEEM_MAX_PER_MIN) {
-    redeemAttempts.set(key, recent);
+  const recent = (bucket.get(key) ?? []).filter((ts) => ts >= windowStart);
+  if (recent.length >= maxPerMin) {
+    bucket.set(key, recent);
     return false;
   }
   recent.push(nowMs);
-  if (redeemAttempts.size > 4000) redeemAttempts.clear();
-  redeemAttempts.set(key, recent);
+  if (bucket.size > 4000) bucket.clear();
+  bucket.set(key, recent);
   return true;
+}
+
+function checkRedeemRateLimit(key: string, nowMs = Date.now()): boolean {
+  return checkWindowRateLimit(redeemAttempts, REDEEM_MAX_PER_MIN, key, nowMs);
+}
+
+function checkPayOrderRateLimit(key: string, nowMs = Date.now()): boolean {
+  return checkWindowRateLimit(payOrderAttempts, PAY_ORDER_MAX_PER_MIN, key, nowMs);
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -104,6 +142,7 @@ function parsePositiveId(raw: string): number | null {
 gatewayAccountRoutes.get("/catalog", async (c) => {
   const origin = resolvePublicOrigin(c);
   const models = await listModels(c.env.DB, { includeDisabled: false });
+  const payCfg = resolvePaymentConfig(c.env);
 
   c.header("Cache-Control", "public, max-age=60");
   return c.json({
@@ -127,8 +166,12 @@ gatewayAccountRoutes.get("/catalog", async (c) => {
     })),
     rechargeNotice: {
       supportQq: "547366488",
-      cardShopUrl: null,
-      onlinePayAvailable: false,
+      cardShopUrl: payCfg.cardShopUrl,
+      onlinePayAvailable: payCfg.onlinePayAvailable,
+      channels: payCfg.channels,
+      presetsCny: payCfg.presetsCny,
+      minCny: payCfg.minCny,
+      maxCny: payCfg.maxCny,
     },
   });
 });
@@ -348,4 +391,343 @@ gatewayAccountRoutes.get("/usage", async (c) => {
     logs,
     ledger,
   });
+});
+
+// ================= ONLINE PAYMENT ORDERS (USER SSO) =================
+
+gatewayAccountRoutes.post("/pay/orders", async (c) => {
+  const auth = await requireGatewayUsername(c);
+  if (!auth.ok) return auth.response;
+
+  if (!verifyMutationOriginIfPresent(c)) {
+    return c.json(
+      { ok: false, error: "csrf_rejected", message: "跨站请求已被安全策略拦截" },
+      403,
+    );
+  }
+
+  const ipHash = await hashClientIp(c, c.env);
+  if (!checkPayOrderRateLimit(`u:${auth.username}`) || !checkPayOrderRateLimit(`ip:${ipHash}`)) {
+    c.header("Retry-After", "60");
+    return c.json(
+      { ok: false, error: "rate_limited", message: "下单过于频繁，请 1 分钟后再试" },
+      429,
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  }
+
+  const res = await createUserPaymentOrder(c.env.DB, c.env, auth.username, body, {
+    publicOrigin: resolvePublicOrigin(c),
+    clientIpHash: ipHash,
+    clientIp: getClientIp(c),
+  });
+  if (!res.ok) {
+    return c.json({ ok: false, error: res.error, message: res.message }, res.status);
+  }
+
+  return c.json({ ok: true as const, order: res.order }, 201);
+});
+
+gatewayAccountRoutes.get("/pay/orders", async (c) => {
+  const auth = await requireGatewayUsername(c);
+  if (!auth.ok) return auth.response;
+
+  const rawLimit = Number(c.req.query("limit") || 20);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.trunc(rawLimit))) : 20;
+  const orders = await listUserPaymentOrders(c.env.DB, auth.username, limit);
+
+  return c.json({
+    ok: true as const,
+    orders,
+  });
+});
+
+gatewayAccountRoutes.get("/pay/orders/:orderNo", async (c) => {
+  const auth = await requireGatewayUsername(c);
+  if (!auth.ok) return auth.response;
+
+  const orderNo = c.req.param("orderNo").trim();
+  if (!ORDER_NO_RE.test(orderNo)) {
+    return c.json({ ok: false, error: "invalid_order_no", message: "无效的订单号" }, 400);
+  }
+
+  const order = await getUserPaymentOrder(c.env.DB, auth.username, orderNo);
+  if (!order) {
+    return c.json({ ok: false, error: "order_not_found", message: "未找到该充值订单" }, 404);
+  }
+  const wallet = await ensureWallet(c.env.DB, auth.username);
+
+  return c.json({
+    ok: true as const,
+    order,
+    walletBalanceCny: wallet.balanceCny,
+  });
+});
+
+gatewayAccountRoutes.post("/pay/orders/:orderNo/close", async (c) => {
+  const auth = await requireGatewayUsername(c);
+  if (!auth.ok) return auth.response;
+
+  if (!verifyMutationOriginIfPresent(c)) {
+    return c.json(
+      { ok: false, error: "csrf_rejected", message: "跨站请求已被安全策略拦截" },
+      403,
+    );
+  }
+
+  const orderNo = c.req.param("orderNo").trim();
+  if (!ORDER_NO_RE.test(orderNo)) {
+    return c.json({ ok: false, error: "invalid_order_no", message: "无效的订单号" }, 400);
+  }
+
+  const res = await closeUserPaymentOrder(c.env.DB, auth.username, orderNo);
+  if (!res.ok) {
+    return c.json({ ok: false, error: res.error, message: res.message }, res.status);
+  }
+
+  return c.json({
+    ok: true as const,
+    order: res.order,
+  });
+});
+
+// ================= PAYMENT GATEWAY CALLBACKS (CRYPTOGRAPHICALLY SIGNED, NO SSO/CSRF) =================
+
+const MAX_NOTIFY_BODY_BYTES = 65_536;
+
+async function readLimitedRequestBodyBytes(
+  req: Request,
+  maxBytes = MAX_NOTIFY_BODY_BYTES,
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; tooLarge: true }> {
+  const clRaw = req.headers.get("content-length");
+  if (clRaw !== null) {
+    const cl = Number(clRaw.trim());
+    if (Number.isFinite(cl) && cl > maxBytes) {
+      return { ok: false, tooLarge: true };
+    }
+  }
+  const body = req.body;
+  if (!body) {
+    return { ok: true, bytes: new Uint8Array(0) };
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => undefined);
+          return { ok: false, tooLarge: true };
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const ch of chunks) {
+    merged.set(ch, offset);
+    offset += ch.byteLength;
+  }
+  return { ok: true, bytes: merged };
+}
+
+const notifyTextDec = new TextDecoder();
+
+async function extractEpayNotifyParams(
+  c: Context<{ Bindings: Env }>,
+): Promise<{ ok: true; params: Record<string, string> } | { ok: false; tooLarge: true }> {
+  const params: Record<string, string> = {};
+  try {
+    const url = new URL(c.req.url);
+    url.searchParams.forEach((v, k) => {
+      params[k] = v;
+    });
+  } catch {
+    // ignore malformed URL
+  }
+
+  if (c.req.method === "POST") {
+    const rawRead = await readLimitedRequestBodyBytes(c.req.raw, MAX_NOTIFY_BODY_BYTES);
+    if (!rawRead.ok) {
+      return { ok: false, tooLarge: true };
+    }
+    const ctHeader = c.req.header("content-type") || "";
+    const ct = ctHeader.toLowerCase();
+    try {
+      if (ct.includes("multipart/form-data")) {
+        const bodyCopy = new Uint8Array(rawRead.bytes.byteLength);
+        bodyCopy.set(rawRead.bytes);
+        const fd = await new Response(bodyCopy, {
+          headers: { "content-type": ctHeader },
+        }).formData();
+        fd.forEach((v, k) => {
+          if (typeof v === "string") params[k] = v;
+        });
+      } else if (ct.includes("application/json")) {
+        const rawText = notifyTextDec.decode(rawRead.bytes);
+        if (rawText.trim()) {
+          const parsed = JSON.parse(rawText) as unknown;
+          if (isPlainObject(parsed)) {
+            for (const [k, v] of Object.entries(parsed)) {
+              if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+                params[k] = String(v);
+              }
+            }
+          }
+        }
+      } else {
+        const rawText = notifyTextDec.decode(rawRead.bytes);
+        if (rawText.trim()) {
+          const sp = new URLSearchParams(rawText);
+          sp.forEach((v, k) => {
+            params[k] = v;
+          });
+        }
+      }
+    } catch {
+      // keep query params parsed so far
+    }
+  }
+
+  return { ok: true, params };
+}
+
+async function handleEpayNotify(c: Context<{ Bindings: Env }>): Promise<Response> {
+  c.header("Cache-Control", "no-store");
+
+  const pid = (c.env.PAY_EPAY_PID || "").trim();
+  const key = (c.env.PAY_EPAY_KEY || "").trim();
+  if (!pid || !key) {
+    return c.text("fail", 503);
+  }
+
+  const extracted = await extractEpayNotifyParams(c);
+  if (!extracted.ok) {
+    return c.text("fail", 413);
+  }
+  const params = extracted.params;
+
+  if (!(await timingSafeEqual((params.pid || "").trim(), pid))) {
+    return c.text("fail", 403);
+  }
+  if (!(await verifyEpaySignature(params, key))) {
+    return c.text("fail", 403);
+  }
+  if ((params.trade_status || "").trim() !== "TRADE_SUCCESS") {
+    return c.text("fail", 400);
+  }
+
+  const outTradeNo = (params.out_trade_no || "").trim();
+  const tradeNo = sanitizeTradeNo(params.trade_no);
+  const expectedPayAmountFen = parseYuanStringToFen(params.money);
+  if (!ORDER_NO_RE.test(outTradeNo) || !tradeNo || expectedPayAmountFen === null) {
+    return c.text("fail", 400);
+  }
+
+  try {
+    const settled = await settlePaymentOrderAtomically(c.env.DB, {
+      orderNo: outTradeNo,
+      provider: "epay",
+      tradeNo,
+      expectedPayAmountFen,
+    });
+    if (!settled.ok) {
+      return c.text("fail", 400);
+    }
+    return c.text("success", 200);
+  } catch {
+    return c.text("fail", 503);
+  }
+}
+
+gatewayAccountRoutes.get("/pay/notify/epay", (c) => handleEpayNotify(c));
+gatewayAccountRoutes.post("/pay/notify/epay", (c) => handleEpayNotify(c));
+
+gatewayAccountRoutes.post("/pay/notify/custom", async (c) => {
+  c.header("Cache-Control", "no-store");
+
+  const secret = (c.env.PAY_WEBHOOK_SECRET || "").trim();
+  if (!secret) {
+    return c.json({ ok: false, error: "webhook_not_configured" }, 503);
+  }
+
+  const rawRead = await readLimitedRequestBodyBytes(c.req.raw, MAX_NOTIFY_BODY_BYTES);
+  if (!rawRead.ok) {
+    return c.json({ ok: false, error: "payload_too_large" }, 413);
+  }
+  const rawBody = notifyTextDec.decode(rawRead.bytes);
+
+  const sigCheck = await verifyCustomPayWebhookSignature({
+    timestampHeader: c.req.header("x-pay-timestamp"),
+    signatureHeader: c.req.header("x-pay-signature"),
+    rawBody,
+    secret,
+  });
+  if (!sigCheck.ok) {
+    return c.json({ ok: false, error: sigCheck.error }, 403);
+  }
+
+  let body: unknown;
+  try {
+    body = JSON.parse(rawBody);
+  } catch {
+    return c.json({ ok: false, error: "invalid_json" }, 400);
+  }
+  if (!isPlainObject(body)) {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+
+  const orderNo = typeof body.orderNo === "string" ? body.orderNo.trim() : "";
+  const tradeNo = sanitizeTradeNo(body.tradeNo);
+  const status = typeof body.status === "string" ? body.status.trim().toLowerCase() : "";
+  const amountFen =
+    typeof body.amountFen === "number" && Number.isSafeInteger(body.amountFen) && body.amountFen > 0
+      ? body.amountFen
+      : null;
+
+  if (!ORDER_NO_RE.test(orderNo) || amountFen === null) {
+    return c.json({ ok: false, error: "invalid_payload" }, 400);
+  }
+  if (!tradeNo) {
+    return c.json({ ok: false, error: "invalid_trade_no", message: "支付流水号无效" }, 400);
+  }
+  if (status !== "paid") {
+    return c.json({ ok: false, error: "unsupported_status" }, 400);
+  }
+
+  try {
+    const settled = await settlePaymentOrderAtomically(c.env.DB, {
+      orderNo,
+      provider: "custom_webhook",
+      tradeNo,
+      expectedPayAmountFen: amountFen,
+    });
+    if (!settled.ok) {
+      return c.json({ ok: false, error: settled.error, message: settled.message }, settled.status);
+    }
+    return c.json({
+      ok: true as const,
+      alreadyPaid: settled.alreadyPaid,
+      order: settled.order,
+      walletBalanceCny: settled.wallet.balanceCny,
+    });
+  } catch {
+    return c.json(
+      { ok: false, error: "settlement_error", message: "入账暂时失败，请稍后重试" },
+      503,
+    );
+  }
 });

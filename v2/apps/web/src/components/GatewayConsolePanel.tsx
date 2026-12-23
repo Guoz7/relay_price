@@ -34,21 +34,33 @@ import {
   deleteGatewayKey,
   fetchGatewayAccount,
   fetchGatewayKeys,
+  fetchGatewayPayOrders,
   fetchGatewayUsage,
   GatewayApiError,
+  parseGatewayTimestamp,
   redeemGatewayCode,
+  safeHttpsUrl,
+  tokenScopeTag,
   updateGatewayKey,
   type GatewayCatalogResponse,
   type GatewayKeyItem,
   type GatewayLedgerItem,
+  type GatewayPayChannel,
+  type GatewayPaymentOrder,
+  type GatewayPayOrderStatus,
   type GatewayUsageLog,
 } from "../lib/gatewayClient";
 import { appStore, useAppStore } from "../lib/store";
+import {
+  GatewayRechargeModal,
+  type RechargeModalTab,
+} from "./GatewayRechargeModal";
 
 export type ConsoleTab = "keys" | "recharge" | "usage";
 
 export interface GatewayConsoleHandle {
   focusPanel: (tab?: ConsoleTab) => void;
+  openRecharge: (tab?: RechargeModalTab, orderNo?: string | null) => void;
 }
 
 interface GatewayConsolePanelProps {
@@ -78,22 +90,6 @@ const DEFAULT_SUPPORT_QQ = "547366488";
 const MAX_KEY_NAME_UTF8_BYTES = 50;
 const MAX_LIMIT_CNY = 1_000_000;
 
-/**
- * Pure non-secret session scope tag derived synchronously during render so
- * switching accounts (A -> B) isolates React Query keys and ephemeral UI on frame 0.
- */
-function tokenScopeTag(token: string | null): string {
-  if (!token) return "anon";
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < token.length; i += 1) {
-    const ch = token.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
-    h2 = Math.imul(h2 ^ ((ch + i * 31) & 0xff), 0x85ebca6b) >>> 0;
-  }
-  return `s_${h1.toString(36)}_${h2.toString(36)}`;
-}
-
 function utf8ByteLength(value: string): number {
   if (typeof TextEncoder !== "undefined") {
     return new TextEncoder().encode(value).length;
@@ -113,19 +109,6 @@ function utf8ByteLength(value: string): number {
     }
   }
   return bytes;
-}
-
-function safeHttpsUrl(raw: string | null | undefined): string | null {
-  const trimmed = (raw || "").trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== "https:") return null;
-    if (parsed.username || parsed.password) return null;
-    return parsed.toString();
-  } catch {
-    return null;
-  }
 }
 
 function formatCny(value: number): string {
@@ -160,8 +143,8 @@ function formatLatency(ms: number): string {
 
 function formatShortTime(raw: string | null | undefined): string {
   if (!raw) return "—";
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return raw;
+  const d = parseGatewayTimestamp(raw);
+  if (!d) return raw;
   const now = new Date();
   const sameYear = d.getFullYear() === now.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, "0");
@@ -174,11 +157,54 @@ function formatShortTime(raw: string | null | undefined): string {
 function formatLedgerKind(kind: string): string {
   const k = (kind || "").trim().toLowerCase();
   if (k === "redeem" || k === "code_redeem" || k === "voucher") return "兑换码充值";
-  if (k === "recharge" || k === "topup" || k === "deposit") return "余额充值";
+  if (k === "online_pay" || k === "recharge" || k === "topup" || k === "deposit") return "在线充值";
   if (k === "admin_credit" || k === "manual_credit" || k === "manual") return "人工入账";
-  if (k === "refund") return "失败退款";
-  if (k === "usage" || k === "deduct" || k === "charge") return "调用扣费";
+  if (k === "admin_debit") return "人工扣减";
+  if (k === "usage_refund" || k === "refund") return "失败退款";
+  if (k === "usage_settle" || k === "usage" || k === "deduct" || k === "charge") return "调用扣费";
+  if (k === "usage_hold") return "预扣冻结";
   return "余额变动";
+}
+
+function formatPayChannel(channel: GatewayPayChannel): string {
+  if (channel === "alipay") return "支付宝";
+  if (channel === "wxpay") return "微信支付";
+  if (channel === "card") return "充值码";
+  return "在线支付";
+}
+
+function formatPayOrderStatus(status: GatewayPayOrderStatus): {
+  label: string;
+  badgeClass: string;
+} {
+  switch (status) {
+    case "paid":
+      return {
+        label: "已到账",
+        badgeClass: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+      };
+    case "pending":
+      return {
+        label: "待支付",
+        badgeClass: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
+      };
+    case "expired":
+      return {
+        label: "已过期",
+        badgeClass: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400",
+      };
+    case "closed":
+      return {
+        label: "已关闭",
+        badgeClass: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400",
+      };
+    case "failed":
+    default:
+      return {
+        label: "失败",
+        badgeClass: "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
+      };
+  }
 }
 
 function formatUsageErrorLabel(errorCode: string | null | undefined, httpStatus: number): string | null {
@@ -272,6 +298,29 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     const [redeemCode, setRedeemCode] = useState("");
     const [redeeming, setRedeeming] = useState(false);
 
+    // Recharge modal state
+    const [rechargeModalOpen, setRechargeModalOpen] = useState(false);
+    const [rechargeModalTab, setRechargeModalTab] = useState<RechargeModalTab>("online");
+    const [rechargeModalOrderNo, setRechargeModalOrderNo] = useState<string | null>(null);
+    const [rechargeModalOrder, setRechargeModalOrder] = useState<GatewayPaymentOrder | null>(null);
+
+    const authExpiredRef = useRef(false);
+
+    const openRechargeModal = (
+      tab: RechargeModalTab = "online",
+      orderNo?: string | null,
+      order?: GatewayPaymentOrder | null,
+    ) => {
+      if (!authTokenRef.current || authExpiredRef.current) {
+        appStore.setAuthModalOpen(true);
+        return;
+      }
+      setRechargeModalTab(tab);
+      setRechargeModalOrderNo(orderNo ?? order?.orderNo ?? null);
+      setRechargeModalOrder(order ?? null);
+      setRechargeModalOpen(true);
+    };
+
     // Clear all ephemeral state & stale React Query caches on account switch or logout
     useEffect(() => {
       if (prevAuthTokenRef.current !== authToken) {
@@ -282,6 +331,8 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
             q.queryKey[0] === "gateway-console" &&
             q.queryKey[2] !== sessionScope,
         });
+        window.clearTimeout(copyTimerRef.current);
+        setCopiedTarget(null);
         setCreatingKey(false);
         setRedeeming(false);
         setCreatedKey(null);
@@ -293,6 +344,9 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         setKeyName("");
         setQuotaLimitInput("");
         setUnlimitedQuota(true);
+        setRechargeModalOpen(false);
+        setRechargeModalOrderNo(null);
+        setRechargeModalOrder(null);
       }
     }, [authToken, sessionScope, qc]);
 
@@ -326,6 +380,9 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
             }
           }, 120);
         },
+        openRecharge(tab?: RechargeModalTab, orderNo?: string | null) {
+          openRechargeModal(tab ?? "online", orderNo ?? null, null);
+        },
       }),
       [activeTab],
     );
@@ -354,16 +411,27 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
       retry: false,
     });
 
+    const payOrdersQ = useQuery({
+      queryKey: ["gateway-console", "pay-orders", sessionScope],
+      queryFn: () => fetchGatewayPayOrders(authToken),
+      enabled: signedIn && expanded && activeTab === "recharge",
+      staleTime: 15_000,
+      retry: false,
+    });
+
     const authExpired =
       signedIn &&
       ((accountQ.error instanceof GatewayApiError && accountQ.error.status === 401) ||
-        (keysQ.error instanceof GatewayApiError && keysQ.error.status === 401));
+        (keysQ.error instanceof GatewayApiError && keysQ.error.status === 401) ||
+        (payOrdersQ.error instanceof GatewayApiError && payOrdersQ.error.status === 401));
+    authExpiredRef.current = authExpired;
 
     const wallet = accountQ.data?.wallet;
     const displayUser = accountQ.data?.username || authUser?.username || "当前账号";
     const keys: GatewayKeyItem[] = keysQ.data?.keys ?? [];
     const logs: GatewayUsageLog[] = usageQ.data?.logs ?? [];
     const ledger: GatewayLedgerItem[] = usageQ.data?.ledger ?? [];
+    const payOrders: GatewayPaymentOrder[] = payOrdersQ.data?.orders ?? [];
     const walletFrozen = wallet?.status === "frozen";
 
     const visibleNotice = !isSwitchingAuth && notice && notice.scope === sessionScope ? notice : null;
@@ -379,7 +447,8 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     const isRefreshing =
       accountQ.isFetching ||
       (expanded && keysQ.isFetching) ||
-      (expanded && (activeTab === "usage" || activeTab === "recharge") && usageQ.isFetching);
+      (expanded && (activeTab === "usage" || activeTab === "recharge") && usageQ.isFetching) ||
+      (expanded && activeTab === "recharge" && payOrdersQ.isFetching);
 
     const isStillSameSession = (tokenAtStart: string | null, scopeAtStart: string) =>
       mountedRef.current &&
@@ -410,6 +479,9 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         void keysQ.refetch();
         if (activeTab === "usage" || activeTab === "recharge") {
           void usageQ.refetch();
+        }
+        if (activeTab === "recharge") {
+          void payOrdersQ.refetch();
         }
       }
     };
@@ -677,6 +749,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
 
     // Logged-in view
     return (
+      <>
       <section
         ref={containerRef}
         aria-label={`${brandName} 控制台`}
@@ -719,6 +792,15 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => openRechargeModal("online")}
+              disabled={walletFrozen}
+              className="inline-flex h-7 items-center gap-1 rounded-md bg-emerald-600 px-2.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+            >
+              <Wallet className="h-3 w-3" />
+              <span>充值</span>
+            </button>
             <button
               type="button"
               onClick={handleRefreshAll}
@@ -1181,13 +1263,25 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                       <div className="font-semibold text-slate-900 dark:text-slate-100">在线支付</div>
                       <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">
                         {onlinePayAvailable
-                          ? "支持微信 / 支付宝即时到账"
-                          : "微信 / 支付宝直充即将接入"}
+                          ? "支持支付宝 / 微信支付，支付后自动到账"
+                          : "微信 / 支付宝收款通道接入中"}
                       </p>
                     </div>
-                    <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                      {onlinePayAvailable ? "请优先使用兑换码或联系客服开通" : "现阶段请通过充值码或对公充值"}
-                    </span>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => openRechargeModal("online")}
+                        disabled={walletFrozen}
+                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors disabled:opacity-50 ${
+                          onlinePayAvailable
+                            ? "bg-blue-600 font-semibold text-white hover:bg-blue-700"
+                            : "border border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        }`}
+                      >
+                        <Wallet className="h-3 w-3" />
+                        <span>打开充值窗口</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex flex-col justify-between gap-2 px-3.5 py-3 sm:px-4">
@@ -1211,6 +1305,73 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                     </div>
                   </div>
                 </div>
+
+                {/* Recent Online Payment Orders (only shown when > 0 orders exist) */}
+                {payOrders.length > 0 && (
+                  <div className="border-b border-slate-100 dark:border-slate-800">
+                    <div className="border-b border-slate-100 bg-slate-50/40 px-3.5 py-1.5 text-[11.5px] font-medium text-slate-600 sm:px-4 dark:border-slate-800 dark:bg-slate-950/30 dark:text-slate-300">
+                      近期充值订单
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-left text-[12px] tnum">
+                        <thead>
+                          <tr className="border-b border-slate-100 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                            <th className="whitespace-nowrap px-3.5 py-2 sm:px-4">时间</th>
+                            <th className="whitespace-nowrap px-3 py-2">订单号</th>
+                            <th className="whitespace-nowrap px-3 py-2">方式</th>
+                            <th className="whitespace-nowrap px-3 py-2">金额</th>
+                            <th className="whitespace-nowrap px-3 py-2">状态</th>
+                            <th className="whitespace-nowrap px-3.5 py-2 text-right sm:px-4">操作</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {payOrders.map((order) => {
+                            const statusMeta = formatPayOrderStatus(order.status);
+                            const canResumePay = order.status === "pending";
+                            return (
+                              <tr key={order.orderNo}>
+                                <td className="whitespace-nowrap px-3.5 py-2 text-slate-500 sm:px-4 dark:text-slate-400">
+                                  {formatShortTime(order.createdAt)}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-2 font-mono text-[11.5px] text-slate-700 dark:text-slate-300">
+                                  {order.orderNo}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-2 text-slate-700 dark:text-slate-300">
+                                  {formatPayChannel(order.channel)}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-2 font-mono font-medium text-slate-900 dark:text-slate-100">
+                                  ¥{formatCny(order.amountCny)}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-2">
+                                  <span
+                                    className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ${statusMeta.badgeClass}`}
+                                  >
+                                    {statusMeta.label}
+                                  </span>
+                                </td>
+                                <td className="whitespace-nowrap px-3.5 py-2 text-right sm:px-4">
+                                  {canResumePay ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openRechargeModal("online", order.orderNo, order)
+                                      }
+                                      className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                                    >
+                                      继续支付
+                                    </button>
+                                  ) : (
+                                    <span className="text-slate-400 dark:text-slate-600">—</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
 
                 {/* Recent Recharge / Balance Ledger */}
                 <div>
@@ -1385,6 +1546,34 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
           </div>
         )}
       </section>
+
+      <GatewayRechargeModal
+        key={sessionScope}
+        open={rechargeModalOpen && !isSwitchingAuth}
+        initialTab={rechargeModalTab}
+        initialOrderNo={isSwitchingAuth ? null : rechargeModalOrderNo}
+        initialOrder={isSwitchingAuth ? null : rechargeModalOrder}
+        authToken={authToken}
+        walletBalanceCny={isSwitchingAuth ? null : (wallet?.balanceCny ?? null)}
+        walletFrozen={isSwitchingAuth ? false : walletFrozen}
+        catalog={catalog}
+        onClose={() => {
+          setRechargeModalOpen(false);
+          setRechargeModalOrderNo(null);
+          setRechargeModalOrder(null);
+        }}
+        onSuccess={() => {
+          void accountQ.refetch();
+          if (expanded && (activeTab === "usage" || activeTab === "recharge")) {
+            void usageQ.refetch();
+          }
+          if (expanded && activeTab === "recharge") {
+            void payOrdersQ.refetch();
+          }
+        }}
+        onOpenEnterpriseInquiry={onOpenEnterpriseInquiry}
+      />
+      </>
     );
   },
 );

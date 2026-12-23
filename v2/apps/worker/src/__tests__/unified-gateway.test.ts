@@ -229,7 +229,15 @@ describe("Unified Self-Operated API Gateway & Multi-Supplier Routing", () => {
       anthropicBaseUrl: string;
       billingUnit: string;
       models: Array<{ id: string; family: string; inputCnyPerM: number; outputCnyPerM: number }>;
-      rechargeNotice: { supportQq: string; cardShopUrl: null; onlinePayAvailable: boolean };
+      rechargeNotice: {
+        supportQq: string;
+        cardShopUrl: string | null;
+        onlinePayAvailable: boolean;
+        channels: string[];
+        presetsCny: number[];
+        minCny: number;
+        maxCny: number;
+      };
     };
     expect(data.ok).toBe(true);
     expect(data.brandName).toBe("中转雷达 API");
@@ -240,6 +248,10 @@ describe("Unified Self-Operated API Gateway & Multi-Supplier Routing", () => {
       supportQq: "547366488",
       cardShopUrl: null,
       onlinePayAvailable: false,
+      channels: [],
+      presetsCny: [10, 30, 50, 100, 500],
+      minCny: 1,
+      maxCny: 10000,
     });
     expect(data.models.map((m) => m.id)).toEqual([
       "deepseek-v4.1-flash",
