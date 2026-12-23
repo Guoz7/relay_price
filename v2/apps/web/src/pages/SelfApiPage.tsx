@@ -2,8 +2,8 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
-  Activity, ArrowUpRight, Building2, Check, ChevronDown, ChevronRight, ChevronUp, Copy, Eye, FileCheck2, FlaskConical,
-  KeyRound, Layers, LayoutGrid, List, Megaphone, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Terminal, X, Zap,
+  ArrowUpRight, Building2, Check, ChevronDown, ChevronRight, ChevronUp, Copy, FileCheck2, FlaskConical,
+  KeyRound, Megaphone, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Store, Terminal, Zap,
 } from "lucide-react";
 import {
   fmtSecZh,
@@ -15,9 +15,9 @@ import {
   type SiteDetailResponse,
 } from "@relay/shared";
 import { SevenGateDetailCard } from "../components/SevenGateStrip";
-import { ScoreRingGauge, SevenGateBar, OfficialPriceScaleBar, SevenDimSparkBars, LatencyBadge, HeartbeatBarChart } from "../components/MarketDataVisuals";
-import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3SectionHeader, V3SegmentedControl, V3KpiStrip, V3EmptyState } from "../components/V3Primitives";
-import { SideDrawer as Drawer, DRAWER_SCROLL_AREA as scrollArea } from "../components/SideDrawer";
+import { SevenGateBar, OfficialPriceScaleBar, SevenDimSparkBars, LatencyBadge, HeartbeatBarChart } from "../components/MarketDataVisuals";
+import { V3WorkspaceFrame, V3PageHeader, V3SectionHeader, V3SegmentedControl, V3EmptyState } from "../components/V3Primitives";
+import { SideDrawer as Drawer, SideDrawerTabs, DRAWER_SCROLL_AREA as scrollArea } from "../components/SideDrawer";
 import { StabilityMeter } from "../components/StabilityMeter";
 import { SelfApiConsolePanel, type SelfApiConsoleHandle } from "../components/SelfApiConsolePanel";
 import { TOOL_INTENT_PRESETS, type ToolIntentId } from "../lib/scenePresets";
@@ -32,7 +32,12 @@ import {
   type SiteDetailWithSupplyResponse,
   type SiteQuotesResponse,
 } from "../lib/api";
-import { fetchSelfApiLiveStatus, type SelfApiLiveStatusResponse } from "../lib/selfApiClient";
+import {
+  fetchSelfApiLiveStatus,
+  fetchSelfApiProviders,
+  type DirectProviderSummary,
+  type SelfApiAnnouncement,
+} from "../lib/selfApiClient";
 import { appStore, useAppStore } from "../lib/store";
 
 const DOMAIN = "agentied.top";
@@ -40,12 +45,31 @@ const ORIGIN = `https://${DOMAIN}`;
 const BASE = `${ORIGIN}/v1`;
 const SIGNUP = `${ORIGIN}/?utm_source=relayprice&utm_medium=onekey&utm_campaign=zero_hop`;
 
+type ProviderCtx = {
+  slug: string;
+  name: string;
+  domain: string;
+  origin: string;
+  baseUrl: string;
+  signupUrl: string;
+};
+
+const DEFAULT_PROVIDER_CTX: ProviderCtx = {
+  slug: "agentied",
+  name: "Agentied API",
+  domain: DOMAIN,
+  origin: ORIGIN,
+  baseUrl: BASE,
+  signupUrl: SIGNUP,
+};
+
 type Quote = SiteQuotesResponse["rows"][number];
 type Benchmark = Pick<ModelsCatalogRow, "slug" | "station_count" | "median_monthly_cny" | "official_in_cny">;
 type Station = SiteDetailResponse["station"];
 type SupplyPool = SelfApiSupplyPool;
 type SupplyTrack = SupplyPool["tracks"][number];
-type GatewayPanel = "station" | "report" | "supply" | "nodes";
+type TrustTab = "report" | "health" | "announcements" | "supply";
+type GatewayPanel = { kind: "trust"; tab: TrustTab };
 type HealthDay = SiteDetailResponse["recentHealthDays"][number];
 type Group = Station["groups"][number];
 type Probe = NonNullable<SiteDetailResponse["latestVerification"]>;
@@ -132,8 +156,91 @@ function routeId(row: Quote) {
 function uniqueRoutes(rows: Quote[]) {
   return Array.from(new Map(rows.map(row => [routeId(row), row])).values());
 }
+function routeUnitCost(row: Quote): number {
+  if (row.kind === "call") {
+    return row.call_cny != null && Number.isFinite(row.call_cny) ? row.call_cny : Number.POSITIVE_INFINITY;
+  }
+  if (row.input_cny != null && Number.isFinite(row.input_cny)) return row.input_cny;
+  if (row.output_cny != null && Number.isFinite(row.output_cny)) return row.output_cny;
+  return Number.POSITIVE_INFINITY;
+}
+function versionWeight(id: string): number {
+  const m = id.match(/(?:^|[-_\s])v?(\d+)(?:[._-](\d+))?/);
+  if (!m) return 0;
+  return Number(m[1]) * 100 + Number(m[2] ?? 0);
+}
+function isSecondaryFree(row: Quote) {
+  return row.is_free === 1 || row.group_name.includes("福利");
+}
+function flagshipPriority(row: Quote): number {
+  if (isSecondaryFree(row)) return 300;
+  if (row.kind === "call") return 200;
+
+  const id = `${row.model_slug} ${row.canonical || ""} ${callId(row)}`.toLowerCase();
+  if (/(?:^|[-_.\s])(image|imagen|veo|video|sora|kling|wan|seedance|seedream|flux|tts|whisper|embedding|rerank)(?:$|[-_.\s])/.test(id)) {
+    return 160;
+  }
+
+  // Priority 0: Core flagship per-token models (DeepSeek V4.1 -> Claude Sonnet/Opus -> GPT-6/5 -> Gemini token -> GLM-5 -> Qwen-3 -> Kimi)
+  if (/deepseek/.test(id)) {
+    if (/v4[._-]?1[._-]?flash/.test(id)) return 10;
+    if (/v4[._-]?1/.test(id)) return 11;
+    if (/v4\b/.test(id)) return 12;
+    if (/r1|v3/.test(id)) return 16;
+    return 18;
+  }
+  if (/claude/.test(id)) {
+    if (/sonnet/.test(id)) return 20;
+    if (/opus/.test(id)) return 22;
+    if (/fable/.test(id)) return 24;
+    if (/haiku/.test(id)) return 28;
+    return 29;
+  }
+  if (/(?:^|[-_\s])gpt[-_.\s]?(6|5)/.test(id)) {
+    if (/gpt[-_.\s]?6[._-]?2/.test(id)) return 30;
+    if (/gpt[-_.\s]?6[._-]?1/.test(id)) return 32;
+    if (/gpt[-_.\s]?6/.test(id)) return 34;
+    return 36;
+  }
+  if (/gemini[-_.\s]?(4|3|2\.5)/.test(id)) {
+    if (/gemini[-_.\s]?4/.test(id)) return 40;
+    if (/gemini[-_.\s]?3/.test(id)) return 42;
+    return 44;
+  }
+  if (/glm[-_.\s]?5/.test(id)) return 50;
+  if (/qwen[-_.\s]?3/.test(id)) return 55;
+  if (/kimi/.test(id)) return 60;
+
+  // Priority 1: Other per-token non-free models
+  return 100;
+}
+function byDefaultOrder(a: Quote, b: Quote): number {
+  const rankDiff = flagshipPriority(a) - flagshipPriority(b);
+  if (rankDiff !== 0) return rankDiff;
+
+  if (a.model_slug === b.model_slug) {
+    const freeDiff = Number(isSecondaryFree(a)) - Number(isSecondaryFree(b));
+    if (freeDiff !== 0) return freeDiff;
+    const anomalyDiff = Number(a.is_anomaly === 1) - Number(b.is_anomaly === 1);
+    if (anomalyDiff !== 0) return anomalyDiff;
+    const caveatDiff = Number(a.lane === "caveat") - Number(b.lane === "caveat");
+    if (caveatDiff !== 0) return caveatDiff;
+    const costDiff = routeUnitCost(a) - routeUnitCost(b);
+    if (costDiff !== 0) return costDiff;
+    return Number(a.group_name !== "default") - Number(b.group_name !== "default");
+  }
+
+  const anomalyDiff = Number(a.is_anomaly === 1) - Number(b.is_anomaly === 1);
+  if (anomalyDiff !== 0) return anomalyDiff;
+  const verDiff = versionWeight(b.model_slug) - versionWeight(a.model_slug);
+  if (verDiff !== 0) return verDiff;
+  return a.model_slug.localeCompare(b.model_slug, "en");
+}
 function byPrice(a: Quote, b: Quote) {
-  // 月估、按次、每百万 Token 是不同计量口径。缺少月估时保持接口顺序。
+  const kindDiff = Number(a.kind === "call") - Number(b.kind === "call");
+  if (kindDiff !== 0) return kindDiff;
+  const costDiff = routeUnitCost(a) - routeUnitCost(b);
+  if (costDiff !== 0) return costDiff;
   if (a.monthly_cny == null) return b.monthly_cny == null ? 0 : 1;
   return b.monthly_cny == null ? -1 : a.monthly_cny - b.monthly_cny;
 }
@@ -141,12 +248,9 @@ function bySavings(a: Quote, b: Quote) {
   if (a.savings_pct == null) return b.savings_pct == null ? 0 : 1;
   return b.savings_pct == null ? -1 : b.savings_pct - a.savings_pct;
 }
-function isSecondaryFree(row: Quote) {
-  return row.is_free === 1 || row.group_name.includes("福利");
-}
 function catalog(rows: Quote[], sort: Sort) {
   const ordered = sort === "default"
-    ? [...rows].sort((a, b) => Number(isSecondaryFree(a)) - Number(isSecondaryFree(b)))
+    ? [...rows].sort(byDefaultOrder)
     : [...rows].sort(sort === "monthly" ? byPrice : bySavings);
   const models = new Map<string, Selection>();
   for (const row of ordered) {
@@ -190,7 +294,7 @@ function Savings({ row }: { row: Quote }) {
   return <OfficialPriceScaleBar fold={10 - 0.1 * value} compact />;
 }
 
-// 全页共享热门目录。站点百分位与单个模型的月估差幅分别展示。
+// 全页共享热门目录，用于与官网基准单价对比。
 function useBenchmarks(signedIn: boolean) {
   return useQuery({
     queryKey: ["self-api-market", signedIn, "popular", 40],
@@ -219,12 +323,12 @@ function MarketPrice({ row, model, compact = false, deltaOnly = false }: {
   </div>;
 }
 
-function useQuotes(search: string, group: string, signedIn: boolean, enabled = true) {
+function useQuotes(domain: string, search: string, group: string, signedIn: boolean, enabled = true) {
   const query = useInfiniteQuery({
-    enabled,
-    queryKey: ["self-api-quotes", DOMAIN, signedIn, search, group],
+    enabled: enabled && Boolean(domain),
+    queryKey: ["self-api-quotes", domain, signedIn, search, group],
     initialPageParam: 1,
-    queryFn: ({ pageParam }) => fetchSiteQuotes(DOMAIN, { q: search, group, page: pageParam }),
+    queryFn: ({ pageParam }) => fetchSiteQuotes(domain, { q: search, group, page: pageParam }),
     getNextPageParam: ({ pagination }) => pagination.page < pagination.totalPages ? pagination.page + 1 : undefined,
     staleTime: 60_000,
     retry: (count, error) => count < 1 && (!(error instanceof ApiError) || error.status === 0 || error.status >= 500),
@@ -249,10 +353,11 @@ function MoreQuotes({ query, beforeLogin }: { query: Quotes; beforeLogin?: () =>
     </div>
   );
 }
-function useStation(signedIn: boolean) {
+function useStation(domain: string, signedIn: boolean) {
   return useQuery({
-    queryKey: ["site-detail", DOMAIN, signedIn],
-    queryFn: () => fetchSiteDetail(DOMAIN),
+    enabled: Boolean(domain),
+    queryKey: ["site-detail", domain, signedIn],
+    queryFn: () => fetchSiteDetail(domain),
     staleTime: 120_000,
     retry: 1,
   });
@@ -294,8 +399,10 @@ function UnitSwitch({ unit, change }: { unit: Unit; change: (unit: Unit) => void
       onClick={() => change(u)} className={choice(unit === u)}>/{u}</button>)}
   </div>;
 }
-function GetKey() {
-  return <a href={SIGNUP} target="_blank" rel="noopener noreferrer" className={primary}>
+function GetKey({ href, isDefault = false }: { href?: string; isDefault?: boolean }) {
+  const safeHref = href && /^https?:\/\//i.test(href.trim()) ? href.trim() : isDefault ? SIGNUP : "";
+  if (!safeHref) return null;
+  return <a href={safeHref} target="_blank" rel="noopener noreferrer" className={primary}>
     <KeyRound className="h-3.5 w-3.5" />获取 API Key<ArrowUpRight className="h-3 w-3" />
   </a>;
 }
@@ -392,11 +499,6 @@ function groupIndex(station: Station | undefined, rows: Quote[], selected: strin
       };
     })
     .sort((a, b) => (a.sortWeight - b.sortWeight) || a.label.localeCompare(b.label, "zh-CN"));
-}
-function groupChip(selected: boolean) {
-  return `inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 font-medium transition-all motion-safe:enabled:hover:-translate-y-px disabled:opacity-60 ${selected
-    ? "border-blue-200/80 bg-blue-50/70 text-blue-700 ring-1 ring-blue-500/30 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
-    : "border-slate-200/80 bg-white hover:border-blue-300 hover:shadow-xs dark:border-slate-700 dark:bg-slate-900 dark:hover:border-blue-600"}`;
 }
 function RouteLabel({ row, group }: { row: Quote; group: Group | undefined }) {
   const std = standardizeGatewayGroup(row.group_name, group?.desc, group?.caveats);
@@ -739,27 +841,31 @@ function supportsMessages(row: Quote, station?: Station) {
   if (row.protocols?.length) return requestExample(row).path === "messages";
   return /claude/i.test(row.model_slug) && Boolean(station?.endpoints?.some(e => /messages|anthropic/i.test(e)));
 }
-function setupHref(row: Quote, station?: Station) {
+function setupHref(row: Quote, ctx: ProviderCtx, station?: Station) {
   const messages = supportsMessages(row, station);
   const params = new URLSearchParams({
-    mode: "onekey", baseUrl: ORIGIN, name: station?.name || "Agentied API",
+    mode: "onekey", baseUrl: ctx.origin, name: ctx.name || station?.name || "Agentied API",
     model: row.model_slug, rawModel: callId(row),
     client: messages ? "claude_code" : /gpt|codex/i.test(row.model_slug) ? "codex_cli" : "cherry_studio",
   });
   if (messages) params.set("protocol", "anthropic");
   return `/setup?${params.toString()}`;
 }
-function buildSnippet(row: Quote, language: Language) {
+function apiKeyEnvVar(ctx: ProviderCtx): string {
+  return ctx.slug === "agentied" ? "AGENTIED_API_KEY" : "RELAY_API_KEY";
+}
+function buildSnippet(row: Quote, language: Language, ctx: ProviderCtx) {
+  const envVar = apiKeyEnvVar(ctx);
   if (language === "Claude Code") {
     return [
-      `export ANTHROPIC_BASE_URL='${ORIGIN}'`,
-      'export ANTHROPIC_AUTH_TOKEN="$AGENTIED_API_KEY"',
+      `export ANTHROPIC_BASE_URL='${ctx.origin}'`,
+      `export ANTHROPIC_AUTH_TOKEN="$${envVar}"`,
       `export ANTHROPIC_MODEL='${callId(row).replace(/'/g, "'\"'\"'")}'`,
       "claude",
     ].join("\n");
   }
   const { path, body } = requestExample(row);
-  const url = `${BASE}/${path}`;
+  const url = `${ctx.baseUrl}/${path}`;
   const method = body ? "POST" : "GET";
   const anthropic = path === "messages";
   const header = anthropic ? "x-api-key" : "Authorization";
@@ -772,7 +878,7 @@ function buildSnippet(row: Quote, language: Language) {
   if (language === "Python") {
     return [
       "import os", "import requests", "",
-      "headers = {", `    "${header}": "${prefix}" + os.environ["AGENTIED_API_KEY"],`,
+      "headers = {", `    "${header}": "${prefix}" + os.environ["${envVar}"],`,
       ...entries.map(([k, v]) => `    "${k}": "${v}",`), "}",
       ...(body ? [`payload = ${json}`] : []), "",
       `response = requests.${method.toLowerCase()}(`, `    "${url}",`, "    headers=headers,",
@@ -782,7 +888,7 @@ function buildSnippet(row: Quote, language: Language) {
   if (language === "Node.js") {
     return [
       ...(body ? [`const payload = ${json};`, ""] : []), `const response = await fetch("${url}", {`, `  method: "${method}",`,
-      "  headers: {", `    "${header}": "${prefix}" + process.env.AGENTIED_API_KEY,`,
+      "  headers: {", `    "${header}": "${prefix}" + process.env.${envVar},`,
       ...entries.map(([k, v]) => `    "${k}": "${v}",`), "  },",
       ...(body ? ["  body: JSON.stringify(payload),"] : []), "});", "if (!response.ok) throw new Error(await response.text());", "console.log(await response.json());",
     ].join("\n");
@@ -790,47 +896,48 @@ function buildSnippet(row: Quote, language: Language) {
   if (language === "PowerShell") {
     return [
       "$params = @{", `  Uri = '${url}'`, `  Method = '${method}'`, "  Headers = @{",
-      `    '${header}' = \"${prefix}$env:AGENTIED_API_KEY\"`,
+      `    '${header}' = \"${prefix}$env:${envVar}\"`,
       ...(anthropic ? ["    'anthropic-version' = '2023-06-01'"] : []), "  }",
       ...(body ? ["  ContentType = 'application/json; charset=utf-8'", `  Body = '${json.replace(/'/g, "''")}'`] : []),
       "}", "Invoke-RestMethod @params",
     ].join("\n");
   }
   return [
-    `curl -sS '${url}'`, `  -H "${header}: ${prefix}$AGENTIED_API_KEY"`,
+    `curl -sS '${url}'`, `  -H "${header}: ${prefix}$${envVar}"`,
     ...entries.map(([k, v]) => `  -H '${k}: ${v}'`),
     ...(body ? [`  --data-raw '${json.replace(/'/g, "'\"'\"'")}'`] : []),
   ].join(" \\\n");
 }
-function ApiAccess({ row, station }: { row: Quote; station?: Station }) {
+function ApiAccess({ row, station, ctx }: { row: Quote; station?: Station; ctx: ProviderCtx }) {
   const [language, setLang] = useState<Language>("cURL");
   const languages: readonly Language[] = supportsMessages(row, station) ? [...LANGS, "Claude Code"] : LANGS;
   const lang = languages.includes(language) ? language : "cURL";
   const { path, body } = requestExample(row);
-  const code = buildSnippet(row, lang);
+  const code = buildSnippet(row, lang, ctx);
+  const envVar = apiKeyEnvVar(ctx);
   const groupStd = standardizeGatewayGroup(row.group_name);
   return (
     <div className="space-y-4 text-xs">
       <div className={`${card} space-y-3 p-4`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className={ink}>1 · 创建 Key，绑定对应通道</h3><GetKey />
+          <h3 className={ink}>1 · 创建 Key，绑定对应通道</h3><GetKey href={ctx.signupUrl} isDefault={ctx.slug === "agentied"} />
         </div>
         <div className={`space-y-1.5 leading-relaxed ${muted}`}>
           <p>在网关令牌设置中绑定 <strong className={ink}>{groupStd.label}</strong>（对应底层令牌分组标识：<CopyButton label="复制令牌分组标识" value={row.group_name}><code className={`${ink} break-all`}>{row.group_name}</code></CopyButton>）。</p>
           <p>此处切换展示不同通道的实时报价，实际请求路由由所持 Key 绑定的通道决定。</p>
         </div>
         <h3 className={`${ink} border-t border-slate-100 pt-3 dark:border-slate-800`}>2 · 填写接口地址与调用名</h3>
-        {([["Base URL", lang === "Claude Code" ? ORIGIN : BASE], ["模型 ID", callId(row)]] as const).map(([label, value]) => (
+        {([["Base URL", lang === "Claude Code" ? ctx.origin : ctx.baseUrl], ["模型 ID", callId(row)]] as const).map(([label, value]) => (
           <div key={label} className="flex items-start gap-2">
             <span className={`w-16 shrink-0 ${muted}`}>{label}</span>
             <CopyButton label={`复制${label}`} value={value}><code className="break-all">{value}</code></CopyButton>
           </div>
         ))}
-        <Link href={setupHref(row, station)} className={`${textLink} inline-flex items-center gap-1`}><Zap className="h-3.5 w-3.5" />一键配客户端 →</Link>
+        <Link href={setupHref(row, ctx, station)} className={`${textLink} inline-flex items-center gap-1`}><Zap className="h-3.5 w-3.5" />一键配客户端 →</Link>
       </div>
       <div className="space-y-2">
         <h3 className={ink}>3 · {lang === "Claude Code" ? "启动 Claude Code" : body ? "发送请求" : "查询 Key 可用的模型"}</h3>
-        <p className={`leading-relaxed ${muted}`}>先将密钥保存到环境变量 <code className="break-all">AGENTIED_API_KEY</code>。
+        <p className={`leading-relaxed ${muted}`}>先将密钥保存到环境变量 <code className="break-all">{envVar}</code>。
           {lang === "Python" && "Python 示例需要 requests。"}
           {lang === "Node.js" && "使用 Node.js 18+，保存为 .mjs 文件运行。"}
           {lang === "Claude Code" ? " 在 Bash 或 Zsh 里运行以下命令。" : !body ? " 该报价未明确对应的生成接口，先查询模型列表并核对上方 ID。" : !row.protocols?.length ? " 以下为 OpenAI 兼容请求示例，具体协议请以站点文档为准。" : null}
@@ -1048,11 +1155,13 @@ const categoryLabels = { text: "文本", image: "图像", video: "视频" } as c
 
 function UnavailableTracksDisclosure({
   tracks,
+  domain = DOMAIN,
   verified = false,
   compact = false,
   inDrawer = false,
 }: {
   tracks: SupplyTrack[];
+  domain?: string;
   verified?: boolean;
   compact?: boolean;
   inDrawer?: boolean;
@@ -1088,7 +1197,7 @@ function UnavailableTracksDisclosure({
       </summary>
       <div className="space-y-2.5 border-t border-slate-200/70 px-3 py-3 text-xs sm:px-3.5 dark:border-slate-800">
         <p className={`text-[11px] leading-relaxed ${muted}`}>
-          以下模型仅在内部寻源库评估，当前 <code className="font-mono">{DOMAIN}</code> 尚未开放自助直连，不提供 API 接入命令或调用示例。
+          以下模型仅在内部寻源库评估，当前 <code className="font-mono">{domain}</code> 尚未开放自助直连，不提供 API 接入命令或调用示例。
         </p>
         <div className={gridClass}>
           {tracks.map((track) => {
@@ -1113,7 +1222,7 @@ function UnavailableTracksDisclosure({
                   </div>
                 </div>
                 <p className={`text-[11px] leading-relaxed ${muted}`}>
-                  当前 {DOMAIN} 尚未开放该模型自助直连，不提供接入命令
+                  当前 {domain} 尚未开放该模型自助直连，不提供接入命令
                 </p>
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
                   <span className={`text-[10.5px] ${muted}`}>
@@ -1185,6 +1294,7 @@ function PausedGroupsDisclosure({
 function SupplyTracks({
   liveTracks,
   unavailableTracks,
+  domain = DOMAIN,
   verified,
   quotesPending,
   quotesError,
@@ -1192,6 +1302,7 @@ function SupplyTracks({
 }: {
   liveTracks: Array<{ track: SupplyTrack; selection: Selection }>;
   unavailableTracks: SupplyTrack[];
+  domain?: string;
   verified: boolean;
   quotesPending: boolean;
   quotesError: boolean;
@@ -1200,10 +1311,10 @@ function SupplyTracks({
   return <section className="space-y-3">
     <div className="space-y-1">
       <V3SectionHeader title="可直连模型通道比价" count={liveTracks.length} />
-      <p className={muted}>逐条核对实际扣费，排查虚低报价和混池风险。下方仅展示当前 {DOMAIN} 已实时开放自助直连的模型，未上线模型归入底部折叠区。</p>
+      <p className={muted}>逐条核对实际扣费，排查虚低报价和混池风险。下方仅展示当前 {domain} 已实时开放自助直连的模型，未上线模型归入底部折叠区。</p>
     </div>
     {quotesPending ? (
-      <p className={`${card} p-4 text-center ${muted}`}>正在核对 {DOMAIN} 实时可直连报价…</p>
+      <p className={`${card} p-4 text-center ${muted}`}>正在核对 {domain} 实时可直连报价…</p>
     ) : quotesError ? (
       <p className={`${card} p-4 text-center text-amber-700 dark:text-amber-400`}>网关实时报价暂不可用，无法核对可直连状态。</p>
     ) : liveTracks.length === 0 ? (
@@ -1263,13 +1374,13 @@ function SupplyTracks({
       </div>
     )}
     {!quotesPending && !quotesError && (
-      <UnavailableTracksDisclosure tracks={unavailableTracks} verified={verified} inDrawer />
+      <UnavailableTracksDisclosure tracks={unavailableTracks} domain={domain} verified={verified} inDrawer />
     )}
   </section>;
 }
 
-function SupplyMatrix({ detail, quotes, models, open }: {
-  detail: Detail; quotes: Quotes; models: Map<string, Selection>; open: (selection: Selection) => void;
+function SupplyMatrix({ detail, quotes, models, domain = DOMAIN, open }: {
+  detail: Detail; quotes: Quotes; models: Map<string, Selection>; domain?: string; open: (selection: Selection) => void;
 }) {
   const [filter, setFilter] = useState("");
   const pool = detail.data?.supplyPool;
@@ -1297,7 +1408,7 @@ function SupplyMatrix({ detail, quotes, models, open }: {
         </strong>
           <span className="ml-2" aria-live="polite">
             {pending
-              ? `正在核对 ${DOMAIN} 实时报价…`
+              ? `正在核对 ${domain} 实时报价…`
               : unavailable
                 ? "网关报价暂不可用"
                 : `可直连接入 ${allPartition.liveTracks.length} 款 · 暂未上线 ${allPartition.unavailableTracks.length} 款`}
@@ -1305,7 +1416,7 @@ function SupplyMatrix({ detail, quotes, models, open }: {
         </p>
         <p className="text-[11px]">
           {verified
-            ? `主列表仅展示当前 ${DOMAIN} 已实时开放自助直连的模型；暂未上线模型归入底部折叠区，不提供接入命令。`
+            ? `主列表仅展示当前 ${domain} 已实时开放自助直连的模型；暂未上线模型归入底部折叠区，不提供接入命令。`
             : UNVERIFIED_SUPPLY_NOTICE}
         </p>
       </div>
@@ -1316,10 +1427,10 @@ function SupplyMatrix({ detail, quotes, models, open }: {
       </label>
     </div>
     {pending ? (
-      <div role="status" className={`py-8 text-center ${muted}`}>正在核对 {DOMAIN} 可直连模型报价…</div>
+      <div role="status" className={`py-8 text-center ${muted}`}>正在核对 {domain} 可直连模型报价…</div>
     ) : unavailable ? (
       <div role="alert" className="rounded-lg border border-amber-200/80 bg-amber-50/70 p-4 text-center text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-        当前无法读取 {DOMAIN} 实时报价，暂无法核对可直连模型列表。
+        当前无法读取 {domain} 实时报价，暂无法核对可直连模型列表。
       </div>
     ) : (
       <>
@@ -1367,7 +1478,7 @@ function SupplyMatrix({ detail, quotes, models, open }: {
               : "已载入的网关报价中暂无匹配的可直连寻源线。"}
           </p>
         )}
-        <UnavailableTracksDisclosure tracks={unavailableTracks} verified={verified} />
+        <UnavailableTracksDisclosure tracks={unavailableTracks} domain={domain} verified={verified} />
       </>
     )}
     <MoreQuotes query={quotes} />
@@ -1435,7 +1546,55 @@ function SupplyNodes({
   </section>;
 }
 
-function SupplyDrawer({
+const TRUST_TABS: ReadonlyArray<readonly [TrustTab, string]> = [
+  ["report", "验真报告"],
+  ["health", "性能与稳定性"],
+  ["announcements", "站内公告"],
+  ["supply", "多渠道寻源池"],
+];
+
+function AnnouncementsPanel({ announcements }: { announcements: SelfApiAnnouncement[] }) {
+  const list = announcements.filter((a) => (a.content || "").trim().length > 0);
+  if (list.length === 0) {
+    return <V3EmptyState title="暂无站内公告" description="当前没有需要关注的维护或调价通知。" />;
+  }
+  return (
+    <div className="divide-y divide-slate-100 text-xs dark:divide-slate-800">
+      {list.map((item) => (
+        <article key={String(item.id)} className="space-y-1 py-3 first:pt-0">
+          <div className="flex flex-wrap items-center gap-2">
+            {item.publishDate && (
+              <time dateTime={item.publishDate} className={`font-mono text-[11px] ${muted}`}>
+                {item.publishDate}
+              </time>
+            )}
+            {item.type && (
+              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                {item.type}
+              </span>
+            )}
+          </div>
+          <p className="whitespace-pre-wrap leading-relaxed text-slate-800 [overflow-wrap:anywhere] dark:text-slate-200">
+            {item.content.trim()}
+          </p>
+          {item.extra && item.extra.trim() && (
+            <p className={`whitespace-pre-wrap text-[11px] leading-relaxed [overflow-wrap:anywhere] ${muted}`}>
+              {item.extra.trim()}
+            </p>
+          )}
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function TrustDrawer({
+  initialTab,
+  ctx,
+  detail,
+  announcements,
+  activeGroup,
+  rows,
   pool,
   models,
   quotesPending,
@@ -1443,8 +1602,13 @@ function SupplyDrawer({
   openModel,
   close,
   browse,
-  nodesFirst,
 }: {
+  initialTab: TrustTab;
+  ctx: ProviderCtx;
+  detail: Detail;
+  announcements: SelfApiAnnouncement[];
+  activeGroup: string;
+  rows: Quote[];
   pool: SupplyPool | undefined;
   models: Map<string, Selection>;
   quotesPending: boolean;
@@ -1452,41 +1616,85 @@ function SupplyDrawer({
   openModel: (selection: Selection) => void;
   close: () => void;
   browse: () => void;
-  nodesFirst: boolean;
 }) {
+  const [tab, setTab] = useState<TrustTab>(initialTab);
+  useEffect(() => setTab(initialTab), [initialTab]);
+
   const verified = isSupplyPoolVerified(pool);
   const available = useMemo(() => matchLiveTracks(pool?.tracks, models), [pool?.tracks, models]);
   const { liveTracks, unavailableTracks } = useMemo(
     () => partitionSupplyTracks(pool?.tracks, available),
     [pool?.tracks, available],
   );
-  const nodes = pool && <SupplyNodes nodes={pool.anonymizedNodes.slice(0, 12)} verified={verified} />;
-  return <Drawer title="逐模型寻源与匿名节点池" close={close}
-    subtitle="每个模型独立比价、验真，仅展示经实测签发的节点与可直连模型，未上线模型归入底部折叠区。"
-    footer={<>
-      <span className={`inline-flex items-center ${muted}`}>选择已开放的模型，查看分组报价和接入代码</span>
-      <button type="button" onClick={browse} className={primary}>使用统一额度接入模型 →</button>
-    </>}>
-    <div className={`${scrollArea} space-y-5 text-xs leading-5 tnum`}>
-      {pool ? <>
-        <SupplyMetrics pool={pool} />
-        {nodesFirst && nodes}
-        <SupplyTracks
-          liveTracks={liveTracks}
-          unavailableTracks={unavailableTracks}
-          verified={verified}
-          quotesPending={quotesPending}
-          quotesError={quotesError}
-          openModel={openModel}
+  const validAnnouncementCount = announcements.filter((a) => (a.content || "").trim().length > 0).length;
+  const tabItems: ReadonlyArray<readonly [TrustTab, string]> = TRUST_TABS.map(([id, label]) =>
+    id === "announcements" && validAnnouncementCount > 0
+      ? [id, `${label} (${validAnnouncementCount})`]
+      : [id, label],
+  );
+
+  return (
+    <Drawer
+      title="验真与公告"
+      subtitle={`${ctx.name} (${ctx.domain}) · 透明体检、拨测稳定性、公告与寻源池`}
+      close={close}
+      tabs={
+        <SideDrawerTabs<TrustTab>
+          items={tabItems}
+          active={tab}
+          onChange={setTab}
+          ariaLabel="验真与公告分类"
+          idPrefix="trust-tab"
         />
-        {!nodesFirst && nodes}
-      </> : <p className={muted}>供应链数据暂不可用。</p>}
-    </div>
-  </Drawer>;
+      }
+      footer={
+        tab === "supply" ? (
+          <>
+            <span className={`inline-flex items-center ${muted}`}>选择已开放模型，查看分组报价与接入代码</span>
+            <button type="button" onClick={browse} className={primary}>
+              回到模型列表 →
+            </button>
+          </>
+        ) : undefined
+      }
+    >
+      <div key={tab} role="tabpanel" className={`${scrollArea} space-y-5 text-xs leading-5 tnum`}>
+        {tab === "report" &&
+          (detail.data ? (
+            <VerificationReport data={detail.data} />
+          ) : detail.isError ? (
+            <RetryStation detail={detail} />
+          ) : (
+            <p className={muted}>正在读取验真报告…</p>
+          ))}
+        {tab === "health" && <Health detail={detail} groupName={activeGroup} rows={rows} />}
+        {tab === "announcements" && <AnnouncementsPanel announcements={announcements} />}
+        {tab === "supply" &&
+          (pool ? (
+            <>
+              <SupplyMetrics pool={pool} />
+              <SupplyTracks
+                liveTracks={liveTracks}
+                unavailableTracks={unavailableTracks}
+                domain={ctx.domain}
+                verified={verified}
+                quotesPending={quotesPending}
+                quotesError={quotesError}
+                openModel={openModel}
+              />
+              <SupplyNodes nodes={pool.anonymizedNodes.slice(0, 12)} verified={verified} />
+            </>
+          ) : (
+            <p className={muted}>供应链数据暂不可用。</p>
+          ))}
+      </div>
+    </Drawer>
+  );
 }
 
-function ModelDrawer({ selection, detail, signedIn, unit, change, close, market }: {
+function ModelDrawer({ selection, detail, ctx, signedIn, unit, change, close, market }: {
   market: Benchmarks;
+  ctx: ProviderCtx;
   selection: Selection; detail: Detail; signedIn: boolean; unit: Unit; change: (unit: Unit) => void; close: () => void;
 }) {
   const [tab, setTab] = useState<Panel>("overview");
@@ -1503,7 +1711,7 @@ function ModelDrawer({ selection, detail, signedIn, unit, change, close, market 
     retry: 1,
   });
   // 站点搜索使用 canonical / display_name 模糊匹配，再用 slug 精确隔离同名版本。
-  const query = useQuotes(canonical || selection.row.display_name || slug, "", signedIn);
+  const query = useQuotes(ctx.domain, canonical || selection.row.display_name || slug, "", signedIn);
   const groupMetaMap = new Map(station?.groups.map(g => [g.name, g] as const));
   const routes = uniqueRoutes([...selection.routes, ...query.rows.filter(r => r.model_slug === slug)])
     .filter(r => !isPrivateOrPausedGroup(r.group_name, groupMetaMap.get(r.group_name)))
@@ -1536,7 +1744,7 @@ function ModelDrawer({ selection, detail, signedIn, unit, change, close, market 
         <code className="break-all text-[11.5px]">{callId(row)}</code>
       </span>}
       footer={<>
-        <Link href={`/playground?model=${encodeURIComponent(slug)}`} className={secondary}><FlaskConical className="h-3.5 w-3.5" />试跑模型</Link>
+        <Link href={`/playground?model=${encodeURIComponent(slug)}&baseUrl=${encodeURIComponent(ctx.origin)}&name=${encodeURIComponent(ctx.name)}`} className={secondary}><FlaskConical className="h-3.5 w-3.5" />试跑模型</Link>
         {tab === "api" || blocked
           ? <button type="button" className={secondary} onClick={() => setTab("overview")}>切换通道</button>
           : <button type="button" className={primary} onClick={() => setTab("api")}>接入此通道 <ChevronRight className="h-3.5 w-3.5" /></button>}
@@ -1548,7 +1756,7 @@ function ModelDrawer({ selection, detail, signedIn, unit, change, close, market 
           close={close} routes={routes} query={query} row={row} choose={r => setSelectedId(routeId(r))}
           station={station} unit={unit} change={change} />}
         {tab === "health" && <Health detail={detail} row={row} groupName={row.group_name} rows={[row]} />}
-        {tab === "api" && (blocked ? <p className="text-sm">该分组暂不提供服务，请切换到其他可用分组。</p> : <ApiAccess row={row} station={station} />)}
+        {tab === "api" && (blocked ? <p className="text-sm">该分组暂不提供服务，请切换到其他可用分组。</p> : <ApiAccess row={row} station={station} ctx={ctx} />)}
       </div>
     </Drawer>
   );
@@ -1633,6 +1841,8 @@ function ModelCards({ models, unit, open, data, market }: {
 }
 function Comparison({
   results,
+  groupedByModel,
+  ctx,
   unit,
   compact,
   expandedKey,
@@ -1643,6 +1853,8 @@ function Comparison({
 }: {
   market: Benchmarks;
   results: ReturnType<typeof catalog>;
+  groupedByModel: boolean;
+  ctx: ProviderCtx;
   unit: Unit;
   compact: boolean;
   expandedKey: string | null;
@@ -1653,10 +1865,20 @@ function Comparison({
   const records = probeRecords(data);
   const cellPy = compact ? "py-1.5" : "py-2.5";
   const station = data?.station;
+  const items = useMemo(
+    () =>
+      groupedByModel
+        ? Array.from(results.models.values()).map((sel) => ({ row: sel.row, altRoutes: sel.routes }))
+        : results.ordered.map((row) => ({
+            row,
+            altRoutes: results.models.get(row.model_slug)?.routes ?? [row],
+          })),
+    [groupedByModel, results],
+  );
 
   return (
     <>
-      {/* Desktop Compact Table (md+: 100% preserved) */}
+      {/* Desktop Compact Table */}
       <div className="hidden lg:block overflow-x-auto">
         <table className="w-full min-w-[920px] text-left text-[12px] leading-tight tnum">
         <thead className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400">
@@ -1670,12 +1892,11 @@ function Comparison({
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-          {results.ordered.map((row, idx) => {
+          {items.map(({ row, altRoutes }, idx) => {
             const key = routeId(row);
             const isExpanded = expandedKey === key;
             const [input, output, cache] = prices(row, unit);
             const name = standardizeModelName(row.model_slug, row.display_name);
-            const altRoutes = results.models.get(row.model_slug)?.routes ?? [row];
             const show = () => open({ row, routes: altRoutes });
             const group = station?.groups.find((g) => g.name === row.group_name);
             const groupStd = standardizeGatewayGroup(row.group_name, group?.desc, group?.caveats);
@@ -1786,7 +2007,7 @@ function Comparison({
                               hasModelProbedTtft: positive(probe.ttftMs) != null,
                               modelProbedTtftMs: probe.ttftMs ?? null,
                               modelProbedTps: probe.tps ?? null,
-                              modelProbeSource: probe.sourceName || "Agentied 实测",
+                              modelProbeSource: probe.sourceName || (ctx.slug === "agentied" ? "Agentied 实测" : "实测"),
                               uptimeSamples: null,
                               externalStationLatencyMs: null,
                               externalProbeSource: null,
@@ -1840,8 +2061,8 @@ function Comparison({
                         type="button"
                         onClick={() =>
                           appStore.openConfigGenerator({
-                            name: `Agentied · ${groupStd.label || row.group_name}`,
-                            baseUrl: ORIGIN,
+                            name: `${ctx.name} · ${groupStd.label || row.group_name}`,
+                            baseUrl: ctx.origin,
                             model: callId(row),
                           })
                         }
@@ -1852,7 +2073,7 @@ function Comparison({
                         配端
                       </button>
                       <Link
-                        href={`/playground?model=${encodeURIComponent(row.model_slug)}&baseUrl=${encodeURIComponent(ORIGIN)}&name=${encodeURIComponent(`Agentied · ${groupStd.label || row.group_name}`)}&rawModel=${encodeURIComponent(callId(row))}`}
+                        href={`/playground?model=${encodeURIComponent(row.model_slug)}&baseUrl=${encodeURIComponent(ctx.origin)}&name=${encodeURIComponent(`${ctx.name} · ${groupStd.label || row.group_name}`)}&rawModel=${encodeURIComponent(callId(row))}`}
                         className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                         title="带入此模型与线路去实测沙盒验证 TTFT 与原始回显"
                       >
@@ -1928,8 +2149,8 @@ function Comparison({
                               <span className="text-[10.5px] text-slate-400">1:1 人民币 · 统一余额</span>
                             </div>
                             <div className="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1 font-mono text-[11px] dark:bg-slate-950">
-                              <span className="truncate text-slate-600 dark:text-slate-300">Base URL: {BASE}</span>
-                              <CopyButton value={BASE} label="复制 Base URL" />
+                              <span className="truncate text-slate-600 dark:text-slate-300">Base URL: {ctx.baseUrl}</span>
+                              <CopyButton value={ctx.baseUrl} label="复制 Base URL" />
                             </div>
                             <div className="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1 font-mono text-[11px] dark:bg-slate-950">
                               <span className="truncate text-slate-600 dark:text-slate-300">Model: {callId(row)}</span>
@@ -1937,7 +2158,7 @@ function Comparison({
                             </div>
                             {row.group_name !== "default" && (
                               <p className="text-[11px] text-amber-700 dark:text-amber-400">
-                                提示：该路线属「{groupStd.label || row.group_name}」分组，在 Agentied 控制台新建 Key 时请选择对应分组。
+                                提示：该路线属「{groupStd.label || row.group_name}」分组，在 {ctx.name} 控制台新建 Key 时请选择对应分组。
                               </p>
                             )}
                           </div>
@@ -1950,7 +2171,7 @@ function Comparison({
                             </Link>
                             <button
                               type="button"
-                              onClick={() => appStore.openMiniBrowser(DOMAIN, "Agentied API")}
+                              onClick={() => appStore.openMiniBrowser(ctx.domain, ctx.name)}
                               className="rounded-md border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:text-slate-300"
                             >
                               站内开窗建 Key
@@ -1975,14 +2196,13 @@ function Comparison({
       </table>
     </div>
 
-      {/* Native Mobile Route Card List (< md: zero horizontal table scroll) */}
+      {/* Native Mobile Route Card List (< lg: zero horizontal table scroll) */}
       <div className="lg:hidden divide-y divide-slate-100 tnum dark:divide-slate-800/80">
-        {results.ordered.map((row, idx) => {
+        {items.map(({ row, altRoutes }, idx) => {
           const key = routeId(row);
           const isExpanded = expandedKey === key;
           const [input, output, cache] = prices(row, unit);
           const name = standardizeModelName(row.model_slug, row.display_name);
-          const altRoutes = results.models.get(row.model_slug)?.routes ?? [row];
           const show = () => open({ row, routes: altRoutes });
           const group = station?.groups.find((g) => g.name === row.group_name);
           const groupStd = standardizeGatewayGroup(row.group_name, group?.desc, group?.caveats);
@@ -2113,8 +2333,8 @@ function Comparison({
                     type="button"
                     onClick={() =>
                       appStore.openConfigGenerator({
-                        name: `Agentied · ${groupStd.label || row.group_name}`,
-                        baseUrl: ORIGIN,
+                        name: `${ctx.name} · ${groupStd.label || row.group_name}`,
+                        baseUrl: ctx.origin,
                         model: callId(row),
                       })
                     }
@@ -2125,7 +2345,7 @@ function Comparison({
                     <span>配端</span>
                   </button>
                   <Link
-                    href={`/playground?model=${encodeURIComponent(row.model_slug)}&baseUrl=${encodeURIComponent(ORIGIN)}&name=${encodeURIComponent(`Agentied · ${groupStd.label || row.group_name}`)}&rawModel=${encodeURIComponent(callId(row))}`}
+                    href={`/playground?model=${encodeURIComponent(row.model_slug)}&baseUrl=${encodeURIComponent(ctx.origin)}&name=${encodeURIComponent(`${ctx.name} · ${groupStd.label || row.group_name}`)}&rawModel=${encodeURIComponent(callId(row))}`}
                     className="inline-flex min-h-[34px] items-center justify-center gap-0.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                   >
                     <FlaskConical className="h-3 w-3 shrink-0" />
@@ -2143,10 +2363,10 @@ function Comparison({
                 </div>
               </div>
 
-              {/* L1 Inline Detail Drawer on Mobile */}
+              {/* L1 Inline Detail Drawer on Mobile (flat hairline dividers, zero card-in-card nesting) */}
               {isExpanded && (
                 <div
-                  className="mt-2.5 space-y-2.5 rounded-lg border border-blue-200/75 bg-slate-50/85 p-2.5 text-[11.5px] dark:border-blue-900/50 dark:bg-slate-950/60"
+                  className="mt-2.5 space-y-2.5 border-t border-slate-200/80 pt-2.5 text-[11.5px] dark:border-slate-800"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -2165,11 +2385,11 @@ function Comparison({
                   <MarketPrice row={row} model={bench} />
 
                   {/* All group routes for this model */}
-                  <div className="space-y-1">
+                  <div className="space-y-1 border-t border-slate-100 pt-2 dark:border-slate-800">
                     <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                       同模型全部分组路线（{altRoutes.length} 条）
                     </div>
-                    <div className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200/80 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
                       {altRoutes.map((alt) => {
                         const altG = station?.groups.find((g) => g.name === alt.group_name);
                         const altStd = standardizeGatewayGroup(alt.group_name, altG?.desc, altG?.caveats);
@@ -2178,8 +2398,8 @@ function Comparison({
                         return (
                           <div
                             key={routeId(alt)}
-                            className={`space-y-1 px-2.5 py-2 text-[11px] ${
-                              activeAlt ? "bg-blue-50/50 dark:bg-blue-950/30" : ""
+                            className={`space-y-1 py-2 text-[11px] ${
+                              activeAlt ? "bg-blue-50/45 px-2 -mx-2 rounded dark:bg-blue-950/25" : ""
                             }`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-1">
@@ -2213,14 +2433,14 @@ function Comparison({
                   </div>
 
                   {/* Quick Endpoints & Copy */}
-                  <div className="space-y-1.5 rounded-lg border border-slate-200/80 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="space-y-1.5 border-t border-slate-100 pt-2 dark:border-slate-800">
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="font-semibold text-slate-800 dark:text-slate-100">快速接入信息</span>
                       <span className="text-[10.5px] text-slate-400">1:1 人民币 · 统一余额</span>
                     </div>
                     <div className="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1.5 font-mono text-[11px] dark:bg-slate-950">
-                      <span className="min-w-0 truncate text-slate-600 dark:text-slate-300">Base: {BASE}</span>
-                      <CopyButton value={BASE} label="复制 Base URL" />
+                      <span className="min-w-0 truncate text-slate-600 dark:text-slate-300">Base: {ctx.baseUrl}</span>
+                      <CopyButton value={ctx.baseUrl} label="复制 Base URL" />
                     </div>
                     <div className="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1.5 font-mono text-[11px] dark:bg-slate-950">
                       <span className="min-w-0 truncate text-slate-600 dark:text-slate-300">Model: {callId(row)}</span>
@@ -2228,7 +2448,7 @@ function Comparison({
                     </div>
                     {row.group_name !== "default" && (
                       <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-400">
-                        提示：该路线属「{groupStd.label || row.group_name}」分组，在 Agentied 控制台新建 Key 时请选择对应分组。
+                        提示：该路线属「{groupStd.label || row.group_name}」分组，在 {ctx.name} 控制台新建 Key 时请选择对应分组。
                       </p>
                     )}
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -2240,7 +2460,7 @@ function Comparison({
                       </Link>
                       <button
                         type="button"
-                        onClick={() => appStore.openMiniBrowser(DOMAIN, "Agentied API")}
+                        onClick={() => appStore.openMiniBrowser(ctx.domain, ctx.name)}
                         className="inline-flex min-h-[34px] items-center rounded-md border border-slate-200 px-2.5 text-[11px] font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:text-slate-300"
                       >
                         站内开窗建 Key
@@ -2264,102 +2484,10 @@ function Comparison({
   );
 }
 
-function formatAnnouncementSnippet(text: string): string {
-  const singleLine = text.replace(/\s+/g, " ").trim();
-  if (singleLine.length <= 42) return singleLine;
-  return `${singleLine.slice(0, 42)}…`;
-}
-
-function LiveOperationsBar({ liveStatus }: { liveStatus?: SelfApiLiveStatusResponse }) {
-  const [announcementsOpen, setAnnouncementsOpen] = useState(false);
-  const shopUrl = liveStatus?.shopUrl || "https://wzyp.cn/shop/2OOR7TDQ";
-  const walletUrl = liveStatus?.walletUrl || "https://agentied.top/wallet";
-  const qqGroup = liveStatus?.qqGroup || "1094119774";
-  const announcements = (liveStatus?.announcements ?? []).filter((a) => (a.content || "").trim().length > 0);
-  const latestAnnouncement = announcements[0];
-
-  return (
-    <div className="border-b border-slate-200 bg-slate-50/45 px-3.5 py-2 text-[11.5px] sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span className="font-semibold text-slate-800 dark:text-slate-100">公开运营</span>
-        <span className={muted}>1:1 人民币计费</span>
-        <a
-          href={shopUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-0.5 font-semibold text-blue-600 hover:underline dark:text-blue-400"
-        >
-          官方充值小铺
-          <ArrowUpRight className="h-3 w-3" />
-        </a>
-        <span className="inline-flex flex-wrap items-center gap-1 text-slate-600 dark:text-slate-300">
-          <span>QQ 群</span>
-          <CopyButton value={qqGroup} label="复制官方 QQ 群号">
-            <code className="font-mono font-semibold text-slate-900 dark:text-slate-100">{qqGroup}</code>
-          </CopyButton>
-          <span className={muted}>（领 ¥0.50 测试码）</span>
-        </span>
-        <a
-          href={walletUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-0.5 font-medium text-slate-700 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400"
-        >
-          DeepSeek 日卡 ¥2 / 周卡 ¥13
-          <ArrowUpRight className="h-3 w-3" />
-        </a>
-
-        {latestAnnouncement && (
-          <button
-            type="button"
-            onClick={() => setAnnouncementsOpen((v) => !v)}
-            aria-expanded={announcementsOpen}
-            className="inline-flex max-w-full items-center gap-1 text-left font-medium text-slate-700 transition-colors hover:text-blue-600 sm:ml-auto dark:text-slate-200 dark:hover:text-blue-400"
-          >
-            <Megaphone className="h-3 w-3 shrink-0 text-blue-600 dark:text-blue-400" />
-            <span className="shrink-0 font-semibold">公告</span>
-            <span className={`max-w-[240px] truncate ${muted}`}>
-              {formatAnnouncementSnippet(latestAnnouncement.content)}
-            </span>
-            {announcementsOpen ? (
-              <ChevronUp className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            )}
-          </button>
-        )}
-      </div>
-
-      {announcementsOpen && announcements.length > 0 && (
-        <div className="mt-2 divide-y divide-slate-200/70 border-t border-slate-200/80 pt-1.5 dark:divide-slate-800 dark:border-slate-800">
-          {announcements.slice(0, 5).map((item) => (
-            <div key={String(item.id)} className="flex flex-col gap-0.5 py-1.5 text-[11.5px] leading-relaxed">
-              <div className="flex flex-wrap items-center gap-2">
-                {item.publishDate && (
-                  <time dateTime={item.publishDate} className={`font-mono text-[10.5px] ${muted}`}>
-                    {item.publishDate}
-                  </time>
-                )}
-                <p className="whitespace-pre-wrap text-slate-800 [overflow-wrap:anywhere] dark:text-slate-200">
-                  {item.content.trim()}
-                </p>
-              </div>
-              {item.extra && item.extra.trim() && (
-                <p className={`whitespace-pre-wrap text-[11px] [overflow-wrap:anywhere] ${muted}`}>
-                  {item.extra.trim()}
-                </p>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function SelfApiPage() {
   const { authToken } = useAppStore();
   const signedIn = Boolean(authToken);
+  const [selectedProviderSlug, setSelectedProviderSlug] = useState("agentied");
   const [toolIntent, setToolIntent] = useState<ToolIntentId | null>(null);
   const [series, setSeries] = useState("");
   const [group, setGroup] = useState("");
@@ -2375,33 +2503,66 @@ export function SelfApiPage() {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [drawer, setDrawer] = useState<Selection | GatewayPanel | null>(null);
 
-  const detail = useStation(signedIn);
-  const supplyPool = detail.data?.supplyPool;
-  const market = useBenchmarks(signedIn);
-  const station = detail.data?.station;
+  const providersQuery = useQuery({
+    queryKey: ["self-api-providers"],
+    queryFn: fetchSelfApiProviders,
+    staleTime: 120_000,
+    retry: 1,
+  });
+  const providers: DirectProviderSummary[] = useMemo(
+    () => (providersQuery.data?.providers ?? []).filter((p) => p.status !== "paused"),
+    [providersQuery.data?.providers],
+  );
+  const activeProvider = useMemo(
+    () => providers.find((p) => p.slug === selectedProviderSlug) ?? providers[0],
+    [providers, selectedProviderSlug],
+  );
+  const providerSlug = activeProvider?.slug || selectedProviderSlug || "agentied";
+
   const liveStatusQuery = useQuery({
-    queryKey: ["self-api-live-status"],
-    queryFn: fetchSelfApiLiveStatus,
+    queryKey: ["self-api-live-status", providerSlug],
+    queryFn: () => fetchSelfApiLiveStatus(providerSlug),
     staleTime: 60_000,
     retry: 1,
   });
   const liveStatus = liveStatusQuery.data;
+
+  const ctx = useMemo<ProviderCtx>(() => {
+    const domain = activeProvider?.domain || DEFAULT_PROVIDER_CTX.domain;
+    const origin = (liveStatus?.origin || activeProvider?.origin || `https://${domain}`).replace(/\/+$/, "");
+    const baseUrl = (liveStatus?.baseUrl || activeProvider?.baseUrl || `${origin}/v1`).replace(/\/+$/, "");
+    const name = activeProvider?.name || liveStatus?.providerName || DEFAULT_PROVIDER_CTX.name;
+    const signupUrl = activeProvider?.registerUrl || liveStatus?.registerUrl || (domain === DOMAIN ? SIGNUP : `${origin}/register`);
+    return { slug: providerSlug, name, domain, origin, baseUrl, signupUrl };
+  }, [activeProvider, liveStatus, providerSlug]);
+
+  const detail = useStation(ctx.domain, signedIn);
+  const supplyPool = detail.data?.supplyPool;
+  const market = useBenchmarks(signedIn);
+  const station = detail.data?.station;
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(input.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [input]);
 
+  // Clear group filter, expanded row & drawer cleanly when switching direct-connect provider
+  useEffect(() => {
+    setGroup("");
+    setExpandedKey(null);
+    setDrawer(null);
+  }, [providerSlug]);
+
   const matrix = view === "supply";
   const seriesQuery = series === "Hunyuan" ? "hy" : series;
-  const baseQuotes = useQuotes("", "", signedIn);
+  const baseQuotes = useQuotes(ctx.domain, "", "", signedIn);
   const groupMetaMap = useMemo(
     () => new Map(station?.groups.map((g) => [g.name, g] as const)),
     [station],
   );
   const activeGroup = group && !isPrivateOrPausedGroup(group, groupMetaMap.get(group)) ? group : "";
-  const quotes = useQuotes(matrix ? "" : search || seriesQuery, matrix ? "" : activeGroup, signedIn);
-  const unfiltered = useQuotes(search || seriesQuery, "", signedIn, false);
+  const quotes = useQuotes(ctx.domain, matrix ? "" : search || seriesQuery, matrix ? "" : activeGroup, signedIn);
+  const unfiltered = useQuotes(ctx.domain, search || seriesQuery, "", signedIn, false);
   const knownRows = useMemo(
     () =>
       activeGroup && !matrix
@@ -2445,11 +2606,10 @@ export function SelfApiPage() {
     liveCatalog.models.size,
   );
   const liveTrackCount = liveTracks.length;
-  const liveFetchedMs = liveStatus?.fetchedAt ? Date.parse(liveStatus.fetchedAt) : NaN;
-  const snapshotFetchedMs = station?.fetchedAt ? Date.parse(station.fetchedAt) : NaN;
-  const showLiveFresh =
-    Number.isFinite(liveFetchedMs) &&
-    (!Number.isFinite(snapshotFetchedMs) || liveFetchedMs >= snapshotFetchedMs);
+  const announcements = useMemo(
+    () => (liveStatus?.announcements ?? []).filter((a) => (a.content || "").trim().length > 0),
+    [liveStatus?.announcements],
+  );
 
   const results = useMemo(() => {
     const family = series.toLowerCase();
@@ -2498,6 +2658,14 @@ export function SelfApiPage() {
   const teamBillingRef = useRef<HTMLElement>(null);
   const scrolledTeamHash = useRef(false);
 
+  function openSupplierOnboarding() {
+    appStore.openInquiryModal("business", "自营多渠道供应商 / 认证店铺接入申请");
+  }
+
+  function openEnterpriseInquiry() {
+    appStore.openInquiryModal("enterprise", "自营 API 页 · 团队直采与对公开票");
+  }
+
   function handleConfigureKey(apiKey: string, tokenGroup?: string) {
     const cleanGroup = (tokenGroup || "").trim();
     const matchedRow = cleanGroup
@@ -2520,8 +2688,8 @@ export function SelfApiPage() {
           ? "anthropic"
           : "openai";
     appStore.openConfigGenerator({
-      name: "Agentied API",
-      baseUrl: BASE,
+      name: ctx.name,
+      baseUrl: ctx.baseUrl,
       apiKey: apiKey || undefined,
       group: cleanGroup || undefined,
       model,
@@ -2559,302 +2727,410 @@ export function SelfApiPage() {
     setExpandedKey((prev) => (prev === key ? null : key));
   };
 
+  const liveOnline = Boolean(liveStatus?.ok || station?.status === "active" || station?.status === "gateway");
+
   return (
     <div className="min-w-0 space-y-2 pb-10 text-slate-700 dark:text-slate-200">
       <V3WorkspaceFrame>
-        <V3PageHeader title="自营聚合 API" meta={<>
-          <CopyButton label="复制统一网关地址" value={BASE}><code>{BASE}</code></CopyButton>
-          <span>1:1 人民币</span><SiteStatus station={station} />
-          {showLiveFresh && liveStatus?.fetchedAt && (
-            <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
-              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
-              实时接口已连 · <time dateTime={liveStatus.fetchedAt} title={`实时接口 ${liveStatus.fetchedAt}`}>{formatRelativeTime(liveStatus.fetchedAt)}</time>
+        <V3PageHeader
+          title={
+            <span className="flex flex-wrap items-center gap-2">
+              <span>自营聚合 API</span>
+              {providers.length > 1 ? (
+                <span
+                  role="tablist"
+                  aria-label="切换直连供应商"
+                  className="inline-flex items-center rounded-lg bg-slate-100/90 p-0.5 text-[11.5px] font-medium dark:bg-slate-800"
+                >
+                  {providers.map((p) => {
+                    const active = p.slug === providerSlug;
+                    return (
+                      <button
+                        key={p.slug}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setSelectedProviderSlug(p.slug)}
+                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
+                          active
+                            ? "bg-white font-semibold text-blue-700 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
+                            : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                        }`}
+                      >
+                        <span>{p.name}</span>
+                        {p.isSelfOperated && (
+                          <span className="text-[10px] text-blue-600/80 dark:text-blue-300/80">自营</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </span>
+              ) : (
+                <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                  {ctx.name} · 自营示范
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={openSupplierOnboarding}
+                className="text-[11.5px] font-medium text-slate-400 transition-colors hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
+              >
+                合作供应商接入
+              </button>
             </span>
-          )}
-          <button className={textLink} onClick={()=>setDrawer("station")}>性能与稳定性</button>
-          <button className={textLink} onClick={()=>setDrawer("report")}>验真报告 <SevenGateBar passport={detail.data?.passport} /></button>
-          <button className={textLink} onClick={()=>setDrawer("supply")}>查看寻源池</button>
-          {station?.fetchedAt && (
-            <span className={muted}>
-              快照 <time dateTime={station.fetchedAt} title={`快照证据 ${station.fetchedAt}`}>{formatRelativeTime(station.fetchedAt)}</time>
-            </span>
-          )}
-        </>} actions={<>
-          <a
-            href={SIGNUP}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-1 sm:py-0.5 text-[11.5px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            title="直接前往 agentied.top 独立控制台"
-          >
-            <span>独立站</span>
-            <ArrowUpRight className="h-3 w-3 shrink-0" />
-          </a>
-          <button
-            type="button"
-            onClick={() =>
-              appStore.openConfigGenerator({
-                name: "Agentied API",
-                baseUrl: BASE,
-                model: "deepseek-v4.1-flash",
-              })
-            }
-            className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-blue-200 bg-blue-50/75 px-2.5 py-1 sm:py-0.5 text-[11.5px] font-semibold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
-            title="一键生成 Claude Code / Codex / Cursor / Cherry Studio 配置"
-          >
-            <Zap className="h-3 w-3 shrink-0" />
-            <span>一键配客户端</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => consoleRef.current?.focusPanel()}
-            className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-blue-600 px-2.5 py-1 sm:py-0.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-blue-700"
-          >
-            <KeyRound className="h-3 w-3 shrink-0" />
-            <span>获取 API Key</span>
-          </button>
-        </>} />
-        <V3KpiStrip items={[
-          {
-            label: "已收录模型",
-            value: liveModelCount,
-            hint: liveStatus?.modelCount ? "实时接入 agentied.top 模型目录" : "站点已收录模型总数",
-            hidden: !liveModelCount,
-          },
-          {label:"综合分",value:station && <ScoreRingGauge score={station.score} />,hidden:station?.score == null},
-          {label:"30 天在线率",value:percent(station?.uptime30d),hidden:station?.uptime30d == null},
-          {label:"接口中位响应",value:<LatencyBadge medianMs={station?.medianMs} muted />,hidden:!positive(station?.medianMs)},
-        ]} />
-        <LiveOperationsBar liveStatus={liveStatus} />
-        <SelfApiConsolePanel
-          ref={consoleRef}
-          liveStatus={liveStatus}
-          onConfigureKey={handleConfigureKey}
+          }
+          meta={
+            <>
+              <CopyButton label="复制接口地址" value={ctx.baseUrl}>
+                <code className="font-mono">{ctx.baseUrl}</code>
+              </CopyButton>
+              <span>1:1 人民币</span>
+              {liveOnline ? (
+                <StatusDot label="在线" tone="ok" />
+              ) : (
+                <SiteStatus station={station} />
+              )}
+              {liveModelCount > 0 && <span>{liveModelCount} 款模型</span>}
+              {station?.uptime30d != null && <span>30天在线 {percent(station.uptime30d)}</span>}
+              {positive(station?.medianMs) != null && <span>响应 {latency(station?.medianMs)}</span>}
+              <button
+                type="button"
+                onClick={() => setDrawer({ kind: "trust", tab: "report" })}
+                className={`${textLink} inline-flex items-center gap-1`}
+              >
+                <Megaphone className="h-3 w-3 shrink-0" />
+                <span>验真与公告</span>
+                {announcements.length > 0 && (
+                  <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-blue-100 px-1 text-[10px] font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                    {announcements.length}
+                  </span>
+                )}
+              </button>
+            </>
+          }
+          actions={
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  appStore.openConfigGenerator({
+                    name: ctx.name,
+                    baseUrl: ctx.baseUrl,
+                    model: "deepseek-v4.1-flash",
+                  })
+                }
+                className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 sm:py-1 text-[12px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <Zap className="h-3.5 w-3.5 shrink-0" />
+                <span>一键配客户端</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => consoleRef.current?.focusPanel()}
+                className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 sm:py-1 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700"
+              >
+                <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                <span>开始建 Key</span>
+              </button>
+            </>
+          }
         />
 
-      {detail.isError && !station && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-[11.5px] dark:border-amber-900 dark:bg-amber-950/40">
-          <RetryStation detail={detail} />
-        </div>
-      )}
+        <SelfApiConsolePanel
+          ref={consoleRef}
+          provider={activeProvider}
+          liveStatus={liveStatus}
+          onConfigureKey={handleConfigureKey}
+          onOpenEnterpriseInquiry={openEnterpriseInquiry}
+        />
 
-      {/* Main Single-Layer Terminal Container (100% aligned with MarketPage) */}
-      <section
-        ref={directory}
-        tabIndex={-1}
-        aria-label="自营模型路线市场"
-        className="scroll-mt-16 min-w-0"
-      >
-        {/* Row 0: 按用法选路线 (reuses TOOL_INTENT_PRESETS from MarketPage!) */}
-        {!matrix && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-2 dark:border-slate-800">
-            <V3SegmentedControl<ToolIntentId | ""> ariaLabel="按用法选路线" className="flex-wrap" value={toolIntent ?? ""} onChange={id=>setToolIntent(id && id !== toolIntent ? id : null)}
-              options={[{value:"",label:"全部用法"},...TOOL_INTENT_PRESETS.map(tp=>({value:tp.id,label:tp.label,title:tp.shortDesc}))]} />
-            <div className="ml-auto flex shrink-0 items-center gap-2 text-[11px]">
+        {detail.isError && !station && (
+          <div className="border-b border-amber-200 bg-amber-50/70 px-3.5 py-1.5 text-[11.5px] dark:border-amber-900 dark:bg-amber-950/40">
+            <RetryStation detail={detail} />
+          </div>
+        )}
+
+        {/* Main Model Route Directory */}
+        <section
+          ref={directory}
+          tabIndex={-1}
+          aria-label="模型路线目录"
+          className="scroll-mt-16 min-w-0"
+        >
+          {/* Compact Control Row 1: Usage Intents + Playground Link + View Switch */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 sm:px-4 dark:border-slate-800">
+            {!matrix ? (
+              <V3SegmentedControl<ToolIntentId | "">
+                ariaLabel="按用法选路线"
+                className="flex-wrap"
+                value={toolIntent ?? ""}
+                onChange={(id) => setToolIntent(id && id !== toolIntent ? id : null)}
+                options={[
+                  { value: "", label: "全部用法" },
+                  ...TOOL_INTENT_PRESETS.map((tp) => ({ value: tp.id, label: tp.label, title: tp.shortDesc })),
+                ]}
+              />
+            ) : (
+              <span className="text-[12.5px] font-semibold text-slate-900 dark:text-slate-100">
+                多渠道单模型供应池
+              </span>
+            )}
+
+            <div className="flex shrink-0 items-center gap-2 text-[11px]">
               <Link
-                href={`/playground?model=deepseek-v4.1-flash&baseUrl=${encodeURIComponent(ORIGIN)}&name=${encodeURIComponent("Agentied API")}`}
-                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-200 bg-emerald-50/80 px-2 py-1 sm:py-0.5 font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
+                href={`/playground?model=deepseek-v4.1-flash&baseUrl=${encodeURIComponent(ctx.origin)}&name=${encodeURIComponent(ctx.name)}`}
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-200 bg-emerald-50/80 px-2 py-1 font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
               >
                 <FlaskConical className="h-3 w-3 shrink-0" />
                 <span>实测对比</span>
               </Link>
-              <button
-                type="button"
-                onClick={() => appStore.openInquiryModal("enterprise", "自营 API 页 · 团队直采与对公开票")}
-                className="hidden sm:inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-200/90 bg-white px-2 py-0.5 font-medium text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-              >
-                <Building2 className="h-3 w-3 shrink-0" />
-                <span>团队对公开票</span>
-              </button>
+              <V3SegmentedControl<View>
+                ariaLabel="目录视图"
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: "table", label: "列表" },
+                  { value: "cards", label: "卡片" },
+                  { value: "supply", label: "供应池", count: liveTrackCount },
+                ]}
+              />
             </div>
           </div>
-        )}
 
-        {/* Row A: 选模型系列 + 数量 + 列表/卡片/寻源池切换 (exact MarketPage Row A) */}
-        <V3Toolbar>
-          {!matrix && <label className="text-xs">模型系列 <select className="rounded bg-slate-100 p-1 text-[16px] sm:text-xs dark:bg-slate-800" value={series} onChange={e=>setSeries(e.target.value)}><option value="">全部模型</option>{SERIES.map(s=><option key={s}>{s}</option>)}</select></label>}
-          <V3SegmentedControl<View> ariaLabel="目录视图" value={view} onChange={setView} options={[{value:"table",label:"列表"},{value:"cards",label:"卡片"},{value:"supply",label:"寻源池",count:liveTrackCount}]} />
-        </V3Toolbar>
+          {matrix ? (
+            <SupplyMatrix detail={detail} quotes={baseQuotes} models={liveCatalog.models} domain={ctx.domain} open={setDrawer} />
+          ) : (
+            <>
+              {/* Compact Control Row 2: Search + Series + Group + Sort + Advanced Filter Popover */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/40 px-3 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                  <div className="relative min-w-[140px] flex-1 sm:max-w-[200px]">
+                    <Search className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="search"
+                      value={input}
+                      onChange={(e) => setInput(e.target.value)}
+                      placeholder="搜模型 / 分组…"
+                      aria-label="搜索模型或分组"
+                      className="h-7 w-full rounded-md border border-slate-200/90 bg-white pr-2 pl-7 text-[16px] sm:text-[11.5px] focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                    />
+                  </div>
 
-        {matrix ? (
-          <SupplyMatrix detail={detail} quotes={baseQuotes} models={liveCatalog.models} open={setDrawer} />
-        ) : (
-          <>
-            {/* Row B: SINGLE Group Filter + Sort + Search + Progressive Disclosure 筛选(N) (exact MarketPage Row B) */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-2 dark:border-slate-800">
-              <label className="text-xs">通道 <select className="max-w-56 rounded bg-slate-100 p-1 text-[16px] sm:text-xs dark:bg-slate-800" value={activeGroup} onChange={e=>setGroup(e.target.value)}>
-                <option value="">全部通道</option>{groups.map(g=><option key={g.name} value={g.name} disabled={g.disabled} title={g.warning || g.desc}>{g.label}</option>)}
-              </select></label>
+                  <select
+                    aria-label="模型系列"
+                    value={series}
+                    onChange={(e) => setSeries(e.target.value)}
+                    className="h-7 rounded-md border border-slate-200/90 bg-white px-2 text-[16px] text-slate-700 focus:border-blue-500 focus:outline-none sm:text-[11.5px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <option value="">全部系列</option>
+                    {SERIES.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <V3SegmentedControl<Sort> ariaLabel="排序" value={sort} onChange={setSort} options={SORTS.map(([value,label]) => ({value,label}))} />
+                  <select
+                    aria-label="分组通道"
+                    value={activeGroup}
+                    onChange={(e) => setGroup(e.target.value)}
+                    className="h-7 max-w-[180px] rounded-md border border-slate-200/90 bg-white px-2 text-[16px] text-slate-700 focus:border-blue-500 focus:outline-none sm:text-[11.5px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <option value="">全部分组</option>
+                    {groups.map((g) => (
+                      <option key={g.name} value={g.name} disabled={g.disabled} title={g.warning || g.desc}>
+                        {g.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-                <div className="relative min-w-[96px] flex-1 sm:flex-none">
-                  <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="search"
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    placeholder="搜模型/通道..."
-                    aria-label="搜索模型或通道"
-                    className="w-full sm:w-36 rounded-md border border-slate-200/90 bg-white py-1 sm:py-0.5 pl-7 pr-2 text-[16px] sm:text-[11.5px] focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                <div className="flex flex-wrap items-center gap-2">
+                  <V3SegmentedControl<Sort>
+                    ariaLabel="排序"
+                    value={sort}
+                    onChange={setSort}
+                    options={SORTS.map(([value, label]) => ({ value, label }))}
                   />
-                </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowAdvanced((v) => !v)}
-                  aria-expanded={showAdvanced}
-                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 sm:py-0.5 text-[11.5px] font-medium transition-colors ${
-                    showAdvanced || activeAdvancedCount > 0
-                      ? "border-blue-300 bg-blue-50/90 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
-                      : "border-slate-200/90 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                  }`}
-                >
-                  <SlidersHorizontal className="h-3 w-3" />
-                  <span>筛选</span>
-                  {activeAdvancedCount > 0 && (
-                    <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-semibold text-white tnum">
-                      {activeAdvancedCount}
-                    </span>
-                  )}
-                  {showAdvanced ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                </button>
-              </div>
-            </div>
-
-            {/* Collapsible Progressive-Disclosure Filter Drawer (exact MarketPage pattern) */}
-            {showAdvanced && (
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 bg-slate-50/90 px-3.5 py-2 text-[11.5px] dark:border-slate-800 dark:bg-slate-950/70">
-                <div className="flex flex-wrap items-center gap-2">
-                  <UnitSwitch unit={unit} change={setUnit} />
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-                    <input type="checkbox" className="accent-blue-600" checked={onlyCache} onChange={(e) => setOnlyCache(e.target.checked)} />
-                    仅看有缓存价
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-                    <input type="checkbox" className="accent-blue-600" checked={onlyFree} onChange={(e) => setOnlyFree(e.target.checked)} />
-                    仅免费福利
-                  </label>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {view === "table" && (
-                    <div className="inline-flex rounded-md border border-slate-200/90 bg-white p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900">
-                      <button
-                        type="button"
-                        onClick={() => setDensity("compact")}
-                        className={`rounded px-2 py-0.5 font-medium ${
-                          density === "compact"
-                            ? "bg-slate-900 text-white dark:bg-blue-700 dark:text-white"
-                            : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                        }`}
-                      >
-                        紧凑行高
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDensity("comfortable")}
-                        className={`rounded px-2 py-0.5 font-medium ${
-                          density === "comfortable"
-                            ? "bg-slate-900 text-white dark:bg-blue-700 dark:text-white"
-                            : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                        }`}
-                      >
-                        舒适行高
-                      </button>
-                    </div>
-                  )}
-                  {filtered && (
-                    <button
-                      type="button"
-                      onClick={reset}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-600 hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                    >
-                      <RotateCcw className="h-3 w-3" /> 重置筛选
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvanced((v) => !v)}
+                    aria-expanded={showAdvanced}
+                    className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11.5px] font-medium transition-colors ${
+                      showAdvanced || activeAdvancedCount > 0
+                        ? "border-blue-300 bg-blue-50/90 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                        : "border-slate-200/90 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3 w-3" />
+                    <span>筛选</span>
+                    {activeAdvancedCount > 0 && (
+                      <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-semibold text-white tnum">
+                        {activeAdvancedCount}
+                      </span>
+                    )}
+                    {showAdvanced ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                  </button>
                 </div>
               </div>
-            )}
 
-
-            <div aria-busy={busy || quotes.isFetching}>
-              {busy ? (
-                <div role="status" className={`py-12 text-center text-xs ${muted}`}>
-                  正在加载 {DOMAIN} 实时路线报价…
+              {/* Collapsible Progressive-Disclosure Filter Row */}
+              {showAdvanced && (
+                <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 bg-slate-50/90 px-3.5 py-2 text-[11.5px] dark:border-slate-800 dark:bg-slate-950/70">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <UnitSwitch unit={unit} change={setUnit} />
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                      <input type="checkbox" className="accent-blue-600" checked={onlyCache} onChange={(e) => setOnlyCache(e.target.checked)} />
+                      仅缓存价
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                      <input type="checkbox" className="accent-blue-600" checked={onlyFree} onChange={(e) => setOnlyFree(e.target.checked)} />
+                      仅免费
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {view === "table" && (
+                      <div className="inline-flex rounded-md border border-slate-200/90 bg-white p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900">
+                        <button
+                          type="button"
+                          onClick={() => setDensity("compact")}
+                          className={`rounded px-2 py-0.5 font-medium ${
+                            density === "compact"
+                              ? "bg-slate-900 text-white dark:bg-blue-700 dark:text-white"
+                              : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                          }`}
+                        >
+                          紧凑
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDensity("comfortable")}
+                          className={`rounded px-2 py-0.5 font-medium ${
+                            density === "comfortable"
+                              ? "bg-slate-900 text-white dark:bg-blue-700 dark:text-white"
+                              : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                          }`}
+                        >
+                          舒适
+                        </button>
+                      </div>
+                    )}
+                    {filtered && (
+                      <button
+                        type="button"
+                        onClick={reset}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200/90 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-600 hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                      >
+                        <RotateCcw className="h-3 w-3" /> 重置
+                      </button>
+                    )}
+                  </div>
                 </div>
-              ) : results.ordered.length === 0 ? (
-                quotes.isError && !quotes.data ? null : (
-                  <V3EmptyState title="暂无匹配路线" description={quotes.hasNextPage ? "可继续加载其他报价。" : "可尝试放宽筛选条件。"} action={filtered && <button className={textLink} onClick={reset}>重置筛选</button>} />
-                )
-              ) : view === "cards" ? (
-                <ModelCards market={market} data={detail.data} models={Array.from(results.models.values())} unit={unit} open={setDrawer} />
-              ) : (
-                <Comparison
-                  market={market}
-                  data={detail.data}
-                  results={results}
-                  unit={unit}
-                  compact={density === "compact"}
-                  expandedKey={expandedKey}
-                  onToggleExpand={toggleExpand}
-                  open={setDrawer}
-                />
               )}
-              {!busy && (
-                <div className="flex flex-wrap items-center justify-center gap-x-3 border-t border-slate-100 px-3 text-[11.5px] dark:border-slate-800">
-                  {total != null && (
-                    <span className={`py-2 tnum ${muted}`}>
-                      已载入 {quotes.rows.length} / {total} 条报价 · 匹配 {results.models.size} 款模型
-                    </span>
-                  )}
-                  <MoreQuotes query={quotes} />
-                </div>
-              )}
-              {!busy && !search && !baseQuotes.isPending && !baseQuotes.isError && (
-                <UnavailableTracksDisclosure tracks={unavailableTracks} verified={isSupplyPoolVerified(supplyPool)} compact />
-              )}
-              <PausedGroupsDisclosure groups={pausedGroups} />
-            </div>
-          </>
-        )}
-      </section>
 
-      {/* Compact Single-Row Enterprise Billing & Transparency Bar (replaces tall 3-card landing section) */}
-      <section
-        id="team-billing"
-        ref={teamBillingRef}
-        className="scroll-mt-20 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-2 text-xs dark:border-slate-800"
-      >
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-          <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-            <Building2 className="h-3 w-3" />
-            团队直采与对公开票
-          </span>
-          <span className={muted}>
-            5 人以上研发团队支持成员子 Key 分权、月度明细对账与三流一致开票 · 全网公开排序中自营权重严格 0%
-          </span>
-        </div>
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => appStore.openInquiryModal("enterprise", "自营 API 页 · 团队直采与对公开票")}
-            className="inline-flex min-h-[34px] sm:min-h-0 items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
-          >
-            <FileCheck2 className="h-3 w-3" />
-            对接对公 / 开票
-          </button>
-          <Link href="/business" className={`${textLink} text-[11px]`}>
-            对公流程 →
-          </Link>
-          <Link href="/governance" className="text-[11px] text-slate-400 hover:text-blue-600">
-            透明度说明
-          </Link>
-        </div>
-      </section>
+              <div aria-busy={busy || quotes.isFetching}>
+                {busy ? (
+                  <div role="status" className={`py-12 text-center text-xs ${muted}`}>
+                    正在加载 {ctx.domain} 实时报价…
+                  </div>
+                ) : results.ordered.length === 0 ? (
+                  quotes.isError && !quotes.data ? null : (
+                    <V3EmptyState
+                      title="暂无匹配模型"
+                      description={quotes.hasNextPage ? "可继续加载其他报价。" : "可放宽筛选条件重试。"}
+                      action={filtered && <button className={textLink} onClick={reset}>重置筛选</button>}
+                    />
+                  )
+                ) : view === "cards" ? (
+                  <ModelCards market={market} data={detail.data} models={Array.from(results.models.values())} unit={unit} open={setDrawer} />
+                ) : (
+                  <Comparison
+                    market={market}
+                    data={detail.data}
+                    results={results}
+                    groupedByModel={!activeGroup}
+                    ctx={ctx}
+                    unit={unit}
+                    compact={density === "compact"}
+                    expandedKey={expandedKey}
+                    onToggleExpand={toggleExpand}
+                    open={setDrawer}
+                  />
+                )}
+                {!busy && (
+                  <div className="flex flex-wrap items-center justify-center gap-x-3 border-t border-slate-100 px-3 text-[11.5px] dark:border-slate-800">
+                    {total != null && (
+                      <span className={`py-2 tnum ${muted}`}>
+                        共 {results.models.size} 款模型
+                        {quotes.rows.length < total ? ` · 已载入 ${quotes.rows.length} / ${total} 条分组报价` : ""}
+                      </span>
+                    )}
+                    <MoreQuotes query={quotes} />
+                  </div>
+                )}
+                {!busy && !search && !baseQuotes.isPending && !baseQuotes.isError && (
+                  <UnavailableTracksDisclosure tracks={unavailableTracks} domain={ctx.domain} verified={isSupplyPoolVerified(supplyPool)} compact />
+                )}
+                <PausedGroupsDisclosure groups={pausedGroups} />
+              </div>
+            </>
+          )}
+        </section>
+
+        {/* Single Concise Flat Bottom Strip: Multi-Provider Onboarding + Enterprise Billing */}
+        <section
+          id="team-billing"
+          ref={teamBillingRef}
+          className="scroll-mt-20 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200/80 px-3.5 py-2.5 text-xs sm:px-4 dark:border-slate-800"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-slate-100">
+              <Store className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              多渠道供应商入驻
+            </span>
+            <span className={muted}>支持认证中转站与卡密渠道商直连上线</span>
+            <span className="hidden text-slate-300 sm:inline dark:text-slate-700">|</span>
+            <span className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-slate-100">
+              <Building2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              团队直采与对公开票
+            </span>
+            <span className={muted}>子 Key 分权、月度对账、三流一致开票</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={openSupplierOnboarding}
+              className="inline-flex min-h-[32px] sm:min-h-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              申请供应商接入
+            </button>
+            <button
+              type="button"
+              onClick={openEnterpriseInquiry}
+              className="inline-flex min-h-[32px] sm:min-h-0 items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-blue-700"
+            >
+              <FileCheck2 className="h-3 w-3" />
+              对接对公 / 开票
+            </button>
+            <Link href="/business" className={`${textLink} text-[11px]`}>
+              对公流程 →
+            </Link>
+            <Link href="/governance" className="text-[11px] text-slate-400 hover:text-blue-600">
+              透明度说明
+            </Link>
+          </div>
+        </section>
       </V3WorkspaceFrame>
-      {drawer === "supply" || drawer === "nodes" ? (
-        <SupplyDrawer
+
+      {drawer && "kind" in drawer ? (
+        <TrustDrawer
+          initialTab={drawer.tab}
+          ctx={ctx}
+          detail={detail}
+          announcements={announcements}
+          activeGroup={activeGroup}
+          rows={quotes.rows}
           pool={supplyPool}
           models={liveCatalog.models}
           quotesPending={!baseQuotes.data && baseQuotes.isPending}
@@ -2862,20 +3138,18 @@ export function SelfApiPage() {
           openModel={(selection) => setDrawer(selection)}
           close={close}
           browse={browseModels}
-          nodesFirst={drawer === "nodes"}
         />
-      ) : drawer === "report" ? (
-        <Drawer title="验真报告" subtitle={`${DOMAIN} · 7-Gate 核查全站，拨测按模型记录，不区分分组。`} close={close}>
-          <div className={scrollArea}>
-            {detail.data ? <VerificationReport data={detail.data} /> : detail.isError ? <RetryStation detail={detail} /> : <p className={muted}>正在读取验真报告…</p>}
-          </div>
-        </Drawer>
-      ) : drawer === "station" ? (
-        <Drawer title="性能与稳定性" subtitle={`${DOMAIN} · 全站数据`} close={close}>
-          <div className={scrollArea}><Health detail={detail} groupName={activeGroup} rows={quotes.rows} /></div>
-        </Drawer>
       ) : drawer ? (
-        <ModelDrawer market={market} selection={drawer} detail={detail} signedIn={signedIn} unit={unit} change={setUnit} close={close} />
+        <ModelDrawer
+          market={market}
+          ctx={ctx}
+          selection={drawer}
+          detail={detail}
+          signedIn={signedIn}
+          unit={unit}
+          change={setUnit}
+          close={close}
+        />
       ) : null}
     </div>
   );

@@ -65,7 +65,14 @@ import {
   upsertVaultSiteItem,
 } from "../lib/e2ee-vault.js";
 import { getAuthenticatedUsername, hashClientIp } from "../lib/shield.js";
+import {
+  DEFAULT_DIRECT_PROVIDER_SLUG,
+  deleteDirectProvider,
+  listDirectProviders,
+  upsertDirectProvider,
+} from "../lib/direct-providers.js";
 import { buildBrandKeySql } from "./market.js";
+import { invalidateSelfApiLiveStatusCache } from "./self-api.js";
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
 export const publicAdRoutes = new Hono<{ Bindings: Env }>();
@@ -2589,4 +2596,67 @@ adminRoutes.post("/admin/e2ee-vault/batch", async (c) => {
     }));
   const res = await batchUpsertVaultSiteItems(c.env, ADMIN_E2EE_OWNER, items);
   return c.json(res);
+});
+
+// ================= ADMIN DIRECT PROVIDERS (MULTI-CHANNEL SELF-API) =================
+
+adminRoutes.get("/admin/direct-providers", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const providers = await listDirectProviders(c.env, { includePaused: true });
+  return c.json({
+    ok: true as const,
+    defaultProvider: DEFAULT_DIRECT_PROVIDER_SLUG,
+    providers,
+  });
+});
+
+adminRoutes.post("/admin/direct-providers", async (c) => {
+  c.header("Cache-Control", "no-store");
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  }
+
+  const res = await upsertDirectProvider(c.env, body);
+  if (!res.ok) {
+    return c.json(
+      { ok: false, error: res.error, message: res.message },
+      res.status ?? 400,
+    );
+  }
+
+  invalidateSelfApiLiveStatusCache(res.provider.slug);
+  const providers = await listDirectProviders(c.env, { includePaused: true });
+  return c.json({
+    ok: true as const,
+    provider: res.provider,
+    providers,
+  });
+});
+
+adminRoutes.delete("/admin/direct-providers/:slug", async (c) => {
+  c.header("Cache-Control", "no-store");
+  let decodedSlug = "";
+  try {
+    decodedSlug = decodeURIComponent(c.req.param("slug"));
+  } catch {
+    return c.json({ ok: false, error: "invalid_slug", message: "无效的渠道标识" }, 400);
+  }
+
+  const res = await deleteDirectProvider(c.env, decodedSlug);
+  if (!res.ok) {
+    return c.json(
+      { ok: false, error: res.error, message: res.message },
+      res.status ?? 400,
+    );
+  }
+
+  invalidateSelfApiLiveStatusCache(res.slug);
+  return c.json({
+    ok: true as const,
+    slug: res.slug,
+    deleted: res.deleted,
+  });
 });

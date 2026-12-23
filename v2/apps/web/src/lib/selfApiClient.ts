@@ -13,6 +13,47 @@ export class SelfApiError extends Error {
   }
 }
 
+export interface DirectRechargeChannel {
+  id: string;
+  kind:
+    | "trial_group"
+    | "card_shop"
+    | "online_epay"
+    | "subscription_wallet"
+    | "corporate_invoice"
+    | string;
+  label: string;
+  summary: string;
+  url?: string;
+  copyValue?: string;
+  action?: "enterprise_inquiry" | string;
+  badge?: string;
+  priority?: number;
+  enabled?: boolean;
+}
+
+export interface DirectProviderSummary {
+  slug: string;
+  name: string;
+  domain: string;
+  origin: string;
+  baseUrl: string;
+  adapter: "new-api-rc45" | "new-api-cookie" | "one-api" | string;
+  isSelfOperated: boolean;
+  status: "active" | "pilot" | "paused" | string;
+  quotaPerCny: number;
+  registerUrl: string;
+  walletUrl: string;
+  qqGroup: string;
+  rechargeChannels: DirectRechargeChannel[];
+}
+
+export interface SelfApiProvidersResponse {
+  ok: true;
+  defaultProvider: string;
+  providers: DirectProviderSummary[];
+}
+
 export interface SelfApiPublicGroup {
   name: string;
   ratio: number;
@@ -29,6 +70,14 @@ export interface SelfApiAnnouncement {
 
 export interface SelfApiLiveStatusResponse {
   ok: true;
+  providerId?: string;
+  providerName?: string;
+  isSelfOperated?: boolean;
+  adapter?: string;
+  turnstileSiteKey?: string;
+  passwordLoginEnabled?: boolean;
+  passwordLoginEncryptionEnabled?: boolean;
+  rechargeChannels?: DirectRechargeChannel[];
   origin: string;
   baseUrl: string;
   fetchedAt: string;
@@ -72,11 +121,15 @@ export interface SelfApiAccountResponse {
   user: SelfApiUser | null;
   groups: SelfApiAccountGroup[];
   sessionExpired?: boolean;
+  providerId?: string;
+  authMode?: string;
 }
 
 export interface SelfApiLoginResponse {
   ok: true;
   user: SelfApiUser;
+  authMode?: string;
+  providerId?: string;
 }
 
 export interface SelfApiLogoutResponse {
@@ -144,6 +197,19 @@ interface RawEnvelope {
   message?: string;
 }
 
+function normalizeProviderParam(provider?: string): string | undefined {
+  const slug = (provider || "").trim();
+  if (!slug || slug === "agentied") return undefined;
+  return slug;
+}
+
+function withProviderQuery(path: string, provider?: string): string {
+  const slug = normalizeProviderParam(provider);
+  if (!slug) return path;
+  const sep = path.includes("?") ? "&" : "?";
+  return `${path}${sep}provider=${encodeURIComponent(slug)}`;
+}
+
 function fallbackErrorMessage(code: string, status: number): string {
   if (code === "session_expired" || code === "unauthorized" || code === "unauthenticated" || status === 401) {
     return "登录状态已失效，请重新登录";
@@ -151,8 +217,17 @@ function fallbackErrorMessage(code: string, status: number): string {
   if (code === "invalid_credentials") {
     return "用户名或密码不正确";
   }
+  if (code === "turnstile_required") {
+    return "请先完成人机验证再登录，或改用访问令牌直连";
+  }
+  if (code === "two_factor_required") {
+    return "该账号已开启二步验证，请改用「访问令牌直连」";
+  }
+  if (code === "provider_not_found" || code === "provider_paused") {
+    return "当前供应商暂不可用，请切换其他渠道重试";
+  }
   if (code === "upstream_timeout" || status === 504) {
-    return "连接自营站超时，请稍后重试";
+    return "连接网关超时，请稍后重试";
   }
   if (status >= 500) {
     return `服务暂时不可用 (${status})，请稍后重试`;
@@ -213,45 +288,96 @@ export function normalizeSelfApiKey(raw: string | null | undefined): string {
   return `sk-${trimmed}`;
 }
 
-export function fetchSelfApiLiveStatus(): Promise<SelfApiLiveStatusResponse> {
-  return selfApiRequest<SelfApiLiveStatusResponse>("/live-status");
+export function fetchSelfApiProviders(): Promise<SelfApiProvidersResponse> {
+  return selfApiRequest<SelfApiProvidersResponse>("/providers");
 }
 
-export function fetchSelfApiAccount(): Promise<SelfApiAccountResponse> {
-  return selfApiRequest<SelfApiAccountResponse>("/account", { noStore: true });
+export function fetchSelfApiLiveStatus(provider?: string): Promise<SelfApiLiveStatusResponse> {
+  return selfApiRequest<SelfApiLiveStatusResponse>(withProviderQuery("/live-status", provider));
 }
 
-export function loginSelfApi(username: string, password: string): Promise<SelfApiLoginResponse> {
-  return selfApiRequest<SelfApiLoginResponse>("/login", {
+export function fetchSelfApiAccount(provider?: string): Promise<SelfApiAccountResponse> {
+  return selfApiRequest<SelfApiAccountResponse>(withProviderQuery("/account", provider), { noStore: true });
+}
+
+export function loginSelfApi(
+  username: string,
+  password: string,
+  opts?: { turnstileToken?: string; provider?: string },
+): Promise<SelfApiLoginResponse> {
+  const providerSlug = normalizeProviderParam(opts?.provider);
+  const body: Record<string, unknown> = {
+    username: username.trim(),
+    password,
+  };
+  if (opts?.turnstileToken?.trim()) {
+    body.turnstileToken = opts.turnstileToken.trim();
+  }
+  if (providerSlug) {
+    body.provider = providerSlug;
+  }
+  return selfApiRequest<SelfApiLoginResponse>(withProviderQuery("/login", opts?.provider), {
     method: "POST",
-    body: { username: username.trim(), password },
+    body,
     noStore: true,
   });
 }
 
-export function logoutSelfApi(): Promise<SelfApiLogoutResponse> {
-  return selfApiRequest<SelfApiLogoutResponse>("/logout", {
+export function loginSelfApiWithToken(
+  accessToken: string,
+  opts?: { userId?: number; provider?: string },
+): Promise<SelfApiLoginResponse> {
+  const providerSlug = normalizeProviderParam(opts?.provider);
+  const body: Record<string, unknown> = {
+    accessToken: accessToken.trim(),
+  };
+  if (opts?.userId != null && Number.isFinite(opts.userId) && opts.userId > 0) {
+    body.userId = Math.floor(opts.userId);
+  }
+  if (providerSlug) {
+    body.provider = providerSlug;
+  }
+  return selfApiRequest<SelfApiLoginResponse>(withProviderQuery("/login-token", opts?.provider), {
     method: "POST",
+    body,
     noStore: true,
   });
 }
 
-export function redeemSelfApiCode(key: string): Promise<SelfApiRedeemResponse> {
-  return selfApiRequest<SelfApiRedeemResponse>("/topup/redeem", {
+export function logoutSelfApi(provider?: string): Promise<SelfApiLogoutResponse> {
+  const providerSlug = normalizeProviderParam(provider);
+  return selfApiRequest<SelfApiLogoutResponse>(withProviderQuery("/logout", provider), {
     method: "POST",
-    body: { key: key.trim() },
+    body: providerSlug ? { provider: providerSlug } : undefined,
     noStore: true,
   });
 }
 
-export function fetchSelfApiTokens(): Promise<SelfApiTokensResponse> {
-  return selfApiRequest<SelfApiTokensResponse>("/tokens", { noStore: true });
+export function redeemSelfApiCode(key: string, provider?: string): Promise<SelfApiRedeemResponse> {
+  const providerSlug = normalizeProviderParam(provider);
+  const body: Record<string, unknown> = { key: key.trim() };
+  if (providerSlug) body.provider = providerSlug;
+  return selfApiRequest<SelfApiRedeemResponse>(withProviderQuery("/topup/redeem", provider), {
+    method: "POST",
+    body,
+    noStore: true,
+  });
 }
 
-export function createSelfApiToken(input: CreateSelfApiTokenInput): Promise<CreateSelfApiTokenResponse> {
-  return selfApiRequest<CreateSelfApiTokenResponse>("/tokens", {
+export function fetchSelfApiTokens(provider?: string): Promise<SelfApiTokensResponse> {
+  return selfApiRequest<SelfApiTokensResponse>(withProviderQuery("/tokens", provider), { noStore: true });
+}
+
+export function createSelfApiToken(
+  input: CreateSelfApiTokenInput,
+  provider?: string,
+): Promise<CreateSelfApiTokenResponse> {
+  const providerSlug = normalizeProviderParam(provider);
+  const body: Record<string, unknown> = { ...input };
+  if (providerSlug) body.provider = providerSlug;
+  return selfApiRequest<CreateSelfApiTokenResponse>(withProviderQuery("/tokens", provider), {
     method: "POST",
-    body: input,
+    body,
     noStore: true,
   });
 }
@@ -259,17 +385,27 @@ export function createSelfApiToken(input: CreateSelfApiTokenInput): Promise<Crea
 export function updateSelfApiTokenStatus(
   id: number,
   status: 1 | 2,
+  provider?: string,
 ): Promise<UpdateSelfApiTokenStatusResponse> {
-  return selfApiRequest<UpdateSelfApiTokenStatusResponse>(`/tokens/${encodeURIComponent(String(id))}/status`, {
-    method: "PUT",
-    body: { status },
-    noStore: true,
-  });
+  const providerSlug = normalizeProviderParam(provider);
+  const body: Record<string, unknown> = { status };
+  if (providerSlug) body.provider = providerSlug;
+  return selfApiRequest<UpdateSelfApiTokenStatusResponse>(
+    withProviderQuery(`/tokens/${encodeURIComponent(String(id))}/status`, provider),
+    {
+      method: "PUT",
+      body,
+      noStore: true,
+    },
+  );
 }
 
-export function deleteSelfApiToken(id: number): Promise<DeleteSelfApiTokenResponse> {
-  return selfApiRequest<DeleteSelfApiTokenResponse>(`/tokens/${encodeURIComponent(String(id))}`, {
-    method: "DELETE",
-    noStore: true,
-  });
+export function deleteSelfApiToken(id: number, provider?: string): Promise<DeleteSelfApiTokenResponse> {
+  return selfApiRequest<DeleteSelfApiTokenResponse>(
+    withProviderQuery(`/tokens/${encodeURIComponent(String(id))}`, provider),
+    {
+      method: "DELETE",
+      noStore: true,
+    },
+  );
 }
