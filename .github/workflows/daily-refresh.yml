@@ -202,7 +202,6 @@ jobs:
           fi
           python tools/ingest_d1.py --remote-url https://agentied.work --secret "$INGEST_SECRET" || true
 
-      - name: Push fresh URLs to IndexNow (Bing / cn.bing.com) & Baidu
-        env:
-          BAIDU_PUSH_TOKEN: ${{ secrets.BAIDU_PUSH_TOKEN }}
-        run: python tools/push_urls.py --all --limit 50 --indexnow-limit 300 || true
+      # Baidu daily rotating push now runs once/day in baidu-seo-push.yml to respect the 10/day quota.
+      - name: Push fresh URLs to IndexNow (Bing / cn.bing.com)
+        run: python tools/push_urls.py --indexnow --indexnow-limit 300 || true

@@ -349,8 +349,16 @@ export function fetchMarketRowDetail(domainOrToken: string, model: string): Prom
   return fetchJson<MarketRowDetailResponse>(`${API_BASE}/market/row-detail?${qs.toString()}`);
 }
 
-export function fetchSiteDetail(domain: string): Promise<SiteDetailResponse> {
-  return fetchJson<SiteDetailResponse>(`${API_BASE}/sites/${encodeURIComponent(domain)}`);
+export type SelfApiSupplyPool = NonNullable<SiteDetailResponse["supplyPool"]> & {
+  qualificationSource?: "verified_evidence" | "none";
+};
+
+export type SiteDetailWithSupplyResponse = Omit<SiteDetailResponse, "supplyPool"> & {
+  supplyPool?: SelfApiSupplyPool;
+};
+
+export function fetchSiteDetail(domain: string): Promise<SiteDetailWithSupplyResponse> {
+  return fetchJson<SiteDetailWithSupplyResponse>(`${API_BASE}/sites/${encodeURIComponent(domain)}`);
 }
 
 export interface SiteQuotesResponse {
@@ -2450,6 +2458,36 @@ export function fetchQualitySlo(): Promise<QualitySloResponse> {
 
 export type ProcurementCategory = "image" | "video" | "text";
 
+export type DomainCategory = "text" | "image" | "video";
+export type DomainVerdict = "enterprise_ready" | "partial_verified" | "unprobed" | "avoid";
+export type DomainDimStatus = "passed" | "failed" | "pending" | "not_applicable";
+export type RateGradeCode = "L-A" | "L-B" | "L-C" | "L-D" | "UNKNOWN";
+
+export interface DomainDimensionResult {
+  key: "traffic" | "quality" | "billing" | "capacity" | "stability" | "contact";
+  label: string;
+  status: DomainDimStatus;
+  summary: string;
+  reasonCodes: string[];
+}
+
+export interface ServerDomainEvaluation {
+  ruleVersion: string;
+  category: DomainCategory;
+  verdict: DomainVerdict;
+  passedCount: number;
+  totalDims: number;
+  vetoApplied: boolean;
+  vetoScope: "site" | "group" | "none";
+  reasonCodes: string[];
+  missingRequired: string[];
+  rateGradeCode: RateGradeCode;
+  rateTrustLabel: string;
+  loggedInVerified: boolean;
+  dimensions: DomainDimensionResult[];
+  evaluatedAt: string;
+}
+
 export type ProcurementStage =
   | "shortlisted"
   | "stage25_verified"
@@ -2500,6 +2538,7 @@ export interface ProcurementProjectSummary {
   lowestUnitCny: number | null;
   lowestVerifiedUnitCny: number | null;
   lowestCallUnitCny?: number | null;
+  domainCounts?: Record<DomainVerdict, number>;
 }
 
 export interface PublicModelPerf {
@@ -2584,7 +2623,11 @@ export interface ProcurementCandidateRow {
   topupUrl: string;
   pricingUrl: string;
   updatedAt: string | null;
+  domainEvaluation?: ServerDomainEvaluation;
+  rateGradeCode?: RateGradeCode;
 }
+
+export type ProcurementRow = ProcurementCandidateRow;
 
 export interface AdminProcurementWorkspaceResponse {
   ok: true;
@@ -2593,7 +2636,12 @@ export interface AdminProcurementWorkspaceResponse {
   projects: ProcurementProjectSummary[];
   activeProject: ProcurementProjectSummary | null;
   rows: ProcurementCandidateRow[];
+  summary?: {
+    domainCounts?: Record<DomainVerdict, number>;
+  };
 }
+
+export type ProcurementProjectResponse = AdminProcurementWorkspaceResponse;
 
 export function fetchAdminProcurement(adminSecret: string, projectId?: string) {
   const qs = projectId ? `?project=${encodeURIComponent(projectId)}` : "";

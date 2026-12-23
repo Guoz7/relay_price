@@ -28,9 +28,9 @@ import {
 } from "../lib/snapshot.js";
 import { loadPartnerRegistry } from "../lib/partners.js";
 import {
+  getSelfApiSupplyPoolSummary,
   loadPublicVerificationLayers,
   loadSiteObservations,
-  summarizeSanitizedSupplyPool,
 } from "../lib/procurement-store.js";
 import {
   buildStationDossier,
@@ -255,13 +255,20 @@ siteRoutes.get("/sites/:domain", async (c) => {
             ]);
             const snapSelfGov = resolveStationGovernanceMeta(dom, partnerMap);
             const snapSupplyPool = snapSelfGov.isSelfOperated
-              ? await summarizeSanitizedSupplyPool(c.env).catch(() => undefined)
+              ? await getSelfApiSupplyPoolSummary(c.env).catch(() => undefined)
               : undefined;
             return {
               ...snapDetail,
               observations,
               ...(verificationLayers ? { verificationLayers } : {}),
-              ...(snapSupplyPool ? { supplyPool: snapSupplyPool } : {}),
+              ...(snapSupplyPool
+                ? {
+                    supplyPool: {
+                      ...snapSupplyPool,
+                      qualificationSource: snapSupplyPool.qualificationSource,
+                    },
+                  }
+                : {}),
             };
           }
           return snapDetail;
@@ -524,7 +531,7 @@ siteRoutes.get("/sites/:domain", async (c) => {
       encodeSiteToken(st.domain, c.env),
       buildSteadyAlternatives(c.env, st.domain, primaryModelSlug, shieldCtx, partnerMap),
       gov.isSelfOperated
-        ? summarizeSanitizedSupplyPool(c.env).catch(() => undefined)
+        ? getSelfApiSupplyPoolSummary(c.env).catch(() => undefined)
         : Promise.resolve(undefined),
     ]);
     const maskedDomain = maskDomain(st.domain);
@@ -637,7 +644,14 @@ siteRoutes.get("/sites/:domain", async (c) => {
       passport,
       dossierExtra,
       ...(verificationLayers ? { verificationLayers } : {}),
-      ...(supplyPool ? { supplyPool } : {}),
+      ...(supplyPool
+        ? {
+            supplyPool: {
+              ...supplyPool,
+              qualificationSource: supplyPool.qualificationSource,
+            },
+          }
+        : {}),
     };
     } catch (err) {
       if (isD1QuotaError(err)) {
@@ -656,13 +670,20 @@ siteRoutes.get("/sites/:domain", async (c) => {
             ]);
             const snapSelfGov = resolveStationGovernanceMeta(dom, partnerMap);
             const snapSupplyPool = snapSelfGov.isSelfOperated
-              ? await summarizeSanitizedSupplyPool(c.env).catch(() => undefined)
+              ? await getSelfApiSupplyPoolSummary(c.env).catch(() => undefined)
               : undefined;
             return {
               ...snapDetail,
               observations,
               ...(verificationLayers ? { verificationLayers } : {}),
-              ...(snapSupplyPool ? { supplyPool: snapSupplyPool } : {}),
+              ...(snapSupplyPool
+                ? {
+                    supplyPool: {
+                      ...snapSupplyPool,
+                      qualificationSource: snapSupplyPool.qualificationSource,
+                    },
+                  }
+                : {}),
             };
           }
           return snapDetail;

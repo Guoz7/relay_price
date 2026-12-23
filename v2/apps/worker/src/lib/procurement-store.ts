@@ -1,8 +1,31 @@
-import { sanitizeSupplyTrackTitle, type SanitizedSupplyPool } from "@relay/shared";
+import { FEATURE_FLAGS, sanitizeSupplyTrackTitle } from "@relay/shared";
 import type { Env } from "../env.js";
 import { loadEvidenceStations } from "./curation.js";
-import { loadLiveRateOverrides, normalizeOverrideDomain } from "./rate-overrides.js";
+import {
+  DOMAIN_RULES_VERSION,
+  computeDomainCounts,
+  evaluatePublicSelfApiSupplyPool,
+  evaluateSupplierDomain,
+  type DomainCounts,
+  type PublicSelfApiSupplyPool,
+  type RateGradeCode,
+  type ServerDomainEvaluation,
+} from "./domain-rules.js";
+import {
+  hasVerifiableLaEvidence,
+  loadLiveRateOverrides,
+  normalizeOverrideDomain,
+  type LiveRateOverride,
+} from "./rate-overrides.js";
 import { loadModelsSnapshot, loadStationsSnapshot, type SnapQuoteTuple, type SnapStation } from "./snapshot.js";
+
+export {
+  DOMAIN_RULES_VERSION,
+  type DomainCounts,
+  type PublicSelfApiSupplyPool,
+  type RateGradeCode,
+  type ServerDomainEvaluation,
+};
 
 export const KV_PROCUREMENT_STATE_KEY = "procurement:admin:state:v1";
 const INTERNAL_ORIGIN = "https://internal.local";
@@ -432,6 +455,8 @@ export interface ProcurementCandidateRow extends ProcurementBaseRow {
   ledgerEvidence?: LedgerEvidence;
   publicTelemetry?: PublicStationTelemetry | null;
   enterprise?: EnterpriseDeliveryRecord | null;
+  rateGradeCode: RateGradeCode;
+  domainEvaluation: ServerDomainEvaluation;
   stage: ProcurementStage;
   effectiveUnitCny: number | null;
   effectiveOutputCny: number | null;
@@ -460,6 +485,7 @@ export interface ProcurementProjectSummary extends ProcurementProjectMeta {
     marketBase?: number;
     sopCore?: number;
   };
+  domainCounts: DomainCounts;
   lowestUnitCny: number | null;
   lowestVerifiedUnitCny: number | null;
   lowestCallUnitCny?: number | null;
@@ -1035,14 +1061,17 @@ function computeTierFunnelFromRows(rows: ProcurementCandidateRow[]): EnterpriseT
     let tier: VerificationTier;
     if (row.enterprise) {
       tier = inferVerificationTierFromRecord(row.enterprise);
-    } else if (row.loggedIn || row.stage !== "shortlisted") {
+    } else if (row.domainEvaluation.loggedInVerified) {
       tier = "T1";
     } else {
       tier = "T0";
     }
     funnel[tier] += 1;
 
-    if (row.enterprise?.delivery?.verdict === "veto_rejected" || row.stage === "trap_rejected") {
+    if (
+      row.domainEvaluation.verdict === "avoid" ||
+      row.enterprise?.delivery?.verdict === "veto_rejected"
+    ) {
       funnel.vetoSkipped = (funnel.vetoSkipped ?? 0) + 1;
     }
 
@@ -1185,10 +1214,35 @@ export function resolvePublicTelemetryForModel(
   };
 }
 
+const STRICT_PROJECT_ID_RE = /^[a-z0-9][a-z0-9._-]{0,62}[a-z0-9]$/;
+
+export type ProcurementProjectErrorCode = "invalid_project_id" | "project_not_found";
+
+export type ProjectIdValidationResult =
+  | { ok: true; projectId: string }
+  | { ok: false; error: "invalid_project_id" };
+
+/**
+ * Strictly validates a procurement project ID BEFORE normalization so invalid characters,
+ * whitespace, or path-traversal tokens (e.g. "../bad") can never be silently mangled into
+ * another project ID.
+ */
+export function validateStrictProjectId(raw: unknown): ProjectIdValidationResult {
+  if (typeof raw !== "string") return { ok: false, error: "invalid_project_id" };
+  if (!raw || raw !== raw.trim()) return { ok: false, error: "invalid_project_id" };
+  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
+    return { ok: false, error: "invalid_project_id" };
+  }
+  const lower = raw.toLowerCase();
+  if (!STRICT_PROJECT_ID_RE.test(lower)) {
+    return { ok: false, error: "invalid_project_id" };
+  }
+  return { ok: true, projectId: lower };
+}
+
 export function sanitizeProjectId(raw: unknown): string {
-  if (typeof raw !== "string") return "";
-  const clean = raw.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-  return clean.length >= 2 && clean.length <= 64 ? clean : "";
+  const res = validateStrictProjectId(raw);
+  return res.ok ? res.projectId : "";
 }
 
 async function loadCatalogSnapshot(env: Env): Promise<ProcurementCatalogSnapshot> {
@@ -1544,9 +1598,20 @@ function mergeCandidateRows(
   meta: ProcurementProjectMeta,
   baseRows: ProcurementBaseRow[],
   decisionsMap: Record<string, ProcurementDecisionOverride>,
-  liveRates: Record<string, { rateCny: number; minTopupCny: number | null; payments: string[]; grade: "L-A" | "L-B" }>,
+  liveRates: Record<string, LiveRateOverride>,
   stationsByDomain?: Map<string, SnapStation>,
-  evByDomain?: Map<string, { noticeExcerpt?: string | null; payMethods?: string[]; contactBadges?: string[]; minTopupCny?: number | null; turnstile?: boolean | null; emailVerify?: boolean | null }>,
+  evByDomain?: Map<
+    string,
+    {
+      noticeExcerpt?: string | null;
+      payMethods?: string[];
+      contactBadges?: string[];
+      minTopupCny?: number | null;
+      turnstile?: boolean | null;
+      emailVerify?: boolean | null;
+      featureFlags?: number;
+    }
+  >,
   publicTelemetryByDomain?: Record<string, RawPublicTelemetryEntry>,
   enterpriseDeliveryByDomain?: Record<string, EnterpriseDeliveryRecord>,
 ): ProcurementCandidateRow[] {
@@ -1560,6 +1625,7 @@ function mergeCandidateRows(
   const tokenOutBaseline =
     meta.officialOutputCny != null && meta.officialOutputCny > 0 ? meta.officialOutputCny : null;
   const primaryKind: "call" | "token" = meta.category === "text" ? "token" : "call";
+  const evaluatedAt = new Date().toISOString();
 
   for (const b of baseRows) {
     const dom = b.domain.toLowerCase();
@@ -1567,6 +1633,7 @@ function mergeCandidateRows(
     const ov = decisionsMap[dom];
     const lr = liveRates[dom];
     const st = stationsByDomain?.get(dom);
+    const ev = evByDomain?.get(dom);
 
     const stage: ProcurementStage = ov?.stage ?? deriveDefaultStage(b);
     const kind = ov?.kindOverride ?? b.kind;
@@ -1593,12 +1660,19 @@ function mergeCandidateRows(
     ) {
       continue;
     }
+    const effectiveLiveRateGrade: "L-A" | "L-B" | null = lr
+      ? hasVerifiableLaEvidence(lr)
+        ? "L-A"
+        : "L-B"
+      : null;
     const rateGrade =
       ov?.verifiedRateCny != null
         ? "L-B(采购核定)"
-        : lr
-          ? `${lr.grade}(全站核定)`
+        : effectiveLiveRateGrade
+          ? `${effectiveLiveRateGrade}(全站核定)`
           : b.rateGrade;
+    const explicitRateGradeCode: RateGradeCode | null =
+      ov?.verifiedRateCny != null ? "L-B" : effectiveLiveRateGrade;
 
     const minTopupCny =
       ov?.minTopupCny !== undefined && ov?.minTopupCny !== null
@@ -1608,12 +1682,56 @@ function mergeCandidateRows(
       ov?.payMethods || (lr?.payments?.length ? lr.payments.join(", ") : b.payMethods);
 
     const billDriftPct = ov?.billDriftPct ?? null;
+    const billVerdict = computeBillVerdict(billDriftPct);
     const enterprise = enterpriseDeliveryByDomain?.[dom] ?? null;
+    const publicTelemetry = resolvePublicTelemetryForModel(publicTelemetryByDomain?.[dom], meta.modelSlug);
     const baseContact = ov?.contactOverride ?? b.contact;
     const resolvedContact =
       baseContact && baseContact.trim() ? baseContact : formatEnterpriseContactFallback(enterprise?.contacts);
+    const resolvedGroup = ov?.groupOverride || b.group;
+    const resolvedRawModel = ov?.rawModelOverride || b.rawModel;
+    const resolvedUptime30d = b.uptime30d ?? st?.uptime30d ?? null;
+    const resolvedMedianMs = b.medianMs ?? st?.medianMs ?? null;
+    const resolvedDomainAgeDays = b.domainAgeDays ?? st?.domainAgeDays ?? null;
+    const resolvedTrafficRank = b.trafficRank ?? st?.trafficRank ?? null;
+    const selfUseMode = Boolean(ev?.featureFlags && (ev.featureFlags & FEATURE_FLAGS.selfUseMode) !== 0);
 
-    out.push({
+    const domainEvaluation = evaluateSupplierDomain({
+      category: meta.category,
+      modelSlug: meta.modelSlug,
+      evaluatedAt,
+      group: resolvedGroup,
+      rawModel: resolvedRawModel,
+      kind,
+      rateGrade,
+      rateGradeCode: explicitRateGradeCode,
+      walletRate,
+      // Strictly factual post-login observation; NEVER synthesized from manual KV stage
+      loggedInObserved: Boolean(b.loggedIn),
+      loginEvidenceSource: b.loggedIn
+        ? b.sourceBase === "manual"
+          ? "manual"
+          : "sop_postlogin"
+        : "none",
+      isManualEntry: false,
+      modelMissingPostLogin: Boolean(b.modelMissingPostLogin),
+      uptime30d: resolvedUptime30d,
+      medianMs: resolvedMedianMs,
+      domainAgeDays: resolvedDomainAgeDays,
+      trafficRank: resolvedTrafficRank,
+      contact: resolvedContact,
+      billDriftPct,
+      billVerdict,
+      siteFlagged: Boolean(st?.isFlagged),
+      siteFlagReason: st?.flagReason ?? null,
+      selfUseMode,
+      isTrapGroup: isWholesaleTrap(resolvedGroup, resolvedRawModel),
+      isModelTierMismatch: isModelTierMismatch(meta.modelSlug, resolvedRawModel),
+      publicTelemetry,
+      enterprise,
+    });
+
+    const rowObj: ProcurementCandidateRow = {
       ...b,
       sourceBase: b.sourceBase ?? "sop_verified",
       stationName: b.stationName ?? st?.name ?? null,
@@ -1626,18 +1744,19 @@ function mergeCandidateRows(
       cacheCoverage: b.cacheCoverage ?? st?.cacheCoverage ?? null,
       offPct: b.offPct ?? st?.offPct ?? null,
       cheaperPct: b.cheaperPct ?? st?.cheaperPct ?? null,
-      uptime30d: b.uptime30d ?? st?.uptime30d ?? null,
-      medianMs: b.medianMs ?? st?.medianMs ?? null,
-      domainAgeDays: b.domainAgeDays ?? st?.domainAgeDays ?? null,
+      uptime30d: resolvedUptime30d,
+      medianMs: resolvedMedianMs,
+      domainAgeDays: resolvedDomainAgeDays,
       modelCount: b.modelCount ?? st?.modelCount ?? null,
-      trafficRank: b.trafficRank ?? st?.trafficRank ?? null,
+      trafficRank: resolvedTrafficRank,
       kind,
-      group: ov?.groupOverride || b.group,
-      rawModel: ov?.rawModelOverride || b.rawModel,
+      group: resolvedGroup,
+      rawModel: resolvedRawModel,
       rateGrade,
+      rateGradeCode: domainEvaluation.rateGradeCode,
       walletRate,
-      // Never infer login observation from manual workflow stage changes
-      loggedIn: b.loggedIn,
+      // Strictly factual login state from verified evidence; manual stage NEVER flips this
+      loggedIn: domainEvaluation.loggedInVerified,
       testKeyReady: ov?.testKeyReady ?? b.testKeyReady,
       testKeyGroup: ov?.testKeyGroup ?? b.testKeyGroup,
       minTopupCny,
@@ -1649,7 +1768,7 @@ function mergeCandidateRows(
       discountPct,
       pilotBudgetCny: ov?.pilotBudgetCny ?? null,
       billDriftPct,
-      billVerdict: computeBillVerdict(billDriftPct),
+      billVerdict,
       productionChannelId: ov?.productionChannelId || "",
       adminNote: ov?.adminNote || b.verifiedNote || "",
       hasOverride: Boolean(ov),
@@ -1658,9 +1777,16 @@ function mergeCandidateRows(
       topupUrl: `https://${dom}/topup`,
       pricingUrl: `https://${dom}/pricing`,
       updatedAt: ov?.updatedAt ?? null,
-      publicTelemetry: resolvePublicTelemetryForModel(publicTelemetryByDomain?.[dom], meta.modelSlug),
+      publicTelemetry,
       enterprise,
+      domainEvaluation,
+    };
+    ROW_SITE_VETO_CTX.set(rowObj, {
+      siteFlagged: Boolean(st?.isFlagged),
+      siteFlagReason: st?.flagReason ?? null,
+      selfUseMode,
     });
+    out.push(rowObj);
   }
 
   // Append manually added off-catalog B2B suppliers (hydrated from stations + evidence + public telemetry)
@@ -1670,6 +1796,7 @@ function mergeCandidateRows(
     const st = stationsByDomain?.get(dom);
     const ev = evByDomain?.get(dom);
     const enterprise = enterpriseDeliveryByDomain?.[dom] ?? null;
+    const publicTelemetry = resolvePublicTelemetryForModel(publicTelemetryByDomain?.[dom], meta.modelSlug);
     const kind: "call" | "token" = ov.kindOverride ?? (meta.category === "text" ? "token" : "call");
     const effectiveUnitCny = ov.verifiedUnitCny ?? null;
     const effectiveOutputCny = ov.verifiedOutputCny ?? null;
@@ -1682,13 +1809,60 @@ function mergeCandidateRows(
       tokenOutBaseline,
     );
     const billDriftPct = ov.billDriftPct ?? null;
+    const billVerdict = computeBillVerdict(billDriftPct);
     const manualBaseContact = ov.contactOverride || (ev?.contactBadges?.length ? ev.contactBadges.join(" · ") : "");
     const resolvedManualContact =
       manualBaseContact && manualBaseContact.trim()
         ? manualBaseContact
         : formatEnterpriseContactFallback(enterprise?.contacts);
+    const resolvedGroup = ov.groupOverride || "default";
+    const resolvedRawModel = ov.rawModelOverride || meta.modelSlug;
+    const effectiveLiveRateGrade: "L-A" | "L-B" | null = lr
+      ? hasVerifiableLaEvidence(lr)
+        ? "L-A"
+        : "L-B"
+      : null;
+    const manualRateGrade =
+      ov.verifiedRateCny != null
+        ? "L-B(采购核定)"
+        : effectiveLiveRateGrade ?? "手动录入";
+    const manualExplicitRateCode: RateGradeCode | null =
+      ov.verifiedRateCny != null ? "L-B" : effectiveLiveRateGrade;
+    const manualWalletRate = ov.verifiedRateCny ?? lr?.rateCny ?? null;
+    const selfUseMode = Boolean(ev?.featureFlags && (ev.featureFlags & FEATURE_FLAGS.selfUseMode) !== 0);
 
-    out.push({
+    const domainEvaluation = evaluateSupplierDomain({
+      category: meta.category,
+      modelSlug: meta.modelSlug,
+      evaluatedAt,
+      group: resolvedGroup,
+      rawModel: resolvedRawModel,
+      kind,
+      rateGrade: manualRateGrade,
+      rateGradeCode: manualExplicitRateCode,
+      walletRate: manualWalletRate,
+      // Manual entries NEVER synthesize loggedIn from KV stage
+      loggedInObserved: false,
+      loginEvidenceSource: "manual",
+      isManualEntry: true,
+      modelMissingPostLogin: false,
+      uptime30d: st?.uptime30d ?? null,
+      medianMs: st?.medianMs ?? null,
+      domainAgeDays: st?.domainAgeDays ?? null,
+      trafficRank: st?.trafficRank ?? null,
+      contact: resolvedManualContact,
+      billDriftPct,
+      billVerdict,
+      siteFlagged: Boolean(st?.isFlagged),
+      siteFlagReason: st?.flagReason ?? null,
+      selfUseMode,
+      isTrapGroup: isWholesaleTrap(resolvedGroup, resolvedRawModel),
+      isModelTierMismatch: isModelTierMismatch(meta.modelSlug, resolvedRawModel),
+      publicTelemetry,
+      enterprise,
+    });
+
+    const manualRowObj: ProcurementCandidateRow = {
       domain: dom,
       sourceBase: "manual",
       stationName: st?.name ?? null,
@@ -1705,17 +1879,18 @@ function mergeCandidateRows(
       score: st?.score ?? 80,
       tier: "管理员手动录入",
       kind,
-      group: ov.groupOverride || "default",
-      rawModel: ov.rawModelOverride || meta.modelSlug,
+      group: resolvedGroup,
+      rawModel: resolvedRawModel,
       callCny: kind === "call" ? effectiveUnitCny : null,
       inCny: kind === "token" ? effectiveUnitCny : null,
       outCny: kind === "token" ? effectiveOutputCny : null,
       cacheCny: null,
-      rateGrade: ov.verifiedRateCny != null ? "L-B(采购核定)" : lr ? lr.grade : "手动录入",
-      walletRate: ov.verifiedRateCny ?? lr?.rateCny ?? null,
-      // Manual entries have no observed post-login session unless backed by real login evidence
-      loggedIn: false,
-      modelMissingPostLogin: ov.stage === "trap_rejected",
+      rateGrade: manualRateGrade,
+      rateGradeCode: domainEvaluation.rateGradeCode,
+      walletRate: manualWalletRate,
+      // Manual entries have no observed post-login session unless backed by real L1/paid/ledger evidence
+      loggedIn: domainEvaluation.loggedInVerified,
+      modelMissingPostLogin: false,
       testKeyReady: Boolean(ov.testKeyReady),
       testKeyGroup: ov.testKeyGroup || ov.groupOverride || "",
       shotsCaptured: 0,
@@ -1737,7 +1912,7 @@ function mergeCandidateRows(
       discountPct,
       pilotBudgetCny: ov.pilotBudgetCny ?? null,
       billDriftPct,
-      billVerdict: computeBillVerdict(billDriftPct),
+      billVerdict,
       productionChannelId: ov.productionChannelId || "",
       adminNote: ov.adminNote || "",
       hasOverride: true,
@@ -1746,9 +1921,16 @@ function mergeCandidateRows(
       topupUrl: `https://${dom}/topup`,
       pricingUrl: `https://${dom}/pricing`,
       updatedAt: ov.updatedAt,
-      publicTelemetry: resolvePublicTelemetryForModel(publicTelemetryByDomain?.[dom], meta.modelSlug),
+      publicTelemetry,
       enterprise,
+      domainEvaluation,
+    };
+    ROW_SITE_VETO_CTX.set(manualRowObj, {
+      siteFlagged: Boolean(st?.isFlagged),
+      siteFlagReason: st?.flagReason ?? null,
+      selfUseMode,
     });
+    out.push(manualRowObj);
   }
 
   const stagePriority: Record<ProcurementStage, number> = {
@@ -1799,7 +1981,7 @@ function summarizeProject(meta: ProcurementProjectMeta, rows: ProcurementCandida
       rejected += 1;
       continue;
     }
-    if (r.loggedIn || r.stage !== "shortlisted") verified += 1;
+    if (r.domainEvaluation.loggedInVerified) verified += 1;
     if (r.stage === "gate2_approved" || r.stage === "pilot_testing") gate2Approved += 1;
     if (r.stage === "gate3_primary") primary += 1;
     if (r.stage === "gate3_backup") backup += 1;
@@ -1807,7 +1989,7 @@ function summarizeProject(meta: ProcurementProjectMeta, rows: ProcurementCandida
     if (r.effectiveUnitCny != null && r.effectiveUnitCny > 0) {
       if (r.kind === primaryKind) {
         if (lowestUnit == null || r.effectiveUnitCny < lowestUnit) lowestUnit = r.effectiveUnitCny;
-        if (r.loggedIn && (lowestVerified == null || r.effectiveUnitCny < lowestVerified)) {
+        if (r.domainEvaluation.loggedInVerified && (lowestVerified == null || r.effectiveUnitCny < lowestVerified)) {
           lowestVerified = r.effectiveUnitCny;
         }
       }
@@ -1816,6 +1998,8 @@ function summarizeProject(meta: ProcurementProjectMeta, rows: ProcurementCandida
       }
     }
   }
+
+  const domainCounts = computeDomainCounts(rows.map((r) => r.domainEvaluation));
 
   return {
     ...meta,
@@ -1829,10 +2013,21 @@ function summarizeProject(meta: ProcurementProjectMeta, rows: ProcurementCandida
       marketBase,
       sopCore,
     },
+    domainCounts,
     lowestUnitCny: lowestUnit,
     lowestVerifiedUnitCny: lowestVerified,
     lowestCallUnitCny: primaryKind === "token" ? lowestCallUnit : null,
   };
+}
+
+function resolveExistingProjectKey(keys: Iterable<string>, targetId: string): string | null {
+  const targetLower = targetId.toLowerCase();
+  let lowerHit: string | null = null;
+  for (const k of keys) {
+    if (k === targetId) return k;
+    if (lowerHit === null && k.toLowerCase() === targetLower) lowerHit = k;
+  }
+  return lowerHit;
 }
 
 async function loadAllMergedProjects(
@@ -1916,9 +2111,12 @@ async function loadAllMergedProjects(
   }
 
   // Always hydrate the active project with the full 选站 market-<slug>.json base (no 120-row cap)
+  // When selectedProjectId is explicitly provided but missing, NEVER fall back to hydrating projects[0].
   const firstId = baseById.keys().next().value as string | undefined;
   const activeTargetId =
-    selectedProjectId && baseById.has(selectedProjectId) ? selectedProjectId : firstId;
+    selectedProjectId !== undefined
+      ? resolveExistingProjectKey(baseById.keys(), selectedProjectId) ?? undefined
+      : firstId;
   if (activeTargetId) {
     const activeBundle = baseById.get(activeTargetId)!;
     const marketRows = await hydrateDynamicRowsFromMarketSnap(env, activeBundle.meta, stationsSnap, evStations);
@@ -2108,19 +2306,68 @@ export async function loadSiteObservations(env: Env, domain: string) {
   return JSON.parse(serialized) as typeof evidence;
 }
 
-async function attachLedger(env: Env, project: ProcurementProjectSummary, rows: ProcurementCandidateRow[]) {
-  if (!rows.length || !project.runId) return;
+// Preserves site-level veto inputs across D1 attachLedger() re-evaluations without leaking internal fields into DTOs.
+const ROW_SITE_VETO_CTX = new WeakMap<
+  ProcurementCandidateRow,
+  { siteFlagged: boolean; siteFlagReason: string | null; selfUseMode: boolean }
+>();
+
+async function attachLedger(
+  env: Env,
+  project: ProcurementProjectSummary,
+  rows: ProcurementCandidateRow[],
+): Promise<boolean> {
+  if (!rows.length || !project.runId) return false;
   try {
     const res = await env.DB.prepare(
       `SELECT domain,${ledgerFields} FROM procurement_ledger WHERE model_slug=? AND run_id=?`,
     ).bind(project.modelSlug, project.runId).all<LedgerEvidence & { domain: string }>();
     const lookup = new Map((res.results ?? []).map(({ domain, ...entry }) => [JSON.stringify([domain, entry.group_name]), entry]));
+    let attached = false;
     for (const row of rows) {
       const entry = lookup.get(JSON.stringify([row.domain.toLowerCase(), row.group]));
-      if (entry) row.ledgerEvidence = entry;
+      if (entry) {
+        const vetoCtx = ROW_SITE_VETO_CTX.get(row);
+        row.ledgerEvidence = entry;
+        row.domainEvaluation = evaluateSupplierDomain({
+          category: project.category,
+          modelSlug: project.modelSlug,
+          evaluatedAt: row.domainEvaluation.evaluatedAt,
+          group: row.group,
+          rawModel: row.rawModel,
+          kind: row.kind,
+          rateGrade: row.rateGrade,
+          rateGradeCode: row.rateGradeCode,
+          walletRate: row.walletRate,
+          loggedInObserved: row.loggedIn,
+          loginEvidenceSource: row.isManualEntry ? "manual" : row.loggedIn ? "sop_postlogin" : "none",
+          isManualEntry: row.isManualEntry,
+          modelMissingPostLogin: row.modelMissingPostLogin,
+          uptime30d: row.uptime30d,
+          medianMs: row.medianMs,
+          domainAgeDays: row.domainAgeDays,
+          trafficRank: row.trafficRank,
+          contact: row.contact,
+          billDriftPct: row.billDriftPct,
+          billVerdict: row.billVerdict,
+          siteFlagged: vetoCtx?.siteFlagged ?? false,
+          siteFlagReason: vetoCtx?.siteFlagReason ?? null,
+          selfUseMode: vetoCtx?.selfUseMode ?? false,
+          isTrapGroup: isWholesaleTrap(row.group, row.rawModel),
+          isModelTierMismatch: isModelTierMismatch(project.modelSlug, row.rawModel),
+          publicTelemetry: row.publicTelemetry,
+          enterprise: row.enterprise,
+          ledgerEvidence: entry,
+        });
+        row.rateGradeCode = row.domainEvaluation.rateGradeCode;
+        row.loggedIn = row.domainEvaluation.loggedInVerified;
+        attached = true;
+      }
     }
+    return attached;
   } catch {
     // Preserve the existing KV/snapshot workspace when D1 is unavailable.
+    return false;
   }
 }
 
@@ -2128,6 +2375,7 @@ export async function loadProcurementWorkspace(
   env: Env,
   selectedProjectId?: string,
 ): Promise<{
+  error?: ProcurementProjectErrorCode;
   generatedAt: string;
   stateUpdatedAt: string;
   projects: ProcurementProjectSummary[];
@@ -2136,6 +2384,25 @@ export async function loadProcurementWorkspace(
   tierFunnel: EnterpriseTierFunnel;
   t3UpgradePlan: EnterpriseT3UpgradePlan | null;
 }> {
+  let validatedProjectId: string | undefined;
+  if (selectedProjectId !== undefined) {
+    const check = validateStrictProjectId(selectedProjectId);
+    if (!check.ok) {
+      const base = await loadAllMergedProjects(env);
+      return {
+        error: "invalid_project_id",
+        generatedAt: base.generatedAt,
+        stateUpdatedAt: base.stateUpdatedAt,
+        projects: base.summaries,
+        activeProject: null,
+        rows: [],
+        tierFunnel: base.enterpriseTierFunnel ?? computeTierFunnelFromRows([]),
+        t3UpgradePlan: base.enterpriseT3UpgradePlan ?? null,
+      };
+    }
+    validatedProjectId = check.projectId;
+  }
+
   const {
     generatedAt,
     stateUpdatedAt,
@@ -2143,16 +2410,39 @@ export async function loadProcurementWorkspace(
     mergedRowsById,
     enterpriseTierFunnel,
     enterpriseT3UpgradePlan,
-  } = await loadAllMergedProjects(env, selectedProjectId);
+  } = await loadAllMergedProjects(env, validatedProjectId);
 
-  const targetId =
-    selectedProjectId && mergedRowsById.has(selectedProjectId)
-      ? selectedProjectId
+  const resolvedExistingId =
+    validatedProjectId !== undefined
+      ? resolveExistingProjectKey(mergedRowsById.keys(), validatedProjectId)
       : summaries[0]?.id ?? null;
 
-  const activeProject = summaries.find(s => s.id === targetId) ?? null;
+  if (validatedProjectId !== undefined && resolvedExistingId === null) {
+    return {
+      error: "project_not_found",
+      generatedAt,
+      stateUpdatedAt,
+      projects: summaries,
+      activeProject: null,
+      rows: [],
+      tierFunnel: enterpriseTierFunnel ?? computeTierFunnelFromRows([]),
+      t3UpgradePlan: enterpriseT3UpgradePlan ?? null,
+    };
+  }
+
+  const targetId = resolvedExistingId;
+
+  let activeProject = summaries.find((s) => s.id === targetId) ?? null;
   const rows = targetId ? mergedRowsById.get(targetId) ?? [] : [];
-  if (activeProject) await attachLedger(env, activeProject, rows);
+  if (activeProject) {
+    const didAttach = await attachLedger(env, activeProject, rows);
+    if (didAttach) {
+      const refreshed = summarizeProject(activeProject, rows);
+      activeProject = refreshed;
+      const idx = summaries.findIndex((s) => s.id === refreshed.id);
+      if (idx >= 0) summaries[idx] = refreshed;
+    }
+  }
   const tierFunnel = enterpriseTierFunnel ?? computeTierFunnelFromRows(rows);
   const t3UpgradePlan = enterpriseT3UpgradePlan ?? null;
   return {
@@ -2167,145 +2457,75 @@ export async function loadProcurementWorkspace(
 }
 
 /**
- * Public read-only summary for the self-operated gateway page: exposes distinct anonymized supplier counts,
- * track-level procurement vs official benchmarks, and sanitized node tiers without any upstream domains, keys, or notes.
+ * Public read-only summary for the self-operated gateway page: delegates through pure domain rules
+ * so legacy manual KV stages NEVER leak as public primary/backup/pilot supply nodes, while preserving
+ * DTO backward-compatibility and zero vendor domain/contact/credential leakage.
  */
-export async function summarizeSanitizedSupplyPool(env: Env): Promise<SanitizedSupplyPool> {
+export async function summarizeSanitizedSupplyPool(env: Env): Promise<PublicSelfApiSupplyPool> {
   const { summaries, mergedRowsById } = await loadAllMergedProjects(env);
 
-  const evaluatedDomains = new Set<string>();
-  const verifiedDomains = new Set<string>();
-  const rejectedDomains = new Set<string>();
-  let onlineLinesCount = 0;
-
-  type NodeCandidate = {
-    domain: string;
-    rankScore: number;
-    category: ProcurementCategory;
-    modelSlug: string;
-    stageLabel: string;
-    stageKind: "primary" | "backup" | "pilot" | "verified";
-    effectiveUnitCny: number | null;
-    unitLabel: string;
-    uptime30d: number | null;
-    medianMs: number | null;
-    rateGrade: string;
-    billVerdict: string | null;
-  };
-  const nodeByDomain = new Map<string, NodeCandidate>();
-
-  for (const proj of summaries) {
-    for (const trap of proj.traps ?? []) {
-      const dom = normalizeOverrideDomain(trap.domain);
-      if (dom) {
-        evaluatedDomains.add(dom);
-        rejectedDomains.add(dom);
-      }
-    }
+  const projectInputs = summaries.map((proj) => {
     const rows = mergedRowsById.get(proj.id) ?? [];
-    for (const r of rows) {
-      evaluatedDomains.add(r.domain);
-      if (r.stage === "trap_rejected") {
-        rejectedDomains.add(r.domain);
-        continue;
-      }
-      if (r.loggedIn || r.stage !== "shortlisted") {
-        verifiedDomains.add(r.domain);
-      }
-      const isOnline = r.stage === "gate3_primary" || r.stage === "gate3_backup" || r.stage === "pilot_testing";
-      if (isOnline) onlineLinesCount += 1;
-
-      if (isOnline || r.stage === "stage25_verified" || r.stage === "gate2_approved") {
-        const stageKind: NodeCandidate["stageKind"] =
-          r.stage === "gate3_primary"
-            ? "primary"
-            : r.stage === "gate3_backup"
-              ? "backup"
-              : r.stage === "pilot_testing"
-                ? "pilot"
-                : "verified";
-        const stageLabel =
-          stageKind === "primary"
-            ? "主力直连"
-            : stageKind === "backup"
-              ? "异构热备"
-              : stageKind === "pilot"
-                ? "三单试跑中"
-                : "已登核价";
-        const stageWeight =
-          stageKind === "primary" ? 0 : stageKind === "backup" ? 1 : stageKind === "pilot" ? 2 : 3;
-        const cand: NodeCandidate = {
-          domain: r.domain,
-          rankScore: stageWeight * 1000 + (r.rank || 999),
-          category: proj.category,
-          modelSlug: proj.modelSlug,
-          stageLabel,
-          stageKind,
-          effectiveUnitCny: r.effectiveUnitCny,
-          unitLabel:
-            r.kind === "call"
-              ? proj.category === "text"
-                ? "元/次"
-                : proj.unitLabel
-              : "元/M token",
-          uptime30d: r.uptime30d,
-          medianMs: r.medianMs,
-          rateGrade: r.rateGrade || "—",
-          billVerdict: r.billVerdict ?? null,
-        };
-        const prev = nodeByDomain.get(r.domain);
-        if (!prev || cand.rankScore < prev.rankScore) {
-          nodeByDomain.set(r.domain, cand);
-        }
-      }
-    }
-  }
-
-  const sortedNodes = [...nodeByDomain.values()].sort((a, b) => a.rankScore - b.rankScore).slice(0, 12);
-
-  return {
-    projectCount: summaries.length,
-    evaluatedSuppliersCount: evaluatedDomains.size,
-    verifiedSuppliersCount: verifiedDomains.size,
-    onlineLinesCount,
-    rejectedTrapsCount: rejectedDomains.size,
-    tracks: summaries.map((p) => ({
-      id: p.id,
-      modelSlug: p.modelSlug,
-      title: sanitizeSupplyTrackTitle(p.modelSlug, p.title),
-      category: p.category,
-      unitLabel: p.unitLabel,
+    const trapDomains = (proj.traps ?? [])
+      .map((t) => normalizeOverrideDomain(t.domain))
+      .filter((d): d is string => Boolean(d));
+    return {
+      id: proj.id,
+      modelSlug: proj.modelSlug,
+      title: sanitizeSupplyTrackTitle(proj.modelSlug, proj.title),
+      category: proj.category,
+      unitLabel: proj.unitLabel,
       officialBenchmarkCny:
-        p.category === "text" ? p.officialInputCny : p.officialCallCny,
-      lowestVerifiedUnitCny: p.lowestVerifiedUnitCny ?? null,
-      verifiedCount: p.counts.verified,
-      primaryCount: p.counts.primary,
-      backupCount: p.counts.backup,
-      rejectedCount: p.counts.rejected,
-    })),
-    anonymizedNodes: sortedNodes.map((n, idx) => ({
-      alias: `严选节点 #${String(idx + 1).padStart(2, "0")}`,
-      category: n.category,
-      modelSlug: n.modelSlug,
-      stageLabel: n.stageLabel,
-      stageKind: n.stageKind,
-      effectiveUnitCny: n.effectiveUnitCny,
-      unitLabel: n.unitLabel,
-      uptime30d: n.uptime30d,
-      medianMs: n.medianMs,
-      rateGrade: n.rateGrade,
-      billVerdict: n.billVerdict,
-    })),
-  };
+        proj.category === "text" ? proj.officialInputCny : proj.officialCallCny,
+      trapDomains,
+      rows: rows.map((r) => ({
+        domain: r.domain,
+        rank: r.rank,
+        kind: r.kind,
+        effectiveUnitCny: r.effectiveUnitCny,
+        uptime30d: r.uptime30d,
+        medianMs: r.medianMs,
+        billVerdict: r.billVerdict,
+        domainEvaluation: r.domainEvaluation,
+        ledgerEvidence: r.ledgerEvidence ?? null,
+        // Strictly never promote manual KV `r.stage` to public primary/backup/pilot role
+        verifiedSupplyRole: null,
+      })),
+    };
+  });
+
+  return evaluatePublicSelfApiSupplyPool(projectInputs);
+}
+
+export const getSelfApiSupplyPoolSummary = summarizeSanitizedSupplyPool;
+
+async function checkProjectExists(
+  env: Env,
+  projectId: string,
+  kvState?: ProcurementAdminKvState,
+): Promise<boolean> {
+  const [catalog, state] = await Promise.all([
+    loadCatalogSnapshot(env),
+    kvState ? Promise.resolve(kvState) : loadKvState(env),
+  ]);
+  if (resolveExistingProjectKey(state.deletedProjects, projectId) !== null) return false;
+  if (resolveExistingProjectKey(Object.keys(state.projectOverrides), projectId) !== null) return true;
+  return (
+    resolveExistingProjectKey(
+      catalog.projects.map((p) => p?.meta?.id).filter((id): id is string => Boolean(id)),
+      projectId,
+    ) !== null
+  );
 }
 
 export async function upsertProcurementProject(
   env: Env,
   projectId: string,
   patch: Partial<ProcurementProjectMeta> & { seedRows?: ProcurementBaseRow[] },
-): Promise<{ ok: boolean; projectId: string }> {
-  const pid = sanitizeProjectId(projectId);
-  if (!pid) return { ok: false, projectId: "" };
+): Promise<{ ok: boolean; projectId: string; error?: "invalid_project_id" | "kv_unavailable" }> {
+  const check = validateStrictProjectId(projectId);
+  if (!check.ok) return { ok: false, projectId: "", error: "invalid_project_id" };
+  const pid = check.projectId;
   const state = await loadKvState(env);
   state.deletedProjects = state.deletedProjects.filter((x) => x !== pid);
   const existing = state.projectOverrides[pid] || {};
@@ -2316,23 +2536,33 @@ export async function upsertProcurementProject(
     updatedAt: new Date().toISOString(),
   };
   const saved = await saveKvState(env, state);
-  return { ok: saved, projectId: pid };
+  return saved ? { ok: true, projectId: pid } : { ok: false, projectId: pid, error: "kv_unavailable" };
 }
 
 export async function deleteProcurementProject(
   env: Env,
   projectId: string,
-): Promise<{ ok: boolean; removed: boolean }> {
-  const pid = sanitizeProjectId(projectId);
-  if (!pid) return { ok: false, removed: false };
+): Promise<{
+  ok: boolean;
+  removed: boolean;
+  error?: "invalid_project_id" | "project_not_found" | "kv_unavailable";
+}> {
+  const check = validateStrictProjectId(projectId);
+  if (!check.ok) return { ok: false, removed: false, error: "invalid_project_id" };
+  const pid = check.projectId;
   const state = await loadKvState(env);
+  if (!(await checkProjectExists(env, pid, state))) {
+    return { ok: false, removed: false, error: "project_not_found" };
+  }
   const hadCustom = Boolean(state.projectOverrides[pid]);
   delete state.projectOverrides[pid];
   if (!state.deletedProjects.includes(pid)) {
     state.deletedProjects.push(pid);
   }
   const saved = await saveKvState(env, state);
-  return { ok: saved, removed: hadCustom || true };
+  return saved
+    ? { ok: true, removed: hadCustom || true }
+    : { ok: false, removed: false, error: "kv_unavailable" };
 }
 
 export async function upsertProcurementDecision(
@@ -2340,12 +2570,22 @@ export async function upsertProcurementDecision(
   projectId: string,
   rawDomain: string,
   patch: Partial<ProcurementDecisionOverride>,
-): Promise<{ ok: boolean; decision?: ProcurementDecisionOverride }> {
-  const pid = sanitizeProjectId(projectId);
+): Promise<{
+  ok: boolean;
+  decision?: ProcurementDecisionOverride;
+  error?: "invalid_project_id" | "invalid_domain" | "project_not_found" | "kv_unavailable";
+}> {
+  const check = validateStrictProjectId(projectId);
+  if (!check.ok) return { ok: false, error: "invalid_project_id" };
+  const pid = check.projectId;
   const dom = normalizeOverrideDomain(rawDomain);
-  if (!pid || !dom) return { ok: false };
+  if (!dom) return { ok: false, error: "invalid_domain" };
 
   const state = await loadKvState(env);
+  if (!(await checkProjectExists(env, pid, state))) {
+    return { ok: false, error: "project_not_found" };
+  }
+
   const projDecs = state.decisions[pid] || {};
   const prev = projDecs[dom];
   const stage: ProcurementStage =
@@ -2365,7 +2605,7 @@ export async function upsertProcurementDecision(
   state.decisions[pid] = projDecs;
 
   const saved = await saveKvState(env, state);
-  return { ok: saved, decision: next };
+  return saved ? { ok: true, decision: next } : { ok: false, error: "kv_unavailable" };
 }
 
 export async function batchUpdateProcurementStage(
@@ -2375,11 +2615,21 @@ export async function batchUpdateProcurementStage(
   stage: ProcurementStage,
   pilotBudgetCny?: number | null,
   adminNote?: string | null,
-): Promise<{ ok: boolean; updatedCount: number }> {
-  const pid = sanitizeProjectId(projectId);
-  if (!pid || !VALID_PROCUREMENT_STAGES.has(stage)) return { ok: false, updatedCount: 0 };
+): Promise<{
+  ok: boolean;
+  updatedCount: number;
+  error?: "invalid_project_id" | "invalid_stage" | "project_not_found" | "kv_unavailable";
+}> {
+  const check = validateStrictProjectId(projectId);
+  if (!check.ok) return { ok: false, updatedCount: 0, error: "invalid_project_id" };
+  const pid = check.projectId;
+  if (!VALID_PROCUREMENT_STAGES.has(stage)) return { ok: false, updatedCount: 0, error: "invalid_stage" };
 
   const state = await loadKvState(env);
+  if (!(await checkProjectExists(env, pid, state))) {
+    return { ok: false, updatedCount: 0, error: "project_not_found" };
+  }
+
   const projDecs = state.decisions[pid] || {};
   const nowIso = new Date().toISOString();
   let count = 0;
@@ -2402,23 +2652,35 @@ export async function batchUpdateProcurementStage(
 
   state.decisions[pid] = projDecs;
   const saved = await saveKvState(env, state);
-  return { ok: saved, updatedCount: count };
+  return saved
+    ? { ok: true, updatedCount: count }
+    : { ok: false, updatedCount: 0, error: "kv_unavailable" };
 }
 
 export async function deleteProcurementDecision(
   env: Env,
   projectId: string,
   rawDomain: string,
-): Promise<{ ok: boolean; removed: boolean }> {
-  const pid = sanitizeProjectId(projectId);
+): Promise<{
+  ok: boolean;
+  removed: boolean;
+  error?: "invalid_project_id" | "invalid_domain" | "project_not_found" | "kv_unavailable";
+}> {
+  const check = validateStrictProjectId(projectId);
+  if (!check.ok) return { ok: false, removed: false, error: "invalid_project_id" };
+  const pid = check.projectId;
   const dom = normalizeOverrideDomain(rawDomain);
-  if (!pid || !dom) return { ok: false, removed: false };
+  if (!dom) return { ok: false, removed: false, error: "invalid_domain" };
 
   const state = await loadKvState(env);
+  if (!(await checkProjectExists(env, pid, state))) {
+    return { ok: false, removed: false, error: "project_not_found" };
+  }
+
   const projDecs = state.decisions[pid];
   if (!projDecs || !projDecs[dom]) return { ok: true, removed: false };
 
   delete projDecs[dom];
   const saved = await saveKvState(env, state);
-  return { ok: saved, removed: true };
+  return saved ? { ok: true, removed: true } : { ok: false, removed: false, error: "kv_unavailable" };
 }

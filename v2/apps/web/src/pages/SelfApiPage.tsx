@@ -20,7 +20,17 @@ import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3SectionHeader, V3Segmented
 import { SideDrawer as Drawer, DRAWER_SCROLL_AREA as scrollArea } from "../components/SideDrawer";
 import { StabilityMeter } from "../components/StabilityMeter";
 import { TOOL_INTENT_PRESETS, type ToolIntentId } from "../lib/scenePresets";
-import { ApiError, fetchModelDetail, fetchModelsCatalog, fetchSiteDetail, fetchSiteQuotes, type ModelsCatalogRow, type SiteQuotesResponse } from "../lib/api";
+import {
+  ApiError,
+  fetchModelDetail,
+  fetchModelsCatalog,
+  fetchSiteDetail,
+  fetchSiteQuotes,
+  type ModelsCatalogRow,
+  type SelfApiSupplyPool,
+  type SiteDetailWithSupplyResponse,
+  type SiteQuotesResponse,
+} from "../lib/api";
 import { appStore, useAppStore } from "../lib/store";
 
 const DOMAIN = "agentied.top";
@@ -31,7 +41,7 @@ const SIGNUP = `${ORIGIN}/?utm_source=relayprice&utm_medium=onekey&utm_campaign=
 type Quote = SiteQuotesResponse["rows"][number];
 type Benchmark = Pick<ModelsCatalogRow, "slug" | "station_count" | "median_monthly_cny" | "official_in_cny">;
 type Station = SiteDetailResponse["station"];
-type SupplyPool = NonNullable<SiteDetailResponse["supplyPool"]>;
+type SupplyPool = SelfApiSupplyPool;
 type SupplyTrack = SupplyPool["tracks"][number];
 type GatewayPanel = "station" | "report" | "supply" | "nodes";
 type HealthDay = SiteDetailResponse["recentHealthDays"][number];
@@ -852,7 +862,36 @@ function PriceGrid({ row, unit }: { row: Quote; unit: Unit }) {
     </div>)}
   </dl>;
 }
-function TrackCounts({ track }: { track: SupplyTrack }) {
+const UNVERIFIED_SUPPLY_NOTICE = "暂未公开展示已签发节点，正在按企业验收标准逐批实测";
+
+function isSupplyPoolVerified(pool?: SupplyPool | null): boolean {
+  return pool?.qualificationSource === "verified_evidence";
+}
+
+function formatSupplyRateGrade(raw: string | null | undefined): string {
+  const g = (raw || "").trim().toUpperCase();
+  if (g.startsWith("L-A")) return "实付已核";
+  if (g.startsWith("L-B")) return "多源核验";
+  if (g.startsWith("L-C")) return "站方自报";
+  if (g.startsWith("L-D")) return "待核实";
+  return "待核实";
+}
+
+function formatSupplyBillVerdict(raw: string | null | undefined): string {
+  const v = (raw || "").trim().toUpperCase();
+  if (v === "PASS") return "对账一致";
+  if (v === "CONDITIONAL") return "有条件通过";
+  if (v === "FAIL") return "对账异常";
+  return "待核对";
+}
+
+function TrackCounts({ track, verified = false }: { track: SupplyTrack; verified?: boolean }) {
+  if (!verified) {
+    return <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tnum">
+      <span>按企业验收标准逐批实测中</span>
+      {track.rejectedCount > 0 && <span className="text-amber-700 dark:text-amber-400">拦截 {track.rejectedCount} 处风险</span>}
+    </span>;
+  }
   const hasLivePool = track.primaryCount > 0 || track.backupCount > 0;
   return <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tnum">
     <span>已实核 {track.verifiedCount} 家</span>
@@ -860,20 +899,20 @@ function TrackCounts({ track }: { track: SupplyTrack }) {
     {track.rejectedCount > 0 && <span className="text-amber-700 dark:text-amber-400">拦截 {track.rejectedCount} 处风险</span>}
   </span>;
 }
-function SupplyBadge({ row, tracks, open }: { row: Quote; tracks: SupplyTrack[] | undefined; open: () => void }) {
+function SupplyBadge({ row, tracks, verified = false, open }: { row: Quote; tracks: SupplyTrack[] | undefined; verified?: boolean; open: () => void }) {
   const track = matchSupplyTrack(row.model_slug, row.family, tracks);
   if (!track) return null;
   return <button type="button" aria-haspopup="dialog" onClick={open} title={`查看 ${track.title} 寻源与报价`}
     className="mt-1 inline-flex max-w-full items-center gap-1 rounded-md bg-blue-50/75 px-2 py-1 text-left text-[11px] leading-4 text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/60">
-    <span className="shrink-0 font-medium">单模型寻源</span><TrackCounts track={track} /><ChevronRight className="size-3 shrink-0" />
+    <span className="shrink-0 font-medium">单模型寻源</span><TrackCounts track={track} verified={verified} /><ChevronRight className="size-3 shrink-0" />
   </button>;
 }
 function ReferencePrice({ value, label }: { value: number | null | undefined; label: string }) {
   if (value == null || !Number.isFinite(value)) return <>—</>;
   return <><strong className={ink}>{money(value)}</strong> <span className={`text-[11px] ${muted}`}>{label}</span></>;
 }
-function SupplyComparison({ row, benchmark, track, unit, change }: {
-  row: Quote; benchmark: Benchmark | undefined; track: SupplyTrack | undefined; unit: Unit; change: (unit: Unit) => void;
+function SupplyComparison({ row, benchmark, track, verified = false, unit, change }: {
+  row: Quote; benchmark: Benchmark | undefined; track: SupplyTrack | undefined; verified?: boolean; unit: Unit; change: (unit: Unit) => void;
 }) {
   const market = benchmark?.slug === row.model_slug ? benchmark : undefined;
   const official = track?.officialBenchmarkCny;
@@ -884,7 +923,7 @@ function SupplyComparison({ row, benchmark, track, unit, change }: {
       <h3 className={`text-sm ${ink}`}>全网比价 × 单模型独立寻源</h3>
       {row.kind !== "call" && <UnitSwitch unit={unit} change={change} />}
     </div>
-    {track && <div className={`flex flex-wrap gap-x-2 text-[11px] ${muted}`}><strong className={ink}>{sanitizeSupplyTrackTitle(track.modelSlug, track.title)}</strong><TrackCounts track={track} /></div>}
+    {track && <div className={`flex flex-wrap gap-x-2 text-[11px] ${muted}`}><strong className={ink}>{sanitizeSupplyTrackTitle(track.modelSlug, track.title)}</strong><TrackCounts track={track} verified={verified} /></div>}
     <div className="grid gap-2 sm:grid-cols-2">
       <div className="min-w-0 space-y-1 rounded-lg bg-blue-50 p-2.5 dark:bg-blue-950/50">
         <h4 className="font-semibold text-blue-700 dark:text-blue-300">当前网关零售报价 · {groupStd.label}</h4>
@@ -903,15 +942,15 @@ function SupplyComparison({ row, benchmark, track, unit, change }: {
         <ReferencePrice value={official ?? market?.official_in_cny} label={official != null && track ? track.unitLabel : "输入 / 1M Token"} />
       </div>
       {track && <div className={cell}>
-        <h4 className={muted}>已核供应价（非零售价）</h4>
+        <h4 className={muted}>{verified ? "已核供应价（非零售价）" : "采购参考价（实测核验中）"}</h4>
         <ReferencePrice value={track.lowestVerifiedUnitCny} label={track.unitLabel} />
       </div>}
     </div>
     <p className={muted}>实际扣费以所选分组的实时报价为准。</p>
   </section>;
 }
-function Overview({ routes, query, row, choose, station, unit, change, close, benchmark, track }: {
-  close: () => void; benchmark: Benchmark | undefined; track: SupplyTrack | undefined;
+function Overview({ routes, query, row, choose, station, unit, change, close, benchmark, track, verified = false }: {
+  close: () => void; benchmark: Benchmark | undefined; track: SupplyTrack | undefined; verified?: boolean;
   routes: Quote[]; query: Quotes; row: Quote; choose: (row: Quote) => void; station: Station | undefined;
   unit: Unit; change: (unit: Unit) => void;
 }) {
@@ -919,7 +958,7 @@ function Overview({ routes, query, row, choose, station, unit, change, close, be
   const groupStd = standardizeGatewayGroup(row.group_name, group?.desc, group?.caveats);
   return (
     <div className="space-y-4 text-xs tnum">
-      <SupplyComparison row={row} benchmark={benchmark} track={track} unit={unit} change={change} />
+      <SupplyComparison row={row} benchmark={benchmark} track={track} verified={verified} unit={unit} change={change} />
       <div className={`space-y-1.5 leading-relaxed ${muted}`}>
         <p className="break-all">调用名 <CopyButton value={callId(row)} label="复制调用名"><code className={ink}>{callId(row)}</code></CopyButton></p>
         <div className="flex flex-wrap items-center gap-2"><RouteLabel row={row} group={group} /><Protocols row={row} /></div>
@@ -973,16 +1012,28 @@ function Overview({ routes, query, row, choose, station, unit, change, close, be
 // Drawer & scrollArea now imported directly from ../components/SideDrawer for unified UI consistency.
 
 function SupplyMetrics({ pool }: { pool: SupplyPool }) {
-  const metrics = [
-    ["立项评估", pool.projectCount, "项", ink],
-    ["全网初筛", pool.evaluatedSuppliersCount, "家", ink],
-    ["实核通过", pool.verifiedSuppliersCount, "家", "text-blue-700 dark:text-blue-300"],
-    ["价格/混池拦截", pool.rejectedTrapsCount, "处", "text-amber-700 dark:text-amber-400"],
-    ["上线或试跑", pool.onlineLinesCount, "线", "text-emerald-700 dark:text-emerald-400"],
-  ] as const;
+  const verified = isSupplyPoolVerified(pool);
+  const metrics = verified
+    ? ([
+        ["立项评估", pool.projectCount, "项", ink],
+        ["全网初筛", pool.evaluatedSuppliersCount, "家", ink],
+        ["实核通过", pool.verifiedSuppliersCount, "家", "text-blue-700 dark:text-blue-300"],
+        ["价格/混池拦截", pool.rejectedTrapsCount, "处", "text-amber-700 dark:text-amber-400"],
+        ["已签发实测线", pool.onlineLinesCount, "线", "text-emerald-700 dark:text-emerald-400"],
+      ] as const)
+    : ([
+        ["立项评估", pool.projectCount, "项", ink],
+        ["全网初筛", pool.evaluatedSuppliersCount, "家", ink],
+        ["价格/混池拦截", pool.rejectedTrapsCount, "处", "text-amber-700 dark:text-amber-400"],
+      ] as const);
   return <section className="space-y-2.5">
-    <h3 className={`text-sm ${ink}`}>从初筛到主备接入</h3>
-    <dl className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+    <h3 className={`text-sm ${ink}`}>从初筛到实测验收</h3>
+    {!verified && (
+      <p className={`border-l-2 border-slate-300 pl-2.5 text-xs leading-relaxed dark:border-slate-700 ${muted}`}>
+        {UNVERIFIED_SUPPLY_NOTICE}
+      </p>
+    )}
+    <dl className={`grid gap-2 ${verified ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-3"}`}>
       {metrics.map(([label, value, unit, color]) => <div key={label} className={`${card} p-2.5`}>
         <dt className={`text-[11px] ${muted}`}>{label}</dt>
         <dd className={`mt-1 text-lg font-semibold tracking-tight ${color}`}>{value}<span className={`ml-1 text-[11px] font-normal ${muted}`}>{unit}</span></dd>
@@ -995,10 +1046,12 @@ const categoryLabels = { text: "文本", image: "图像", video: "视频" } as c
 
 function UnavailableTracksDisclosure({
   tracks,
+  verified = false,
   compact = false,
   inDrawer = false,
 }: {
   tracks: SupplyTrack[];
+  verified?: boolean;
   compact?: boolean;
   inDrawer?: boolean;
 }) {
@@ -1062,7 +1115,7 @@ function UnavailableTracksDisclosure({
                 </p>
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
                   <span className={`text-[10.5px] ${muted}`}>
-                    <TrackCounts track={track} />
+                    <TrackCounts track={track} verified={verified} />
                   </span>
                   <button
                     type="button"
@@ -1130,12 +1183,14 @@ function PausedGroupsDisclosure({
 function SupplyTracks({
   liveTracks,
   unavailableTracks,
+  verified,
   quotesPending,
   quotesError,
   openModel,
 }: {
   liveTracks: Array<{ track: SupplyTrack; selection: Selection }>;
   unavailableTracks: SupplyTrack[];
+  verified: boolean;
   quotesPending: boolean;
   quotesError: boolean;
   openModel: (selection: Selection) => void;
@@ -1158,7 +1213,7 @@ function SupplyTracks({
             <tr>
               <th scope="col" className="w-[38%] p-2 text-left font-medium sm:p-3">品类 / 模型</th>
               <th scope="col" className="px-1 py-2 font-medium">官方<span className="block">基准价</span></th>
-              <th scope="col" className="px-1 py-2 font-medium">内部严选<span className="block">已核最低价</span></th>
+              <th scope="col" className="px-1 py-2 font-medium">内部严选<span className="block">核价参考</span></th>
               <th scope="col" className="p-2 font-medium sm:p-3">直连状态</th>
             </tr>
           </thead>
@@ -1176,12 +1231,19 @@ function SupplyTracks({
                     </span>
                   </div>
                   <code className={`block break-all text-[11px] ${muted}`}>{track.modelSlug}</code>
-                  <span className={muted}>{track.unitLabel} · {track.primaryCount}主/{track.backupCount}备</span>
+                  <span className={muted}>
+                    {track.unitLabel}
+                    {verified && (track.primaryCount > 0 || track.backupCount > 0)
+                      ? ` · ${track.primaryCount}主/${track.backupCount}备`
+                      : " · 逐批实测中"}
+                  </span>
                 </th>
                 <td className="px-1 py-2">{money(benchmark)}</td>
                 <td className="px-1 py-2">
                   <strong className={lower ? "text-emerald-700 dark:text-emerald-400" : ink}>{money(lowest)}</strong>
-                  <span className={`block text-[11px] ${muted}`}>已核 {track.verifiedCount}</span>
+                  <span className={`block text-[11px] ${muted}`}>
+                    {verified ? `已实核 ${track.verifiedCount}` : "实测核验中"}
+                  </span>
                 </td>
                 <td className="p-2 sm:p-3">
                   <button
@@ -1199,7 +1261,7 @@ function SupplyTracks({
       </div>
     )}
     {!quotesPending && !quotesError && (
-      <UnavailableTracksDisclosure tracks={unavailableTracks} inDrawer />
+      <UnavailableTracksDisclosure tracks={unavailableTracks} verified={verified} inDrawer />
     )}
   </section>;
 }
@@ -1209,6 +1271,7 @@ function SupplyMatrix({ detail, quotes, models, open }: {
 }) {
   const [filter, setFilter] = useState("");
   const pool = detail.data?.supplyPool;
+  const verified = isSupplyPoolVerified(pool);
   const available = useMemo(() => matchLiveTracks(pool?.tracks, models), [pool?.tracks, models]);
   if (!pool) return <div className={`p-8 text-center text-xs ${muted}`} role="status">
     {detail.isPending ? "正在加载寻源池…" : detail.isError ? <RetryStation detail={detail} /> : "暂无可展示的单模型寻源线。"}
@@ -1225,7 +1288,11 @@ function SupplyMatrix({ detail, quotes, models, open }: {
   return <section className="space-y-3 bg-slate-50/50 p-3 text-xs leading-5 tnum sm:p-3.5 dark:bg-slate-950/40" aria-label="单模型寻源矩阵">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className={muted}>
-        <p><strong className={ink}>全池初筛 {pool.evaluatedSuppliersCount} 家 · 实核 {pool.verifiedSuppliersCount} 家</strong>
+        <p><strong className={ink}>
+          {verified
+            ? `全池初筛 ${pool.evaluatedSuppliersCount} 家 · 已签发实核 ${pool.verifiedSuppliersCount} 家`
+            : `全池初筛 ${pool.evaluatedSuppliersCount} 家 · 逐批实测中`}
+        </strong>
           <span className="ml-2" aria-live="polite">
             {pending
               ? `正在核对 ${DOMAIN} 实时报价…`
@@ -1234,7 +1301,11 @@ function SupplyMatrix({ detail, quotes, models, open }: {
                 : `可直连接入 ${allPartition.liveTracks.length} 款 · 暂未上线 ${allPartition.unavailableTracks.length} 款`}
           </span>
         </p>
-        <p className="text-[11px]">主列表仅展示当前 {DOMAIN} 已实时开放自助直连的模型；暂未上线模型归入底部折叠区，不提供接入命令。</p>
+        <p className="text-[11px]">
+          {verified
+            ? `主列表仅展示当前 ${DOMAIN} 已实时开放自助直连的模型；暂未上线模型归入底部折叠区，不提供接入命令。`
+            : UNVERIFIED_SUPPLY_NOTICE}
+        </p>
       </div>
       <label className="relative w-full sm:w-52">
         <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-slate-400" />
@@ -1268,7 +1339,7 @@ function SupplyMatrix({ detail, quotes, models, open }: {
                   <code className={`block break-all text-[11px] ${muted}`}>{track.modelSlug}</code>
                 </div>
                 <div className={`flex flex-wrap gap-x-2 text-[11px] ${muted}`}>
-                  <TrackCounts track={track} />
+                  <TrackCounts track={track} verified={verified} />
                 </div>
                 <dl className="mt-auto grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/60">
                   <div><dt className={`text-[11px] ${muted}`}>内部最低核价参考</dt><dd><ReferencePrice value={track.lowestVerifiedUnitCny} label={track.unitLabel} /></dd></div>
@@ -1294,44 +1365,69 @@ function SupplyMatrix({ detail, quotes, models, open }: {
               : "已载入的网关报价中暂无匹配的可直连寻源线。"}
           </p>
         )}
-        <UnavailableTracksDisclosure tracks={unavailableTracks} />
+        <UnavailableTracksDisclosure tracks={unavailableTracks} verified={verified} />
       </>
     )}
     <MoreQuotes query={quotes} />
   </section>;
 }
 
-function SupplyNodes({ nodes }: { nodes: SupplyPool["anonymizedNodes"] }) {
-  const labels = { primary: "主用", backup: "热备", pilot: "试跑", verified: "已实核" } as const;
-  const stageColors = {
-    primary: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-    backup: "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
-    pilot: "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
-    verified: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
-  };
+const VERIFIED_NODE_LABELS: Record<SupplyPool["anonymizedNodes"][number]["stageKind"], string> = {
+  primary: "实测主用",
+  backup: "实测热备",
+  pilot: "实测试跑",
+  verified: "已实核",
+};
+
+const VERIFIED_NODE_COLORS: Record<SupplyPool["anonymizedNodes"][number]["stageKind"], string> = {
+  primary: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+  backup: "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
+  pilot: "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
+  verified: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
+};
+
+function SupplyNodes({
+  nodes,
+  verified,
+}: {
+  nodes: SupplyPool["anonymizedNodes"];
+  verified: boolean;
+}) {
+  const showVerifiedNodes = verified && nodes.length > 0;
   return <section className="space-y-2.5">
-    <h3 className={`text-sm ${ink}`}>内部脱敏节点 <span className={`ml-1 text-xs font-normal ${muted}`}>{nodes.length} 个</span></h3>
-    {nodes.length === 0 ? <p className={muted}>暂无可展示的节点记录。</p> : (
+    <h3 className={`text-sm ${ink}`}>
+      已签发匿名节点
+      {showVerifiedNodes && <span className={`ml-1 text-xs font-normal ${muted}`}>{nodes.length} 个</span>}
+    </h3>
+    {!showVerifiedNodes ? (
+      <p className={`border-y border-slate-200 py-4 text-xs leading-relaxed dark:border-slate-800 ${muted}`}>
+        {UNVERIFIED_SUPPLY_NOTICE}
+      </p>
+    ) : (
       <div className="grid gap-2.5 sm:grid-cols-2">
-        {nodes.map((node, index) => <article key={`${node.alias}-${node.modelSlug}`} className={`${card} min-w-0 space-y-2.5 p-3`}>
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <h4 className={ink}>严选节点 #{String(index + 1).padStart(2, "0")}</h4>
-              <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${stageColors[node.stageKind]}`}>{labels[node.stageKind]}</span>
+        {nodes.map((node, index) => {
+          const roleLabel = VERIFIED_NODE_LABELS[node.stageKind] ?? "已实核";
+          const roleTone = VERIFIED_NODE_COLORS[node.stageKind] ?? VERIFIED_NODE_COLORS.verified;
+          return <article key={`${node.alias}-${node.modelSlug}`} className={`${card} min-w-0 space-y-2.5 p-3`}>
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <h4 className={ink}>严选节点 #{String(index + 1).padStart(2, "0")}</h4>
+                <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${roleTone}`}>{roleLabel}</span>
+              </div>
+              <p className={`text-[11.5px] font-medium ${ink}`}>{standardizeModelName(node.modelSlug)}</p>
+              <code className={`block break-all text-[11px] ${muted}`}>{node.modelSlug}</code>
             </div>
-            <p className={`text-[11.5px] font-medium ${ink}`}>{standardizeModelName(node.modelSlug)}</p>
-            <code className={`block break-all text-[11px] ${muted}`}>{node.modelSlug}</code>
-          </div>
-          <dl className="grid grid-cols-2 gap-2">
-            <div><dt className={muted}>核定单价</dt><dd className={ink}>{money(node.effectiveUnitCny)} {node.effectiveUnitCny != null && node.unitLabel}</dd></div>
-            <div><dt className={muted}>汇率评级</dt><dd className={ink}>{node.rateGrade || "—"}</dd></div>
-            <div><dt className={muted}>30 天在线率</dt><dd className={ink}>{percent(node.uptime30d)}</dd></div>
-            <div><dt className={muted}>中位响应延迟</dt><dd><LatencyBadge medianMs={node.medianMs} muted /></dd></div>
-            <div className="col-span-2 flex items-baseline gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
-              <dt className={`shrink-0 ${muted}`}>三单核账</dt><dd>{node.billVerdict || "—"}</dd>
-            </div>
-          </dl>
-        </article>)}
+            <dl className="grid grid-cols-2 gap-2">
+              <div><dt className={muted}>核定单价</dt><dd className={ink}>{money(node.effectiveUnitCny)} {node.effectiveUnitCny != null && node.unitLabel}</dd></div>
+              <div><dt className={muted}>汇率核验</dt><dd className={ink}>{formatSupplyRateGrade(node.rateGrade)}</dd></div>
+              <div><dt className={muted}>30 天在线率</dt><dd className={ink}>{percent(node.uptime30d)}</dd></div>
+              <div><dt className={muted}>中位响应延迟</dt><dd><LatencyBadge medianMs={node.medianMs} muted /></dd></div>
+              <div className="col-span-2 flex items-baseline gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
+                <dt className={`shrink-0 ${muted}`}>三单核账</dt><dd>{formatSupplyBillVerdict(node.billVerdict)}</dd>
+              </div>
+            </dl>
+          </article>;
+        })}
       </div>
     )}
   </section>;
@@ -1356,14 +1452,15 @@ function SupplyDrawer({
   browse: () => void;
   nodesFirst: boolean;
 }) {
+  const verified = isSupplyPoolVerified(pool);
   const available = useMemo(() => matchLiveTracks(pool?.tracks, models), [pool?.tracks, models]);
   const { liveTracks, unavailableTracks } = useMemo(
     () => partitionSupplyTracks(pool?.tracks, available),
     [pool?.tracks, available],
   );
-  const nodes = pool && <SupplyNodes nodes={pool.anonymizedNodes.slice(0, 12)} />;
+  const nodes = pool && <SupplyNodes nodes={pool.anonymizedNodes.slice(0, 12)} verified={verified} />;
   return <Drawer title="逐模型寻源与匿名节点池" close={close}
-    subtitle="每个模型独立比价、验真，按稳定性配置主备线路。主表仅列当前可直连模型，未上线模型归入底部折叠区。"
+    subtitle="每个模型独立比价、验真，仅展示经实测签发的节点与可直连模型，未上线模型归入底部折叠区。"
     footer={<>
       <span className={`inline-flex items-center ${muted}`}>选择已开放的模型，查看分组报价和接入代码</span>
       <button type="button" onClick={browse} className={primary}>使用统一额度接入模型 →</button>
@@ -1375,6 +1472,7 @@ function SupplyDrawer({
         <SupplyTracks
           liveTracks={liveTracks}
           unavailableTracks={unavailableTracks}
+          verified={verified}
           quotesPending={quotesPending}
           quotesError={quotesError}
           openModel={openModel}
@@ -1444,6 +1542,7 @@ function ModelDrawer({ selection, detail, signedIn, unit, change, close, market 
       <div key={tab} id={`panel-${tab}`} role="tabpanel" tabIndex={0} aria-labelledby={`tab-${tab}`} className={scrollArea}>
         {tab === "overview" && <Overview benchmark={benchmark ?? fallback.data?.model}
           track={matchSupplyTrack(row.model_slug, row.family, detail.data?.supplyPool?.tracks)}
+          verified={isSupplyPoolVerified(detail.data?.supplyPool)}
           close={close} routes={routes} query={query} row={row} choose={r => setSelectedId(routeId(r))}
           station={station} unit={unit} change={change} />}
         {tab === "health" && <Health detail={detail} row={row} groupName={row.group_name} rows={[row]} />}
@@ -1455,7 +1554,7 @@ function ModelDrawer({ selection, detail, signedIn, unit, change, close, market 
 
 function ModelCards({ models, unit, open, data, market }: {
   market: Benchmarks;
-  models: Selection[]; unit: Unit; open: (selection: Selection) => void; data: SiteDetailResponse | undefined;
+  models: Selection[]; unit: Unit; open: (selection: Selection) => void; data: SiteDetailWithSupplyResponse | undefined;
 }) {
   const records = probeRecords(data);
   return (
@@ -1496,7 +1595,7 @@ function ModelCards({ models, unit, open, data, market }: {
             <div className="space-y-2">
               <PriceGrid row={row} unit={unit} />
               <MarketPrice row={row} model={market.data?.get(row.model_slug)} />
-              <SupplyBadge row={row} tracks={data?.supplyPool?.tracks} open={() => open(model)} />
+              <SupplyBadge row={row} tracks={data?.supplyPool?.tracks} verified={isSupplyPoolVerified(data?.supplyPool)} open={() => open(model)} />
             </div>
             <div className="mt-auto space-y-2">
               <div className="flex flex-wrap items-center gap-1.5" title={note || undefined}>
@@ -1547,7 +1646,7 @@ function Comparison({
   expandedKey: string | null;
   onToggleExpand: (key: string) => void;
   open: (selection: Selection) => void;
-  data: SiteDetailResponse | undefined;
+  data: SiteDetailWithSupplyResponse | undefined;
 }) {
   const records = probeRecords(data);
   const cellPy = compact ? "py-1.5" : "py-2.5";
@@ -1716,7 +1815,7 @@ function Comparison({
                           }}
                           className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-blue-600 hover:underline dark:text-blue-400"
                         >
-                          <TrackCounts track={track} />
+                          <TrackCounts track={track} verified={isSupplyPoolVerified(data?.supplyPool)} />
                         </button>
                       ) : (
                         <Link
@@ -2056,7 +2155,7 @@ function Comparison({
                         onClick={show}
                         className="inline-flex items-center gap-0.5 text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
                       >
-                        <TrackCounts track={track} />
+                        <TrackCounts track={track} verified={isSupplyPoolVerified(data?.supplyPool)} />
                       </button>
                     )}
                   </div>
@@ -2551,7 +2650,7 @@ export function SelfApiPage() {
                 </div>
               )}
               {!busy && !search && !baseQuotes.isPending && !baseQuotes.isError && (
-                <UnavailableTracksDisclosure tracks={unavailableTracks} compact />
+                <UnavailableTracksDisclosure tracks={unavailableTracks} verified={isSupplyPoolVerified(supplyPool)} compact />
               )}
               <PausedGroupsDisclosure groups={pausedGroups} />
             </div>

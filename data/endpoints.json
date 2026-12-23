@@ -3332,5 +3332,7 @@
  "yuanc.icu": "https://yuanc.icu/api/v1/model-plaza",
  "yuhengapi.com": "https://yuhengapi.com/api/v1/model-plaza",
  "yunqimc.cn": "https://api.yunqimc.cn/api/pricing",
- "zukko.pro": "https://zukko.pro/v1/models"
+ "zukko.pro": "https://zukko.pro/v1/models",
+ "beiluoxi.xyz": "https://beiluoxi.xyz/api/provider/pricing",
+ "plusapi.cn": "https://raw.githubusercontent.com/xiaodilj-dev/qianliu-public-pricing/refs/heads/main/prices.json"
 }

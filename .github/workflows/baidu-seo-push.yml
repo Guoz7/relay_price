@@ -1,0 +1,132 @@
+name: Baidu Daily Rotating SEO Push
+
+on:
+  schedule:
+    - cron: "15 1 * * *" # Daily at 01:15 UTC (09:15 Beijing time), respecting Baidu's 10 URLs/day quota
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Number of URLs to submit in this rotating batch (Baidu new-site quota: 10/day)"
+        required: false
+        default: "10"
+        type: string
+      dry_run:
+        description: "Preview selected rotating URLs without sending requests to Baidu"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: baidu-seo-push
+  cancel-in-progress: false
+
+jobs:
+  baidu-seo-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Push daily rotating URLs to Baidu Search Resource Platform
+        env:
+          BAIDU_PUSH_TOKEN: ${{ secrets.BAIDU_PUSH_TOKEN }}
+          INPUT_LIMIT: ${{ github.event.inputs.limit }}
+          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          LIMIT="${INPUT_LIMIT:-10}"
+          DRY_RUN="${INPUT_DRY_RUN:-false}"
+
+          if ! [[ "$LIMIT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid limit input: ${LIMIT}"
+            exit 2
+          fi
+
+          TOKEN_TRIMMED="$(printf '%s' "$BAIDU_PUSH_TOKEN" | tr -d '[:space:]')"
+          if [ "$DRY_RUN" != "true" ] && [ -z "$TOKEN_TRIMMED" ]; then
+            echo "::notice::BAIDU_PUSH_TOKEN secret is not configured yet; skipping live Baidu SEO push."
+            {
+              echo "## Baidu Daily Rotating SEO Push"
+              echo ""
+              echo "> Skipped: \`BAIDU_PUSH_TOKEN\` secret is not configured yet. Add \`BAIDU_PUSH_TOKEN\` in repository secrets to enable automated daily rotating pushes (10 URLs/day)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          OUT_FILE="/tmp/baidu-seo-push-result.json"
+          set +e
+          if [ "$DRY_RUN" = "true" ]; then
+            python tools/push_baidu_seo.py --site https://agentied.work --rotate-daily --limit "${LIMIT}" --dry-run > "$OUT_FILE"
+          else
+            python tools/push_baidu_seo.py --site https://agentied.work --rotate-daily --limit "${LIMIT}" > "$OUT_FILE"
+          fi
+          RC=$?
+          set -e
+
+          cat "$OUT_FILE"
+
+          python - "$OUT_FILE" "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          out_path = Path(sys.argv[1])
+          summary_path = Path(sys.argv[2])
+          try:
+              data = json.loads(out_path.read_text(encoding="utf-8"))
+          except Exception as exc:
+              with summary_path.open("a", encoding="utf-8") as fh:
+                  fh.write(f"## Baidu Daily Rotating SEO Push\n\n- Failed to parse JSON output: `{exc}`\n")
+              raise SystemExit(0)
+
+          dry = bool(data.get("dry_run"))
+          ok = bool(data.get("ok"))
+          mode = "Dry Run" if dry else "Live Push"
+          status_label = "OK" if ok else ("Over Quota" if data.get("over_quota") else "Failed")
+          pushed_count = data.get("count", 0) if dry else data.get("success", 0)
+          remain_quota = "N/A (dry-run)" if dry else data.get("remain")
+          urls = data.get("urls") or []
+
+          lines = [
+              "## Baidu Daily Rotating SEO Push",
+              "",
+              "| Metric | Value |",
+              "| --- | --- |",
+              f"| Mode | {mode} |",
+              f"| Status | {status_label} |",
+              f"| UTC Date / Day Index | `{data.get('date', '-')}` (day `{data.get('day_index', '-')}`) |",
+              f"| Pool Slice | offset `{data.get('start_offset', '-')}` -> `{data.get('next_offset', '-')}` (pool `{data.get('pool_size', '-')}`) |",
+              f"| Pushed Count | `{pushed_count}` |",
+              f"| Remaining Quota | `{remain_quota}` |",
+          ]
+          if data.get("error"):
+              safe_err = str(data.get("error")).replace("\r", " ").replace("\n", " ").replace("|", "/").replace("`", "'")
+              lines.append(f"| Error | `{safe_err}` |")
+          if data.get("hint"):
+              lines.append(f"| Hint | {data.get('hint')} |")
+          lines.append("")
+
+          if urls:
+              lines.append("### Pushed URLs")
+              lines.append("")
+              lines.append("| # | URL |")
+              lines.append("| --- | --- |")
+              for idx, url in enumerate(urls, 1):
+                  lines.append(f"| {idx} | {url} |")
+              lines.append("")
+
+          with summary_path.open("a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
+
+          exit "$RC"

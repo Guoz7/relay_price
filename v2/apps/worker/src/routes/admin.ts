@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { PipelineManifestSchema, PRICE_ZONE_META, SELF_OPERATED_PROFILES } from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import { type Env, timingSafeEqual } from "../env.js";
@@ -32,9 +32,9 @@ import {
   deleteProcurementDecision,
   deleteProcurementProject,
   loadProcurementWorkspace,
-  sanitizeProjectId,
   upsertProcurementDecision,
   upsertProcurementProject,
+  validateStrictProjectId,
   type ProcurementCategory,
   type ProcurementStage,
 } from "../lib/procurement-store.js";
@@ -1970,17 +1970,42 @@ function optFiniteNumber(raw: unknown, min = 0, max = 1_000_000): number | null 
   return Math.round(n * 10000) / 10000;
 }
 
+function safeDecodeRouteParam(raw: string | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
 adminRoutes.get("/admin/procurement", async (c) => {
-  const project = sanitizeProjectId(c.req.query("project") || "");
-  const data = await loadProcurementWorkspace(c.env, project || undefined);
+  const rawProject = c.req.query("project");
+  let projectId: string | undefined;
+  if (rawProject !== undefined) {
+    const check = validateStrictProjectId(rawProject);
+    if (!check.ok) {
+      return c.json({ ok: false, error: "invalid_project_id" }, 400);
+    }
+    projectId = check.projectId;
+  }
+  const data = await loadProcurementWorkspace(c.env, projectId);
+  if (data.error === "invalid_project_id") {
+    return c.json({ ok: false, error: "invalid_project_id" }, 400);
+  }
+  if (data.error === "project_not_found") {
+    return c.json({ ok: false, error: "project_not_found", projectId }, 404);
+  }
   return c.json({ ok: true as const, ...data });
 });
 
 adminRoutes.put("/admin/procurement/projects/:projectId", async (c) => {
-  const pid = sanitizeProjectId(decodeURIComponent(c.req.param("projectId")));
-  if (!pid) {
+  const decodedPid = safeDecodeRouteParam(c.req.param("projectId"));
+  const pidCheck = validateStrictProjectId(decodedPid);
+  if (!pidCheck.ok) {
     return c.json({ ok: false, error: "invalid_project_id" }, 400);
   }
+  const pid = pidCheck.projectId;
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== "object") {
     return c.json({ ok: false, error: "invalid_payload" }, 400);
@@ -2021,6 +2046,9 @@ adminRoutes.put("/admin/procurement/projects/:projectId", async (c) => {
 
   const res = await upsertProcurementProject(c.env, pid, patch);
   if (!res.ok) {
+    if (res.error === "invalid_project_id") {
+      return c.json({ ok: false, error: "invalid_project_id" }, 400);
+    }
     return c.json({ ok: false, error: "kv_unavailable" }, 503);
   }
   const workspace = await loadProcurementWorkspace(c.env, pid);
@@ -2028,23 +2056,37 @@ adminRoutes.put("/admin/procurement/projects/:projectId", async (c) => {
 });
 
 adminRoutes.delete("/admin/procurement/projects/:projectId", async (c) => {
-  const pid = sanitizeProjectId(decodeURIComponent(c.req.param("projectId")));
-  if (!pid) {
+  const decodedPid = safeDecodeRouteParam(c.req.param("projectId"));
+  const pidCheck = validateStrictProjectId(decodedPid);
+  if (!pidCheck.ok) {
     return c.json({ ok: false, error: "invalid_project_id" }, 400);
   }
+  const pid = pidCheck.projectId;
   const res = await deleteProcurementProject(c.env, pid);
   if (!res.ok) {
+    if (res.error === "invalid_project_id") {
+      return c.json({ ok: false, error: "invalid_project_id" }, 400);
+    }
+    if (res.error === "project_not_found") {
+      return c.json({ ok: false, error: "project_not_found", projectId: pid }, 404);
+    }
     return c.json({ ok: false, error: "kv_unavailable" }, 503);
   }
   const workspace = await loadProcurementWorkspace(c.env);
   return c.json({ ok: true as const, removed: res.removed, ...workspace });
 });
 
-adminRoutes.put("/admin/procurement/decisions/:projectId/:domain", async (c) => {
-  const pid = sanitizeProjectId(decodeURIComponent(c.req.param("projectId")));
-  const dom = normalizeDomainToken(decodeURIComponent(c.req.param("domain")));
-  if (!pid || !dom) {
-    return c.json({ ok: false, error: "invalid_params" }, 400);
+const handleUpsertProcurementDecision = async (c: Context<{ Bindings: Env }>) => {
+  const decodedPid = safeDecodeRouteParam(c.req.param("projectId"));
+  const pidCheck = validateStrictProjectId(decodedPid);
+  if (!pidCheck.ok) {
+    return c.json({ ok: false, error: "invalid_project_id" }, 400);
+  }
+  const pid = pidCheck.projectId;
+  const decodedDom = safeDecodeRouteParam(c.req.param("domain"));
+  const dom = decodedDom ? normalizeDomainToken(decodedDom) : "";
+  if (!dom) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
   }
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== "object") {
@@ -2093,6 +2135,15 @@ adminRoutes.put("/admin/procurement/decisions/:projectId/:domain", async (c) => 
   });
 
   if (!res.ok) {
+    if (res.error === "invalid_project_id") {
+      return c.json({ ok: false, error: "invalid_project_id" }, 400);
+    }
+    if (res.error === "invalid_domain") {
+      return c.json({ ok: false, error: "invalid_domain" }, 400);
+    }
+    if (res.error === "project_not_found") {
+      return c.json({ ok: false, error: "project_not_found", projectId: pid }, 404);
+    }
     return c.json({ ok: false, error: "kv_unavailable" }, 503);
   }
 
@@ -2215,20 +2266,27 @@ adminRoutes.put("/admin/procurement/decisions/:projectId/:domain", async (c) => 
 
   const workspace = await loadProcurementWorkspace(c.env, pid);
   return c.json({ ok: true as const, decision: res.decision, liveRateSync, ...workspace });
-});
+};
+
+adminRoutes.put("/admin/procurement/decisions/:projectId/:domain", handleUpsertProcurementDecision);
+adminRoutes.patch("/admin/procurement/decisions/:projectId/:domain", handleUpsertProcurementDecision);
 
 adminRoutes.post("/admin/procurement/batch-stage", async (c) => {
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== "object") {
     return c.json({ ok: false, error: "invalid_payload" }, 400);
   }
-  const pid = sanitizeProjectId(body.projectId);
+  const pidCheck = validateStrictProjectId(body.projectId);
+  if (!pidCheck.ok) {
+    return c.json({ ok: false, error: "invalid_project_id" }, 400);
+  }
+  const pid = pidCheck.projectId;
   const rawStage = typeof body.stage === "string" ? body.stage.trim() : "";
   const domains = Array.isArray(body.domains)
     ? body.domains.map((d) => String(d || "").trim()).filter(Boolean)
     : [];
 
-  if (!pid || !VALID_PROCUREMENT_STAGES.has(rawStage as ProcurementStage) || domains.length === 0) {
+  if (!VALID_PROCUREMENT_STAGES.has(rawStage as ProcurementStage) || domains.length === 0) {
     return c.json({ ok: false, error: "invalid_batch_params" }, 400);
   }
   const pilotBudgetCny = optFiniteNumber(body.pilotBudgetCny, 0, 50000);
@@ -2243,6 +2301,15 @@ adminRoutes.post("/admin/procurement/batch-stage", async (c) => {
     adminNote,
   );
   if (!res.ok) {
+    if (res.error === "invalid_project_id") {
+      return c.json({ ok: false, error: "invalid_project_id" }, 400);
+    }
+    if (res.error === "project_not_found") {
+      return c.json({ ok: false, error: "project_not_found", projectId: pid }, 404);
+    }
+    if (res.error === "invalid_stage") {
+      return c.json({ ok: false, error: "invalid_batch_params" }, 400);
+    }
     return c.json({ ok: false, error: "kv_unavailable" }, 503);
   }
   const workspace = await loadProcurementWorkspace(c.env, pid);
@@ -2250,13 +2317,28 @@ adminRoutes.post("/admin/procurement/batch-stage", async (c) => {
 });
 
 adminRoutes.delete("/admin/procurement/decisions/:projectId/:domain", async (c) => {
-  const pid = sanitizeProjectId(decodeURIComponent(c.req.param("projectId")));
-  const dom = normalizeDomainToken(decodeURIComponent(c.req.param("domain")));
-  if (!pid || !dom) {
-    return c.json({ ok: false, error: "invalid_params" }, 400);
+  const decodedPid = safeDecodeRouteParam(c.req.param("projectId"));
+  const pidCheck = validateStrictProjectId(decodedPid);
+  if (!pidCheck.ok) {
+    return c.json({ ok: false, error: "invalid_project_id" }, 400);
+  }
+  const pid = pidCheck.projectId;
+  const decodedDom = safeDecodeRouteParam(c.req.param("domain"));
+  const dom = decodedDom ? normalizeDomainToken(decodedDom) : "";
+  if (!dom) {
+    return c.json({ ok: false, error: "invalid_domain" }, 400);
   }
   const res = await deleteProcurementDecision(c.env, pid, dom);
   if (!res.ok) {
+    if (res.error === "invalid_project_id") {
+      return c.json({ ok: false, error: "invalid_project_id" }, 400);
+    }
+    if (res.error === "invalid_domain") {
+      return c.json({ ok: false, error: "invalid_domain" }, 400);
+    }
+    if (res.error === "project_not_found") {
+      return c.json({ ok: false, error: "project_not_found", projectId: pid }, 404);
+    }
     return c.json({ ok: false, error: "kv_unavailable" }, 503);
   }
   const workspace = await loadProcurementWorkspace(c.env, pid);
