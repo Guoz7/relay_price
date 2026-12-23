@@ -164,7 +164,11 @@ async def probe_one(
                 m = FRAME_ANCESTORS_RE.search(csp)
                 if m:
                     anc = m.group(1).strip()
-                    if "'none'" in anc.lower() or ("'self'" in anc.lower() and "*" not in anc):
+                    anc_tokens = {tok.strip().lower().rstrip("/") for tok in anc.split() if tok.strip()}
+                    allows_agentied = bool(
+                        anc_tokens & {"*", "https:", "https://agentied.work", "https://*.agentied.work"}
+                    )
+                    if "'none'" in anc_tokens or (not allows_agentied and ("'self'" in anc_tokens or bool(anc_tokens))):
                         return {
                             "policy": "BLOCKED",
                             "detail": f"CSP frame-ancestors: {anc[:60]}",

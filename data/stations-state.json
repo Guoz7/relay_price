@@ -11379,14 +11379,14 @@
  },
  "agentied.top": {
   "consecutive_failures": 0,
-  "last_attempt_at": "2026-12-20T15:20:18+00:00",
+  "last_attempt_at": "2026-12-23T06:55:48+00:00",
   "last_error": null,
   "last_pricing_http": 200,
   "last_status_http": 200,
-  "last_success_at": "2026-12-20T15:20:18+00:00",
-  "models_count": 148,
-  "pricing_sha256": "dfbad5366146c947",
-  "status_sha256": "2304e290a0d110df"
+  "last_success_at": "2026-12-23T06:55:48+00:00",
+  "models_count": 151,
+  "pricing_sha256": "c177bc187bf1b2b3",
+  "status_sha256": "24d67d9599dce68c"
  },
  "agentpivot.ai": {
   "consecutive_failures": 46,

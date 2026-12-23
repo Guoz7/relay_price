@@ -121,9 +121,22 @@ intelRoutes.get("/probe-embed", async (c) => {
       } else if (xfo.includes("deny") || xfo.includes("sameorigin")) {
         embeddable = false;
         reason = "x_frame_options";
-      } else if (/frame-ancestors\s+[^;]*('none'|'self')/i.test(csp)) {
-        embeddable = false;
-        reason = "csp_frame_ancestors";
+      } else {
+        const faMatch = /frame-ancestors\s+([^;]+)/i.exec(csp);
+        if (faMatch && faMatch[1]) {
+          const tokens = faMatch[1].trim().split(/\s+/).map((t) => t.toLowerCase().replace(/\/+$/, ""));
+          const allowsSelfOrigin = tokens.some(
+            (t) =>
+              t === "*" ||
+              t === "https:" ||
+              t === "https://agentied.work" ||
+              t === "https://*.agentied.work",
+          );
+          if (tokens.includes("'none'") || (!allowsSelfOrigin && tokens.length > 0)) {
+            embeddable = false;
+            reason = "csp_frame_ancestors";
+          }
+        }
       }
       return {
         ok: true as const,

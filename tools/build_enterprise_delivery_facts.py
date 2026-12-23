@@ -2162,7 +2162,7 @@ def build_station_record(
 
     if veto_reasons:
         verdict = "veto_rejected"
-    elif score >= 4 and has_active_probe_pass and stability_status == "pass":
+    elif score >= 4 and has_active_probe_pass and stability_status == "pass" and anti_status != "suspect":
         verdict = "enterprise_ready"
     elif has_any_probe_signal or score >= 3:
         verdict = "partial_verified"

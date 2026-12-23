@@ -1,5 +1,5 @@
 {
- "reduced_at": "2026-12-20T17:37:49+00:00",
+ "reduced_at": "2026-12-23T07:06:20+00:00",
  "schema_version": 1,
  "source_station_counts": {
   "agentied": 264,
@@ -17190,50 +17190,75 @@
     "": {
      "": {
       "domain": "agentied.top",
-      "event_id": "6bd9c1ec2c14a2d4",
+      "event_id": "2e80da4c8ebfe1c5",
       "group": "",
       "metrics": {
        "auth_pass_rate": 1.0,
-       "billing_samples": 0,
+       "billing_drift_pct": 2.0,
+       "billing_samples": 1,
+       "cache_hit_rate": 1.0,
        "canvas_12": [
         [
          "ok",
          "2026-11-30",
          null,
          null
+        ],
+        [
+         "ok",
+         "2026-12-23",
+         7178,
+         null
         ]
        ],
        "iq_pass_rate": 1.0,
        "passed_stage2": false,
-       "samples": 2,
+       "samples": 8,
        "success_rate": 1.0,
        "tamper_accepted_count": 0,
+       "tool_call_pass_rate": 1.0,
+       "tps": 67.1,
+       "ttft_ms": 7178,
        "window_days": 7
       },
       "model": "",
       "proof_url": "https://agentied.work/site/agentied.top/",
       "source_name": "agentied",
       "source_type": "self_probe",
-      "summary": "本站探针实测（2 样本）：成功率 100% · 真伪 100% · 智商 100%",
+      "summary": "本站探针实测（2026-12-23 · default）：deepseek-v4.1-flash L2验真通过 · gpt-6.1-sol/gpt-6.2-astra 实测可用 · 缓存命中 · 15并发通过 · 实扣1.02x · 报错0扣费",
       "tier": "L2",
       "verdict": "authentic",
-      "verified_at": "2026-11-30T08:41:47+00:00"
+      "verified_at": "2026-12-23T07:04:58+00:00"
      }
     },
     "default": {
      "deepseek-v4.1-flash": {
       "domain": "agentied.top",
-      "event_id": "b7fca522de276360",
+      "event_id": "837d80306c33be85",
       "group": "default",
-      "metrics": {},
+      "metrics": {
+       "auth_pass_rate": 1.0,
+       "cache_hit_rate": 1.0,
+       "iq_pass_rate": 1.0,
+       "iq_passed": 2,
+       "iq_score": 85,
+       "iq_total": 3,
+       "samples": 4,
+       "success_rate": 1.0,
+       "tamper_accepted_count": 0,
+       "tool_call_pass_rate": 1.0,
+       "tps": 833.3,
+       "ttft_ms": 7178,
+       "uptime_24h": 100.0
+      },
       "model": "deepseek-v4.1-flash",
-      "proof_url": "",
+      "proof_url": "https://agentied.work/site/agentied.top/",
       "source_name": "agentied",
       "source_type": "self_probe",
-      "summary": "verify_model L2_IQ 94 (auth=89, iq=100, reasoning_tokens=41); canarybyte/veridrop 71.2 marginal (token_billing=100)",
+      "summary": "本站探针实测（default）：TTFT 7178ms · 833.3 tok/s · 工具通过 · 缓存命中 2176 tokens · verify_model L2_IQ 81 (auth=78, iq=85)",
       "tier": "L2",
       "verdict": "authentic",
-      "verified_at": "2026-11-30T08:48:39+00:00"
+      "verified_at": "2026-12-23T06:59:39+00:00"
      },
      "gpt-5.6": {
       "domain": "agentied.top",
@@ -17248,26 +17273,89 @@
       "tier": "L2",
       "verdict": "authentic",
       "verified_at": "2026-11-30T08:48:39+00:00"
+     },
+     "gpt-6.1-sol": {
+      "domain": "agentied.top",
+      "event_id": "718eda9cc0dd046b",
+      "group": "default",
+      "metrics": {
+       "cache_hit_rate": 1.0,
+       "iq_passed": 2,
+       "iq_score": 67,
+       "iq_total": 3,
+       "reasoning_tokens": 21,
+       "samples": 4,
+       "success_rate": 1.0,
+       "tamper_accepted_count": 0,
+       "tool_call_pass_rate": 1.0,
+       "tps": 67.1,
+       "ttft_ms": 8584,
+       "uptime_24h": 100.0
+      },
+      "model": "gpt-6.1-sol",
+      "proof_url": "https://agentied.work/site/agentied.top/",
+      "source_name": "agentied",
+      "source_type": "self_probe",
+      "summary": "本站探针实测（default）：TTFT 8584ms · 67.1 tok/s · 工具通过 · 缓存命中 2048 tokens · Chat L2_IQ 65 (auth=64, iq=67, rt=21)",
+      "tier": "L1",
+      "verdict": "verified_live",
+      "verified_at": "2026-12-23T07:04:58+00:00"
+     },
+     "gpt-6.2-astra": {
+      "domain": "agentied.top",
+      "event_id": "4440550d3d25e97d",
+      "group": "default",
+      "metrics": {
+       "iq_passed": 1,
+       "iq_total": 2,
+       "reasoning_tokens": 148,
+       "samples": 26,
+       "success_rate": 0.9615,
+       "tps": 115.0,
+       "ttft_ms": 3019,
+       "uptime_24h": 100.0
+      },
+      "model": "gpt-6.2-astra",
+      "proof_url": "https://agentied.work/site/agentied.top/",
+      "source_name": "agentied",
+      "source_type": "self_probe",
+      "summary": "本站企业实压（default · Responses）：回显一致 · rt 41→148 · 15并发通过(0次429 · 32377 TPM · 115.0 tok/s) · 实扣1.02x · 报错0扣费",
+      "tier": "L2",
+      "verdict": "verified_live",
+      "verified_at": "2026-12-23T07:00:59+00:00"
      }
     }
    },
    "has_active_flag": false,
    "has_self_probe": true,
-   "history_count": 3,
+   "history_count": 7,
    "latest_external": [],
    "latest_self": {
     "domain": "agentied.top",
-    "event_id": "b7fca522de276360",
+    "event_id": "718eda9cc0dd046b",
     "group": "default",
-    "metrics": {},
-    "model": "deepseek-v4.1-flash",
-    "proof_url": "",
+    "metrics": {
+     "cache_hit_rate": 1.0,
+     "iq_passed": 2,
+     "iq_score": 67,
+     "iq_total": 3,
+     "reasoning_tokens": 21,
+     "samples": 4,
+     "success_rate": 1.0,
+     "tamper_accepted_count": 0,
+     "tool_call_pass_rate": 1.0,
+     "tps": 67.1,
+     "ttft_ms": 8584,
+     "uptime_24h": 100.0
+    },
+    "model": "gpt-6.1-sol",
+    "proof_url": "https://agentied.work/site/agentied.top/",
     "source_name": "agentied",
     "source_type": "self_probe",
-    "summary": "verify_model L2_IQ 94 (auth=89, iq=100, reasoning_tokens=41); canarybyte/veridrop 71.2 marginal (token_billing=100)",
-    "tier": "L2",
-    "verdict": "authentic",
-    "verified_at": "2026-11-30T08:48:39+00:00"
+    "summary": "本站探针实测（default）：TTFT 8584ms · 67.1 tok/s · 工具通过 · 缓存命中 2048 tokens · Chat L2_IQ 65 (auth=64, iq=67, rt=21)",
+    "tier": "L1",
+    "verdict": "verified_live",
+    "verified_at": "2026-12-23T07:04:58+00:00"
    },
    "models": {
     "deepseek-v4.1-flash": {
@@ -17279,15 +17367,36 @@
        "agentied",
        null,
        null
+      ],
+      [
+       "authentic",
+       "2026-12-23",
+       "agentied",
+       7178,
+       833.3
       ]
      ],
-     "metrics": {},
-     "proof_url": "",
+     "metrics": {
+      "auth_pass_rate": 1.0,
+      "cache_hit_rate": 1.0,
+      "iq_pass_rate": 1.0,
+      "iq_passed": 2,
+      "iq_score": 85,
+      "iq_total": 3,
+      "samples": 4,
+      "success_rate": 1.0,
+      "tamper_accepted_count": 0,
+      "tool_call_pass_rate": 1.0,
+      "tps": 833.3,
+      "ttft_ms": 7178,
+      "uptime_24h": 100.0
+     },
+     "proof_url": "https://agentied.work/site/agentied.top/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "verify_model L2_IQ 94 (auth=89, iq=100, reasoning_tokens=41); canarybyte/veridrop 71.2 marginal (token_billing=100)",
+     "summary": "本站探针实测（default）：TTFT 7178ms · 833.3 tok/s · 工具通过 · 缓存命中 2176 tokens · verify_model L2_IQ 81 (auth=78, iq=85)",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T08:48:39+00:00"
+     "verified_at": "2026-12-23T06:59:39+00:00"
     },
     "gpt-5.6": {
      "group": "default",
@@ -17307,10 +17416,126 @@
      "summary": "verify_model L2_IQ 94 (auth=89, iq=100, cache 命中 19767 tokens); canarybyte/veridrop 85.8 marginal (Responses 转 Chat 前缀 resp_)",
      "verdict": "authentic",
      "verified_at": "2026-11-30T08:48:39+00:00"
+    },
+    "gpt-6.1-sol": {
+     "group": "default",
+     "history": [
+      [
+       "verified_live",
+       "2026-12-23",
+       "agentied",
+       8584,
+       67.1
+      ]
+     ],
+     "metrics": {
+      "cache_hit_rate": 1.0,
+      "iq_passed": 2,
+      "iq_score": 67,
+      "iq_total": 3,
+      "reasoning_tokens": 21,
+      "samples": 4,
+      "success_rate": 1.0,
+      "tamper_accepted_count": 0,
+      "tool_call_pass_rate": 1.0,
+      "tps": 67.1,
+      "ttft_ms": 8584,
+      "uptime_24h": 100.0
+     },
+     "proof_url": "https://agentied.work/site/agentied.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（default）：TTFT 8584ms · 67.1 tok/s · 工具通过 · 缓存命中 2048 tokens · Chat L2_IQ 65 (auth=64, iq=67, rt=21)",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-23T07:04:58+00:00"
+    },
+    "gpt-6.2-astra": {
+     "group": "default",
+     "history": [
+      [
+       "verified_live",
+       "2026-12-23",
+       "agentied",
+       3019,
+       115.0
+      ]
+     ],
+     "metrics": {
+      "iq_passed": 1,
+      "iq_total": 2,
+      "reasoning_tokens": 148,
+      "samples": 26,
+      "success_rate": 0.9615,
+      "tps": 115.0,
+      "ttft_ms": 3019,
+      "uptime_24h": 100.0
+     },
+     "proof_url": "https://agentied.work/site/agentied.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站企业实压（default · Responses）：回显一致 · rt 41→148 · 15并发通过(0次429 · 32377 TPM · 115.0 tok/s) · 实扣1.02x · 报错0扣费",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-23T07:00:59+00:00"
     }
    },
-   "proof_url": "",
+   "proof_url": "https://agentied.work/site/agentied.top/",
    "recent_events": [
+    {
+     "cache_hit_rate": 1.0,
+     "group": "default",
+     "model": "gpt-6.1-sol",
+     "proof_url": "https://agentied.work/site/agentied.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（default）：TTFT 8584ms · 67.1 tok/s · 工具通过 · 缓存命中 2048 tokens · Chat L2_IQ 65 (auth=64, iq=67, rt=21)",
+     "tps": 67.1,
+     "ttft_ms": 8584,
+     "uptime_24h": 100.0,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-23T07:04:58+00:00"
+    },
+    {
+     "cache_hit_rate": 1.0,
+     "group": "",
+     "model": "",
+     "proof_url": "https://agentied.work/site/agentied.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（2026-12-23 · default）：deepseek-v4.1-flash L2验真通过 · gpt-6.1-sol/gpt-6.2-astra 实测可用 · 缓存命中 · 15并发通过 · 实扣1.02x · 报错0扣费",
+     "tps": 67.1,
+     "ttft_ms": 7178,
+     "uptime_24h": null,
+     "verdict": "authentic",
+     "verified_at": "2026-12-23T07:04:58+00:00"
+    },
+    {
+     "cache_hit_rate": null,
+     "group": "default",
+     "model": "gpt-6.2-astra",
+     "proof_url": "https://agentied.work/site/agentied.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站企业实压（default · Responses）：回显一致 · rt 41→148 · 15并发通过(0次429 · 32377 TPM · 115.0 tok/s) · 实扣1.02x · 报错0扣费",
+     "tps": 115.0,
+     "ttft_ms": 3019,
+     "uptime_24h": 100.0,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-23T07:00:59+00:00"
+    },
+    {
+     "cache_hit_rate": 1.0,
+     "group": "default",
+     "model": "deepseek-v4.1-flash",
+     "proof_url": "https://agentied.work/site/agentied.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（default）：TTFT 7178ms · 833.3 tok/s · 工具通过 · 缓存命中 2176 tokens · verify_model L2_IQ 81 (auth=78, iq=85)",
+     "tps": 833.3,
+     "ttft_ms": 7178,
+     "uptime_24h": 100.0,
+     "verdict": "authentic",
+     "verified_at": "2026-12-23T06:59:39+00:00"
+    },
     {
      "cache_hit_rate": null,
      "group": "default",
@@ -17357,17 +17582,123 @@
    "self_routes": [
     {
      "domain": "agentied.top",
-     "event_id": "b7fca522de276360",
+     "event_id": "718eda9cc0dd046b",
      "group": "default",
-     "metrics": {},
-     "model": "deepseek-v4.1-flash",
-     "proof_url": "",
+     "metrics": {
+      "cache_hit_rate": 1.0,
+      "iq_passed": 2,
+      "iq_score": 67,
+      "iq_total": 3,
+      "reasoning_tokens": 21,
+      "samples": 4,
+      "success_rate": 1.0,
+      "tamper_accepted_count": 0,
+      "tool_call_pass_rate": 1.0,
+      "tps": 67.1,
+      "ttft_ms": 8584,
+      "uptime_24h": 100.0
+     },
+     "model": "gpt-6.1-sol",
+     "proof_url": "https://agentied.work/site/agentied.top/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "verify_model L2_IQ 94 (auth=89, iq=100, reasoning_tokens=41); canarybyte/veridrop 71.2 marginal (token_billing=100)",
+     "summary": "本站探针实测（default）：TTFT 8584ms · 67.1 tok/s · 工具通过 · 缓存命中 2048 tokens · Chat L2_IQ 65 (auth=64, iq=67, rt=21)",
+     "tier": "L1",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-23T07:04:58+00:00"
+    },
+    {
+     "domain": "agentied.top",
+     "event_id": "2e80da4c8ebfe1c5",
+     "group": "",
+     "metrics": {
+      "auth_pass_rate": 1.0,
+      "billing_drift_pct": 2.0,
+      "billing_samples": 1,
+      "cache_hit_rate": 1.0,
+      "canvas_12": [
+       [
+        "ok",
+        "2026-11-30",
+        null,
+        null
+       ],
+       [
+        "ok",
+        "2026-12-23",
+        7178,
+        null
+       ]
+      ],
+      "iq_pass_rate": 1.0,
+      "passed_stage2": false,
+      "samples": 8,
+      "success_rate": 1.0,
+      "tamper_accepted_count": 0,
+      "tool_call_pass_rate": 1.0,
+      "tps": 67.1,
+      "ttft_ms": 7178,
+      "window_days": 7
+     },
+     "model": "",
+     "proof_url": "https://agentied.work/site/agentied.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（2026-12-23 · default）：deepseek-v4.1-flash L2验真通过 · gpt-6.1-sol/gpt-6.2-astra 实测可用 · 缓存命中 · 15并发通过 · 实扣1.02x · 报错0扣费",
      "tier": "L2",
      "verdict": "authentic",
-     "verified_at": "2026-11-30T08:48:39+00:00"
+     "verified_at": "2026-12-23T07:04:58+00:00"
+    },
+    {
+     "domain": "agentied.top",
+     "event_id": "4440550d3d25e97d",
+     "group": "default",
+     "metrics": {
+      "iq_passed": 1,
+      "iq_total": 2,
+      "reasoning_tokens": 148,
+      "samples": 26,
+      "success_rate": 0.9615,
+      "tps": 115.0,
+      "ttft_ms": 3019,
+      "uptime_24h": 100.0
+     },
+     "model": "gpt-6.2-astra",
+     "proof_url": "https://agentied.work/site/agentied.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站企业实压（default · Responses）：回显一致 · rt 41→148 · 15并发通过(0次429 · 32377 TPM · 115.0 tok/s) · 实扣1.02x · 报错0扣费",
+     "tier": "L2",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-23T07:00:59+00:00"
+    },
+    {
+     "domain": "agentied.top",
+     "event_id": "837d80306c33be85",
+     "group": "default",
+     "metrics": {
+      "auth_pass_rate": 1.0,
+      "cache_hit_rate": 1.0,
+      "iq_pass_rate": 1.0,
+      "iq_passed": 2,
+      "iq_score": 85,
+      "iq_total": 3,
+      "samples": 4,
+      "success_rate": 1.0,
+      "tamper_accepted_count": 0,
+      "tool_call_pass_rate": 1.0,
+      "tps": 833.3,
+      "ttft_ms": 7178,
+      "uptime_24h": 100.0
+     },
+     "model": "deepseek-v4.1-flash",
+     "proof_url": "https://agentied.work/site/agentied.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（default）：TTFT 7178ms · 833.3 tok/s · 工具通过 · 缓存命中 2176 tokens · verify_model L2_IQ 81 (auth=78, iq=85)",
+     "tier": "L2",
+     "verdict": "authentic",
+     "verified_at": "2026-12-23T06:59:39+00:00"
     },
     {
      "domain": "agentied.top",
@@ -17382,48 +17713,20 @@
      "tier": "L2",
      "verdict": "authentic",
      "verified_at": "2026-11-30T08:48:39+00:00"
-    },
-    {
-     "domain": "agentied.top",
-     "event_id": "6bd9c1ec2c14a2d4",
-     "group": "",
-     "metrics": {
-      "auth_pass_rate": 1.0,
-      "billing_samples": 0,
-      "canvas_12": [
-       [
-        "ok",
-        "2026-11-30",
-        null,
-        null
-       ]
-      ],
-      "iq_pass_rate": 1.0,
-      "passed_stage2": false,
-      "samples": 2,
-      "success_rate": 1.0,
-      "tamper_accepted_count": 0,
-      "window_days": 7
-     },
-     "model": "",
-     "proof_url": "https://agentied.work/site/agentied.top/",
-     "source_name": "agentied",
-     "source_type": "self_probe",
-     "summary": "本站探针实测（2 样本）：成功率 100% · 真伪 100% · 智商 100%",
-     "tier": "L2",
-     "verdict": "authentic",
-     "verified_at": "2026-11-30T08:41:47+00:00"
     }
    ],
    "source_name": "agentied",
    "source_type": "self_probe",
-   "summary": "verify_model L2_IQ 94 (auth=89, iq=100, reasoning_tokens=41); canarybyte/veridrop 71.2 marginal (token_billing=100)",
-   "verdict": "authentic",
-   "verdict_flipped": false,
+   "summary": "本站探针实测（default）：TTFT 8584ms · 67.1 tok/s · 工具通过 · 缓存命中 2048 tokens · Chat L2_IQ 65 (auth=64, iq=67, rt=21)",
+   "verdict": "verified_live",
+   "verdict_flipped": true,
    "verdict_timeline": [
-    "authentic"
+    "authentic",
+    "verified_live",
+    "authentic",
+    "verified_live"
    ],
-   "verified_at": "2026-11-30T08:48:39+00:00"
+   "verified_at": "2026-12-23T07:04:58+00:00"
   },
   "agentrouter.org": {
    "domain": "agentrouter.org",
@@ -426263,13 +426566,13 @@
    "verified_at": "2026-12-20T00:00:00+00:00"
   }
  },
- "total_events": 11867,
+ "total_events": 11871,
  "verdict_counts": {
-  "authentic": 174,
+  "authentic": 173,
   "downgraded": 296,
   "fake": 15,
   "suspect": 656,
-  "verified_live": 543
+  "verified_live": 544
  },
  "verified_stations": 1684
 }
