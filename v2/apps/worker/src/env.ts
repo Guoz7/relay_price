@@ -10,6 +10,7 @@ export interface Env {
   INGEST_SECRET?: string;
   ADMIN_SECRET?: string;
   ADMIN_USERNAMES?: string;
+  GATEWAY_ENCRYPTION_SECRET?: string;
   SHIELD_SECRET?: string;
   REVIEW_SALT?: string;
   RADAR_WEBHOOK_SECRET?: string;

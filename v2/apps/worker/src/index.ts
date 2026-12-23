@@ -31,6 +31,8 @@ import { marketRoutes } from "./routes/market.js";
 import { merchantRoutes } from "./routes/merchant.js";
 import { modelRoutes } from "./routes/models.js";
 import { playgroundRoutes } from "./routes/playground.js";
+import { gatewayAccountRoutes } from "./routes/gateway-account.js";
+import { gatewayProxyRoutes } from "./routes/gateway-proxy.js";
 import { selfApiRoutes } from "./routes/self-api.js";
 import { shotsRoutes } from "./routes/shots.js";
 import { signalRoutes } from "./routes/signals.js";
@@ -111,10 +113,10 @@ app.use("*", async (c, next) => {
   await next();
   const ms = Date.now() - start;
   c.header("X-Response-Time", `${ms}ms`);
-  if (c.req.path.startsWith("/api/")) {
+  if (c.req.path.startsWith("/api/") || c.req.path.startsWith("/v1/")) {
     console.log(
       JSON.stringify({
-        event: "api_request",
+        event: c.req.path.startsWith("/v1/") ? "gateway_request" : "api_request",
         method: c.req.method,
         path: c.req.path,
         status: c.res.status,
@@ -321,7 +323,9 @@ app.route("/api/v1", intelRoutes);
 app.route("/api/v1", communityRoutes);
 app.route("/api/v1", modelRoutes);
 app.route("/api/v1/playground", playgroundRoutes);
+app.route("/api/v1/gateway", gatewayAccountRoutes);
 app.route("/api/v1/self-api", selfApiRoutes);
+app.route("/v1", gatewayProxyRoutes);
 app.route("/api/v1", signalRoutes);
 app.route("/api/v1", verifyRoutes);
 app.route("/api/v1", badgeRoutes);

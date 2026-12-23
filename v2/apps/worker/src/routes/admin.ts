@@ -73,6 +73,17 @@ import {
   updateDirectProviderStatus,
   upsertDirectProvider,
 } from "../lib/direct-providers.js";
+import {
+  creditWalletByAdmin,
+  deleteUpstreamChannel,
+  listModels,
+  listRedemptionCodesForAdmin,
+  listUpstreamChannelsForAdmin,
+  mintRedemptionCodes,
+  patchUpstreamChannel,
+  upsertModel,
+  upsertUpstreamChannel,
+} from "../lib/gateway-store.js";
 import { buildBrandKeySql } from "./market.js";
 import { invalidateSelfApiLiveStatusCache } from "./self-api.js";
 
@@ -2723,4 +2734,150 @@ adminRoutes.delete("/admin/direct-providers/:slug", async (c) => {
     slug: res.slug,
     deleted: res.deleted,
   });
+});
+
+// ================= ADMIN UNIFIED API GATEWAY (MULTI-SUPPLIER HIDDEN ROUTING) =================
+
+function parseAdminPositiveId(raw: string): number | null {
+  if (!/^\d{1,12}$/.test(raw)) return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+adminRoutes.get("/admin/gateway/channels", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const channels = await listUpstreamChannelsForAdmin(c.env.DB);
+  return c.json({
+    ok: true as const,
+    channels,
+  });
+});
+
+adminRoutes.post("/admin/gateway/channels", async (c) => {
+  c.header("Cache-Control", "no-store");
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  }
+  const res = await upsertUpstreamChannel(c.env.DB, c.env, body);
+  if (!res.ok) {
+    return c.json({ ok: false, error: res.error, message: res.message }, res.status);
+  }
+  return c.json({ ok: true as const, channel: res.channel });
+});
+
+adminRoutes.patch("/admin/gateway/channels/:id", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const id = parseAdminPositiveId(c.req.param("id"));
+  if (id === null) {
+    return c.json({ ok: false, error: "invalid_channel_id", message: "无效的渠道 ID" }, 400);
+  }
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  }
+  const res = await patchUpstreamChannel(c.env.DB, c.env, id, body);
+  if (!res.ok) {
+    return c.json({ ok: false, error: res.error, message: res.message }, res.status);
+  }
+  return c.json({ ok: true as const, channel: res.channel });
+});
+
+adminRoutes.delete("/admin/gateway/channels/:id", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const id = parseAdminPositiveId(c.req.param("id"));
+  if (id === null) {
+    return c.json({ ok: false, error: "invalid_channel_id", message: "无效的渠道 ID" }, 400);
+  }
+  const deleted = await deleteUpstreamChannel(c.env.DB, id);
+  if (!deleted) {
+    return c.json({ ok: false, error: "channel_not_found", message: "未找到该上游渠道" }, 404);
+  }
+  return c.json({ ok: true as const, id, deleted: true });
+});
+
+adminRoutes.get("/admin/gateway/models", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const models = await listModels(c.env.DB, { includeDisabled: true });
+  return c.json({
+    ok: true as const,
+    models,
+  });
+});
+
+adminRoutes.post("/admin/gateway/models", async (c) => {
+  c.header("Cache-Control", "no-store");
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  }
+  const res = await upsertModel(c.env.DB, body);
+  if (!res.ok) {
+    return c.json({ ok: false, error: res.error, message: res.message }, res.status);
+  }
+  return c.json({ ok: true as const, model: res.model });
+});
+
+adminRoutes.get("/admin/gateway/codes", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const status = (c.req.query("status") || "").trim();
+  const rawLimit = Number(c.req.query("limit") || 100);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.trunc(rawLimit))) : 100;
+  const codes = await listRedemptionCodesForAdmin(c.env.DB, { status: status || undefined, limit });
+  return c.json({
+    ok: true as const,
+    codes,
+  });
+});
+
+adminRoutes.post("/admin/gateway/codes", async (c) => {
+  c.header("Cache-Control", "no-store");
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  }
+  const adminUser = (await getAuthenticatedUsername(c)) || "admin-secret";
+  const res = await mintRedemptionCodes(c.env.DB, adminUser, body);
+  if (!res.ok) {
+    return c.json({ ok: false, error: res.error, message: res.message }, res.status);
+  }
+  return c.json(res, 201);
+});
+
+adminRoutes.post("/admin/gateway/wallets/:username/credit", async (c) => {
+  c.header("Cache-Control", "no-store");
+  let decodedUsername = "";
+  try {
+    decodedUsername = decodeURIComponent(c.req.param("username"));
+  } catch {
+    return c.json({ ok: false, error: "invalid_username", message: "无效的用户名" }, 400);
+  }
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return c.json({ ok: false, error: "invalid_payload", message: "请求体必须为 JSON 对象" }, 400);
+  }
+  const adminUser = (await getAuthenticatedUsername(c)) || "admin-secret";
+  const res = await creditWalletByAdmin(
+    c.env.DB,
+    decodedUsername,
+    body as Record<string, unknown>,
+    adminUser,
+  );
+  if (!res.ok) {
+    return c.json({ ok: false, error: res.error, message: res.message }, res.status);
+  }
+  return c.json(res);
 });

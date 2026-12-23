@@ -1072,9 +1072,9 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
   }
   if (path === "/api") {
     return {
-      title: `中转雷达官方试运行通道 · 仅保留已跑通的 Agentied DeepSeek 线路 · ${siteName}`,
+      title: `中转雷达 API · DeepSeek / Claude / GPT 统一聚合接口 · ${siteName}`,
       description:
-        "中转雷达官方试运行通道只保留已跑通的 agentied.top（DeepSeek 按量，人民币计价）：实时公开价表、网站抓价可达率与公开报价档案可查。完整的多档位自营体系尚未达到验收标准；试运行通道与第三方站使用同一套标尺，排序零加权。",
+        "中转雷达自营统一聚合 API：免二次登录直接复用主站账号，人民币按量余额充值、一键生成密钥并直连调用 DeepSeek、Claude 与 GPT 主力模型，后台多上游自动容灾、报错零扣费。",
       canonical: `${origin}/api`,
     };
   }
@@ -1243,6 +1243,7 @@ export function handleRobotsTxt(req: Request, env: Env): Response {
     "Allow: /",
     "Disallow: /_internal_snap/",
     "Disallow: /api/",
+    "Disallow: /v1/",
     "Disallow: /go/",
     "Disallow: /admin",
     "Disallow: /index.html",
@@ -1286,7 +1287,7 @@ export function handleLlmsTxt(req: Request, env: Env): Response {
     `- 避坑红黑榜与调价监控: ${origin}/trust`,
     `- 免注册多渠道实测沙盒: ${origin}/playground`,
     `- 10 秒客户端配置中心: ${origin}/setup`,
-    `- 中转雷达官方试运行通道（仅保留已跑通线路）: ${origin}/api`,
+    `- 中转雷达 API（DeepSeek / Claude / GPT 统一聚合接口）: ${origin}/api`,
     `- 一键测 Key 与实战舱: ${origin}/verify`,
     `- 提交收录 / 纠错 / 广告合作 / 供 Key 实测: ${origin}/submit`,
     `- 广告位说明与合作预约: ${origin}/advertise`,
