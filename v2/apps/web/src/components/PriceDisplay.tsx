@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { Fragment, isValidElement, type ReactNode } from "react";
 import { AlertTriangle } from "lucide-react";
 import {
   fmtMoney,
   PRICE_ZONE_META,
   type EvidenceGrade,
   type PriceZone,
+  type RateFlag,
   type SevenGatePassport,
 } from "@relay/shared";
 import type { RowTruth } from "../lib/api";
@@ -12,7 +13,7 @@ import { OfficialPriceScaleBar } from "./MarketDataVisuals";
 
 /**
  * True when the station's topup rate is unverified (L-D) or conflicting, so a CNY unit price would be a guess.
- * Confirmed-but-expired rates (`VERIFIED` / `MULTI_SOURCE` downgraded to L-D by age) are not guarded.
+ * Previously confirmed rates (`VERIFIED` / `MULTI_SOURCE` downgraded to L-D by age) are not guarded.
  */
 export function isRateGuarded(passport?: Pick<SevenGatePassport, "rateGrade" | "rateFlag"> | null): boolean {
   if (!passport) return false;
@@ -23,6 +24,73 @@ export function isRateGuarded(passport?: Pick<SevenGatePassport, "rateGrade" | "
     passport.rateFlag === "SUSPECTED_DEFAULT_73" ||
     passport.rateFlag === "NULL_RATE"
   );
+}
+
+const CST_OFFSET_MS = 8 * 3_600_000;
+const DAY_MS = 86_400_000;
+
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+function parseUtcTimestampMs(iso: string | null | undefined): number | null {
+  if (!iso || typeof iso !== "string") return null;
+  const trimmed = iso.trim();
+  if (!trimmed) return null;
+  let normalized = trimmed;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
+    normalized = `${normalized}T00:00:00Z`;
+  } else {
+    if (!normalized.includes("T")) {
+      normalized = normalized.replace(" ", "T");
+    }
+    if (!/(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(normalized)) {
+      normalized += "Z";
+    }
+  }
+  const ms = Date.parse(normalized);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Formats an ISO / SQLite UTC timestamp into a compact CST (UTC+8) label + full CST timestamp.
+ */
+export function formatRateUpdatedShort(
+  iso?: string | null,
+): { short: string; full: string } | null {
+  const ms = parseUtcTimestampMs(iso);
+  if (ms == null) return null;
+
+  const cst = new Date(ms + CST_OFFSET_MS);
+  const yyyy = cst.getUTCFullYear();
+  const mm = pad2(cst.getUTCMonth() + 1);
+  const dd = pad2(cst.getUTCDate());
+  const hh = pad2(cst.getUTCHours());
+  const mi = pad2(cst.getUTCMinutes());
+  const full = `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
+
+  const nowMs = Date.now();
+  const ageMs = nowMs - ms;
+  const cstDay = Math.floor((ms + CST_OFFSET_MS) / DAY_MS);
+  const nowCstDay = Math.floor((nowMs + CST_OFFSET_MS) / DAY_MS);
+  const dayDiff = nowCstDay - cstDay;
+
+  let short: string;
+  if (ageMs < -5 * 60_000) {
+    short = `${mm}-${dd}`;
+  } else if (ageMs < 3_600_000) {
+    short = "刚刚";
+  } else if (ageMs < DAY_MS && dayDiff === 0) {
+    short = "今天";
+  } else if (dayDiff === 1) {
+    short = "昨天";
+  } else if (dayDiff >= 2 && dayDiff <= 7) {
+    short = `${dayDiff}天前`;
+  } else {
+    short = `${mm}-${dd}`;
+  }
+
+  return { short, full };
 }
 
 interface Props {
@@ -36,9 +104,13 @@ interface Props {
   groupCount?: number;
   expanded?: boolean;
   onToggleDetail?: () => void;
-  /** Rate verification grade of the station; drives the `~` / `≈` estimate prefix. */
+  /** Rate verification grade of the station. */
   rateGrade?: EvidenceGrade;
-  /** True when the verified FX rate has expired beyond its TTL. */
+  /** Underlying rate verification flag (e.g. VERIFIED, MULTI_SOURCE). */
+  rateFlag?: RateFlag | null;
+  /** Exact ISO / SQLite UTC timestamp of last rate check or price fetch. */
+  rateUpdatedAt?: string | null;
+  /** @deprecated Kept for caller compatibility; verification state + update time are shown instead. */
   rateExpired?: boolean;
   /** L-D / conflicting rate: render the original-site price and an honest CNY interval instead of a guessed number. */
   rateGuarded?: boolean;
@@ -50,17 +122,19 @@ interface Props {
   sortField?: string;
   /** Desktop split columns ("input" / "output") or unified ("full") for mobile/grid cards. */
   variant?: "full" | "input" | "output";
+  /** Optional billing/cache verification badge or saving readout (inline when Line 2 has room, else dedicated micro-row). */
+  trailingTag?: ReactNode;
 }
 
 const GRADE_LABEL: Partial<Record<EvidenceGrade, string>> = {
-  "L-A": "实扣已核",
-  "L-B": "已核汇率",
-  "L-C": "自报汇率",
+  "L-A": "已核实汇率",
+  "L-B": "已核实汇率",
+  "L-C": "汇率未核实",
 };
 const GRADE_TIP: Partial<Record<EvidenceGrade, string>> = {
-  "L-A": "已核实实付汇率",
-  "L-B": "公告/多源交叉确认汇率",
-  "L-C": "站点自报汇率，未实扣核实",
+  "L-A": "已通过实付账单核实汇率",
+  "L-B": "已通过多源/后台交叉核实汇率",
+  "L-C": "站点公开接口自报汇率（未实付核实）",
 };
 
 function isFiniteNum(n: number | null | undefined): n is number {
@@ -101,12 +175,14 @@ export function PriceDisplay({
   expanded = false,
   onToggleDetail,
   rateGrade,
-  rateExpired = false,
+  rateFlag,
+  rateUpdatedAt,
   rateGuarded = false,
   guardReason,
   truth,
   sortField,
   variant = "full",
+  trailingTag,
 }: Props) {
   const isPerCall = kind === "call" || (callCny != null && monthlyCny == null && inputCny == null);
   const isFree =
@@ -114,27 +190,85 @@ export function PriceDisplay({
     (isPerCall ? callCny === 0 : inputCny === 0 && (outputCny == null || outputCny === 0));
   const zoneMeta = priceZone ? PRICE_ZONE_META[priceZone] : null;
   const isExtremeLow = !rateGuarded && priceZone === "extreme-low-risk";
-  const isExpiredRate = !rateGuarded && !isFree && Boolean(rateExpired || truth?.rateExpired);
-  const isSelfReportedRate = !rateGuarded && !isFree && rateGrade === "L-C";
-  const gradeLabel = rateGrade ? GRADE_LABEL[rateGrade] : undefined;
-  const gradeTip = rateGrade ? GRADE_TIP[rateGrade] : undefined;
+  const isRateVerified =
+    !rateGuarded &&
+    !isFree &&
+    (rateGrade === "L-A" ||
+      rateGrade === "L-B" ||
+      rateFlag === "VERIFIED" ||
+      rateFlag === "MULTI_SOURCE");
+  const isSelfReported = !rateGuarded && !isFree && !isRateVerified && rateGrade === "L-C";
+  const updatedInfo = formatRateUpdatedShort(rateUpdatedAt);
+  const updatedShort = updatedInfo?.short ?? null;
+  const updatedFull = updatedInfo?.full ?? null;
+  const gradeLabel = isRateVerified
+    ? "已核实汇率"
+    : isSelfReported
+      ? "汇率未核实"
+      : rateGrade
+        ? GRADE_LABEL[rateGrade]
+        : undefined;
+  const rateVerifyTip = isRateVerified
+    ? `${
+        rateGrade === "L-A" || rateFlag === "VERIFIED"
+          ? "已通过实付账单核实汇率"
+          : "已通过多源/后台交叉核实汇率"
+      }${updatedFull ? ` · 上次更新 ${updatedFull}` : ""}`
+    : isSelfReported
+      ? `站点公开接口自报汇率（未实付核实）${updatedFull ? ` · 上次更新 ${updatedFull}` : ""}`
+      : updatedFull
+        ? `上次更新 ${updatedFull}`
+        : rateGrade
+          ? GRADE_TIP[rateGrade]
+          : undefined;
 
   const rateSourceHint =
-    isExpiredRate ? (
+    isRateVerified ? (
       <span
-        className="inline-flex shrink-0 items-center rounded bg-amber-50 px-1 py-[0.5px] text-[9.5px] font-medium leading-tight text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70"
-        title="充值汇率核验已过期，建议展开核对最新实充比例"
+        className="inline-flex min-w-0 max-w-full items-center gap-0.5 rounded bg-emerald-50/90 px-1 py-[0.5px] text-[9.5px] font-medium leading-tight text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/70"
+        title={rateVerifyTip}
       >
-        汇率过期
+        <span className="shrink-0">已核实</span>
+        {updatedShort && (
+          <span className="min-w-0 truncate font-normal text-emerald-700/75 tabular-nums dark:text-emerald-300/75">
+            · {updatedShort}
+          </span>
+        )}
       </span>
-    ) : isSelfReportedRate ? (
+    ) : isSelfReported ? (
       <span
-        className="inline-flex shrink-0 items-center rounded bg-slate-100 px-1 py-[0.5px] text-[9.5px] font-medium leading-tight text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700/80"
-        title="站点自报汇率（L-C），尚未经过实扣账单核实"
+        className="inline-flex min-w-0 max-w-full items-center gap-0.5 rounded bg-slate-100 px-1 py-[0.5px] text-[9.5px] font-medium leading-tight text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700/80"
+        title={rateVerifyTip}
       >
-        自报
+        <span className="shrink-0">未核实</span>
+        {updatedShort && (
+          <span className="min-w-0 truncate font-normal text-slate-500 tabular-nums dark:text-slate-400">
+            · {updatedShort}
+          </span>
+        )}
+      </span>
+    ) : !rateGuarded && !isFree && updatedShort ? (
+      <span
+        className="inline-flex min-w-0 max-w-full truncate items-center text-[9.5px] font-normal leading-tight text-slate-400 tabular-nums dark:text-slate-500"
+        title={`上次更新 ${updatedFull}`}
+      >
+        更新 {updatedShort}
       </span>
     ) : null;
+
+  const isMultiTrailing =
+    Boolean(trailingTag) &&
+    (Array.isArray(trailingTag) ||
+      (isValidElement(trailingTag) && trailingTag.type === Fragment));
+  const inlineTrailing =
+    Boolean(trailingTag) &&
+    !isMultiTrailing &&
+    !rateSourceHint &&
+    !rateGuarded &&
+    variant !== "output";
+
+  const compactScaleWrapCls =
+    "inline-flex shrink-0 items-center [&>div]:gap-1 [&>div>div:first-child]:w-8 [&>div>span]:px-1";
 
   const detailBtn = onToggleDetail ? (
     <button
@@ -195,19 +329,21 @@ export function PriceDisplay({
         </span>
       );
       sub = (
-        <span className="inline-flex items-center gap-1.5 min-w-0">
-          <OfficialPriceScaleBar fold={null} rateGuarded compact />
+        <>
+          <span className={compactScaleWrapCls}>
+            <OfficialPriceScaleBar fold={null} rateGuarded compact />
+          </span>
           {isFiniteNum(rawIn) && inRange && (
-            <span className="truncate font-mono text-[10px] text-slate-400">
+            <span className="min-w-0 truncate font-mono text-[10px] text-slate-400">
               {fmtUsd(rawIn)}
             </span>
           )}
-        </span>
+        </>
       );
     }
     tip = [
       guardReason ? `待核原因：${guardReason}` : "",
-      "充值汇率未核实，页面不给出单一人民币价，避免误导",
+      `汇率未核实${updatedShort ? ` · ${updatedShort}` : ""}${updatedFull ? `（上次更新 ${updatedFull}）` : ""}，页面不给出单一人民币价，避免误导`,
       isFiniteNum(rawIn) ? `原站标价：输入 ${fmtUsd(rawIn)}/M${isFiniteNum(rawOut) ? ` · 输出 ${fmtUsd(rawOut)}/M` : ""}` : "",
       inRange ? `折合人民币区间：输入 ${inRange}${outRange ? ` · 输出 ${outRange}` : ""}` : "",
     ]
@@ -216,16 +352,20 @@ export function PriceDisplay({
   } else if (isFree) {
     if (variant === "output") {
       main = <span className="font-semibold text-emerald-700 dark:text-emerald-400">¥0</span>;
-      sub = <span>非生产体验</span>;
+      sub = <span className="truncate">非生产体验</span>;
     } else {
       main = <span className="text-[14.5px] font-bold text-emerald-700 dark:text-emerald-400">¥0 免费</span>;
-      sub = <OfficialPriceScaleBar fold={0} isFree compact />;
+      sub = (
+        <span className={compactScaleWrapCls}>
+          <OfficialPriceScaleBar fold={0} isFree compact />
+        </span>
+      );
     }
   } else if (isPerCall) {
     const callsForTen = callCny != null && callCny > 0 ? Math.floor(10 / callCny) : null;
     if (variant === "output") {
       main = <span className="text-[13px] font-medium text-slate-600 dark:text-slate-300">按次计费</span>;
-      sub = <span>{gradeLabel || "固定单次扣费"}</span>;
+      sub = <span className="truncate">{gradeLabel || "固定单次扣费"}</span>;
     } else {
       main = (
         <span className="text-[15px] font-bold">
@@ -234,18 +374,19 @@ export function PriceDisplay({
         </span>
       );
       sub = (
-        <span className="inline-flex items-center gap-1 truncate">
-          <span className="truncate">
+        <>
+          <span className="min-w-0 truncate">
             {callsForTen != null && callsForTen > 0 ? `¥10≈${callsForTen.toLocaleString()}次` : "按次扣费"}
           </span>
           {rateSourceHint}
-        </span>
+        </>
       );
     }
-    tip = [gradeTip, isExpiredRate ? "汇率核验已过期" : "", tip].filter(Boolean).join("；");
+    tip = [rateVerifyTip, tip].filter(Boolean).join("；");
   } else {
     const fold = truth?.officialDiscountFold;
-    const showFold = isFiniteNum(fold) && fold > 0 && fold < 10;
+    const hasFoldBar = isFiniteNum(fold) && fold > 0;
+    const showFold = hasFoldBar && fold < 10;
     const cacheTxt = isFiniteNum(cacheCny) ? `缓${fmtCompactCny(cacheCny)}` : null;
     const inVal = fmtCompactCny(inputCny);
     const outVal = fmtCompactCny(outputCny);
@@ -258,10 +399,14 @@ export function PriceDisplay({
         </span>
       );
       sub = (
-        <span className="inline-flex items-center gap-1.5 min-w-0">
-          <OfficialPriceScaleBar fold={fold} isExtremeLow={isExtremeLow} compact />
+        <>
+          {hasFoldBar && (
+            <span className={compactScaleWrapCls}>
+              <OfficialPriceScaleBar fold={fold} isExtremeLow={isExtremeLow} compact />
+            </span>
+          )}
           {rateSourceHint}
-        </span>
+        </>
       );
     } else if (variant === "output") {
       if (sortField === "cache" && isFiniteNum(cacheCny)) {
@@ -293,10 +438,14 @@ export function PriceDisplay({
         </span>
       );
       sub = (
-        <span className="inline-flex items-center gap-1.5 min-w-0">
-          <OfficialPriceScaleBar fold={fold} isExtremeLow={isExtremeLow} compact />
+        <>
+          {hasFoldBar && (
+            <span className={compactScaleWrapCls}>
+              <OfficialPriceScaleBar fold={fold} isExtremeLow={isExtremeLow} compact />
+            </span>
+          )}
           {rateSourceHint}
-        </span>
+        </>
       );
     } else {
       main = (
@@ -311,18 +460,21 @@ export function PriceDisplay({
         </span>
       );
       sub = (
-        <span className="inline-flex items-center gap-1.5 min-w-0">
-          <OfficialPriceScaleBar fold={fold} isExtremeLow={isExtremeLow} compact />
-          {rateSourceHint}
-          {cacheTxt && !isExpiredRate && (
-            <span className="truncate text-[10px] text-slate-400 dark:text-slate-500">{cacheTxt}</span>
+        <>
+          {hasFoldBar && (
+            <span className={compactScaleWrapCls}>
+              <OfficialPriceScaleBar fold={fold} isExtremeLow={isExtremeLow} compact />
+            </span>
           )}
-        </span>
+          {rateSourceHint}
+          {cacheTxt && !rateSourceHint && !inlineTrailing && (
+            <span className="min-w-0 truncate text-[10px] text-slate-400 dark:text-slate-500">{cacheTxt}</span>
+          )}
+        </>
       );
     }
     tip = [
-      gradeTip,
-      isExpiredRate ? "汇率核验已过期" : "",
+      rateVerifyTip,
       showFold ? `相对当前模型官网 API 同口径价格约 ${fmtFold(fold)} 折（官网 API 为 10 折）` : "",
       `按量单价（每百万 Token）：输入 ${fmtMoney(inputCny)} / 输出 ${fmtMoney(outputCny)}`,
       isFiniteNum(cacheCny) ? `缓存读取 ${fmtMoney(cacheCny)}` : "该站未公开缓存价，不做猜测",
@@ -339,7 +491,15 @@ export function PriceDisplay({
         {variant !== "output" && riskPill}
         {variant !== "input" && detailBtn}
       </div>
-      <div className={`truncate ${subCls}`}>{sub}</div>
+      <div className={`flex min-w-0 items-center gap-1 overflow-hidden ${subCls}`}>
+        {sub}
+        {inlineTrailing && trailingTag}
+      </div>
+      {trailingTag && !inlineTrailing && (
+        <div className="mt-0.5 flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[10px] leading-[13px]">
+          {trailingTag}
+        </div>
+      )}
     </div>
   );
 }

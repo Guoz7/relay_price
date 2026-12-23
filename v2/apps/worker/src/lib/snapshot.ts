@@ -1,4 +1,5 @@
 import {
+  FEATURE_FLAGS,
   OFFICIAL_PLAN_CNY,
   classifyPriceZone,
   extractChannelTagsFromText,
@@ -70,6 +71,7 @@ import {
   sanitizeDossierForPublic,
   scaleOptCny,
   verifTuplesToRecords,
+  type EvidenceStationRecord,
   type RateEvidenceEval,
   type RowCurationResult,
 } from "./curation.js";
@@ -322,6 +324,27 @@ export interface SiteQuotesShardSnapshot {
   byDomain: Record<string, SiteQuoteTuple[]>;
 }
 
+export interface CharityFreeProof {
+  freeModels: string[];
+  freeGroups: string[];
+}
+
+export interface CharityProofSnapshot {
+  schema: number;
+  updatedAt: string;
+  byDomain: Map<string, CharityFreeProof>;
+}
+
+export interface CharityEligibilityResult {
+  eligible: boolean;
+  charityPriority: 0 | 1 | 2 | 3 | 4;
+  hasObservedBonus: boolean;
+  hasDeclaredBonus: boolean;
+  hasFreeModels: boolean;
+  hasFreeGroups: boolean;
+  hasCheckin: boolean;
+}
+
 const UTF8_ENCODER = new TextEncoder();
 const SITE_QUOTES_SHARD_COUNT = 32;
 export const MAX_SITE_QUOTE_SHARDS = 6;
@@ -354,6 +377,7 @@ export interface RawStationDossierExtra extends StationDossierExtra {
 
 const cachedMarkets = new Map<string, MarketQuotesSnapshot>();
 const cachedSiteQuoteShards = new Map<string, SiteQuotesShardSnapshot>();
+let cachedCharityProof: CharityProofSnapshot | null = null;
 let cachedAssetsRef: Fetcher | null = null;
 let cachedModelTraffic: { loadedAt: number; bySlug: Record<string, ModelTrafficMetrics> } | null = null;
 let cachedStationDossierExtra: { loadedAt: number; byDomain: Record<string, RawStationDossierExtra> } | null = null;
@@ -367,6 +391,7 @@ function ensureAssetsContext(env: Env): Fetcher | null {
     cachedModels = null;
     cachedMarkets.clear();
     cachedSiteQuoteShards.clear();
+    cachedCharityProof = null;
     cachedModelTraffic = null;
     cachedStationDossierExtra = null;
   }
@@ -380,10 +405,117 @@ export function resetSnapshotCacheForTests(): void {
   cachedModels = null;
   cachedMarkets.clear();
   cachedSiteQuoteShards.clear();
+  cachedCharityProof = null;
   cachedAssetsRef = null;
   cachedModelTraffic = null;
   cachedStationDossierExtra = null;
   resetCurationCacheForTests();
+}
+
+/**
+ * Loads `charity-proof.json` (verified explicit $0 token chat LLMs & ratio===0 charity groups per domain).
+ * Gracefully returns an empty map if absent (e.g. legacy snapshots or minimal test fixtures).
+ */
+export async function loadCharityProofSnapshot(env: Env): Promise<CharityProofSnapshot> {
+  const assets = ensureAssetsContext(env);
+  if (!assets) return { schema: 1, updatedAt: "", byDomain: new Map() };
+  if (cachedCharityProof) return cachedCharityProof;
+  const parsed = await fetchInternalJson<{
+    schema?: number;
+    updatedAt?: string;
+    byDomain?: Record<string, [unknown, unknown]>;
+  }>(env, "charity-proof.json");
+  const byDomain = new Map<string, CharityFreeProof>();
+  if (parsed?.byDomain && typeof parsed.byDomain === "object" && !Array.isArray(parsed.byDomain)) {
+    for (const [rawDom, tup] of Object.entries(parsed.byDomain)) {
+      if (!Array.isArray(tup)) continue;
+      const dom = rawDom.trim().toLowerCase();
+      if (!dom) continue;
+      const freeModels = Array.isArray(tup[0])
+        ? tup[0].filter((x): x is string => typeof x === "string" && x.trim().length > 0).slice(0, 6)
+        : [];
+      const freeGroups = Array.isArray(tup[1])
+        ? tup[1].filter((x): x is string => typeof x === "string" && x.trim().length > 0).slice(0, 3)
+        : [];
+      if (freeModels.length > 0 || freeGroups.length > 0) {
+        byDomain.set(dom, { freeModels, freeGroups });
+      }
+    }
+    const snap: CharityProofSnapshot = {
+      schema: typeof parsed.schema === "number" ? parsed.schema : 1,
+      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
+      byDomain,
+    };
+    if (cachedAssetsRef === assets) cachedCharityProof = snap;
+    return snap;
+  }
+  const emptySnap: CharityProofSnapshot = { schema: 1, updatedAt: "", byDomain };
+  if (cachedAssetsRef === assets) cachedCharityProof = emptySnap;
+  return emptySnap;
+}
+
+/**
+ * Strict `/free` (公益站) admission & priority evaluator shared by snapshot and D1 paths.
+ *
+ * - Hard-rejects closed registration (`registrationEnabled === false`) and self-use stations (`selfUseMode === true`).
+ * - Default `/free` (`onlyCheckin === false`) ONLY admits stations with verifiable free quota or explicit $0 chat models/groups.
+ * - `onlyCheckin === true` admits open non-self-use stations with `checkinEnabled === true`.
+ */
+export function evaluateCharityEligibility(
+  dossier: StationDossier | null | undefined,
+  evSt: EvidenceStationRecord | null | undefined,
+  charityProof: CharityFreeProof | null | undefined,
+  onlyCheckin: boolean,
+): CharityEligibilityResult {
+  const regEnabled = dossier?.registrationEnabled ?? evSt?.registrationEnabled ?? null;
+  const selfUse =
+    dossier?.selfUseMode === true ||
+    (typeof evSt?.featureFlags === "number" && (evSt.featureFlags & FEATURE_FLAGS.selfUseMode) !== 0);
+  if (regEnabled === false || selfUse) {
+    return {
+      eligible: false,
+      charityPriority: 4,
+      hasObservedBonus: false,
+      hasDeclaredBonus: false,
+      hasFreeModels: false,
+      hasFreeGroups: false,
+      hasCheckin: false,
+    };
+  }
+
+  const bonus = dossier?.signupBonus ?? evSt?.signupBonus ?? null;
+  const hasObservedBonus = (bonus?.observedUsd ?? 0) > 0;
+  const hasDeclaredBonus = (bonus?.declaredUsd ?? 0) > 0;
+  const hasFreeModels = (charityProof?.freeModels?.length ?? 0) > 0;
+  const hasFreeGroups = (charityProof?.freeGroups?.length ?? 0) > 0;
+  const hasCheckin =
+    dossier?.checkinEnabled === true ||
+    (typeof evSt?.featureFlags === "number" && (evSt.featureFlags & FEATURE_FLAGS.checkinEnabled) !== 0);
+
+  const eligible = onlyCheckin
+    ? hasCheckin
+    : hasObservedBonus || hasDeclaredBonus || hasFreeModels || hasFreeGroups;
+
+  let charityPriority: 0 | 1 | 2 | 3 | 4 = 4;
+  if (hasObservedBonus && (hasFreeModels || hasFreeGroups)) {
+    charityPriority = 0;
+  } else if (hasObservedBonus) {
+    charityPriority = 1;
+  } else if (hasFreeModels) {
+    charityPriority = 2;
+  } else if (hasDeclaredBonus || hasFreeGroups) {
+    charityPriority = 3;
+  }
+
+  return {
+    eligible,
+    charityPriority,
+    hasObservedBonus,
+    hasDeclaredBonus,
+    hasFreeModels,
+    hasFreeGroups,
+    hasCheckin,
+  };
 }
 
 /** Load CI-persisted model traffic metrics with a short per-isolate cache. */
@@ -2760,10 +2892,11 @@ export async function queryLeaderboardFromSnapshot(
   pageSize: number,
   shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
-  const [core, stations, evidenceStations, lbPartnerMap, publicTelemetryByDomain] = await Promise.all([
+  const [core, stations, evidenceStations, charityProofSnap, lbPartnerMap, publicTelemetryByDomain] = await Promise.all([
     loadCoreSnapshot(env),
     loadStationsSnapshot(env),
     loadEvidenceStations(env),
+    loadCharityProofSnapshot(env),
     loadPartnerRegistry(env),
     loadPublicTelemetrySnapshot(env).catch(() => ({} as Record<string, never>)),
   ]);
@@ -2826,7 +2959,6 @@ export async function queryLeaderboardFromSnapshot(
 
     if (onlyVerified && s.verifLevel !== "L2+" && s.verifLevel !== "L4+") continue;
     if (onlyClean && s.hasCaveatGroups) continue;
-    if (onlyFree && !s.hasFree) continue;
     if (onlyClaudeCode && !s.hasAnthropic) continue;
     if (onlyCache && !((s.verifCacheRate ?? 0) >= 0.5 || (s.cacheCoverage ?? 0) >= 60)) continue;
     if (maxClaude !== null && (s.claudeMon == null || s.claudeMon > maxClaude)) continue;
@@ -2915,15 +3047,30 @@ export async function queryLeaderboardFromSnapshot(
     const evSt = lookupEvidenceStation(evidenceStations, s.domainLower);
     const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), s.domain);
     const channelTags = dossier?.channelTags ?? [];
-    return { s, evSt, dossier, channelTags };
+    const charityProof = charityProofSnap.byDomain.get(s.domainLower) ?? null;
+    const charityEval = onlyFree
+      ? evaluateCharityEligibility(dossier, evSt, charityProof, channelFilters.onlyCheckin)
+      : null;
+    return { s, evSt, dossier, channelTags, charityProof, charityEval };
   });
 
+  const charityEligibleLb = onlyFree
+    ? enrichedLb.filter((x) => x.charityEval?.eligible === true)
+    : enrichedLb;
+
+  if (onlyFree && sort === "recommend" && dir !== "ASC") {
+    // Stable sort puts verified observed-bonus & real free-LLM stations first while preserving recommend order inside each tier.
+    charityEligibleLb.sort(
+      (a, b) => (a.charityEval?.charityPriority ?? 4) - (b.charityEval?.charityPriority ?? 4),
+    );
+  }
+
   // Compute channelTagCounts across matched tier stations BEFORE applying channel/excludeChannel filters
-  const channelTagCounts = countChannelTags(enrichedLb.map((x) => x.channelTags));
+  const channelTagCounts = countChannelTags(charityEligibleLb.map((x) => x.channelTags));
 
   const channelFilteredLb = hasAnyChannelFilter(channelFilters)
-    ? enrichedLb.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, channelFilters))
-    : enrichedLb;
+    ? charityEligibleLb.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, channelFilters))
+    : charityEligibleLb;
 
   const gatewayOnlyCount = Math.max(0, core.corpus.activeGateways - core.corpus.pricedStations);
   const total =
@@ -2941,7 +3088,7 @@ export async function queryLeaderboardFromSnapshot(
   const pageSlice = channelFilteredLb.slice(offset, offset + pageSize);
 
   const maskedRows = await Promise.all(
-    pageSlice.map(async ({ s: r, evSt, dossier, channelTags }) => {
+    pageSlice.map(async ({ s: r, evSt, dossier, channelTags, charityProof }) => {
       const siteToken = await encodeSiteToken(r.domain, env);
       const masked = maskDomain(r.domain);
       const effectiveTopup = resolveCorrectedTopupScale(r.topupPrice, evSt).effectiveTopupPrice;
@@ -3000,6 +3147,9 @@ export async function queryLeaderboardFromSnapshot(
         channelTags,
         dossier,
         passport,
+        freeProof: charityProof
+          ? { freeModels: charityProof.freeModels, freeGroups: charityProof.freeGroups }
+          : null,
         weekTokens: resolvePublicTelemetryForModel(publicTelemetryByDomain[r.domainLower], "")?.weekTokens ?? null,
       };
     }),

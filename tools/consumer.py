@@ -381,8 +381,36 @@ def verdict_tags(*, stage: int, failed: bool, age_days: Any, ups: int, sharp: in
 
 
 # ---------------------------------------------------------------- evidence-backed consumer tags
-FREE_GROUP_RE = re.compile(r"(?:免费|公益|福利|体验|试用|测试|(?<![a-z])(?:free|trial)(?![a-z]))", re.I)
+FREE_GROUP_RE = re.compile(
+    r"(?:免费|公益|福利|白嫖|公共|社区|体验|试用|(?<![a-z])(?:free|fairuse|openrouter|charity|public)(?![a-z]))",
+    re.I,
+)
 NOUSE_GROUP_RE = re.compile(r"(?:禁止使用|禁用|勿用|不要用|请勿使用|停用|已下线|废弃|内部使用|仅限内部)")
+NON_FREE_GROUP_RE = re.compile(
+    r"(?:禁止|禁用|勿用|停用|已下线|废弃|内部|包月|包年|周卡|月卡|日卡|套餐|订阅|企业|"
+    r"按次|假流式|特殊渠道|专属|测试|"
+    r"(?<![a-z])(?:admin|root|owner|token[\s_-]*plan|vip|svip|ssvip|enterprise|plus|pro|max|team|test|codex|claude-?code)(?![a-z]))",
+    re.I,
+)
+EXPLICIT_FREE_SLUG_RE = re.compile(r"(?:[-_:/\s]free(?:$|[-_:/\s])|免费)", re.I)
+ULTRA_FLAGSHIP_RE = re.compile(
+    r"(?:(?<![a-z0-9])(?:o1-pro|o1-all|o1-pro-all|o3-pro)(?![a-z0-9])|claude-opus|gpt-6-pro|gpt-5-pro)",
+    re.I,
+)
+MEDIA_UTILITY_MODEL_RE = re.compile(
+    r"(?:mj_|midjourney|inpaint|zoom|imagine|image|flux|dall-?e|ideogram|seedream|imagen|banana|"
+    r"video|sora|kling|seedance|minimax-h|hailuo|runway|vidu|wan\d|happywan|happyhorse|magi-|"
+    r"upscale|sd-\d|jimeng|pixverse|eleven_|moderation|embed|rerank|bge-|whisper|audio|speech|"
+    r"suno|realtime|3d-|transcri|dummy|vector|lyric|music|gemini-omni|"
+    r"(?<![a-z])(?:mj|img|veo|luma|pika|muse|tts|ocr|asr|test|demo|ping|check|health|search|fetch)(?![a-z]))",
+    re.I,
+)
+REAL_CHAT_LLM_RE = re.compile(
+    r"(?:gpt-|(?<![a-z0-9])(?:o1|o3|o4)(?:$|[-_.\s/:])|claude|deepseek|gemini|qwen|glm-|llama|"
+    r"mistral|mixtral|kimi|moonshot|yi-|doubao|ernie|hunyuan|spark|minimax-m|minimax-text|"
+    r"abab|step-|baichuan|grok-|command-|gemma|phi-|internlm|nemotron)",
+    re.I,
+)
 REVERSE_TOOL_RE = re.compile(
     r"(?:逆向|官逆|reverse|web2api|cookie|kiro|awsq|aws-?q|cursor|windsurf|augment|copilot|antigravity)", re.I)
 PRICE_FIELDS = ("input_usd", "output_usd", "call_usd", "input_cny", "output_cny", "call_cny")
@@ -393,6 +421,56 @@ def _free_quote(q: Any) -> bool:
     nums = [v for v in (getattr(q, k, None) for k in PRICE_FIELDS)
             if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
     return bool(nums) and all(v == 0 for v in nums)
+
+
+def _is_free_chat_quote(
+    q: Any,
+    *,
+    total_q: int = 0,
+    zero_q: int = 0,
+    free_zero_grp_set: set[str] | None = None,
+) -> bool:
+    """True only for genuine $0 token-priced text/chat LLM quotes (never media/utility/call/bulk-zero placeholders or paid/package groups)."""
+    if getattr(q, "kind", None) != "token":
+        return False
+    if not _free_quote(q):
+        return False
+    gr = getattr(q, "group_ratio", None)
+    if gr is not None and (not isinstance(gr, (int, float)) or isinstance(gr, bool) or not math.isfinite(gr) or gr > 1.0):
+        return False
+    gname = str(getattr(q, "group", "") or "").strip()
+    gtext = f"{gname} {getattr(q, 'group_desc', '') or ''}"
+    if NOUSE_GROUP_RE.search(gtext) or NON_FREE_GROUP_RE.search(gtext):
+        return False
+    model_str = str(getattr(q, "canonical", None) or getattr(q, "model", None) or "").strip()
+    raw_model = str(getattr(q, "model", None) or "").strip()
+    if not model_str or MEDIA_UTILITY_MODEL_RE.search(model_str) or MEDIA_UTILITY_MODEL_RE.search(raw_model):
+        return False
+    if not (REAL_CHAT_LLM_RE.search(model_str) or REAL_CHAT_LLM_RE.search(raw_model)):
+        return False
+    in_zero_grp = (gname.lower() in (free_zero_grp_set or set())) or (
+        gr == 0 and bool(FREE_GROUP_RE.search(gtext))
+    )
+    has_explicit_free = bool(EXPLICIT_FREE_SLUG_RE.search(model_str) or EXPLICIT_FREE_SLUG_RE.search(raw_model))
+    if not in_zero_grp and not has_explicit_free:
+        if zero_q >= 40 or (total_q >= 10 and (zero_q / total_q) >= 0.5):
+            return False
+        if (gr is None or gr > 0) and (ULTRA_FLAGSHIP_RE.search(model_str) or ULTRA_FLAGSHIP_RE.search(raw_model)):
+            return False
+    return True
+
+
+def _is_zero_ratio_free_group(g: dict[str, Any]) -> bool:
+    """True only for selectable ratio===0 charity/free groups that are not disabled/internal/subscription/package groups."""
+    if not g.get("selectable", True):
+        return False
+    ratio = g.get("ratio")
+    if not (isinstance(ratio, (int, float)) and not isinstance(ratio, bool) and math.isfinite(ratio) and ratio == 0):
+        return False
+    text = f"{g.get('name') or ''} {g.get('desc') or ''}"
+    if NOUSE_GROUP_RE.search(text) or NON_FREE_GROUP_RE.search(text):
+        return False
+    return bool(FREE_GROUP_RE.search(text))
 
 
 def _groups(st: dict[str, Any]) -> list[dict[str, Any]]:
@@ -408,23 +486,36 @@ def station_tags(st: dict[str, Any], qs: Iterable[Any], it: dict[str, Any] | Non
     st = st or {}
     qs = list(qs or [])
     tags: list[dict[str, str]] = []
-    free_models = sorted({str(q.model) for q in qs if _free_quote(q)})
+    allow_free_tags = (
+        st.get("register_enabled") is not False
+        and st.get("self_use_mode_enabled") is not True
+    )
+    groups = _groups(st)
+    free_groups = [str(g["name"]) for g in groups if _is_zero_ratio_free_group(g)] if allow_free_tags else []
+    free_zero_grp_set = {n.strip().lower() for n in free_groups}
+    total_q = len(qs)
+    zero_q = sum(1 for q in qs if _free_quote(q) or getattr(q, "free", False))
+    free_models = (
+        sorted({
+            str(q.model)
+            for q in qs
+            if _is_free_chat_quote(q, total_q=total_q, zero_q=zero_q, free_zero_grp_set=free_zero_grp_set)
+        })
+        if allow_free_tags
+        else []
+    )
     if free_models:
         tags.append(_tag("free_model", "有免费模型", "ok",
                          f"来自站点公开价格表：{len(free_models)} 个模型标价为 0（如 {free_models[0][:40]}）"))
-    groups = _groups(st)
-    free_groups = [str(g["name"]) for g in groups
-                   if g.get("selectable", True) and FREE_GROUP_RE.search(str(g["name"]))
-                   and not NOUSE_GROUP_RE.search(f"{g['name']} {g.get('desc') or ''}")]
     if free_groups:
         tags.append(_tag("free_group", "有免费/体验分组", "ok",
                          f"来自站点公开分组：{len(free_groups)} 个免费/体验类分组（如 {'、'.join(n[:24] for n in free_groups[:2])}）"))
-    if st.get("checkin_enabled") is True:
+    if allow_free_tags and st.get("checkin_enabled") is True:
         tags.append(_tag("checkin", "支持每日签到", "ok", "来自站点公开接口：已开启每日签到领额度"))
     if st.get("web_playground") is True:
         tags.append(_tag("playground", "支持网页试测", "ok", "来自站点公开接口：内置网页对话/测试台，免配客户端可先试"))
     gift = st.get("new_user_usd")
-    if isinstance(gift, (int, float)) and not isinstance(gift, bool) and gift > 0:
+    if allow_free_tags and isinstance(gift, (int, float)) and not isinstance(gift, bool) and gift > 0:
         tags.append(_tag("new_user_gift", "注册送额度", "ok", f"来自站点公开接口：新用户赠送 ${gift:g} 额度"))
     mt = st.get("min_topup")
     if isinstance(mt, (int, float)) and not isinstance(mt, bool) and 0 < mt <= 10:

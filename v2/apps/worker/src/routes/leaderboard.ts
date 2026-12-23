@@ -9,6 +9,8 @@ import {
   maskDomain,
 } from "../lib/shield.js";
 import {
+  evaluateCharityEligibility,
+  loadCharityProofSnapshot,
   queryLeaderboardFromSnapshot,
   resolveStationGovernanceMeta,
   sanitizePassportForPublic,
@@ -323,7 +325,6 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
 
     if (onlyVerified) where.push("s.verif_level IN ('L2+','L4+')");
     if (onlyClean) where.push("s.has_caveat_groups = 0");
-    if (onlyFree) where.push("s.has_free = 1");
     if (onlyClaudeCode) where.push("s.has_anthropic = 1");
     if (onlyCache) where.push("(s.verif_cache_rate >= 0.5 OR COALESCE(s.cache_coverage, 0) >= 60)");
     if (maxClaude !== null) {
@@ -405,17 +406,18 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     }
 
     const wSql = where.join(" AND ");
-    const [globalShield, evidenceStations, lbPartnerMap] = await Promise.all([
+    const [globalShield, evidenceStations, charityProofSnap, lbPartnerMap] = await Promise.all([
       shieldCtx.active
         ? getGlobalShieldedDomains(c.env, shieldCtx.policy)
         : Promise.resolve({ domains: new Set<string>(), reasons: new Map<string, string>(), watch: new Set<string>() }),
       loadEvidenceStations(c.env),
+      loadCharityProofSnapshot(c.env),
       loadPartnerRegistry(c.env),
     ]);
 
-    const needFullScan = shieldCtx.active || hasAnyChannelFilter(channelFilters);
+    const needFullScan = shieldCtx.active || hasAnyChannelFilter(channelFilters) || onlyFree;
     const fetchLimit = needFullScan
-      ? tier === "gateway" && !q && !hasAnyChannelFilter(channelFilters)
+      ? tier === "gateway" && !q && !hasAnyChannelFilter(channelFilters) && !onlyFree
         ? Math.max(offset + pageSize + 200, 1000)
         : 5000
       : pageSize;
@@ -466,8 +468,13 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
           .bind(...params, pageSize, offset)
           .all<LbRow>();
 
+    const needCntQuery =
+      !needFullScan || (tier === "gateway" && !q && !hasAnyChannelFilter(channelFilters) && !onlyFree);
+
     const [cntRow, rowsRes, summaryRow, indexedRow, metaRow, d1ShieldRef] = await Promise.all([
-      db.prepare(`SELECT COUNT(*) AS cnt FROM stations s WHERE ${wSql}`).bind(...params).first<{ cnt: number }>(),
+      needCntQuery
+        ? db.prepare(`SELECT COUNT(*) AS cnt FROM stations s WHERE ${wSql}`).bind(...params).first<{ cnt: number }>()
+        : Promise.resolve(null),
       rowsQuery,
       db
         .prepare(
@@ -555,23 +562,38 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     }
 
     const enrichedD1Lb = unshieldedRows.map((r) => {
-      const evSt = evidenceStations.byDomain.get(r.domain.trim().toLowerCase()) ?? null;
+      const dLow = r.domain.trim().toLowerCase();
+      const evSt = evidenceStations.byDomain.get(dLow) ?? null;
       const dossier = sanitizeDossierForPublic(buildStationDossier(evSt), r.domain);
       const channelTags = dossier?.channelTags ?? [];
-      return { r, evSt, dossier, channelTags };
+      const charityProof = charityProofSnap.byDomain.get(dLow) ?? null;
+      const charityEval = onlyFree
+        ? evaluateCharityEligibility(dossier, evSt, charityProof, channelFilters.onlyCheckin)
+        : null;
+      return { r, evSt, dossier, channelTags, charityProof, charityEval };
     });
 
-    const channelTagCounts = countChannelTags(enrichedD1Lb.map((x) => x.channelTags));
+    const charityEligibleD1Lb = onlyFree
+      ? enrichedD1Lb.filter((x) => x.charityEval?.eligible === true)
+      : enrichedD1Lb;
+
+    if (onlyFree && sort === "recommend" && dir !== "ASC") {
+      charityEligibleD1Lb.sort(
+        (a, b) => (a.charityEval?.charityPriority ?? 4) - (b.charityEval?.charityPriority ?? 4),
+      );
+    }
+
+    const channelTagCounts = countChannelTags(charityEligibleD1Lb.map((x) => x.channelTags));
 
     const channelFilteredD1Lb = hasAnyChannelFilter(channelFilters)
-      ? enrichedD1Lb.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, channelFilters))
-      : enrichedD1Lb;
+      ? charityEligibleD1Lb.filter((x) => matchesChannelFilters(x.channelTags, x.dossier, channelFilters))
+      : charityEligibleD1Lb;
 
     let lbSlice: typeof enrichedD1Lb;
     let total: number;
     if (needFullScan) {
       total =
-        tier === "gateway" && !q && !hasAnyChannelFilter(channelFilters)
+        tier === "gateway" && !q && !hasAnyChannelFilter(channelFilters) && !onlyFree
           ? Math.max(channelFilteredD1Lb.length, (cntRow?.cnt ?? 0) - shieldedCount)
           : channelFilteredD1Lb.length;
       lbSlice = channelFilteredD1Lb.slice(offset, offset + pageSize);
@@ -632,7 +654,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     }
 
     const maskedRows = await Promise.all(
-      lbSlice.map(async ({ r, evSt, dossier, channelTags }) => {
+      lbSlice.map(async ({ r, evSt, dossier, channelTags, charityProof }) => {
         const siteToken = await encodeSiteToken(r.domain, c.env);
         const masked = maskDomain(r.domain);
         const effectiveTopup = resolveCorrectedTopupScale(r.topup_price, evSt).effectiveTopupPrice;
@@ -697,6 +719,9 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
           channelTags,
           dossier,
           passport,
+          freeProof: charityProof
+            ? { freeModels: charityProof.freeModels, freeGroups: charityProof.freeGroups }
+            : null,
         };
       }),
     );

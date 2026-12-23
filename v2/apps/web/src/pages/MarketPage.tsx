@@ -97,6 +97,7 @@ import {
 import { getAdAccentTheme, HomeShowcaseDeck, normalizeAdHref } from "../components/HomeShowcaseDeck";
 import { PriceZoneDistributionBar, SevenDimSparkBars } from "../components/MarketDataVisuals";
 import { isRateGuarded, PriceDisplay } from "../components/PriceDisplay";
+import { PaymentMethodBadges } from "../components/PaymentMethodIcons";
 import { PartnerTierBadge } from "../components/PartnerTierBadge";
 import { MarketStationDetails, type MarketDetailFocus } from "../components/MarketStationDetails";
 import { SmartGateActionButton } from "../components/SevenGateStrip";
@@ -110,7 +111,8 @@ import {
   CHECKIN_TIP,
   formatPayMethods,
   hasDailyCheckin,
-  signupBonusFacts,
+  resolveBonusOffer,
+  type BonusOfferInfo,
 } from "../components/StationZeroOpenDossier";
 import { SelectionSubNav } from "../components/SelectionSubNav";
 import { getUnifiedRating, StationIdentity } from "../components/StationIdentity";
@@ -312,10 +314,9 @@ interface PriceBillingTag {
   label: string;
   title: string;
   cls: string;
-  reserveCls: string;
 }
 
-/** At most 1 concise billing/cache verification tag shown right next to price on Line 2. */
+/** At most 1 concise billing/cache verification tag shown alongside price. */
 function resolvePriceBillingTag(sig: MarketRow["intelSignals"]): PriceBillingTag | null {
   if (!sig) return null;
   const cap = sig.capability ?? null;
@@ -331,7 +332,6 @@ function resolvePriceBillingTag(sig: MarketRow["intelSignals"]): PriceBillingTag
       label: `⚠多扣${ratio ? `${ratio}倍` : "钱"}`,
       title: `实测扣费高于站方标价${ratio ? `约 ${ratio} 倍` : ""}`,
       cls: "bg-rose-50 text-rose-700 ring-1 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/75",
-      reserveCls: ratio ? "[&>div>div:last-child]:pr-[68px]" : "[&>div>div:last-child]:pr-[56px]",
     };
   }
   if (cap?.errorStillCharged === true) {
@@ -339,7 +339,6 @@ function resolvePriceBillingTag(sig: MarketRow["intelSignals"]): PriceBillingTag
       label: "⚠失败扣钱",
       title: "实测请求出错时依然扣了余额",
       cls: "bg-rose-50 text-rose-700 ring-1 ring-rose-200/85 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/75",
-      reserveCls: "[&>div>div:last-child]:pr-[66px]",
     };
   }
   if (cap?.promptCacheHit === true) {
@@ -347,7 +346,6 @@ function resolvePriceBillingTag(sig: MarketRow["intelSignals"]): PriceBillingTag
       label: "有缓存✓",
       title: "实测连续对话命中缓存，能省输入费用",
       cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/70",
-      reserveCls: "[&>div>div:last-child]:pr-[56px]",
     };
   }
   if (cap?.billingConsistent === true) {
@@ -355,7 +353,6 @@ function resolvePriceBillingTag(sig: MarketRow["intelSignals"]): PriceBillingTag
       label: "扣费准✓",
       title: "实测扣费与站方标价一致",
       cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/70",
-      reserveCls: "[&>div>div:last-child]:pr-[56px]",
     };
   }
   if (redlines.has("long_context_surcharge")) {
@@ -363,7 +360,6 @@ function resolvePriceBillingTag(sig: MarketRow["intelSignals"]): PriceBillingTag
       label: "长文加价",
       title: "站方公告提示超长上下文会阶梯加价",
       cls: "bg-amber-50 text-amber-800 ring-1 ring-amber-200/85 dark:bg-amber-950/55 dark:text-amber-300 dark:ring-amber-800/75",
-      reserveCls: "[&>div>div:last-child]:pr-[54px]",
     };
   }
   return null;
@@ -438,7 +434,43 @@ function RowPriceCell({
   const passport = row.passport;
   const guarded = !isRowFreeQuote(row) && isRateGuarded(passport);
   const input = comparableInput(row);
-  const price = (
+  const billingTag = variant === "full" ? resolvePriceBillingTag(row.intelSignals) : null;
+  const hasSaving =
+    savedInput != null && savedInput > 0 && input != null && input < savedInput * 0.95;
+  const saving = hasSaving
+    ? Math.min(input === 0 ? 100 : 99, Math.round((1 - input / savedInput!) * 100))
+    : null;
+
+  const billingNode = billingTag ? (
+    <span
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1.5 py-[0.5px] text-[9.5px] font-semibold leading-[13px] tnum ${billingTag.cls}`}
+      title={billingTag.title}
+    >
+      {billingTag.label}
+    </span>
+  ) : null;
+
+  const savingNode =
+    saving != null ? (
+      <span
+        className="min-w-0 truncate whitespace-nowrap text-[10px] leading-[13px] text-emerald-600 tnum dark:text-emerald-400"
+        title={`按本页已存站中最低的同模型输入单价 ${fmtMoney(savedInput!)}/百万 Token 对比，不含输出与缓存`}
+      >
+        比你在用省 {saving}%
+      </span>
+    ) : null;
+
+  const trailingTag =
+    billingNode && savingNode ? (
+      <>
+        {billingNode}
+        {savingNode}
+      </>
+    ) : (
+      billingNode ?? savingNode ?? undefined
+    );
+
+  return (
     <PriceDisplay
       monthlyCny={row.quote.monthlyCny}
       inputCny={row.quote.inputCny}
@@ -451,59 +483,15 @@ function RowPriceCell({
       expanded={expanded}
       onToggleDetail={onToggleDetail}
       rateGrade={passport?.rateGrade}
-      rateExpired={Boolean(truth?.rateExpired || passport?.gates?.find((g) => g.key === "rate")?.expired)}
+      rateFlag={passport?.rateFlag}
+      rateUpdatedAt={passport?.gates?.find((g) => g.key === "rate")?.probedAt ?? row.quote.fetchedAt}
       rateGuarded={guarded}
       guardReason={guarded ? rateGuardReason(passport) : undefined}
       truth={truth}
       sortField={sortField}
       variant={variant}
+      trailingTag={trailingTag}
     />
-  );
-  const billingTag = variant === "full" ? resolvePriceBillingTag(row.intelSignals) : null;
-  const hasSaving =
-    savedInput != null && savedInput > 0 && input != null && input < savedInput * 0.95;
-  const saving = hasSaving
-    ? Math.min(input === 0 ? 100 : 99, Math.round((1 - input / savedInput!) * 100))
-    : null;
-
-  if (!billingTag && saving == null) return price;
-
-  if (billingTag) {
-    return (
-      <div className="min-w-0 grow">
-        <div
-          className={`relative min-w-0 [&>div>div:last-child]:min-h-[16px] [&>div>div:last-child>*]:max-w-full ${billingTag.reserveCls}`}
-        >
-          {price}
-          <span
-            className={`absolute bottom-0 right-0 inline-flex shrink-0 items-center whitespace-nowrap rounded px-1.5 py-[0.5px] text-[9.5px] font-semibold leading-[14px] tnum ${billingTag.cls}`}
-            title={billingTag.title}
-          >
-            {billingTag.label}
-          </span>
-        </div>
-        {saving != null && (
-          <div
-            className="mt-0.5 truncate text-[10px] leading-[13px] text-emerald-600 tnum dark:text-emerald-400"
-            title={`按本页已存站中最低的同模型输入单价 ${fmtMoney(savedInput!)}/百万 Token 对比，不含输出与缓存`}
-          >
-            比你在用省 {saving}%
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <div className="relative min-w-0 grow [&>div>div:last-child]:min-h-[15px] [&>div>div:last-child]:pr-[82px] [&>div>div:last-child>*]:max-w-full">
-      {price}
-      <span
-        className="absolute bottom-0 right-0 whitespace-nowrap text-[10px] leading-[15px] text-emerald-600 tnum dark:text-emerald-400"
-        title={`按本页已存站中最低的同模型输入单价 ${fmtMoney(savedInput!)}/百万 Token 对比，不含输出与缓存`}
-      >
-        比你在用省 {saving}%
-      </span>
-    </div>
   );
 }
 
@@ -554,8 +542,8 @@ type P0Line2Item =
 
 /**
  * Column 5 · 赠金 · 起充 · 支付 (ALWAYS VISIBLE on md+):
- * Line 1: Signup bonus / free trial / check-in + minimum top-up + payment methods (fallback to 域龄·模型数 when all missing).
- * Line 2: At most 1-2 plain-Chinese pitfall/redline or verified capability chips (no self-reported volume, traffic rank, infra, or 7-dim bars).
+ * Line 1: Signup bonus / claim form + minimum top-up + payment method icons (honest muted line when all missing).
+ * Line 2: At most 1-2 plain-Chinese pitfall/redline or verified capability chips (no domain-age/model-count duplication with Col 6).
  */
 function P0TrialAndPitfallCell({
   row,
@@ -574,14 +562,26 @@ function P0TrialAndPitfallCell({
   const cap = sig?.capability ?? null;
   const redlines = new Set((sig?.redlines ?? []).map((r) => r.trim().toLowerCase()));
 
-  const { minAmt, canFree } = marketTrial(row);
-  const { observed, declared, primary: gift } = signupBonusFacts(dossier?.signupBonus);
+  const { minAmt } = marketTrial(row);
   const checkin = hasDailyCheckin(dossier);
-  const payShort = formatPayMethods(dossier?.payMethods ?? passport?.payMethods, 2);
-  const hasTrialFact = Boolean(gift || checkin || canFree || minAmt);
-  const hasPayFact = Boolean(payShort);
+  const bonusOffer = resolveBonusOffer({
+    signupBonus: dossier?.signupBonus,
+    checkinEnabled: checkin,
+    hasFree: Boolean(row.hasFree || row.quote.isFree),
+    isFreeQuote: isRowFreeQuote(row),
+    trialBadge: row.trialBadge,
+    noticeExcerpt: dossier?.noticeExcerpt,
+  });
+  const rawPayMethods =
+    dossier?.payMethods && dossier.payMethods.length > 0
+      ? dossier.payMethods
+      : passport?.payMethods;
+  const payFull = formatPayMethods(rawPayMethods, 5);
+  const hasTrialFact = Boolean(bonusOffer || minAmt);
+  const hasPayFact =
+    Boolean((dossier?.payMethods?.length ?? 0) > 0 || (passport?.payMethods?.length ?? 0) > 0) &&
+    Boolean(payFull);
 
-  const ageInfo = fmtDomainAgeTag(row.domainAgeDays);
   const reportCount = row.verifReports?.length ?? 0;
 
   const roseCls =
@@ -753,35 +753,18 @@ function P0TrialAndPitfallCell({
     });
   }
 
-  const line1Fallback =
-    [
-      ageInfo ? (ageInfo.isNew ? ageInfo.label : `域龄 ${ageInfo.shortYears}`) : null,
-      row.modelCount > 0 ? `${row.modelCount}款模型` : null,
-    ]
-      .filter(Boolean)
-      .join(" · ") || "已收录";
-
   const line2Fallback =
-    hasTrialFact || hasPayFact
-      ? [
-          ageInfo ? (ageInfo.isNew ? ageInfo.label : `域龄 ${ageInfo.shortYears}`) : null,
-          row.modelCount > 0 ? `${row.modelCount}模` : null,
-        ]
-          .filter(Boolean)
-          .join(" · ") || (row.groupCount > 1 ? `${row.groupCount}个分组` : "公开按量价")
-      : row.groupCount > 1
-        ? `${row.groupCount}个分组`
-        : row.quote.defaultGroupAvailable === true
-          ? "默认组直连"
-          : "公开按量价";
+    row.groupCount > 1
+      ? `${row.groupCount}个分组`
+      : row.quote.defaultGroupAvailable === true
+        ? "默认组直连"
+        : "公开按量价";
 
   const mainTip = [
-    observed && `${observed.label}：${observed.title}`,
-    declared && `${declared.label}：${declared.title}`,
-    checkin && CHECKIN_TIP,
-    canFree && "支持免费模型或体验额度，可先 0 元试跑",
+    bonusOffer && `${bonusOffer.label}：${bonusOffer.title}`,
+    checkin && bonusOffer?.claimForm !== "daily_checkin" && CHECKIN_TIP,
     minAmt ? `最低起充 ¥${minAmt}` : "起充门槛未披露",
-    payShort ? `支付方式：${formatPayMethods(dossier?.payMethods ?? passport?.payMethods, 5)}` : "",
+    payFull ? `支付方式：${payFull}` : "",
     ...line2Items.map((it) => it.title),
     row.supportsInvoice ? "支持开具增值税发票" : "",
   ]
@@ -790,12 +773,12 @@ function P0TrialAndPitfallCell({
 
   return (
     <div className="min-w-0 space-y-1.5 tnum" title={mainTip}>
-      {/* Line 1: Bonus/Trial/Checkin + Minimum Top-Up + Payment Methods (clean fallback when all missing) */}
+      {/* Line 1: Bonus/Claim Form + Minimum Top-Up + Payment Method Badges */}
       <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 text-[11px] leading-tight md:flex-nowrap md:whitespace-nowrap">
         {hasTrialFact || hasPayFact ? (
           <>
             {hasTrialFact ? (
-              <TrialBadgeChip row={row} title={mainTip} />
+              <TrialBadgeChip row={row} offer={bonusOffer} title={mainTip} />
             ) : (
               <span
                 className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-slate-100/90 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-slate-500 dark:bg-slate-800 dark:text-slate-400"
@@ -804,24 +787,15 @@ function P0TrialAndPitfallCell({
                 起充待核
               </span>
             )}
-            {payShort && (
-              <span
-                className="min-w-0 truncate text-[10.5px] text-slate-500 dark:text-slate-400"
-                title={`支付方式：${formatPayMethods(dossier?.payMethods ?? passport?.payMethods, 5)}`}
-              >
-                {payShort}
+            {hasPayFact && (
+              <span className="inline-flex shrink-0 items-center">
+                <PaymentMethodBadges methods={rawPayMethods} max={3} iconOnly />
               </span>
             )}
           </>
         ) : (
-          <span
-            className={`truncate text-[11px] ${
-              ageInfo?.isNew
-                ? "font-semibold text-amber-700 dark:text-amber-300"
-                : "font-medium text-slate-600 dark:text-slate-300"
-            }`}
-          >
-            {line1Fallback}
+          <span className="truncate text-[11px] text-slate-400 dark:text-slate-500">
+            暂无赠金 · 支付待核
           </span>
         )}
       </div>
@@ -1130,56 +1104,56 @@ function MinTopupChip({
   );
 }
 
-function TrialBadgeChip({ row, title }: { row: MarketRow; title?: string }) {
-  const { minAmt: amt, canFree, band } = marketTrial(row);
-  const gift = signupBonusFacts(row.dossier?.signupBonus).primary;
-  const checkin = hasDailyCheckin(row.dossier);
+function bonusOfferChipCls(claimForm: BonusOfferInfo["claimForm"]): string {
+  if (claimForm === "signup_auto" || claimForm === "free_models") {
+    return "bg-emerald-50 text-emerald-700 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75";
+  }
+  if (
+    claimForm === "signup_declared" ||
+    claimForm === "group_claim" ||
+    claimForm === "invite_code" ||
+    claimForm === "cdk" ||
+    claimForm === "support_ticket"
+  ) {
+    return "bg-amber-50 text-amber-800 ring-amber-200/85 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/75";
+  }
+  return "bg-slate-100 text-slate-600 ring-slate-200/85 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700";
+}
+
+function TrialBadgeChip({
+  row,
+  offer: precomputedOffer,
+  title,
+}: {
+  row: MarketRow;
+  offer?: BonusOfferInfo | null;
+  title?: string;
+}) {
+  const { minAmt: amt, band } = marketTrial(row);
+  const offer =
+    precomputedOffer !== undefined
+      ? precomputedOffer
+      : resolveBonusOffer({
+          signupBonus: row.dossier?.signupBonus,
+          checkinEnabled: hasDailyCheckin(row.dossier),
+          hasFree: Boolean(row.hasFree || row.quote.isFree),
+          isFreeQuote: isRowFreeQuote(row),
+          trialBadge: row.trialBadge,
+          noticeExcerpt: row.dossier?.noticeExcerpt,
+        });
   const hasPositiveMinTopup = Boolean(amt) && Number(amt) > 0;
 
-  if (gift) {
+  if (offer) {
+    const isAmountChip = offer.claimForm === "signup_auto" || offer.claimForm === "signup_declared";
     return (
       <>
         <span
-          className={`inline-flex max-w-full shrink-0 items-center truncate rounded px-1.5 py-[1px] font-mono text-[10px] font-semibold leading-tight ring-1 tnum ${gift.chipCls}`}
-          title={title ?? [gift.title, checkin && CHECKIN_TIP, amt && `最低起充 ¥${amt}`].filter(Boolean).join(" · ")}
+          className={`inline-flex max-w-full shrink-0 items-center truncate rounded px-1.5 py-[1px] text-[10px] font-semibold leading-tight ring-1 tnum ${
+            isAmountChip ? "font-mono " : ""
+          }${bonusOfferChipCls(offer.claimForm)}`}
+          title={offer.title}
         >
-          {gift.label}
-        </span>
-        {hasPositiveMinTopup && <MinTopupChip amt={amt} band={band} />}
-      </>
-    );
-  }
-  if (canFree) {
-    if (band === "low" && hasPositiveMinTopup) {
-      return (
-        <span
-          className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/80 tnum dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
-          title={title ?? `支持免费试用或体验额度，且最低起充仅 ¥${amt}`}
-        >
-          免试·¥{amt}起
-        </span>
-      );
-    }
-    return (
-      <>
-        <span
-          className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
-          title={title ?? "支持免费模型或新客体验额度，可先 0 元试跑"}
-        >
-          免费试用
-        </span>
-        {hasPositiveMinTopup && <MinTopupChip amt={amt} band={band} />}
-      </>
-    );
-  }
-  if (checkin) {
-    return (
-      <>
-        <span
-          className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-slate-100 px-1.5 py-[1px] text-[10px] font-semibold leading-tight text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
-          title={title ?? [CHECKIN_TIP, amt && `最低起充 ¥${amt}`].filter(Boolean).join(" · ")}
-        >
-          每日签到
+          {offer.label}
         </span>
         {hasPositiveMinTopup && <MinTopupChip amt={amt} band={band} />}
       </>
@@ -2995,6 +2969,8 @@ export function MarketPage({
             marketObservation
             compact
             modelSlug={modelSlug}
+            modelVerifLevel={row.modelVerif?.level}
+            modelVerdict={row.modelVerif?.verdict}
             uptime30d={row.uptime30d}
             uptime7d={row.dossier?.overallStability?.uptime7d}
             stableDays={row.dossier?.overallStability?.stableDays}
@@ -3009,6 +2985,7 @@ export function MarketPage({
             publicTelemetry={row.publicTelemetry}
             activity24h={row.activity24h}
             peakHint={resolveStabilityPeakHint(row.intelSignals)}
+            capability={row.intelSignals?.capability}
             onOpenVerifReport={() => toggleExpand(siteId, "verif")}
             truth={truth}
           />
@@ -4881,10 +4858,10 @@ export function MarketPage({
                     >
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-0.5 mr-0.5">
-                          稳定性 · 实测支撑
+                          站点 · 模型稳定性
                           <span
                             className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
-                            title="30 天可达率、巡检样本次数、接口响应速度、12 次心跳柱图、晚20-24点实测可达率/并发结论及外部连续监测"
+                            title="第一行：站点 30 天可达率与接口响应；第二行：当前选中模型的首字/速度、24h 稳定性及防降智实测"
                           >
                             <HelpCircle className="h-3 w-3" />
                           </span>

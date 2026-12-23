@@ -189,11 +189,7 @@ function trialGift(row: LeaderboardRow) {
 }
 
 function hasTrialGift(row: LeaderboardRow): boolean {
-  return (
-    trialGift(row) !== null ||
-    row.passport?.trialGrade === "FREE" ||
-    row.dossier?.minTopupCny === 0
-  );
+  return trialGift(row) !== null || row.dossier?.minTopupCny === 0;
 }
 
 function resolveCleanDomainSync(
@@ -228,6 +224,7 @@ function getDetailHref(row: LeaderboardRow): string {
 interface ModelChipItem {
   key: string;
   label: string;
+  title?: string;
   cls: string;
 }
 
@@ -236,6 +233,7 @@ interface ModelChipItem {
  */
 function buildModelChips(row: LeaderboardRow): ModelChipItem[] {
   const chips: ModelChipItem[] = [];
+  const freeModels = row.freeProof?.freeModels ?? [];
   if (row.deepseek != null) {
     chips.push({
       key: "deepseek",
@@ -270,11 +268,12 @@ function buildModelChips(row: LeaderboardRow): ModelChipItem[] {
       label: `共 ${row.modelCount} 款`,
       cls: "bg-slate-100 text-slate-600 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
     });
-  } else if (row.hasFree) {
+  } else if (freeModels.length > 0) {
     chips.push({
-      key: "free-only",
-      label: "免费模型",
-      cls: "bg-teal-50 text-teal-700 ring-teal-200/80 dark:bg-teal-950/55 dark:text-teal-300 dark:ring-teal-800/75",
+      key: "free-models-count",
+      label: `免费 ${freeModels.length} 款`,
+      title: freeModels.join("、"),
+      cls: "bg-emerald-50 text-emerald-700 ring-emerald-200/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/75",
     });
   }
   return chips;
@@ -286,12 +285,15 @@ interface ClaimPillItem {
   title?: string;
   cls: string;
   icon?: "closed" | "gift" | "checkin" | "oauth" | "redeem";
+  truncate?: boolean;
 }
 
 function buildClaimPills(row: LeaderboardRow): ClaimPillItem[] {
   const pills: ClaimPillItem[] = [];
   const regState = getRegistrationState(row);
   const gift = trialGift(row);
+  const freeModels = row.freeProof?.freeModels ?? [];
+  const freeGroups = row.freeProof?.freeGroups ?? [];
   const checkinSupported = hasDailyCheckin(row.dossier);
   const rawOauth = (row.dossier?.oauthProviders ?? []).filter((p) => Boolean(p && p.trim()));
   const formattedOauth = rawOauth.map(formatOauthProvider);
@@ -315,8 +317,32 @@ function buildClaimPills(row: LeaderboardRow): ClaimPillItem[] {
       cls: `max-w-full whitespace-nowrap font-mono tnum ${gift.chipCls}`,
       icon: "gift",
     });
-  } else if (row.passport?.trialGrade === "FREE" || row.dossier?.minTopupCny === 0) {
-    pills.push({ key: "free", label: "0元起试", cls: "bg-slate-100 text-slate-600 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700 tnum" });
+  } else if (freeModels.length === 0 && freeGroups.length === 0 && row.dossier?.minTopupCny === 0) {
+    pills.push({
+      key: "free",
+      label: "0元起试",
+      cls: "bg-slate-100 text-slate-600 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700 tnum",
+    });
+  }
+
+  if (freeModels.length > 0) {
+    pills.push({
+      key: "free-models",
+      label: `免费: ${freeModels.slice(0, 2).join("、")}${freeModels.length > 2 ? ` 等${freeModels.length}款` : ""}`,
+      title: `已核对 $0 按量对话模型：${freeModels.join("、")}`,
+      cls: "max-w-[220px] sm:max-w-[280px] overflow-hidden bg-emerald-50 text-emerald-700 ring-emerald-200/85 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/80",
+      truncate: true,
+    });
+  }
+
+  if (freeGroups.length > 0) {
+    pills.push({
+      key: "free-groups",
+      label: `0倍率组: ${freeGroups[0]}`,
+      title: `已核对 0 倍率公益分组：${freeGroups.join("、")}`,
+      cls: "max-w-[220px] sm:max-w-[280px] overflow-hidden bg-teal-50 text-teal-700 ring-teal-200/85 dark:bg-teal-950/55 dark:text-teal-300 dark:ring-teal-800/80",
+      truncate: true,
+    });
   }
 
   if (checkinSupported) {
@@ -352,24 +378,15 @@ function buildClaimPills(row: LeaderboardRow): ClaimPillItem[] {
   }
 
   if (
-    !gift && row.passport?.trialGrade !== "FREE" &&
+    !gift &&
     row.dossier?.minTopupCny != null &&
     row.dossier.minTopupCny > 0
   ) {
     pills.push({
       key: "min-topup",
       label: `起充 ¥${row.dossier.minTopupCny}`,
-      title: `站方最低充值门槛约 ¥${row.dossier.minTopupCny}（另含免费模型分组）`,
+      title: `站方最低充值门槛约 ¥${row.dossier.minTopupCny}`,
       cls: "bg-slate-100 text-slate-600 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
-    });
-  }
-
-  if (pills.length === 0 && row.hasFree) {
-    pills.push({
-      key: "free-group",
-      label: "免费模型分组",
-      title: "站点提供免费模型调用分组",
-      cls: "bg-teal-50 text-teal-700 ring-teal-200/80 dark:bg-teal-950/55 dark:text-teal-300 dark:ring-teal-800/80",
     });
   }
 
@@ -783,6 +800,7 @@ export function FreeWelfarePage() {
         {chips.map((c) => (
           <span
             key={c.key}
+            title={c.title}
             className={`inline-flex shrink-0 items-center rounded px-1.5 py-[1px] text-[10.5px] font-medium ring-1 ${c.cls}`}
           >
             {c.label}
@@ -825,7 +843,7 @@ export function FreeWelfarePage() {
             {p.icon === "checkin" && <CalendarCheck className="h-2.5 w-2.5 shrink-0" />}
             {p.icon === "oauth" && <KeyRound className="h-2.5 w-2.5 shrink-0" />}
             {p.icon === "redeem" && <Ticket className="h-2.5 w-2.5 shrink-0" />}
-            <span>{p.label}</span>
+            <span className={p.truncate ? "truncate" : undefined}>{p.label}</span>
           </span>
         ))}
         {opts?.showGuideToggle && opts.onToggleGuide && (
@@ -954,6 +972,23 @@ export function FreeWelfarePage() {
             )}
           </div>
 
+          {((row.freeProof?.freeModels?.length ?? 0) > 0 || (row.freeProof?.freeGroups?.length ?? 0) > 0) && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-md bg-emerald-50/70 px-2.5 py-1.5 text-[11.5px] text-emerald-900 ring-1 ring-emerald-200/75 dark:bg-emerald-950/35 dark:text-emerald-200 dark:ring-emerald-800/60">
+              {(row.freeProof?.freeModels?.length ?? 0) > 0 && (
+                <span className="min-w-0 break-words">
+                  <span className="font-semibold">免费对话模型：</span>
+                  <span className="font-mono">{row.freeProof!.freeModels.join("、")}</span>
+                </span>
+              )}
+              {(row.freeProof?.freeGroups?.length ?? 0) > 0 && (
+                <span className="min-w-0 break-words">
+                  <span className="font-semibold">0 倍率分组：</span>
+                  <span className="font-mono">{row.freeProof!.freeGroups.join("、")}</span>
+                </span>
+              )}
+            </div>
+          )}
+
           {(gift || trialSummary || trialDetail) && (
             <div className="flex items-start gap-1.5 rounded-md bg-amber-50/70 px-2.5 py-1.5 text-[11.5px] text-amber-900 ring-1 ring-amber-200/75 dark:bg-amber-950/35 dark:text-amber-200 dark:ring-amber-800/60">
               <Gift className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -1042,7 +1077,10 @@ export function FreeWelfarePage() {
 
   return (
     <V3WorkspaceFrame className="min-w-0 mb-10">
-      <V3PageHeader title="公益免费 API" meta={<>
+      <V3PageHeader
+        title="公益免费 API"
+        subtitle="仅收录未关闭注册且具备实测/公开注册赠金或真免费对话模型的站点；点击「可日签」可查看每日签到站"
+        meta={<>
         <span>官方公益 · free.agentied.top</span><OfficialPriceScaleBar fold={null} isFree compact />
         <a className="text-blue-600 dark:text-blue-400" href="https://free.agentied.top/" target="_blank" rel="noopener noreferrer">领 Key ↗</a>
         <Link href={OFFICIAL_SETUP_HREF}>配客户端</Link><Link href="/verify">验真</Link>
@@ -1316,7 +1354,7 @@ export function FreeWelfarePage() {
                   }`}
                 >
                   <CalendarCheck className="h-3 w-3 shrink-0" />
-                  <span>可签到</span>
+                  <span>可日签</span>
                 </button>
                 <button
                   type="button"

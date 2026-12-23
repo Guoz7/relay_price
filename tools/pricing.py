@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import math
 import re
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -641,6 +642,32 @@ def _precompute_group_meta(group_ratio: dict[str, Any], usable_group: dict[str, 
     return out
 
 
+def _is_explicit_zero_price(
+    in_u: float | None,
+    out_u: float | None,
+    cache_u: float | None,
+    call_u: float | None,
+    *,
+    kind: str,
+    ratio: float | None,
+) -> bool:
+    """True only when at least one explicit finite numeric price exists and every one is 0.
+
+    Never treats all-None missing quotes as free, and for call/task (`quota_type == 1`) quotes,
+    only treats `$0` as free when `ratio == 0` (so unpriced call placeholders in ratio=0.8/1.0/3.3
+    groups are never marked free).
+    """
+    if kind == "call" and not (
+        isinstance(ratio, (int, float)) and not isinstance(ratio, bool) and math.isfinite(ratio) and ratio == 0
+    ):
+        return False
+    nums = [
+        v for v in (in_u, out_u, cache_u, call_u)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    ]
+    return bool(nums) and all(v == 0 for v in nums)
+
+
 def _collect_ratio_groups(
     enable_groups: list[str],
     group_ratio: dict[str, Any],
@@ -690,7 +717,7 @@ def _collect_ratio_groups(
     if not cands:
         g0 = enable_groups[0] if enable_groups else None
         d0, _, w0, cav = get_gm(g0)
-        free = all((v or 0) == 0 for v in (base_in, base_out, base_cache, base_call))
+        free = _is_explicit_zero_price(base_in, base_out, base_cache, base_call, kind=kind, ratio=None)
         welf = model_welfare or w0
         lane = "welfare" if (free or welf) else ("promo" if cav else "standard")
         return [{
@@ -707,7 +734,7 @@ def _collect_ratio_groups(
         cache_u = None if base_cache is None else base_cache * r
         call_u = None if base_call is None else base_call * r
         cw_u = None if base_cw is None else base_cw * r
-        free = (r == 0) or all((v or 0) == 0 for v in (in_u, out_u, cache_u, call_u))
+        free = _is_explicit_zero_price(in_u, out_u, cache_u, call_u, kind=kind, ratio=r)
         welf = model_welfare or wg or r == 0
         lane = "welfare" if (free or welf) else ("promo" if cav else "standard")
         out.append({
@@ -766,7 +793,7 @@ def _collect_group_price(
             in_u = out_u = cache_u = cw_u = None
             call_u, kind = price * r, "call"
             prov = {"mr": None, "crr": None, "cache_r": None, "cwr": None, "mp": price}
-        free = (r == 0) or all((v or 0) == 0 for v in (in_u, out_u, cache_u, call_u))
+        free = _is_explicit_zero_price(in_u, out_u, cache_u, call_u, kind=kind, ratio=r)
         welf = model_welfare or wg or r == 0
         lane = "welfare" if (free or welf) else ("promo" if cav else "standard")
         cands.append({

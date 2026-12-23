@@ -1,13 +1,15 @@
-import { AlertTriangle, Clock, KeyRound, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
+import type { ReactNode } from "react";
+import { KeyRound, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
 import {
   classifyTimestampFreshness,
   formatRelativeTime,
   parseIsoUtcMs,
   type MarketRow,
+  type StationCapabilityFingerprint,
   type TimestampFreshnessState,
 } from "@relay/shared";
 import type { RowTruth } from "../lib/api";
-import { HeartbeatBarChart, LatencyBadge } from "./MarketDataVisuals";
+import { HeartbeatBarChart } from "./MarketDataVisuals";
 
 export type AuthenticityTone =
   | "alert_fake"
@@ -309,6 +311,8 @@ interface Props {
   fetchedAt?: string | null;
   /** Optional concise evening-peak / concurrency conclusion rendered right next to the heartbeat bar. */
   peakHint?: StabilityPeakHint | null;
+  /** Optional capability fingerprint (TTFT / TPS only attached when verified for the active model). */
+  capability?: StationCapabilityFingerprint | null;
   /** Model-level probe facts and honest sample counts (all optional; absent means "not measured"). */
   truth?: Pick<
     RowTruth,
@@ -685,6 +689,25 @@ function fmtCompactMs(ms: number | null | undefined): string | null {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
 }
 
+export function stripModelSnapshotSuffix(s: string): string {
+  return s
+    .replace(/@.*$/, "")
+    .replace(/-(?:20\d{6}|20\d{2}-\d{2}-\d{2}|\d{4}|latest)$/, "");
+}
+
+export function capModelMatchesSlug(
+  capModel: string | null | undefined,
+  modelSlug: string | null | undefined,
+): boolean {
+  const capModelNorm = (capModel || "").trim().toLowerCase();
+  const normSlug = (modelSlug || "").trim().toLowerCase();
+  if (!capModelNorm || capModelNorm === "unknown" || !normSlug) return false;
+  return (
+    capModelNorm === normSlug ||
+    stripModelSnapshotSuffix(capModelNorm) === stripModelSnapshotSuffix(normSlug)
+  );
+}
+
 export function StabilityMeter({
   uptime30d,
   uptime7d,
@@ -717,6 +740,7 @@ export function StabilityMeter({
   activity24h,
   fetchedAt,
   peakHint,
+  capability,
   truth,
 }: Props) {
   const clickCls = onClick ? "cursor-pointer group" : "";
@@ -739,29 +763,28 @@ export function StabilityMeter({
     const ttftMs = truth?.hasModelProbedTtft && (truth.modelProbedTtftMs ?? 0) > 0 ? truth.modelProbedTtftMs! : null;
     const tps = ttftMs != null && (truth?.modelProbedTps ?? 0) > 0 ? Math.round(truth!.modelProbedTps!) : null;
     if (marketObservation) {
-      // Multi-evidence visual observation cell:
-      // Line 1: Status dot + 30d reachability % + response latency pill + sample depth
-      // Line 2: 12-bar Statuspage-style heartbeat chart + external monitor / status page proof + freshness
-      // Strictly never paints stale/expired/missing/future samples green.
+      // Crisp 2-line stability readout:
+      // Line 1 [站]: Station-level 30d reachability + median HTTP latency + highest-signal peak/status/P90/7d indicator
+      // Line 2 [模]: Current-model TTFT/TPS, 24h telemetry, external monitor / IQ, or honest "待测" + scoped station fallback
       const absUtc = fmtAbsoluteUtcShort(fetchedAt);
-      const isFreshMuted = !obsFresh.canPaintGreen || sampleInfo.isZero;
-      const extProof = extractExternalMonitorProof(verifReports);
+      const freshness72h = classifyTimestampFreshness(fetchedAt, {
+        staleAfterHours: 24,
+        expiredAfterHours: 72,
+      });
+      // Only mute when > 72h stale, anomalous future timestamp, or 0 samples — never wash 12–48h snapshots into dead grey.
+      const isVeryStale =
+        freshness72h.state === "expired" ||
+        freshness72h.state === "future" ||
+        sampleInfo.isZero;
+
+      const normSlug = (modelSlug || "").trim().toLowerCase();
       const spUptime =
         statusPageMeta?.uptime24h != null && Number.isFinite(statusPageMeta.uptime24h)
           ? Math.round(statusPageMeta.uptime24h * 10) / 10
           : null;
-      // Never pair a model's success rate with station-wide request counts (or vice versa).
-      const modelPerf = publicTelemetry?.modelPerf24h;
-      const useModel = modelPerf && modelSlug && modelPerf.model.trim().toLowerCase() === modelSlug.trim().toLowerCase() &&
-        modelPerf.reqs !== 0 && (modelPerf.sr > 0 || (modelPerf.reqs ?? 0) > 0);
-      const rate = useModel ? modelPerf.sr : publicTelemetry?.perf24hSr;
-      const requests = useModel ? modelPerf.reqs : publicTelemetry?.perf24hReqs;
-      const ptSr = requests !== 0 && rate != null && rate > 0 && rate <= 100 ? rate : null;
-      const ptReqsText = fmtCompactReqs(requests);
-      const ptScope = useModel ? "本模型" : "全站";
-      const telemetryTip = [ptSr != null && `24h成功率 ${ptSr}%`, ptReqsText && `24h调用 ${ptReqsText}次`].filter(Boolean).join(" · ");
       const statusChecked = fmtAbsoluteUtcShort(statusPageMeta?.checkedAt);
-      const statusTip = `独立公开状态页${spUptime != null ? ` 24h 可用率 ${spUptime}%` : ""}${statusChecked ? ` · 检测于 ${statusChecked}` : ""}`;
+      const statusTip = `独立公开状态页${spUptime != null ? ` 24h 可用率 ${Number(spUptime.toFixed(1))}%` : ""}${statusChecked ? ` · 检测于 ${statusChecked}` : ""}`;
+      const medianMsText = fmtCompactMs(medianMs);
       const p90Text = fmtCompactMs(p90Ms);
       const lowSampleWarn =
         !sampleInfo.isZero &&
@@ -769,183 +792,545 @@ export function StabilityMeter({
         truth?.uptimeSamples != null &&
         truth.uptimeSamples < 8;
 
-      const uptimeDotCls =
-        obsFresh.state === "future"
-          ? "bg-rose-500"
-          : reachPct != null && reachPct < 80
-            ? "bg-rose-500"
-            : !obsFresh.canPaintGreen
-              ? obsFresh.state === "stale"
-                ? "bg-amber-500"
-                : "bg-slate-400"
-              : reachPct == null || sampleInfo.isZero
-                ? "bg-slate-300 dark:bg-slate-600"
-                : lowSampleWarn
-                  ? "bg-amber-500"
-                  : reachPct >= 95
-                    ? "bg-emerald-500"
-                    : "bg-amber-500";
+      // ---- Model-scoped signals (strictly matched to modelSlug; never misattribute station-wide metrics) ----
+      const matchingModelReports = (verifReports ?? []).filter((r) => {
+        if (!PASSING_VERDICTS.has(normVerdict(r.verdict))) return false;
+        const slug = (r.modelSlug || "").trim().toLowerCase();
+        if (!slug || slug === "unknown") return false;
+        return Boolean(normSlug) && slug === normSlug;
+      });
+      const modelExtProof = extractExternalMonitorProof(matchingModelReports);
+      const modelIqReport =
+        matchingModelReports.find(
+          (r) => r.iqPassed != null && r.iqTotal != null && r.iqTotal > 0,
+        ) ?? null;
+      const modelCacheReport =
+        matchingModelReports.find(
+          (r) => r.cacheHitRate != null && Number.isFinite(r.cacheHitRate),
+        ) ?? null;
+      const modelCachePct =
+        modelCacheReport?.cacheHitRate != null
+          ? Math.round(modelCacheReport.cacheHitRate * 100)
+          : null;
+      const modelTtftReport =
+        matchingModelReports.find(
+          (r) => r.ttftMs != null && Number.isFinite(r.ttftMs) && r.ttftMs > 0,
+        ) ?? null;
 
-      const uptimeTextCls =
-        reachPct != null && reachPct < 80
-          ? "text-rose-600 dark:text-rose-400"
-          : reachPct == null || sampleInfo.isZero
-            ? "text-slate-400 dark:text-slate-500"
-            : !obsFresh.canPaintGreen
-              ? obsFresh.state === "stale"
-                ? "text-slate-800 dark:text-slate-200"
+      const canUseCapForModel =
+        Boolean(capability) &&
+        capability?.modelMatch !== false &&
+        (modelVerifLevel === "model_verified" || Boolean(truth?.hasModelProbedTtft)) &&
+        capModelMatchesSlug(capability?.model, normSlug);
+
+      const modelTtftMs =
+        truth?.hasModelProbedTtft && (truth.modelProbedTtftMs ?? 0) > 0
+          ? truth.modelProbedTtftMs!
+          : canUseCapForModel && capability?.ttftMs != null && capability.ttftMs > 0
+            ? capability.ttftMs
+            : modelTtftReport?.ttftMs != null && modelTtftReport.ttftMs > 0
+              ? modelTtftReport.ttftMs
+              : null;
+      const modelTps =
+        truth?.hasModelProbedTtft && (truth.modelProbedTps ?? 0) > 0
+          ? truth.modelProbedTps!
+          : canUseCapForModel && capability?.tps != null && capability.tps > 0
+            ? capability.tps
+            : modelTtftReport?.tps != null && modelTtftReport.tps > 0
+              ? modelTtftReport.tps
+              : null;
+      const modelProbeSource =
+        (truth?.hasModelProbedTtft ? truth.modelProbeSource : null) ||
+        (canUseCapForModel ? capability?.source : null) ||
+        modelTtftReport?.sourceName ||
+        null;
+
+      const modelPerf = publicTelemetry?.modelPerf24h;
+      const useModel = Boolean(
+        modelPerf &&
+          normSlug &&
+          modelPerf.model.trim().toLowerCase() === normSlug &&
+          modelPerf.reqs !== 0 &&
+          (modelPerf.sr > 0 || (modelPerf.reqs ?? 0) > 0),
+      );
+      const model24hSr =
+        useModel && modelPerf!.sr > 0 && modelPerf!.sr <= 100 ? modelPerf!.sr : null;
+      const model24hReqs = useModel ? fmtCompactReqs(modelPerf!.reqs) : null;
+      const model24hLatMs =
+        useModel &&
+        modelPerf!.latMs != null &&
+        Number.isFinite(modelPerf!.latMs) &&
+        modelPerf!.latMs > 0
+          ? modelPerf!.latMs
+          : null;
+
+      // ---- Station-wide fallback signals (explicitly scoped as 全站 / 站外监) ----
+      const rawStation24hSr =
+        publicTelemetry?.perf24hReqs !== 0 &&
+        publicTelemetry?.perf24hSr != null &&
+        publicTelemetry.perf24hSr > 0 &&
+        publicTelemetry.perf24hSr <= 100
+          ? publicTelemetry.perf24hSr
+          : null;
+      const rawStation24hReqs = fmtCompactReqs(publicTelemetry?.perf24hReqs);
+      const station24hSr = !useModel ? rawStation24hSr : null;
+      const station24hReqs = !useModel ? rawStation24hReqs : null;
+      const stationExtProof = extractExternalMonitorProof(verifReports);
+
+      // ---- Line 1: Station-level stability ([站] + 30d uptime + median latency + 1 key indicator) ----
+      const stationUptimeText =
+        sampleInfo.isZero || uptime30d == null
+          ? "待采样"
+          : `${Number(uptime30d.toFixed(1))}%`;
+      const stationUptimeCls =
+        sampleInfo.isZero || uptime30d == null
+          ? "text-slate-400 dark:text-slate-500"
+          : uptime30d < 80
+            ? "text-rose-600 dark:text-rose-400"
+            : isVeryStale
+              ? freshness72h.state === "future"
+                ? "text-rose-600 dark:text-rose-400"
                 : "text-slate-500 dark:text-slate-400"
-              : "text-slate-900 dark:text-slate-100";
-
-      const tip = [
-        `近 30 天站点可达率 ${uptime30d != null ? `${uptime30d}%` : "待采样"}（${sampleInfo.text}，站级巡检不代表单模型实时可用）`,
-        stationTrend,
-        medianMs != null ? `${SCRAPE_LATENCY_NOTE}：中位 ${medianMs} ms${p90Text ? ` / P90 ${p90Text}` : ""}` : "",
-        ttftMs != null ? `本模型真实首字 ${ttftMs} ms（${truth?.modelProbeSource || "来源未记录"}）` : "",
-        peakHint ? peakHint.title : "",
-        extProof
-          ? `外部监测（${extProof.source}）：通过率 ${extProof.pctText}${extProof.samplesText ? ` · ${extProof.samplesText}` : ""}${extProof.verifiedAt ? ` · ${formatRelativeTime(extProof.verifiedAt)}` : ""}`
-          : "",
-        telemetryTip && `${ptScope}公开遥测：${telemetryTip}`,
-        hasStatus || spUptime != null ? statusTip : "",
-        `报价抓取：${obsFresh.label}${absUtc ? `（${absUtc}）` : ""}`,
-        hasHbTicks ? HB_LEGEND : "",
+              : uptime30d >= 95
+                ? "text-emerald-700 dark:text-emerald-400"
+                : "text-amber-600 dark:text-amber-400";
+      const stationUptimeTip = [
+        `近 30 天站级接口可达率 ${stationUptimeText}（${sampleInfo.text}）`,
+        weekRate ? `近 7 天 ${weekRate}` : "",
+        streak ? `连续稳定 ${streak} 天` : "",
       ]
         .filter(Boolean)
-        .join("；");
+        .join(" · ");
 
-      const hasPrimaryProof = Boolean(extProof || ptSr != null || ptReqsText || hasStatus || p90Text);
-      const peakHintPill = peakHint ? (
-        <span
-          className={`inline-flex shrink-0 items-center rounded px-1.5 py-[0.5px] text-[9.5px] font-semibold leading-tight ${PEAK_HINT_TONE_CLS[peakHint.tone]}`}
-          title={peakHint.title}
-        >
-          {peakHint.label}
-        </span>
-      ) : null;
+      const stationLatencyCls =
+        medianMs == null || medianMs <= 0
+          ? ""
+          : isVeryStale
+            ? medianMs >= 2000
+              ? "bg-amber-50/90 text-amber-700 ring-1 ring-amber-200/70 dark:bg-amber-950/45 dark:text-amber-300 dark:ring-amber-800/60"
+              : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+            : medianMs < 800
+              ? "bg-emerald-50/90 text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/60"
+              : medianMs < 1800
+                ? "bg-slate-100/90 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                : "bg-amber-50 text-amber-700 ring-1 ring-amber-200/75 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70";
+      const stationLatencyTip = [
+        medianMs != null && medianMs > 0 ? `站级接口中位延迟 ${Math.round(medianMs)}ms` : "",
+        p90Text ? `P90 尾延迟 ${p90Text}` : "",
+        weekRate ? `7天可达率 ${weekRate}` : "",
+        !sampleInfo.isUnknown ? `30天巡检 ${sampleInfo.text}` : "",
+        "站级抓价 HTTP 耗时，非模型出字速度",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
+      const peakLabel = peakHint ? peakHint.label.replace(/^晚20-24点\s*/, "晚高峰 ") : null;
+      let p90ShownOnLine1 = false;
+      let line1KeyIndicator: ReactNode = null;
+      if (peakHint && peakLabel) {
+        line1KeyIndicator = (
+          <span
+            className={`inline-flex min-w-0 truncate items-center rounded px-1 py-[0.5px] text-[9.5px] font-semibold leading-tight ${PEAK_HINT_TONE_CLS[peakHint.tone]}`}
+            title={peakHint.title}
+          >
+            {peakLabel}
+          </span>
+        );
+      } else if (spUptime != null) {
+        line1KeyIndicator = (
+          <span
+            className="inline-flex min-w-0 truncate items-center rounded bg-blue-50/85 px-1 py-[0.5px] text-[9.5px] font-medium leading-tight text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800/70"
+            title={statusTip}
+          >
+            状态页 {Number(spUptime.toFixed(1))}%
+          </span>
+        );
+      } else if (p90Text) {
+        p90ShownOnLine1 = true;
+        line1KeyIndicator = (
+          <span
+            className="inline-flex min-w-0 truncate items-center rounded bg-slate-100/90 px-1 py-[0.5px] font-mono text-[9.5px] font-medium leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+            title={`站级接口 P90 慢请求响应 ${p90Text}（衡量尾延迟波动）`}
+          >
+            P90 {p90Text}
+          </span>
+        );
+      } else if (weekRate) {
+        line1KeyIndicator = (
+          <span
+            className="inline-flex min-w-0 truncate items-center rounded bg-slate-100/80 px-1 py-[0.5px] text-[9.5px] font-medium leading-tight text-slate-600 dark:bg-slate-800/80 dark:text-slate-300"
+            title={`近 7 天站级接口可达率 ${weekRate}`}
+          >
+            7天 {weekRate}
+          </span>
+        );
+      } else if (hasStatus) {
+        line1KeyIndicator = (
+          <span
+            className="inline-flex shrink-0 items-center rounded bg-blue-50/85 px-1 py-[0.5px] text-[9.5px] font-medium leading-tight text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800/70"
+            title="该站点提供独立公开状态页"
+          >
+            状态页
+          </span>
+        );
+      } else if (lowSampleWarn) {
+        line1KeyIndicator = (
+          <span
+            className="inline-flex shrink-0 items-center rounded bg-amber-50 px-1 py-[0.5px] text-[9.5px] font-semibold leading-tight text-amber-700 ring-1 ring-amber-200/75 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70"
+            title={`近 30 天仅采集到 ${truth?.uptimeSamples} 次有效巡检，样本偏少`}
+          >
+            仅{truth?.uptimeSamples}次
+          </span>
+        );
+      } else if (!sampleInfo.isZero && !sampleInfo.isUnknown && truth?.uptimeSamples != null) {
+        line1KeyIndicator = (
+          <span className="shrink-0 text-[10px] text-slate-400 dark:text-slate-500">
+            {truth.uptimeSamples}次
+          </span>
+        );
+      }
+
+      // ---- Line 2: Current-model stability / probes ([模] + up to 2 model metrics OR 待测 + scoped station fallback) ----
+      const hasModelData = Boolean(
+        modelTtftMs != null ||
+          (useModel && (model24hSr != null || model24hReqs != null)) ||
+          modelExtProof != null ||
+          modelIqReport != null ||
+          modelCachePct != null ||
+          matchingModelReports.length > 0,
+      );
+
+      const modelBadgeCls = !hasModelData
+        ? "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+        : model24hSr != null && model24hSr < 80
+          ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/75"
+          : (model24hSr != null && model24hSr < 95) ||
+              (modelTtftMs != null && modelTtftMs > SLOW_TTFT_MS)
+            ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/75"
+            : "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75";
+
+      const modelMetricNodes: ReactNode[] = [];
+      let singleMetricIsWide = false;
+
+      if (hasModelData) {
+        const hasCriticalProof = Boolean(modelExtProof || modelIqReport);
+        let ttftShortenedForCriticalProof = false;
+
+        if (modelTtftMs != null) {
+          const ttftText = fmtCompactMs(modelTtftMs);
+          const slowTtft = modelTtftMs > SLOW_TTFT_MS;
+          const tpsRounded = modelTps != null && modelTps > 0 ? Math.round(modelTps) : null;
+          const fullLabel = tpsRounded ? `首字 ${ttftText}·${tpsRounded}t/s` : `首字 ${ttftText}`;
+          const isWideCombined = fullLabel.length >= 10;
+
+          let displayLabel = fullLabel;
+          if (isWideCombined && hasCriticalProof) {
+            displayLabel = `首字 ${ttftText}`;
+            ttftShortenedForCriticalProof = true;
+          } else if (isWideCombined) {
+            singleMetricIsWide = true;
+          }
+
+          modelMetricNodes.push(
+            <span
+              key="model-ttft"
+              className={`inline-flex ${
+                singleMetricIsWide ? "min-w-0 truncate" : "shrink-0"
+              } items-center rounded px-1 py-[0.5px] font-mono text-[10px] font-semibold leading-tight tnum ${
+                slowTtft
+                  ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70"
+                  : "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800/70"
+              }`}
+              title={`本模型真实首字响应 ${Math.round(modelTtftMs)}ms${tpsRounded ? ` · 生成约 ${tpsRounded} tok/s` : ""}${modelProbeSource ? `（${modelProbeSource}）` : ""}`}
+            >
+              {displayLabel}
+            </span>,
+          );
+        }
+
+        const allowSecondMetric = !singleMetricIsWide && modelMetricNodes.length < 2;
+
+        if (allowSecondMetric && !ttftShortenedForCriticalProof && useModel && model24hSr != null) {
+          const srDisp = Number(model24hSr.toFixed(1));
+          const showInlineReqs =
+            modelMetricNodes.length === 0 && !hasCriticalProof && Boolean(model24hReqs);
+          if (showInlineReqs) singleMetricIsWide = true;
+          const srCls =
+            model24hSr < 80
+              ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200/85 dark:bg-rose-950/55 dark:text-rose-300 dark:ring-rose-800/75"
+              : model24hSr < 95
+                ? "bg-amber-50 text-amber-800 ring-1 ring-amber-200/85 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/75"
+                : "bg-emerald-50/90 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/70";
+          modelMetricNodes.push(
+            <span
+              key="model-24h-sr"
+              className={`inline-flex min-w-0 truncate items-center rounded px-1 py-[0.5px] text-[9.5px] font-semibold leading-tight tnum ${srCls}`}
+              title={`本模型（${modelSlug}）24h 公开遥测成功率 ${srDisp}%${model24hReqs ? ` · 24h 调用 ${model24hReqs}次` : ""}${model24hLatMs ? ` · 均耗 ${fmtCompactMs(model24hLatMs)}` : ""}`}
+            >
+              24h {srDisp}%{showInlineReqs ? `·${model24hReqs}次` : ""}
+            </span>,
+          );
+        } else if (allowSecondMetric && !ttftShortenedForCriticalProof && useModel && model24hReqs) {
+          const reqLabel = `24h ${model24hReqs}次`;
+          if (modelMetricNodes.length === 0 && !hasCriticalProof && reqLabel.length >= 10) {
+            singleMetricIsWide = true;
+          }
+          modelMetricNodes.push(
+            <span
+              key="model-24h-reqs"
+              className="inline-flex min-w-0 truncate items-center rounded bg-sky-50/90 px-1 py-[0.5px] text-[9.5px] font-medium leading-tight text-sky-700 ring-1 ring-sky-200/75 tnum dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-800/70"
+              title={`本模型（${modelSlug}）24h 公开遥测调用 ${model24hReqs}次`}
+            >
+              {reqLabel}
+            </span>,
+          );
+        }
+
+        if (!singleMetricIsWide && modelMetricNodes.length < 2 && modelExtProof) {
+          const extCls = modelExtProof.isRecent48h
+            ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/70"
+            : "bg-indigo-50/75 text-indigo-700 ring-1 ring-indigo-200/75 hover:bg-indigo-100/80 dark:bg-indigo-950/50 dark:text-indigo-300 dark:ring-indigo-800/70";
+          modelMetricNodes.push(
+            <button
+              key="model-ext"
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenVerifReport?.();
+              }}
+              title={
+                modelExtProof.summary ||
+                `本模型外部监测（${modelExtProof.source}）通过率 ${modelExtProof.pctText}（点击查看完整监测报告）`
+              }
+              className={`inline-flex min-w-0 items-center truncate rounded px-1 py-[0.5px] text-[9.5px] font-semibold leading-tight transition-colors tnum ${extCls}`}
+            >
+              <span className="truncate">外监 {modelExtProof.pctText}</span>
+            </button>,
+          );
+        }
+
+        if (!singleMetricIsWide && modelMetricNodes.length < 2 && modelIqReport) {
+          modelMetricNodes.push(
+            <button
+              key="model-iq"
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenVerifReport?.();
+              }}
+              title={`本模型防降智/真伪实测通过 ${modelIqReport.iqPassed}/${modelIqReport.iqTotal}${modelIqReport.sourceName ? `（${modelIqReport.sourceName}）` : ""}（点击查看验证报告）`}
+              className="inline-flex min-w-0 items-center truncate rounded bg-emerald-50 px-1 py-[0.5px] text-[9.5px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/80 transition-colors hover:bg-emerald-100 tnum dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
+            >
+              <span className="truncate">
+                防降智 {modelIqReport.iqPassed}/{modelIqReport.iqTotal}
+              </span>
+            </button>,
+          );
+        }
+
+        if (modelMetricNodes.length === 0 && modelCachePct != null) {
+          modelMetricNodes.push(
+            <button
+              key="model-cache"
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenVerifReport?.();
+              }}
+              title={`本模型实测缓存命中率 ${modelCachePct}%（点击查看验证报告）`}
+              className="inline-flex shrink-0 items-center rounded bg-emerald-50 px-1 py-[0.5px] text-[9.5px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/80 transition-colors hover:bg-emerald-100 tnum dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
+            >
+              真缓 {modelCachePct}%
+            </button>,
+          );
+        }
+
+        if (modelMetricNodes.length === 0 && matchingModelReports.length > 0) {
+          const firstReport = matchingModelReports[0];
+          modelMetricNodes.push(
+            <button
+              key="model-verified-pass"
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenVerifReport?.();
+              }}
+              title={`本模型已有实测通过记录${firstReport?.sourceName ? `（${firstReport.sourceName}）` : ""}（点击查看验证报告）`}
+              className="inline-flex shrink-0 items-center rounded bg-emerald-50 px-1 py-[0.5px] text-[9.5px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/80 transition-colors hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
+            >
+              已实测
+            </button>,
+          );
+        }
+      }
+
+      const hbTickCount = (strip.match(/[olsxe]/gi) ?? []).length;
+      const hbSamplesDisplay =
+        truth?.uptimeSamples != null && truth.uptimeSamples > 0
+          ? truth.uptimeSamples
+          : hbTickCount || 12;
+
+      // ---- Structured 2-segment hover tooltip ----
+      const rawStation24hTip = [
+        rawStation24hSr != null ? `成功率 ${Number(rawStation24hSr.toFixed(1))}%` : "",
+        rawStation24hReqs ? `调用 ${rawStation24hReqs}次` : "",
+      ]
+        .filter(Boolean)
+        .join(" / ");
+      const stationTipLine = `【站点稳定】${[
+        `30天可达 ${stationUptimeText}（${sampleInfo.isZero ? "0次巡检" : sampleInfo.isUnknown ? "巡检次数未知" : `${truth?.uptimeSamples}次巡检`}）`,
+        medianMs != null && medianMs > 0 ? `中位延迟 ${Math.round(medianMs)}ms` : "",
+        p90Text ? `P90 ${p90Text}` : "",
+        weekRate ? `7天可达 ${weekRate}` : "",
+        streak ? `连稳 ${streak} 天` : "",
+        peakHint ? peakHint.title : "",
+        rawStation24hTip ? `全站24h ${rawStation24hTip}` : "",
+        stationExtProof && !modelExtProof
+          ? `站外监（${stationExtProof.source}）${stationExtProof.pctText}${stationExtProof.samplesText ? ` · ${stationExtProof.samplesText}` : ""}`
+          : "",
+        hasStatus || spUptime != null ? statusTip : "",
+        `报价抓取 ${obsFresh.label}${absUtc ? `（${absUtc}）` : ""}`,
+      ]
+        .filter(Boolean)
+        .join(" · ")}`;
+
+      const modelTipParts = [
+        modelTtftMs != null
+          ? `本模型首字 ${Math.round(modelTtftMs)}ms${modelTps != null && modelTps > 0 ? ` / ${Math.round(modelTps)} tok/s` : ""}${modelProbeSource ? `（${modelProbeSource}）` : ""}`
+          : "",
+        useModel && (model24hSr != null || model24hReqs != null)
+          ? [
+              model24hSr != null ? `24h 成功率 ${Number(model24hSr.toFixed(1))}%` : "",
+              model24hReqs ? `24h 调用 ${model24hReqs}次` : "",
+              model24hLatMs ? `均耗 ${fmtCompactMs(model24hLatMs)}` : "",
+            ]
+              .filter(Boolean)
+              .join(" / ")
+          : "",
+        modelExtProof
+          ? `外部监测（${modelExtProof.source}）${modelExtProof.pctText}${modelExtProof.samplesText ? ` · ${modelExtProof.samplesText}` : ""}${modelExtProof.verifiedAt ? ` · ${formatRelativeTime(modelExtProof.verifiedAt)}` : ""}`
+          : "",
+        modelIqReport
+          ? `防降智 ${modelIqReport.iqPassed}/${modelIqReport.iqTotal}${modelIqReport.sourceName ? `（${modelIqReport.sourceName}）` : ""}`
+          : "",
+        modelCachePct != null ? `实测缓存命中 ${modelCachePct}%` : "",
+      ].filter(Boolean);
+      const modelTipLine =
+        modelTipParts.length > 0
+          ? `【当前模型${modelSlug ? ` · ${modelSlug}` : ""}】${modelTipParts.join(" · ")}`
+          : `【当前模型${modelSlug ? ` · ${modelSlug}` : ""}】当前模型暂无单独稳定性采样，以上为站级参考`;
+      const tip = `${stationTipLine}\n${modelTipLine}`;
 
       return (
-        <div className="min-w-0 space-y-1.5 text-[11px] leading-tight text-slate-500 tnum dark:text-slate-400" title={tip}>
-          {/* Line 1: Bold Reachability % + Semantic Latency / Model TTFT Pill + Sample Depth */}
-          <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
-            <span className={`h-2 w-2 shrink-0 rounded-full ${uptimeDotCls}`} />
-            <span className={`text-[13px] font-bold leading-none ${uptimeTextCls}`}>
-              {sampleInfo.isZero || uptime30d == null
-                ? "待采样"
-                : `${Number.isInteger(uptime30d) ? uptime30d : uptime30d.toFixed(1)}%`}
+        <div
+          className="min-w-0 space-y-1.5 text-[11px] leading-tight text-slate-500 tnum dark:text-slate-400"
+          title={tip}
+        >
+          {/* Line 1: Station-level stability ([站] + 30d reachability + median HTTP latency + 1 key indicator) */}
+          <div className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap">
+            <span
+              className="inline-flex shrink-0 items-center rounded bg-slate-100 px-1 py-[0.5px] text-[9.5px] font-semibold leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+              title="站点级接口可达与响应稳定性"
+            >
+              站
             </span>
-            <LatencyBadge
-              medianMs={medianMs}
-              ttftMs={ttftMs}
-              tps={tps}
-              muted={isFreshMuted}
-            />
-            {lowSampleWarn ? (
+            <span
+              className={`shrink-0 text-[12.5px] font-bold leading-none ${stationUptimeCls}`}
+              title={stationUptimeTip}
+            >
+              {stationUptimeText}
+            </span>
+            {medianMsText && (
               <span
-                className="inline-flex shrink-0 items-center rounded bg-amber-50 px-1 py-[0.5px] text-[9.5px] font-semibold text-amber-700 ring-1 ring-amber-200/75 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70"
-                title={`近 30 天仅采集到 ${truth?.uptimeSamples} 次有效巡检，样本偏少`}
+                className={`inline-flex shrink-0 items-center rounded px-1 py-[0.5px] font-mono text-[10px] font-medium leading-tight tnum ${stationLatencyCls}`}
+                title={stationLatencyTip}
               >
-                仅{truth?.uptimeSamples}次
+                {medianMsText}
               </span>
-            ) : !sampleInfo.isZero && !sampleInfo.isUnknown && truth?.uptimeSamples != null ? (
-              <span className="shrink-0 text-[10px] text-slate-400 dark:text-slate-500">
-                {truth.uptimeSamples}次
-              </span>
-            ) : null}
-            {!isFreshMuted && weekRate && (
-              <span className="truncate text-[10px] text-slate-400 dark:text-slate-500">· 7天 {weekRate}</span>
             )}
+            {line1KeyIndicator}
           </div>
 
-          {/* Line 2: 12-Bar Heartbeat Sparkchart + Multi-Source Stability Proof + Peak/Concurrency Hint */}
-          <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
-            <HeartbeatBarChart hbStrip={strip} muted={isFreshMuted} size="sm" />
-            {extProof ? (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenVerifReport?.();
-                }}
-                title={
-                  extProof.summary ||
-                  `${extProof.source} 外部监测通过率 ${extProof.pctText}（点击查看完整监测报告）`
-                }
-                className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-[0.5px] text-[9.5px] font-semibold leading-tight transition-colors ${
-                  extProof.isRecent48h
-                    ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/70"
-                    : "bg-indigo-50/75 text-indigo-700 ring-1 ring-indigo-200/75 hover:bg-indigo-100/80 dark:bg-indigo-950/50 dark:text-indigo-300 dark:ring-indigo-800/70"
-                }`}
-              >
-                <span>外监{extProof.pctText}</span>
-              </button>
-            ) : ptSr != null || ptReqsText ? (
-              <span
-                className="inline-flex min-w-0 truncate items-center rounded bg-sky-50/90 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-sky-700 ring-1 ring-sky-200/75 dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-800/70"
-                title={`${ptScope}公开运行遥测：${telemetryTip}`}
-              >
-                {peakHintPill
-                  ? `24h ${ptSr != null ? `${Number(ptSr.toFixed(1))}%` : `${ptReqsText}次`}`
-                  : `${ptScope} 24h ${ptSr != null ? `${Number(ptSr.toFixed(1))}%` : `${ptReqsText}次`}`}
-              </span>
-            ) : spUptime != null ? (
-              <span
-                className="inline-flex shrink-0 items-center rounded bg-blue-50/85 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800/70"
-                title={statusTip}
-              >
-                状态页{Number.isInteger(spUptime) ? spUptime : spUptime.toFixed(1)}%
-              </span>
-            ) : hasStatus ? (
-              <span
-                className="inline-flex shrink-0 items-center rounded bg-blue-50/85 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-blue-700 ring-1 ring-blue-200/70 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800/70"
-                title="该站点提供独立公开状态页"
-              >
-                状态页
-              </span>
-            ) : peakHintPill ? null : p90Text ? (
-              <span
-                className="inline-flex shrink-0 items-center rounded bg-slate-100/90 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                title={`P90 慢请求响应 ${p90Text}（衡量尾延迟波动）`}
-              >
-                P90 {p90Text}
-              </span>
-            ) : activity24h === "active" ? (
-              <span className="inline-flex shrink-0 items-center rounded bg-slate-100 px-1.5 py-[0.5px] text-[9.5px] font-medium leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                24h活跃
-              </span>
-            ) : (
-              <span
-                className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-[0.5px] text-[9.5px] leading-tight ${obsFresh.pillCls}`}
-              >
-                {obsFresh.state === "future" ? (
-                  <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
-                ) : obsFresh.state === "stale" || obsFresh.state === "expired" ? (
-                  <Clock className="h-2.5 w-2.5 shrink-0 opacity-75" />
-                ) : null}
-                <span>{obsFresh.shortLabel}</span>
-              </span>
-            )}
-            {peakHintPill ? (
-              peakHintPill
-            ) : (
+          {/* Line 2: Current-model stability / probes ([模] + real model metrics OR 待测 + scoped station supplement) */}
+          <div className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap">
+            <span
+              className={`inline-flex shrink-0 items-center rounded px-1 py-[0.5px] text-[9.5px] font-semibold leading-tight ${modelBadgeCls}`}
+              title="当前选中模型的实测速度、24h 成功率与外部监测"
+            >
+              模
+            </span>
+            {hasModelData ? (
               <>
-                {!isFreshMuted && streak && (
-                  <span className="truncate text-[9.5px] text-slate-400 dark:text-slate-500">· 稳 {streak} 天</span>
-                )}
-                {hasPrimaryProof && (
-                  <span
-                    className={`truncate text-[9.5px] ${
-                      obsFresh.state === "future"
-                        ? "text-rose-500"
-                        : obsFresh.state === "stale"
-                          ? "text-amber-600 dark:text-amber-400"
-                          : "text-slate-400 dark:text-slate-500"
-                    }`}
-                    title={`报价抓取：${obsFresh.label}${absUtc ? `（${absUtc}）` : ""}`}
-                  >
-                    {extProof && hasStatus ? "·状态页" : obsFresh.shortLabel}
+                {modelMetricNodes}
+                {modelMetricNodes.length === 1 && !singleMetricIsWide && hasHbTicks && (
+                  <span className="ml-0.5 inline-flex shrink-0 items-center">
+                    <HeartbeatBarChart hbStrip={strip} muted={isVeryStale} size="sm" />
                   </span>
                 )}
+              </>
+            ) : (
+              <>
+                <span
+                  className="shrink-0 text-[10.5px] font-medium text-slate-400 dark:text-slate-500"
+                  title="尚未对当前模型单独测速/统计单模成功率"
+                >
+                  待测
+                </span>
+                {stationExtProof ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenVerifReport?.();
+                    }}
+                    title={
+                      stationExtProof.summary ||
+                      `站级外部监测（${stationExtProof.source}）通过率 ${stationExtProof.pctText}（站级记录，非当前模型单独采样；点击查看监测报告）`
+                    }
+                    className={`inline-flex min-w-0 truncate items-center rounded px-1 py-[0.5px] text-[9.5px] font-semibold leading-tight transition-colors tnum ${
+                      stationExtProof.isRecent48h
+                        ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/70"
+                        : "bg-indigo-50/75 text-indigo-700 ring-1 ring-indigo-200/75 hover:bg-indigo-100/80 dark:bg-indigo-950/50 dark:text-indigo-300 dark:ring-indigo-800/70"
+                    }`}
+                  >
+                    站外监 {stationExtProof.pctText}
+                  </button>
+                ) : !useModel && station24hSr != null ? (
+                  <span
+                    className="inline-flex min-w-0 truncate items-center rounded bg-sky-50/90 px-1 py-[0.5px] text-[9.5px] font-medium leading-tight text-sky-700 ring-1 ring-sky-200/75 tnum dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-800/70"
+                    title={`全站公开遥测（非单模）：24h 成功率 ${Number(station24hSr.toFixed(1))}%${station24hReqs ? ` · 24h 调用 ${station24hReqs}次` : ""}`}
+                  >
+                    全站24h {Number(station24hSr.toFixed(1))}%
+                  </span>
+                ) : !useModel && station24hReqs ? (
+                  <span
+                    className="inline-flex min-w-0 truncate items-center rounded bg-sky-50/90 px-1 py-[0.5px] text-[9.5px] font-medium leading-tight text-sky-700 ring-1 ring-sky-200/75 tnum dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-800/70"
+                    title={`全站公开遥测（非单模）：24h 调用 ${station24hReqs}次`}
+                  >
+                    全站24h {station24hReqs}次
+                  </span>
+                ) : p90Text && !p90ShownOnLine1 ? (
+                  <span
+                    className="inline-flex min-w-0 truncate items-center rounded bg-slate-100/90 px-1 py-[0.5px] font-mono text-[9.5px] font-medium leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                    title={`站级接口 P90 慢请求响应 ${p90Text}（站级参考，非当前模型单独采样）`}
+                  >
+                    站P90 {p90Text}
+                  </span>
+                ) : hasHbTicks ? (
+                  <span
+                    className="inline-flex min-w-0 items-center gap-1"
+                    title={`站点近 12 次抓价巡检心跳（30天累计 ${hbSamplesDisplay} 次巡检，非当前模型单独采样）`}
+                  >
+                    <span className="shrink-0 text-[9.5px] text-slate-400 dark:text-slate-500">
+                      站近12次
+                    </span>
+                    <HeartbeatBarChart hbStrip={strip} muted={isVeryStale} size="sm" />
+                  </span>
+                ) : activity24h === "active" ? (
+                  <span className="inline-flex shrink-0 items-center rounded bg-slate-100 px-1 py-[0.5px] text-[9.5px] font-medium leading-tight text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    全站24h活跃
+                  </span>
+                ) : null}
               </>
             )}
           </div>

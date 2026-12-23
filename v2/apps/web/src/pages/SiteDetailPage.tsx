@@ -93,7 +93,8 @@ import {
   OfficialPriceScaleBar,
   HeartbeatBarChart,
 } from "../components/MarketDataVisuals";
-import { isRateGuarded } from "../components/PriceDisplay";
+import { formatRateUpdatedShort, isRateGuarded } from "../components/PriceDisplay";
+import { PaymentMethodBadges } from "../components/PaymentMethodIcons";
 
 type SectionId = "sec-dossier" | "sec-quotes" | "sec-evidence" | "sec-history";
 
@@ -1061,11 +1062,14 @@ export function SiteDetailPage() {
   const sup = dp.support || {};
   const mods = cap.modalities || {};
 
-  const allPayChips = translatePayMethods([
+  const rawOverviewPayMethods = [
     ...(station.dossier?.payMethods ?? []),
     ...(passport?.payMethods ?? []),
     ...(Array.isArray(bil.payMethods) ? bil.payMethods : []),
-  ]);
+  ]
+    .map((v) => String(v ?? "").trim())
+    .filter(Boolean);
+  const allPayChips = translatePayMethods(rawOverviewPayMethods);
   const unitCnyRate = station.topupPrice != null && station.topupPrice > 0 ? station.topupPrice : 1;
   const legacyDeclaredUsd = typeof onb.newUserQuota === "number" ? onb.newUserQuota / 500_000 : undefined;
   const { observed, declared, primary: gift } = signupBonusFacts(station.dossier?.signupBonus, legacyDeclaredUsd);
@@ -1121,34 +1125,48 @@ export function SiteDetailPage() {
     : allLoginMethods;
   const rateStrictlyGuarded = isRateGuarded(passport);
   const rateConfirmed =
-    passport?.rateGrade === "L-A" ||
-    passport?.rateGrade === "L-B" ||
-    passport?.rateFlag === "VERIFIED" ||
-    passport?.rateFlag === "MULTI_SOURCE";
-  const rateExpiredOnly =
     !rateStrictlyGuarded &&
-    (Boolean(passport?.rateExpired) || Boolean(passport?.gates?.find((g) => g.key === "rate")?.expired));
-  // Confirmed-but-expired rates (L-A/L-B past 48h/72h TTL) keep their price fold visible instead of blocking as unverified.
+    (passport?.rateGrade === "L-A" ||
+      passport?.rateGrade === "L-B" ||
+      passport?.rateFlag === "VERIFIED" ||
+      passport?.rateFlag === "MULTI_SOURCE");
+  const rateUpdated = formatRateUpdatedShort(
+    passport?.gates?.find((g) => g.key === "rate")?.probedAt ?? station.fetchedAt,
+  );
+  // Confirmed rates keep their price fold visible instead of blocking as unverified.
   const rateGuardedOrExpired = rateStrictlyGuarded;
-  const rateVerifBadge: { label: string; cls: string } = rateStrictlyGuarded
+  const rateVerifBadge: { label: string; title: string; cls: string } = rateStrictlyGuarded
     ? {
-        label: "汇率待核实",
+        label: `未核实${rateUpdated ? ` · ${rateUpdated.short}` : ""}`,
+        title: [
+          passport?.rateEvidence || station.topupNote,
+          rateUpdated ? `汇率未核实 · 更新于 ${rateUpdated.full}` : "汇率未核实",
+        ]
+          .filter(Boolean)
+          .join(" · "),
         cls: "border-amber-200/90 bg-amber-50/85 text-amber-800 dark:border-amber-800/75 dark:bg-amber-950/50 dark:text-amber-300",
       }
-    : rateConfirmed && rateExpiredOnly
+    : rateConfirmed
       ? {
-          label: "汇率已核·待复检",
-          cls: "border-slate-200/85 bg-slate-50/80 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
+          label: `已核实${rateUpdated ? ` · ${rateUpdated.short}` : ""}`,
+          title: [
+            passport?.rateEvidence || station.topupNote,
+            rateUpdated ? `汇率已核实 · 更新于 ${rateUpdated.full}` : "汇率已核实",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
         }
-      : rateConfirmed
-        ? {
-            label: "汇率已核实",
-            cls: "border-emerald-200/85 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300",
-          }
-        : {
-            label: "站方自报",
-            cls: "border-slate-200/85 bg-slate-50/80 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
-          };
+      : {
+          label: `未核实${rateUpdated ? ` · ${rateUpdated.short}` : ""}`,
+          title: [
+            passport?.rateEvidence || station.topupNote,
+            rateUpdated ? `汇率未核实 · 更新于 ${rateUpdated.full}` : "汇率未核实",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          cls: "border-slate-200/85 bg-slate-50/80 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300",
+        };
   const epLowerForOverview = (station.endpoints || []).map((e) => e.toLowerCase());
   const hasAnthropicProto = Boolean(
     cap.anthropicApi ||
@@ -2486,7 +2504,10 @@ export function SiteDetailPage() {
         node: (
           <span className="inline-flex flex-wrap items-center gap-1.5">
             <span className="font-mono">¥{Number(station.topupPrice.toFixed(2))} = $1</span>
-            <span className={`inline-flex items-center rounded border px-1.5 py-px text-[10px] font-medium ${rateVerifBadge.cls}`}>
+            <span
+              title={rateVerifBadge.title}
+              className={`inline-flex items-center rounded border px-1.5 py-px text-[10px] font-medium ${rateVerifBadge.cls}`}
+            >
               {rateVerifBadge.label}
             </span>
           </span>
@@ -3195,7 +3216,7 @@ export function SiteDetailPage() {
                       ¥{Number(station.topupPrice.toFixed(2))} = $1
                     </span>
                     <span
-                      title={passport?.rateEvidence || station.topupNote || undefined}
+                      title={rateVerifBadge.title}
                       className={`inline-flex items-center rounded border px-1.5 py-px text-[10.5px] font-medium ${rateVerifBadge.cls}`}
                     >
                       {rateVerifBadge.label}
@@ -3212,14 +3233,7 @@ export function SiteDetailPage() {
               )}
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                 {allPayChips.length > 0 ? (
-                  allPayChips.map((chip) => (
-                    <span
-                      key={chip}
-                      className="inline-flex items-center rounded-md border border-slate-200/85 bg-slate-50/80 px-2 py-0.5 font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
-                    >
-                      {chip}
-                    </span>
-                  ))
+                  <PaymentMethodBadges methods={rawOverviewPayMethods} max={6} />
                 ) : (
                   <span className="text-slate-400 dark:text-slate-500">
                     支付方式未收录（进官网充值页确认）

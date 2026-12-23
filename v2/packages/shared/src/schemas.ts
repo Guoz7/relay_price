@@ -127,6 +127,12 @@ export const StationSignupBonusSchema = z.object({
 });
 export type StationSignupBonus = z.infer<typeof StationSignupBonusSchema>;
 
+export const CharityFreeProofSchema = z.object({
+  freeModels: z.array(z.string()),
+  freeGroups: z.array(z.string()),
+});
+export type CharityFreeProof = z.infer<typeof CharityFreeProofSchema>;
+
 export const StationOverallStabilitySchema = z.object({
   uptime7d: z.number().min(0).max(100).nullable(),
   samples30d: z.number().int().nonnegative().nullable(),

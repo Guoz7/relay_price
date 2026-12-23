@@ -18,6 +18,7 @@ import {
 import type { ChannelTagId, ModelGroupOffer, StationDossier } from "@relay/shared";
 import { requestSiteEnrich } from "../lib/api";
 import { ChannelTagBadges } from "./ChannelTagBadges";
+import { normalizePayMethods, PaymentMethodBadges } from "./PaymentMethodIcons";
 
 const queuedEnrichSites = new Map<string, { tier?: string; etaHint?: string }>();
 
@@ -41,57 +42,16 @@ function deriveMissingEnrichFields(
   return missing;
 }
 
-const PAY_METHOD_ZH: Record<string, string> = {
-  alipay: "支付宝",
-  wechat: "微信",
-  wechat_pay: "微信",
-  wxpay: "微信",
-  stripe: "Stripe",
-  usdt: "USDT",
-  crypto: "加密货币",
-  epay: "易支付",
-  card_shop: "发卡网",
-  exchange_code: "兑换码",
-  cdk: "兑换码",
-  redeem: "兑换码",
-  paypal: "PayPal",
-  apple_pay: "Apple Pay",
-  bank_transfer: "银行转账",
-  credit_card: "银行卡",
-  card: "银行卡",
-  online: "在线充值",
-  topup: "在线充值",
-};
-
-const PAY_METHOD_PRIORITY: Record<string, number> = {
-  支付宝: 1,
-  微信: 2,
-  Stripe: 3,
-  USDT: 4,
-  PayPal: 5,
-  发卡网: 6,
-  兑换码: 7,
-  易支付: 8,
-  银行卡: 9,
-  银行转账: 10,
-  在线充值: 20,
-};
-
 export function formatPayMethods(methods?: readonly string[] | null, max = 3, sep = "/"): string {
-  if (!methods || methods.length === 0) return "";
-  const seen = new Set<string>();
-  const labels: string[] = [];
-  for (const raw of methods) {
-    const k = String(raw || "").trim().toLowerCase();
-    const label = PAY_METHOD_ZH[k] || raw;
-    if (label && !seen.has(label)) {
-      seen.add(label);
-      labels.push(label);
-    }
-  }
-  if (labels.length === 0) return "";
-  labels.sort((a, b) => (PAY_METHOD_PRIORITY[a] ?? 15) - (PAY_METHOD_PRIORITY[b] ?? 15));
-  const extra = labels.length > max ? (sep === "/" ? `+${labels.length - max}` : `${sep}+${labels.length - max}种`) : "";
+  const normalized = normalizePayMethods(methods);
+  if (normalized.length === 0) return "";
+  const labels = normalized.map((m) => (sep === "/" ? m.shortLabel : m.label));
+  const extra =
+    labels.length > max
+      ? sep === "/"
+        ? `+${labels.length - max}`
+        : `${sep}+${labels.length - max}种`
+      : "";
   return labels.slice(0, max).join(sep) + extra;
 }
 
@@ -124,7 +84,7 @@ export function signupBonusFacts(bonus: StationDossier["signupBonus"], legacyDec
   const obsAmt = observedUsd != null && Number.isFinite(observedUsd) && observedUsd > 0 ? usdCredit.format(observedUsd) : null;
   const decAmt = declaredUsd != null && Number.isFinite(declaredUsd) && declaredUsd > 0 ? usdCredit.format(declaredUsd) : null;
   const observed = obsAmt ? {
-    label: `注册送 $${obsAmt}`,
+    label: `注册即送 $${obsAmt}`,
     title: obsDate
       ? `平台实测新注册即送 $${obsAmt} 试用额度，无需先充值（样本 ${obsDate}）`
       : `平台实测新注册即送 $${obsAmt} 试用额度，无需先充值`,
@@ -144,6 +104,180 @@ export const CHECKIN_TIP = "支持每日签到领额度（站方接口标注，�
 
 export function hasDailyCheckin(dossier?: StationDossier | null): boolean {
   return Boolean(dossier?.checkinEnabled || dossier?.signupBonus?.checkinEnabled);
+}
+
+export interface BonusOfferInfo {
+  /** Exact concise label stating BOTH bonus & HOW it is claimed, e.g. "注册即送 $1.04", "进群领赠金", "邀请码领", "每日签到领", "含免费模型" */
+  label: string;
+  /** Claim form category for tooltips/detail */
+  claimForm:
+    | "signup_auto"
+    | "signup_declared"
+    | "group_claim"
+    | "invite_code"
+    | "cdk"
+    | "support_ticket"
+    | "daily_checkin"
+    | "free_models"
+    | "trial_unverified";
+  claimFormLabel: string;
+  title: string;
+  chipCls: string;
+}
+
+const NEGATED_OR_NON_FREE_CLAUSE_RE =
+  /(?:不要|请勿|禁止|严禁|不会|不再|已结束|已关闭|已下线|暂停|暂不|暂未|无需|不需要|无返利|没有免费|谨防|诈骗|骗子|购买|买卡|发卡|充卡|开票|对公|售后|反馈问题|报错|发送日志)/i;
+
+const NOTICE_GROUP_CLAIM_RE =
+  /(?:加群|进群|QQ群|TG群|Telegram群|交流群|福利群).{0,10}(?:(?<!发)送|赠|领(?:取)?(?:额度|赠金|福利|体验|试用|兑换码|CDK)|白嫖)/i;
+const NOTICE_INVITE_CODE_RE =
+  /(?:邀请(?:码|好友|链接|注册)|推广|\baff\b).{0,10}(?:(?<!发)送|赠|领|返(?:利|额度)|奖励|得\s*[¥￥$]\d)/i;
+const NOTICE_CDK_RE =
+  /(?:免费|福利|体验|试用|白嫖|新人|活动).{0,8}(?:兑换码|CDK|卡密)|(?:兑换码|CDK).{0,6}(?:白嫖|免费领|领(?:取)?(?:体验|福利|赠金|试用))/i;
+const NOTICE_SUPPORT_TICKET_RE =
+  /(?:联系客服|找客服|工单|私信|私聊).{0,10}(?:领(?:取)?(?:额度|赠金|体验|试用)|申请(?:免费|试用|体验金|额度)|(?<!发)送(?:额度|体验金|试用))/i;
+const NOTICE_SIGNUP_GRANT_RE =
+  /(?:注册|新用户|新人).{0,6}(?:即送|就送|赠送|送\s*[¥￥$]?\d|送(?:额度|体验金|余额|美金|美元)|领(?:取)?(?:体验金|赠金|试用额度))/i;
+
+export function resolveBonusOffer(params: {
+  signupBonus?: StationDossier["signupBonus"];
+  legacyDeclaredUsd?: number;
+  checkinEnabled?: boolean;
+  hasFree?: boolean;
+  isFreeQuote?: boolean;
+  trialBadge?: string | null;
+  noticeExcerpt?: string | null;
+}): BonusOfferInfo | null {
+  const { signupBonus, legacyDeclaredUsd, checkinEnabled, hasFree, isFreeQuote, trialBadge, noticeExcerpt } =
+    params;
+
+  const observedUsd = signupBonus?.observedUsd;
+  if (observedUsd != null && Number.isFinite(observedUsd) && observedUsd > 0) {
+    const amt = usdCredit.format(observedUsd);
+    const obsDate = signupBonus?.observedAt?.slice(0, 10);
+    return {
+      label: `注册即送 $${amt}`,
+      claimForm: "signup_auto",
+      claimFormLabel: "注册自动到账",
+      title: obsDate
+        ? `注册自动到账：平台实测新注册即送 $${amt} 试用额度，无需先充值（样本 ${obsDate}）`
+        : `注册自动到账：平台实测新注册即送 $${amt} 试用额度，无需先充值`,
+      chipCls:
+        "bg-emerald-50 text-emerald-700 border-emerald-200/80 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/75 dark:ring-emerald-800/75",
+    };
+  }
+
+  const declaredUsd =
+    signupBonus?.declaredUsd != null && Number.isFinite(signupBonus.declaredUsd) && signupBonus.declaredUsd > 0
+      ? signupBonus.declaredUsd
+      : legacyDeclaredUsd != null && Number.isFinite(legacyDeclaredUsd) && legacyDeclaredUsd > 0
+        ? legacyDeclaredUsd
+        : null;
+  if (declaredUsd != null) {
+    const amt = usdCredit.format(declaredUsd);
+    return {
+      label: `注册送 $${amt}`,
+      claimForm: "signup_declared",
+      claimFormLabel: "站方标称注册送",
+      title: `站方接口标称注册赠送 $${amt}，未单独实测`,
+      chipCls:
+        "bg-amber-50 text-amber-800 border-amber-200/85 ring-amber-200/85 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/75 dark:ring-amber-800/75",
+    };
+  }
+
+  const notice = (noticeExcerpt || "").trim();
+  if (notice) {
+    const eligibleClauses = notice
+      .split(/[。！？!?\n；;]+/)
+      .map((clause) => clause.trim())
+      .filter((clause) => clause.length > 0 && !NEGATED_OR_NON_FREE_CLAUSE_RE.test(clause));
+
+    if (eligibleClauses.some((clause) => NOTICE_GROUP_CLAIM_RE.test(clause))) {
+      return {
+        label: "进群领赠金",
+        claimForm: "group_claim",
+        claimFormLabel: "进群领取",
+        title: "站方公告标注进群可领取赠金或体验额度（具体领取条件以群公告为准）",
+        chipCls:
+          "bg-sky-50 text-sky-700 border-sky-200/80 ring-sky-200/80 dark:bg-sky-950/55 dark:text-sky-300 dark:border-sky-800/75 dark:ring-sky-800/75",
+      };
+    }
+    if (eligibleClauses.some((clause) => NOTICE_INVITE_CODE_RE.test(clause))) {
+      return {
+        label: "邀请码领",
+        claimForm: "invite_code",
+        claimFormLabel: "邀请码/拉新奖励",
+        title: "站方公告标注可通过邀请码或拉新活动领取奖励额度",
+        chipCls:
+          "bg-indigo-50 text-indigo-700 border-indigo-200/80 ring-indigo-200/80 dark:bg-indigo-950/55 dark:text-indigo-300 dark:border-indigo-800/75 dark:ring-indigo-800/75",
+      };
+    }
+    if (eligibleClauses.some((clause) => NOTICE_CDK_RE.test(clause))) {
+      return {
+        label: "兑换码领",
+        claimForm: "cdk",
+        claimFormLabel: "兑换码/CDK 领取",
+        title: "站方公告标注可通过兑换码/CDK 领取福利或体验额度",
+        chipCls:
+          "bg-violet-50 text-violet-700 border-violet-200/80 ring-violet-200/80 dark:bg-violet-950/55 dark:text-violet-300 dark:border-violet-800/75 dark:ring-violet-800/75",
+      };
+    }
+    if (eligibleClauses.some((clause) => NOTICE_SUPPORT_TICKET_RE.test(clause))) {
+      return {
+        label: "客服领试用",
+        claimForm: "support_ticket",
+        claimFormLabel: "联系客服/工单领取",
+        title: "站方公告标注可联系客服或提交工单申请试用额度",
+        chipCls:
+          "bg-teal-50 text-teal-700 border-teal-200/80 ring-teal-200/80 dark:bg-teal-950/55 dark:text-teal-300 dark:border-teal-800/75 dark:ring-teal-800/75",
+      };
+    }
+    if (eligibleClauses.some((clause) => NOTICE_SIGNUP_GRANT_RE.test(clause))) {
+      return {
+        label: "注册即送",
+        claimForm: "signup_declared",
+        claimFormLabel: "公告标注注册即送",
+        title: "站方公告标注注册即送额度（具体金额与到账情况未单独实测）",
+        chipCls:
+          "bg-teal-50 text-teal-700 border-teal-200/80 ring-teal-200/80 dark:bg-teal-950/55 dark:text-teal-300 dark:border-teal-800/75 dark:ring-teal-800/75",
+      };
+    }
+  }
+
+  if (checkinEnabled || signupBonus?.checkinEnabled) {
+    return {
+      label: "每日签到领",
+      claimForm: "daily_checkin",
+      claimFormLabel: "每日签到领额度",
+      title: CHECKIN_TIP,
+      chipCls:
+        "bg-slate-100 text-slate-700 border-slate-200/85 ring-slate-200/85 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:ring-slate-700",
+    };
+  }
+
+  if (isFreeQuote || hasFree) {
+    return {
+      label: "含免费模型",
+      claimForm: "free_models",
+      claimFormLabel: "站内免费模型/0元分组",
+      title: "站内提供 0 元免费模型或体验分组，注册后可直接试用",
+      chipCls:
+        "bg-emerald-50 text-emerald-700 border-emerald-200/80 ring-emerald-200/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:border-emerald-800/70 dark:ring-emerald-800/70",
+    };
+  }
+
+  if (trialBadge === "free_trial") {
+    return {
+      label: "免试·形式待核",
+      claimForm: "trial_unverified",
+      claimFormLabel: "领取方式待核实",
+      title: "检测到支持免费试用，但具体领取形式（注册即送/进群/邀请码）待核实",
+      chipCls:
+        "bg-slate-100 text-slate-600 border-slate-200/85 ring-slate-200/85 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700 dark:ring-slate-700",
+    };
+  }
+
+  return null;
 }
 
 function supportTone(grade: StationDossier["supportGrade"]): string {
@@ -328,7 +462,11 @@ export function StationZeroOpenDossier({
 
   // 2) Full or Expanded High-Density 12-Col Zero-Open Dossier (zero bloated whitespace)
   const isFull = mode === "full-card";
-  const payFull = formatPayMethods(dossier?.payMethods, 6);
+  const noticeBonus = !gift
+    ? resolveBonusOffer({
+        noticeExcerpt: dossier?.noticeExcerpt,
+      })
+    : null;
 
   return (
     <div
@@ -480,8 +618,13 @@ export function StationZeroOpenDossier({
               </span>
             )}
             {gift && mode === "expanded-panel" && (
-              <span className={`max-w-full truncate rounded px-1.5 py-0.2 font-mono font-semibold tnum ${gift.chipCls}`} title={gift.title}>
+              <span className={`max-w-full truncate rounded border px-1.5 py-0.2 font-mono font-semibold tnum ${gift.chipCls}`} title={gift.title}>
                 {gift.label}
+              </span>
+            )}
+            {!gift && noticeBonus && mode === "expanded-panel" && (
+              <span className={`max-w-full truncate rounded border px-1.5 py-0.2 font-medium ${noticeBonus.chipCls}`} title={noticeBonus.title}>
+                {noticeBonus.label}
               </span>
             )}
             {checkin && (
@@ -524,10 +667,14 @@ export function StationZeroOpenDossier({
               <Gift className="h-2.5 w-2.5 text-emerald-500" />
               <span className="font-medium">
                 {dossier?.minTopupCny != null ? `¥${dossier.minTopupCny}起` : "起充未标"}
-                {payFull ? `·${payFull}` : ""}
               </span>
             </span>
           </div>
+          {dossier?.payMethods && dossier.payMethods.length > 0 && (
+            <div className="pt-0.5">
+              <PaymentMethodBadges methods={dossier.payMethods} max={isFull ? 6 : 4} compact />
+            </div>
+          )}
         </div>
 
         {/* Col 9-10: Support & Status */}

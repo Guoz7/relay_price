@@ -1240,6 +1240,7 @@ export interface LeaderboardRow {
   modelGroups?: ModelGroupOffer[];
   dossier?: StationDossier | null;
   passport?: SevenGatePassport | null;
+  freeProof?: { freeModels: string[]; freeGroups: string[] } | null;
 }
 
 export interface LeaderboardResponse {

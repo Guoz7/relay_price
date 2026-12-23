@@ -45,7 +45,8 @@ import {
   LatencyBadge,
   OfficialPriceScaleBar,
 } from "./MarketDataVisuals";
-import { isRateGuarded } from "./PriceDisplay";
+import { formatRateUpdatedShort, isRateGuarded } from "./PriceDisplay";
+import { PaymentMethodBadges } from "./PaymentMethodIcons";
 import { SevenGateDetailCard } from "./SevenGateStrip";
 import { extractExternalMonitorProof } from "./StabilityMeter";
 import {
@@ -54,7 +55,7 @@ import {
   fmtTokenShort,
   formatPayMethods,
   hasDailyCheckin,
-  signupBonusFacts,
+  resolveBonusOffer,
   SITE_WEEK_TOKENS_TIP,
 } from "./StationZeroOpenDossier";
 
@@ -350,8 +351,13 @@ export function MarketStationDetails({
   const passport = row.passport ?? details?.passport;
   const guarded = isRateGuarded(passport);
   const rateGate = passport?.gates?.find((g) => g.key === "rate");
-  const rateExpired = Boolean(truth.rateExpired || rateGate?.expired);
-  const rateLabels = { "L-A": "已核实", "L-B": "已核实", "L-C": "站方自报", "L-D": "汇率待核" };
+  const rateUpdatedInfo = formatRateUpdatedShort(rateGate?.probedAt ?? row.quote.fetchedAt);
+  const isRateVerified =
+    !guarded &&
+    (passport?.rateGrade === "L-A" ||
+      passport?.rateGrade === "L-B" ||
+      passport?.rateFlag === "VERIFIED" ||
+      passport?.rateFlag === "MULTI_SOURCE");
 
   const quotes = useMemo(() => {
     if (rowDetail?.quotes && rowDetail.quotes.length > 0) return rowDetail.quotes;
@@ -465,7 +471,7 @@ export function MarketStationDetails({
         cls: "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/70",
       });
     }
-    if (!guarded && !rateExpired && (passport?.rateGrade === "L-A" || passport?.rateGrade === "L-B")) {
+    if (isRateVerified) {
       tags.push({
         label: "已核汇率",
         cls: "bg-emerald-50/80 text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/60",
@@ -483,7 +489,7 @@ export function MarketStationDetails({
       });
     }
     return tags.slice(0, 3);
-  }, [row, truth.uptimeSamples, isFree, activeFold, guarded, rateExpired, passport?.rateGrade]);
+  }, [row, truth.uptimeSamples, isFree, activeFold, guarded, isRateVerified]);
 
   const effectiveTopup = rowDetail?.station?.topupPrice ?? row.topupPrice;
   const minTopup = dossier?.minTopupCny ?? row.minTopupCny;
@@ -493,29 +499,32 @@ export function MarketStationDetails({
         ? String(minTopup)
         : String(Number(minTopup.toFixed(2)))
       : null;
-  const payFull = formatPayMethods(dossier?.payMethods ?? passport?.payMethods, 5, " · ");
-  const { observed: observedBonus, declared: declaredBonus } = signupBonusFacts(dossier?.signupBonus);
+  const rawPayMethods =
+    dossier?.payMethods && dossier.payMethods.length > 0
+      ? dossier.payMethods
+      : passport?.payMethods;
+  const payFull = formatPayMethods(rawPayMethods, 5, " · ");
   const checkin = hasDailyCheckin(dossier);
-  const canFreeTrial = Boolean(isFree || row.hasFree || row.trialBadge === "free_trial");
-  const rateStatusBadge = guarded || passport?.rateGrade === "L-D"
+  const rateStatusBadge = isRateVerified
     ? {
-        label: "汇率待核",
-        cls: "bg-amber-50 text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/70",
+        label: rateUpdatedInfo ? `已核实 · ${rateUpdatedInfo.short}` : "已核实",
+        title: rateUpdatedInfo
+          ? `汇率已核实 · 更新于 ${rateUpdatedInfo.full}`
+          : "汇率已核实",
+        cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/70",
       }
-    : rateExpired
+    : guarded || passport?.rateGrade
       ? {
-          label: "核验已过期",
-          cls: "bg-amber-50 text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/70",
+          label: rateUpdatedInfo ? `未核实 · ${rateUpdatedInfo.short}` : "未核实",
+          title: rateUpdatedInfo
+            ? `汇率未核实 · 更新于 ${rateUpdatedInfo.full}`
+            : "汇率未核实",
+          cls:
+            guarded || passport?.rateGrade === "L-D"
+              ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/70"
+              : "bg-slate-100 text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
         }
-      : passport?.rateGrade
-        ? {
-            label: rateLabels[passport.rateGrade],
-            cls:
-              passport.rateGrade === "L-A" || passport.rateGrade === "L-B"
-                ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/70"
-                : "bg-slate-100 text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
-          }
-        : null;
+      : null;
   const telemetry = row.publicTelemetry;
   const requests = fmtCompactCount(telemetry?.perf24hReqs);
   const successRate = telemetry?.perf24hSr;
@@ -1064,6 +1073,14 @@ export function MarketStationDetails({
   const noticeMentionsBonus = Boolean(
     noticeText && /(?:赠|送\s*\$|体验金|首充|福利|新人礼|免费额度)/.test(noticeText),
   );
+  const bonusOffer = resolveBonusOffer({
+    signupBonus: dossier?.signupBonus,
+    checkinEnabled: checkin,
+    hasFree: Boolean(row.hasFree),
+    isFreeQuote: isFree,
+    trialBadge: row.trialBadge,
+    noticeExcerpt: noticeText || dossier?.noticeExcerpt,
+  });
   const fullArchiveLabel =
     row.modelCount > 0 ? `查看完整档案（${row.modelCount} 款模型）→` : "查看完整档案与贴 Key 配端 →";
 
@@ -1265,25 +1282,35 @@ export function MarketStationDetails({
             <div className="flex items-baseline justify-between gap-2 py-1 text-[11.5px] leading-snug">
               <dt className="shrink-0 text-slate-500 dark:text-slate-400">赠金/试用</dt>
               <dd className="min-w-0 truncate text-right tnum">
-                {observedBonus || declaredBonus || checkin || canFreeTrial ? (
+                {bonusOffer ? (
                   <span className="inline-flex flex-wrap items-center justify-end gap-x-1">
-                    {observedBonus ? (
-                      <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300" title={observedBonus.title}>
-                        {observedBonus.label}(实测)
-                      </span>
-                    ) : declaredBonus ? (
-                      <span className="font-mono font-semibold text-amber-700 dark:text-amber-300" title={declaredBonus.title}>
-                        {declaredBonus.label}
-                      </span>
-                    ) : null}
-                    {checkin && (
-                      <span className="font-medium text-slate-700 dark:text-slate-200" title={CHECKIN_TIP}>
-                        {observedBonus || declaredBonus ? "·" : ""}签到
+                    <span
+                      className={`font-semibold ${
+                        bonusOffer.claimForm === "signup_auto"
+                          ? "font-mono text-emerald-700 dark:text-emerald-300"
+                          : bonusOffer.claimForm === "free_models"
+                            ? "text-emerald-700 dark:text-emerald-300"
+                            : bonusOffer.claimForm === "signup_declared"
+                              ? "font-mono text-amber-700 dark:text-amber-300"
+                              : bonusOffer.claimForm === "group_claim" ||
+                                  bonusOffer.claimForm === "invite_code" ||
+                                  bonusOffer.claimForm === "cdk" ||
+                                  bonusOffer.claimForm === "support_ticket"
+                                ? "text-amber-700 dark:text-amber-300"
+                                : "text-slate-700 dark:text-slate-200"
+                      }`}
+                      title={bonusOffer.title}
+                    >
+                      {bonusOffer.label}
+                    </span>
+                    {checkin && bonusOffer.claimForm !== "daily_checkin" && (
+                      <span className="font-medium text-slate-600 dark:text-slate-300" title={CHECKIN_TIP}>
+                        · 每日签到
                       </span>
                     )}
-                    {canFreeTrial && (
+                    {(isFree || row.hasFree) && bonusOffer.claimForm !== "free_models" && (
                       <span className="font-medium text-emerald-700 dark:text-emerald-300">
-                        {observedBonus || declaredBonus || checkin ? "·" : ""}含免费模型
+                        · 含免费模型
                       </span>
                     )}
                   </span>
@@ -1314,11 +1341,11 @@ export function MarketStationDetails({
                 )}
               </dd>
             </div>
-            <div className="flex items-baseline justify-between gap-2 py-1 text-[11.5px] leading-snug">
+            <div className="flex items-center justify-between gap-2 py-1 text-[11.5px] leading-snug">
               <dt className="shrink-0 text-slate-500 dark:text-slate-400">支付方式</dt>
-              <dd className="min-w-0 truncate text-right" title={payFull || undefined}>
+              <dd className="flex min-w-0 justify-end text-right [&>span]:justify-end" title={payFull || undefined}>
                 {payFull ? (
-                  <span className="font-medium text-slate-800 dark:text-slate-100">{payFull}</span>
+                  <PaymentMethodBadges methods={rawPayMethods} max={4} compact />
                 ) : (
                   <span className="text-slate-400 dark:text-slate-500">未公开</span>
                 )}
@@ -1335,7 +1362,10 @@ export function MarketStationDetails({
                       : "站内折算"}
                 </span>
                 {rateStatusBadge && (
-                  <span className={`rounded px-1 py-px text-[10px] font-semibold ${rateStatusBadge.cls}`}>
+                  <span
+                    title={rateStatusBadge.title}
+                    className={`rounded px-1 py-px text-[10px] font-semibold ${rateStatusBadge.cls}`}
+                  >
                     {rateStatusBadge.label}
                   </span>
                 )}
@@ -1793,9 +1823,18 @@ export function MarketStationDetails({
                 )}
                 验证证据（本模型 {matchingReports.length} 条 / 全站 {allReports.length} 条）
               </span>
-              {rateExpired && (
-                <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
-                  <AlertTriangle className="h-3 w-3" /> 汇率核验已过期
+              {rateUpdatedInfo && (
+                <span
+                  title={`${isRateVerified ? "汇率已核实" : "汇率未核实"} · 更新于 ${rateUpdatedInfo.full}`}
+                  className={`inline-flex items-center gap-1 text-[10.5px] font-medium tabular-nums ${
+                    isRateVerified
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : "text-slate-500 dark:text-slate-400"
+                  }`}
+                >
+                  {isRateVerified
+                    ? `汇率已核实 · 更新于 ${rateUpdatedInfo.short}`
+                    : `汇率未核实 · 更新于 ${rateUpdatedInfo.short}`}
                 </span>
               )}
             </div>

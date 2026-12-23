@@ -15,6 +15,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import re
 import shutil
 import sqlite3
@@ -36,6 +37,36 @@ MAX_QUOTES_PER_STATION = 500
 _SAFE_DOMAIN_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,252}$")
 _SAFE_SHOT_FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.(?:webp|png|jpe?g)$", re.I)
 _VALID_SHOT_KINDS = {"home", "pricing", "status", "console", "archive"}
+
+CHARITY_NON_FREE_GRP_RE = re.compile(
+    r"(?:禁止|禁用|勿用|停用|已下线|废弃|内部|包月|包年|周卡|月卡|日卡|套餐|订阅|企业|"
+    r"按次|假流式|特殊渠道|专属|测试|"
+    r"(?<![a-z])(?:admin|root|owner|token[\s_-]*plan|vip|svip|ssvip|enterprise|plus|pro|max|team|test|codex|claude-?code)(?![a-z]))",
+    re.I,
+)
+CHARITY_EXPLICIT_FREE_SLUG_RE = re.compile(r"(?:[-_:/\s]free(?:$|[-_:/\s])|免费)", re.I)
+CHARITY_ULTRA_FLAGSHIP_RE = re.compile(
+    r"(?:(?<![a-z0-9])(?:o1-pro|o1-all|o1-pro-all|o3-pro)(?![a-z0-9])|claude-opus|gpt-6-pro|gpt-5-pro)",
+    re.I,
+)
+CHARITY_FREE_GRP_HINT_RE = re.compile(
+    r"(?:免费|公益|福利|白嫖|公共|社区|(?<![a-z])(?:free|fairuse|openrouter|charity|public)(?![a-z]))",
+    re.I,
+)
+CHARITY_MEDIA_UTIL_RE = re.compile(
+    r"(?:mj_|midjourney|inpaint|zoom|imagine|image|flux|dall-?e|ideogram|seedream|imagen|banana|"
+    r"video|sora|kling|seedance|minimax-h|hailuo|runway|vidu|wan\d|happywan|happyhorse|magi-|"
+    r"upscale|sd-\d|jimeng|pixverse|eleven_|moderation|embed|rerank|bge-|whisper|audio|speech|"
+    r"suno|realtime|3d-|transcri|dummy|vector|lyric|music|gemini-omni|"
+    r"(?<![a-z])(?:mj|img|veo|luma|pika|muse|tts|ocr|asr|test|demo|ping|check|health|search|fetch)(?![a-z]))",
+    re.I,
+)
+CHARITY_LLM_FAM_RE = re.compile(
+    r"(?:gpt-|(?<![a-z0-9])(?:o1|o3|o4)(?:$|[-_.\s/:])|claude|deepseek|gemini|qwen|glm-|llama|"
+    r"mistral|mixtral|kimi|moonshot|yi-|doubao|ernie|hunyuan|spark|minimax-m|minimax-text|"
+    r"abab|step-|baichuan|grok-|command-|gemma|phi-|internlm|nemotron)",
+    re.I,
+)
 
 
 def _fnv1a32(text: str) -> int:
@@ -95,6 +126,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--skip-procurement",
         action="store_true",
         help="Skip incremental procurement-catalog.json refresh after building snapshots.",
+    )
+    parser.add_argument(
+        "--charity-only",
+        action="store_true",
+        help="Only rebuild charity-proof.json from existing _internal_snap/ models, site-quotes shards, and evidence-stations.json.",
     )
     return parser.parse_args(argv)
 
@@ -427,6 +463,142 @@ def bundle_internal_shots(
         + (f" (skipped {skipped_files})" if skipped_files else "")
     )
     return len(normalized_stations), bundled_files
+
+
+def build_charity_proof(out_dir: Path) -> tuple[Path, int, dict[str, list[list[str]]]]:
+    """Build strict `charity-proof.json` from `models.json`, `site-quotes-*.json`, and `evidence-stations.json`.
+
+    Tuple format per domain: `[freeModels (max 6 explicit $0 token chat LLMs), freeGroups (max 3 ratio===0 charity groups)]`.
+    """
+    models_path = out_dir / "models.json"
+    if not models_path.is_file():
+        raise FileNotFoundError(f"Missing models.json for charity proof extraction: {models_path}")
+    models_doc = json.loads(models_path.read_text(encoding="utf-8"))
+    models_rows = models_doc.get("rows") if isinstance(models_doc, dict) else []
+    if not isinstance(models_rows, list):
+        models_rows = []
+
+    free_groups_by_dom: dict[str, list[str]] = {}
+    ev_path = out_dir / "evidence-stations.json"
+    if ev_path.is_file():
+        ev_doc = json.loads(ev_path.read_text(encoding="utf-8"))
+        ev_map = ev_doc.get("s") if isinstance(ev_doc, dict) else None
+        if isinstance(ev_map, dict):
+            for dom, tup in ev_map.items():
+                if not isinstance(tup, list) or len(tup) <= 21 or not isinstance(tup[21], list):
+                    continue
+                dom_l = str(dom or "").strip().lower()
+                if not dom_l:
+                    continue
+                fgrps: list[str] = []
+                seen_g: set[str] = set()
+                for g in tup[21]:
+                    if not isinstance(g, list) or len(g) < 2:
+                        continue
+                    gname = str(g[0] or "").strip()
+                    ratio = g[1]
+                    gdesc = str(g[3] or "").strip() if len(g) > 3 and g[3] is not None else ""
+                    if not gname or gname in seen_g:
+                        continue
+                    if not (
+                        isinstance(ratio, (int, float))
+                        and not isinstance(ratio, bool)
+                        and math.isfinite(ratio)
+                        and ratio == 0
+                    ):
+                        continue
+                    text = f"{gname} {gdesc}"
+                    if CHARITY_NON_FREE_GRP_RE.search(text):
+                        continue
+                    if not CHARITY_FREE_GRP_HINT_RE.search(text):
+                        continue
+                    seen_g.add(gname)
+                    fgrps.append(gname)
+                    if len(fgrps) >= 3:
+                        break
+                if fgrps:
+                    free_groups_by_dom[dom_l] = fgrps
+
+    free_models_by_dom: dict[str, list[str]] = {}
+    for shard_path in sorted(out_dir.glob("site-quotes-*.json")):
+        shard_doc = json.loads(shard_path.read_text(encoding="utf-8"))
+        by_dom = shard_doc.get("byDomain") if isinstance(shard_doc, dict) else None
+        if not isinstance(by_dom, dict):
+            continue
+        for dom, qs in by_dom.items():
+            if not isinstance(qs, list):
+                continue
+            dom_l = str(dom or "").strip().lower()
+            if not dom_l:
+                continue
+            total_q = len(qs)
+            zero_q = sum(1 for q in qs if isinstance(q, list) and len(q) >= 12 and q[11] == 1)
+            is_bulk_zero = zero_q >= 40 or (total_q >= 10 and (zero_q / total_q) >= 0.5)
+            free_zero_grp_set = {g.strip().lower() for g in free_groups_by_dom.get(dom_l, ())}
+            found: list[str] = []
+            seen: set[str] = set()
+            for q in qs:
+                if not isinstance(q, list) or len(q) < 12:
+                    continue
+                # Strict: isFree === 1, token billing kind === 0 (NOT call=1 placeholder)
+                if q[11] != 1 or q[4] != 0:
+                    continue
+                gr = q[2]
+                if gr is not None and (
+                    not isinstance(gr, (int, float)) or isinstance(gr, bool) or not math.isfinite(gr) or gr > 1.0
+                ):
+                    continue
+                gname = str(q[1] or "").strip()
+                if gname and CHARITY_NON_FREE_GRP_RE.search(gname):
+                    continue
+                pub_nums = [
+                    v for v in (q[5], q[6], q[7], q[8])
+                    if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                ]
+                if not pub_nums or not all(v == 0 for v in pub_nums):
+                    continue
+                midx = q[0]
+                if not isinstance(midx, int) or midx < 0 or midx >= len(models_rows):
+                    continue
+                mrow = models_rows[midx]
+                slug = str(mrow[0] or "").strip() if isinstance(mrow, list) and mrow else ""
+                if not slug or slug in seen:
+                    continue
+                if CHARITY_MEDIA_UTIL_RE.search(slug) or not CHARITY_LLM_FAM_RE.search(slug):
+                    continue
+                in_zero_grp = (gname.lower() in free_zero_grp_set) or (
+                    gr == 0 and bool(CHARITY_FREE_GRP_HINT_RE.search(gname))
+                )
+                has_explicit_free = bool(CHARITY_EXPLICIT_FREE_SLUG_RE.search(slug))
+                if not in_zero_grp and not has_explicit_free:
+                    if is_bulk_zero:
+                        continue
+                    if (gr is None or gr > 0) and CHARITY_ULTRA_FLAGSHIP_RE.search(slug):
+                        continue
+                seen.add(slug)
+                found.append(slug)
+                if len(found) >= 6:
+                    break
+            if found:
+                free_models_by_dom[dom_l] = found
+
+    all_doms = sorted(set(free_models_by_dom) | set(free_groups_by_dom))
+    by_domain_out: dict[str, list[list[str]]] = {
+        d: [free_models_by_dom.get(d, []), free_groups_by_dom.get(d, [])]
+        for d in all_doms
+    }
+    payload = {
+        "schema": 1,
+        "updatedAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "byDomain": by_domain_out,
+    }
+    out_path = out_dir / "charity-proof.json"
+    size = write_json(out_path, payload)
+    print(
+        f"  [charity-proof] {len(all_doms):,} domain(s) "
+        f"({len(free_models_by_dom):,} with freeModels, {len(free_groups_by_dom):,} with freeGroups)"
+    )
+    return out_path, size, by_domain_out
 
 
 def validate_snapshots(
@@ -954,11 +1126,12 @@ def build_snapshots(args: argparse.Namespace) -> None:
                     s_idx = domain_to_idx.get(r["station_domain"])
                     if s_idx is None:
                         continue
+                    _gr_m = round_opt(r["group_ratio"], 4)
                     compact_q.append(
                         [
                             s_idx,                                  # 0 station index into stations.json
                             r["group_name"] or "default",           # 1
-                            round_opt(r["group_ratio"], 4) or 1.0,  # 2
+                            _gr_m if _gr_m is not None else 1.0,    # 2
                             lane_id.get(r["lane"] or "standard", 0),# 3
                             kind_id.get(r["kind"] or "token", 0),   # 4
                             round_opt(r["input_cny"], 4),           # 5
@@ -1012,11 +1185,12 @@ def build_snapshots(args: argparse.Namespace) -> None:
                     bucket[dom_lower] = dom_rows
                 if len(dom_rows) >= MAX_QUOTES_PER_STATION:
                     continue
+                _gr_s = round_opt(r["group_ratio"], 4)
                 dom_rows.append(
                     [
                         m_idx,                                  # 0 model index into models.json
                         r["group_name"] or "default",           # 1
-                        round_opt(r["group_ratio"], 4) or 1.0,  # 2
+                        _gr_s if _gr_s is not None else 1.0,    # 2
                         lane_id.get(r["lane"] or "standard", 0),# 3
                         kind_id.get(r["kind"] or "token", 0),   # 4
                         round_opt(r["input_cny"], 4),           # 5
@@ -1046,6 +1220,9 @@ def build_snapshots(args: argparse.Namespace) -> None:
                 f"  [site-quotes] wrote {SITE_QUOTES_SHARD_COUNT} shards: "
                 f"{total_sq_rows:,} quotes across {total_sq_stations:,} station(s)"
             )
+            charity_path, charity_bytes, _ = build_charity_proof(out_dir)
+            total_bytes += charity_bytes
+            written_files.append(charity_path)
         finally:
             con.close()
 
@@ -1086,6 +1263,10 @@ def build_snapshots(args: argparse.Namespace) -> None:
 def main() -> None:
     args = parse_args()
     try:
+        if args.charity_only:
+            out_dir = args.out_dir.expanduser().resolve()
+            build_charity_proof(out_dir)
+            return
         build_snapshots(args)
     except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

@@ -325,7 +325,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                     sav = PM.calc_savings_vs_official_pct(m_v, official_mon_by_slug.get(slug))
             quotes_by_dom[dom].append((
                 dom, slug, lane, grp,
-                round(float(q.group_ratio or 1.0), 4),
+                round(float(q.group_ratio if q.group_ratio is not None else 1.0), 4),
                 q.kind,
                 pi, po, pc, call_cny, est_mon, sav,
                 1 if q.free else 0,
