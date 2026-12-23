@@ -266,29 +266,29 @@ function getStationCardSurfaceClass(opts: {
   isVerifiedTier: boolean;
 }): string {
   const depth =
-    "ring-1 ring-slate-950/[0.025] shadow-[0_1px_2px_rgba(15,23,42,0.03),0_8px_20px_-12px_rgba(15,23,42,0.10)]";
+    "ring-1 ring-slate-950/[0.025] shadow-[0_1px_2px_rgba(15,23,42,0.03),0_8px_20px_-12px_rgba(15,23,42,0.10)] dark:ring-white/[0.04] dark:shadow-none";
   if (opts.isExpanded || opts.isZoneMatch) {
-    return `${depth} border-blue-300/90 border-l-[3px] border-l-blue-600 bg-gradient-to-br from-blue-50/55 via-white to-white ring-blue-500/15 dark:border-blue-700 dark:from-blue-950/25 dark:to-slate-900`;
+    return `${depth} border-blue-300/90 border-l-[3px] border-l-blue-600 bg-blue-50/30 ring-blue-500/15 dark:border-blue-700/80 dark:border-l-blue-500 dark:bg-slate-900`;
   }
   if (opts.isWarnOrFlagged) {
-    return `${depth} border-rose-200/85 border-l-[3px] border-l-rose-400 bg-gradient-to-br from-rose-50/45 via-white to-white dark:border-rose-900/70 dark:from-rose-950/20 dark:to-slate-900`;
+    return `${depth} border-rose-200/85 border-l-[3px] border-l-rose-400 bg-rose-50/25 dark:border-rose-900/70 dark:border-l-rose-500 dark:bg-slate-900`;
   }
   if (opts.isExtremeLowRisk) {
-    return `${depth} border-amber-200/90 border-l-[3px] border-l-amber-400 bg-gradient-to-br from-amber-50/45 via-white to-white dark:border-amber-800/80 dark:from-amber-950/20 dark:to-slate-900`;
+    return `${depth} border-amber-200/90 border-l-[3px] border-l-amber-400 bg-amber-50/25 dark:border-amber-800/75 dark:border-l-amber-500 dark:bg-slate-900`;
   }
   if (opts.partnerTier === "self") {
-    return `${depth} border-blue-200/85 border-l-[3px] border-l-blue-500 bg-gradient-to-br from-blue-50/55 via-white to-sky-50/35 dark:border-blue-800/75 dark:from-blue-950/25 dark:to-slate-900`;
+    return `${depth} border-blue-200/85 border-l-[3px] border-l-blue-500 bg-blue-50/25 dark:border-blue-800/75 dark:border-l-blue-500 dark:bg-slate-900`;
   }
   if (opts.partnerTier === "certified") {
-    return `${depth} border-emerald-200/85 border-l-[3px] border-l-emerald-500 bg-gradient-to-br from-emerald-50/50 via-white to-teal-50/30 dark:border-emerald-800/75 dark:from-emerald-950/25 dark:to-slate-900`;
+    return `${depth} border-emerald-200/85 border-l-[3px] border-l-emerald-500 bg-emerald-50/25 dark:border-emerald-800/75 dark:border-l-emerald-500 dark:bg-slate-900`;
   }
   if (opts.partnerTier === "affiliate") {
-    return `${depth} border-amber-200/85 border-l-[3px] border-l-amber-500 bg-gradient-to-br from-amber-50/45 via-white to-orange-50/20 dark:border-amber-800/75 dark:from-amber-950/20 dark:to-slate-900`;
+    return `${depth} border-amber-200/85 border-l-[3px] border-l-amber-500 bg-amber-50/25 dark:border-amber-800/75 dark:border-l-amber-500 dark:bg-slate-900`;
   }
   if (opts.isFree || opts.isVerifiedTier) {
-    return `${depth} border-emerald-200/75 border-l-[3px] border-l-emerald-500/85 bg-gradient-to-br from-emerald-50/35 via-white to-teal-50/25 hover:border-emerald-300 dark:border-emerald-800/60 dark:from-emerald-950/15 dark:to-slate-900`;
+    return `${depth} border-emerald-200/75 border-l-[3px] border-l-emerald-500/85 bg-white hover:border-emerald-300 dark:border-emerald-800/60 dark:border-l-emerald-500/80 dark:bg-slate-900`;
   }
-  return `${depth} border-slate-200/85 border-l-[3px] border-l-blue-400/55 bg-gradient-to-br from-white via-white to-sky-50/45 hover:border-blue-300/80 hover:border-l-blue-500 dark:border-slate-800 dark:from-slate-900 dark:to-slate-900`;
+  return `${depth} border-slate-200/85 border-l-[3px] border-l-blue-400/55 bg-white hover:border-blue-300/80 hover:border-l-blue-500 dark:border-slate-800 dark:border-l-blue-500/60 dark:bg-slate-900 dark:hover:border-slate-700`;
 }
 
 function rateGuardReason(passport: SevenGatePassport | undefined): string {

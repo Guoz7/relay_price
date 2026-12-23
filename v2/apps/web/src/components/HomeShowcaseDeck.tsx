@@ -464,10 +464,10 @@ export function HomeShowcaseDeck({
           }
         }}
         title={`${item.name || item.domain} (${item.domain}) · 30 天站点历史 HTTP 可达率，不代表当前模型可用 · ${rating.tooltip}`}
-        className={`flex h-[44px] w-[264px] shrink-0 cursor-pointer flex-col justify-between rounded-lg border px-2.5 py-1 ring-1 transition-all duration-150 hover:border-blue-300/90 hover:bg-white hover:shadow-xs dark:hover:border-blue-700 dark:hover:bg-slate-900 ${
+        className={`flex h-[44px] w-[264px] shrink-0 cursor-pointer flex-col justify-between rounded-lg border px-2.5 py-1 ring-1 transition-all duration-150 hover:border-blue-300/90 hover:bg-white hover:shadow-xs dark:hover:border-blue-700 dark:hover:bg-slate-800/90 ${
           isFeatured
-            ? "border-amber-200/90 ring-amber-500/10 bg-gradient-to-br from-amber-50/55 via-white to-amber-50/25 dark:border-amber-800/70 dark:from-amber-950/25 dark:to-slate-900"
-            : "border-slate-200/80 ring-slate-900/[0.02] bg-gradient-to-br from-white via-white to-sky-50/45 dark:border-slate-800 dark:from-slate-900 dark:to-slate-950/80"
+            ? "border-amber-200/90 ring-amber-500/10 bg-amber-50/35 dark:border-amber-800/70 dark:bg-slate-900"
+            : "border-slate-200/80 ring-slate-900/[0.02] bg-white dark:border-slate-800 dark:bg-slate-900"
         }`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
