@@ -3,7 +3,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   Activity, ArrowUpRight, Building2, Check, ChevronDown, ChevronRight, ChevronUp, Copy, Eye, FileCheck2, FlaskConical,
-  KeyRound, Layers, LayoutGrid, List, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Terminal, X, Zap,
+  KeyRound, Layers, LayoutGrid, List, Megaphone, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Terminal, X, Zap,
 } from "lucide-react";
 import {
   fmtSecZh,
@@ -19,6 +19,7 @@ import { ScoreRingGauge, SevenGateBar, OfficialPriceScaleBar, SevenDimSparkBars,
 import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3SectionHeader, V3SegmentedControl, V3KpiStrip, V3EmptyState } from "../components/V3Primitives";
 import { SideDrawer as Drawer, DRAWER_SCROLL_AREA as scrollArea } from "../components/SideDrawer";
 import { StabilityMeter } from "../components/StabilityMeter";
+import { SelfApiConsolePanel, type SelfApiConsoleHandle } from "../components/SelfApiConsolePanel";
 import { TOOL_INTENT_PRESETS, type ToolIntentId } from "../lib/scenePresets";
 import {
   ApiError,
@@ -31,6 +32,7 @@ import {
   type SiteDetailWithSupplyResponse,
   type SiteQuotesResponse,
 } from "../lib/api";
+import { fetchSelfApiLiveStatus, type SelfApiLiveStatusResponse } from "../lib/selfApiClient";
 import { appStore, useAppStore } from "../lib/store";
 
 const DOMAIN = "agentied.top";
@@ -2262,6 +2264,99 @@ function Comparison({
   );
 }
 
+function formatAnnouncementSnippet(text: string): string {
+  const singleLine = text.replace(/\s+/g, " ").trim();
+  if (singleLine.length <= 42) return singleLine;
+  return `${singleLine.slice(0, 42)}…`;
+}
+
+function LiveOperationsBar({ liveStatus }: { liveStatus?: SelfApiLiveStatusResponse }) {
+  const [announcementsOpen, setAnnouncementsOpen] = useState(false);
+  const shopUrl = liveStatus?.shopUrl || "https://wzyp.cn/shop/2OOR7TDQ";
+  const walletUrl = liveStatus?.walletUrl || "https://agentied.top/wallet";
+  const qqGroup = liveStatus?.qqGroup || "1094119774";
+  const announcements = (liveStatus?.announcements ?? []).filter((a) => (a.content || "").trim().length > 0);
+  const latestAnnouncement = announcements[0];
+
+  return (
+    <div className="border-b border-slate-200 bg-slate-50/45 px-3.5 py-2 text-[11.5px] sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="font-semibold text-slate-800 dark:text-slate-100">公开运营</span>
+        <span className={muted}>1:1 人民币计费</span>
+        <a
+          href={shopUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-0.5 font-semibold text-blue-600 hover:underline dark:text-blue-400"
+        >
+          官方充值小铺
+          <ArrowUpRight className="h-3 w-3" />
+        </a>
+        <span className="inline-flex flex-wrap items-center gap-1 text-slate-600 dark:text-slate-300">
+          <span>QQ 群</span>
+          <CopyButton value={qqGroup} label="复制官方 QQ 群号">
+            <code className="font-mono font-semibold text-slate-900 dark:text-slate-100">{qqGroup}</code>
+          </CopyButton>
+          <span className={muted}>（领 ¥0.50 测试码）</span>
+        </span>
+        <a
+          href={walletUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-0.5 font-medium text-slate-700 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400"
+        >
+          DeepSeek 日卡 ¥2 / 周卡 ¥13
+          <ArrowUpRight className="h-3 w-3" />
+        </a>
+
+        {latestAnnouncement && (
+          <button
+            type="button"
+            onClick={() => setAnnouncementsOpen((v) => !v)}
+            aria-expanded={announcementsOpen}
+            className="inline-flex max-w-full items-center gap-1 text-left font-medium text-slate-700 transition-colors hover:text-blue-600 sm:ml-auto dark:text-slate-200 dark:hover:text-blue-400"
+          >
+            <Megaphone className="h-3 w-3 shrink-0 text-blue-600 dark:text-blue-400" />
+            <span className="shrink-0 font-semibold">公告</span>
+            <span className={`max-w-[240px] truncate ${muted}`}>
+              {formatAnnouncementSnippet(latestAnnouncement.content)}
+            </span>
+            {announcementsOpen ? (
+              <ChevronUp className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            )}
+          </button>
+        )}
+      </div>
+
+      {announcementsOpen && announcements.length > 0 && (
+        <div className="mt-2 divide-y divide-slate-200/70 border-t border-slate-200/80 pt-1.5 dark:divide-slate-800 dark:border-slate-800">
+          {announcements.slice(0, 5).map((item) => (
+            <div key={String(item.id)} className="flex flex-col gap-0.5 py-1.5 text-[11.5px] leading-relaxed">
+              <div className="flex flex-wrap items-center gap-2">
+                {item.publishDate && (
+                  <time dateTime={item.publishDate} className={`font-mono text-[10.5px] ${muted}`}>
+                    {item.publishDate}
+                  </time>
+                )}
+                <p className="whitespace-pre-wrap text-slate-800 [overflow-wrap:anywhere] dark:text-slate-200">
+                  {item.content.trim()}
+                </p>
+              </div>
+              {item.extra && item.extra.trim() && (
+                <p className={`whitespace-pre-wrap text-[11px] [overflow-wrap:anywhere] ${muted}`}>
+                  {item.extra.trim()}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SelfApiPage() {
   const { authToken } = useAppStore();
   const signedIn = Boolean(authToken);
@@ -2284,6 +2379,13 @@ export function SelfApiPage() {
   const supplyPool = detail.data?.supplyPool;
   const market = useBenchmarks(signedIn);
   const station = detail.data?.station;
+  const liveStatusQuery = useQuery({
+    queryKey: ["self-api-live-status"],
+    queryFn: fetchSelfApiLiveStatus,
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const liveStatus = liveStatusQuery.data;
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(input.trim()), 250);
@@ -2337,10 +2439,17 @@ export function SelfApiPage() {
     () => partitionSupplyTracks(supplyPool?.tracks, liveTrackMap),
     [supplyPool?.tracks, liveTrackMap],
   );
-  const liveModelCount = baseQuotes.data
-    ? liveCatalog.models.size
-    : (station?.modelCount ?? 0);
+  const liveModelCount = Math.max(
+    liveStatus?.modelCount ?? 0,
+    station?.modelCount ?? 0,
+    liveCatalog.models.size,
+  );
   const liveTrackCount = liveTracks.length;
+  const liveFetchedMs = liveStatus?.fetchedAt ? Date.parse(liveStatus.fetchedAt) : NaN;
+  const snapshotFetchedMs = station?.fetchedAt ? Date.parse(station.fetchedAt) : NaN;
+  const showLiveFresh =
+    Number.isFinite(liveFetchedMs) &&
+    (!Number.isFinite(snapshotFetchedMs) || liveFetchedMs >= snapshotFetchedMs);
 
   const results = useMemo(() => {
     const family = series.toLowerCase();
@@ -2384,9 +2493,42 @@ export function SelfApiPage() {
   const busy = quotes.isPending || input.trim() !== search;
   const total = quotes.data?.pages[0]?.pagination.total;
   const close = () => setDrawer(null);
+  const consoleRef = useRef<SelfApiConsoleHandle>(null);
   const directory = useRef<HTMLElement>(null);
   const teamBillingRef = useRef<HTMLElement>(null);
   const scrolledTeamHash = useRef(false);
+
+  function handleConfigureKey(apiKey: string, tokenGroup?: string) {
+    const cleanGroup = (tokenGroup || "").trim();
+    const matchedRow = cleanGroup
+      ? baseQuotes.rows.find(
+          (r) =>
+            r.group_name === cleanGroup &&
+            r.kind !== "call" &&
+            !isPrivateOrPausedGroup(r.group_name, groupMetaMap.get(r.group_name)),
+        )
+      : undefined;
+    const model = matchedRow
+      ? callId(matchedRow)
+      : /claude/i.test(cleanGroup)
+        ? "claude-sonnet-5-5"
+        : "deepseek-v4.1-flash";
+    const protocol: "openai" | "anthropic" =
+      matchedRow && supportsMessages(matchedRow, station)
+        ? "anthropic"
+        : /claude/i.test(cleanGroup)
+          ? "anthropic"
+          : "openai";
+    appStore.openConfigGenerator({
+      name: "Agentied API",
+      baseUrl: BASE,
+      apiKey: apiKey || undefined,
+      group: cleanGroup || undefined,
+      model,
+      rawModel: model,
+      protocol,
+    });
+  }
 
   useEffect(() => {
     if (scrolledTeamHash.current) return;
@@ -2423,26 +2565,37 @@ export function SelfApiPage() {
         <V3PageHeader title="自营聚合 API" meta={<>
           <CopyButton label="复制统一网关地址" value={BASE}><code>{BASE}</code></CopyButton>
           <span>1:1 人民币</span><SiteStatus station={station} />
+          {showLiveFresh && liveStatus?.fetchedAt && (
+            <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
+              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+              实时接口已连 · <time dateTime={liveStatus.fetchedAt} title={`实时接口 ${liveStatus.fetchedAt}`}>{formatRelativeTime(liveStatus.fetchedAt)}</time>
+            </span>
+          )}
           <button className={textLink} onClick={()=>setDrawer("station")}>性能与稳定性</button>
           <button className={textLink} onClick={()=>setDrawer("report")}>验真报告 <SevenGateBar passport={detail.data?.passport} /></button>
           <button className={textLink} onClick={()=>setDrawer("supply")}>查看寻源池</button>
-          {station?.fetchedAt && <time dateTime={station.fetchedAt}>{formatRelativeTime(station.fetchedAt)}</time>}
+          {station?.fetchedAt && (
+            <span className={muted}>
+              快照 <time dateTime={station.fetchedAt} title={`快照证据 ${station.fetchedAt}`}>{formatRelativeTime(station.fetchedAt)}</time>
+            </span>
+          )}
         </>} actions={<>
-          <button
-            type="button"
-            onClick={() => appStore.openMiniBrowser(DOMAIN, "Agentied API")}
+          <a
+            href={SIGNUP}
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/90 bg-white px-2.5 py-1 sm:py-0.5 text-[11.5px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            title="在站内直接打开 Agentied 控制台管理 Key 与余额"
+            title="直接前往 agentied.top 独立控制台"
           >
-            <Eye className="h-3 w-3 shrink-0" />
-            <span>站内开窗</span>
-          </button>
+            <span>独立站</span>
+            <ArrowUpRight className="h-3 w-3 shrink-0" />
+          </a>
           <button
             type="button"
             onClick={() =>
               appStore.openConfigGenerator({
                 name: "Agentied API",
-                baseUrl: ORIGIN,
+                baseUrl: BASE,
                 model: "deepseek-v4.1-flash",
               })
             }
@@ -2452,23 +2605,32 @@ export function SelfApiPage() {
             <Zap className="h-3 w-3 shrink-0" />
             <span>一键配客户端</span>
           </button>
-          <a
-            href={SIGNUP}
-            target="_blank"
-            rel="noopener noreferrer"
+          <button
+            type="button"
+            onClick={() => consoleRef.current?.focusPanel()}
             className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-blue-600 px-2.5 py-1 sm:py-0.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-blue-700"
           >
             <KeyRound className="h-3 w-3 shrink-0" />
             <span>获取 API Key</span>
-            <ArrowUpRight className="h-3 w-3 shrink-0" />
-          </a>
+          </button>
         </>} />
         <V3KpiStrip items={[
-          {label:"已收录模型",value:liveModelCount,hidden:!liveModelCount},
+          {
+            label: "已收录模型",
+            value: liveModelCount,
+            hint: liveStatus?.modelCount ? "实时接入 agentied.top 模型目录" : "站点已收录模型总数",
+            hidden: !liveModelCount,
+          },
           {label:"综合分",value:station && <ScoreRingGauge score={station.score} />,hidden:station?.score == null},
           {label:"30 天在线率",value:percent(station?.uptime30d),hidden:station?.uptime30d == null},
           {label:"接口中位响应",value:<LatencyBadge medianMs={station?.medianMs} muted />,hidden:!positive(station?.medianMs)},
         ]} />
+        <LiveOperationsBar liveStatus={liveStatus} />
+        <SelfApiConsolePanel
+          ref={consoleRef}
+          liveStatus={liveStatus}
+          onConfigureKey={handleConfigureKey}
+        />
 
       {detail.isError && !station && (
         <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-[11.5px] dark:border-amber-900 dark:bg-amber-950/40">

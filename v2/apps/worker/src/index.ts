@@ -31,6 +31,7 @@ import { marketRoutes } from "./routes/market.js";
 import { merchantRoutes } from "./routes/merchant.js";
 import { modelRoutes } from "./routes/models.js";
 import { playgroundRoutes } from "./routes/playground.js";
+import { selfApiRoutes } from "./routes/self-api.js";
 import { shotsRoutes } from "./routes/shots.js";
 import { signalRoutes } from "./routes/signals.js";
 import { siteRoutes } from "./routes/sites.js";
@@ -92,6 +93,7 @@ const BOT_BLOCKED_PUBLIC_PREFIXES = [
   "/api/v1/governance/rate-audit-log",
   "/api/v1/governance/pipeline-status",
   "/api/v1/verify/observations",
+  "/api/v1/self-api",
 ];
 
 function matchesAnyPrefix(path: string, prefixes: readonly string[]): boolean {
@@ -319,6 +321,7 @@ app.route("/api/v1", intelRoutes);
 app.route("/api/v1", communityRoutes);
 app.route("/api/v1", modelRoutes);
 app.route("/api/v1/playground", playgroundRoutes);
+app.route("/api/v1/self-api", selfApiRoutes);
 app.route("/api/v1", signalRoutes);
 app.route("/api/v1", verifyRoutes);
 app.route("/api/v1", badgeRoutes);
