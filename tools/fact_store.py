@@ -880,19 +880,36 @@ def _merge_mirrors_upstream(
         groups[(root_dom, st["display_name"].lower())].append(dom)
 
     alias_to_canon: dict[str, str] = {}
-    for doms in groups.values():
+    for (root_dom, _), doms in groups.items():
         if len(doms) < 2:
             continue
-        main = max(
-            doms,
-            key=lambda d: (
-                0 if int(stations[d].get("consec_fail") or 0) >= 3 else 1,
-                int(stations[d].get("primary_quote_count") or 0),
+        root_l = str(root_dom).strip().lower()
+        max_healthy = max(
+            (int(stations[d].get("primary_quote_count") or 0) for d in doms if int(stations[d].get("consec_fail") or 0) < 3),
+            default=0,
+        )
+
+        def _mirror_key(d: str) -> tuple[int, int, int, int, int, int, int]:
+            healthy = 0 if int(stations[d].get("consec_fail") or 0) >= 3 else 1
+            cnt = int(stations[d].get("primary_quote_count") or 0)
+            d_l = str(d).strip().lower()
+            is_root = 1 if (not psl.shared_host_of(d_l) and d_l == root_l) else 0
+            root_preferred = (
+                1
+                if (is_root and healthy and (max_healthy == 0 or cnt >= max_healthy * 0.85))
+                else 0
+            )
+            return (
+                healthy,
+                root_preferred,
+                cnt,
                 int((stations[d]["fetched_ts"] // 86400) if stations[d].get("fetched_ts") else 0),
+                is_root,
                 -order.get(d, len(order)),
                 -len(d),
-            ),
-        )
+            )
+
+        main = max(doms, key=_mirror_key)
         for d in doms:
             if d != main:
                 stations[main].setdefault("aliases", []).append(d)
@@ -1093,8 +1110,15 @@ def sync_from_repo(
 
     order = _seed_order_for(root)
     raw_dir = data_dir / "raw"
+
+    def _snap_file_key(f: Path) -> tuple[int, int, int, str]:
+        dom_l = f.name[:-8].lower()
+        root_scope = dom_l if psl.shared_host_of(dom_l) else psl.registrable_root(dom_l)
+        is_root = 0 if (not psl.shared_host_of(dom_l) and dom_l == root_scope) else 1
+        return (is_root, len(dom_l), order.get(dom_l, len(order)), f.name)
+
     files = (
-        sorted(raw_dir.glob("*.json.gz"), key=lambda f: (order.get(f.name[:-8].lower(), len(order)), f.name))
+        sorted(raw_dir.glob("*.json.gz"), key=_snap_file_key)
         if raw_dir.is_dir()
         else []
     )

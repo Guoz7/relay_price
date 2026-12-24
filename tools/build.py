@@ -234,10 +234,23 @@ def load_snapshots(cfg: dict[str, Any], now: datetime) -> tuple[list[P.Quote], d
     with ThreadPoolExecutor(max_workers=8) as pool:
         snaps = list(pool.map(_read_one, files))
 
+    def _snap_sort_key(item: tuple[int, dict[str, Any] | None]) -> tuple[int, int, int, str]:
+        idx, snap = item
+        if not isinstance(snap, dict):
+            return (2, 0, idx, "")
+        dom_l = str(snap.get("domain") or "").strip().lower()
+        if not dom_l:
+            return (2, 0, idx, "")
+        root_scope = dom_l if psl.shared_host_of(dom_l) else psl.registrable_root(dom_l)
+        is_root = 0 if (not psl.shared_host_of(dom_l) and dom_l == root_scope) else 1
+        return (is_root, len(dom_l), idx, dom_l)
+
+    ordered_snaps = [snap for _, snap in sorted(enumerate(snaps), key=_snap_sort_key)]
+
     stations: dict[str, dict[str, Any]] = {}
     quotes: list[P.Quote] = []
     by_hash: dict[str, str] = {}
-    for snap in snaps:
+    for snap in ordered_snaps:
         if not snap:
             continue
         dom = snap.get("domain")
@@ -265,7 +278,14 @@ def load_snapshots(cfg: dict[str, Any], now: datetime) -> tuple[list[P.Quote], d
             ).encode()
         ).hexdigest()
         if h in by_hash:  # mirror domain with same root, status ratio & byte-identical pricing -> alias
-            stations[by_hash[h]].setdefault("aliases", []).append(dom)
+            canon = by_hash[h]
+            stations[canon].setdefault("aliases", []).append(dom)
+            if stations[canon].get("display_name") == canon:
+                alias_dn = display_name(st_status.get("system_name"), dom)
+                if alias_dn != dom:
+                    stations[canon]["display_name"] = alias_dn
+                    if not stations[canon].get("system_name"):
+                        stations[canon]["system_name"] = st_status.get("system_name")
             continue
         qs, meta = P.normalize_station(dom, pr, snap.get("status"))
         if not qs:
@@ -500,19 +520,35 @@ def merge_mirrors(quotes: list[P.Quote], stations: dict[str, dict[str, Any]], in
             continue
         groups[(root, st["display_name"].lower())].append(dom)
     drop: set[str] = set()
-    for doms in groups.values():
+    for (root, _), doms in groups.items():
         if len(doms) < 2:
             continue
-        main = max(
-            doms,
-            key=lambda d: (
-                0 if int(stations[d].get("consecutive_failures") or 0) >= 3 else 1,
+        root_l = str(root).strip().lower()
+        max_healthy = max(
+            (counts[d] for d in doms if int(stations[d].get("consecutive_failures") or 0) < 3),
+            default=0,
+        )
+
+        def _mirror_key(d: str) -> tuple[int, int, int, int, int, int, int]:
+            healthy = 0 if int(stations[d].get("consecutive_failures") or 0) >= 3 else 1
+            d_l = str(d).strip().lower()
+            is_root = 1 if (not psl.shared_host_of(d_l) and d_l == root_l) else 0
+            root_preferred = (
+                1
+                if (is_root and healthy and (max_healthy == 0 or counts[d] >= max_healthy * 0.85))
+                else 0
+            )
+            return (
+                healthy,
+                root_preferred,
                 counts[d],
                 int((stations[d].get("fetched_at").timestamp() // 86400) if stations[d].get("fetched_at") else 0),
+                is_root,
                 -order.get(d, len(order)),
                 -len(d),
-            ),
-        )
+            )
+
+        main = max(doms, key=_mirror_key)
         for d in doms:
             if d != main:
                 stations[main].setdefault("aliases", []).append(d)

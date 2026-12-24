@@ -1095,6 +1095,171 @@ def rate_card(j: Any) -> Result | None:
     return {"data": rows, "group_ratio": {"default": 1.0}, "usable_group": {"default": "默认"}}, status, "new-api"
 
 
+_POIXE_GROUP_DESCS = {
+    "default": "默认",
+    "cli2api": "cli2api (CLI来源)",
+}
+_POIXE_CW_NAMES = ("缓存写入(5m)", "缓存写入(30m)", "缓存写入")
+
+
+def _poixe_cache_write(billing: Any) -> float | None:
+    """Extract standard-tier cache-write USD/1M price from Poixe `billing.rows` when present."""
+    if not isinstance(billing, dict):
+        return None
+    rows = billing.get("rows")
+    if not isinstance(rows, list):
+        return None
+    for row in rows:
+        if not isinstance(row, dict) or str(row.get("condition") or "").strip() != "标准":
+            continue
+        comps = row.get("components")
+        if not isinstance(comps, list):
+            continue
+        by_name: dict[str, float] = {}
+        for comp in comps:
+            if not isinstance(comp, dict):
+                continue
+            cname = str(comp.get("name") or "").strip()
+            cprice = _num(comp.get("price"))
+            if cname and cprice is not None and cprice > 0 and cname not in by_name:
+                by_name[cname] = cprice
+        for wanted in _POIXE_CW_NAMES:
+            if wanted in by_name:
+                return by_name[wanted]
+    return None
+
+
+def adapt_poixe_price_v2(payload: Any) -> Result | None:
+    """Poixe AI `/api/tool/price_v2`: `{family: {upstream: {model: {price_config, level_config, billing}}}}` (USD/1M)."""
+    if not isinstance(payload, dict) or not payload:
+        return None
+    if any(k in payload for k in ("data", "models", "pricing", "group_ratio", "plans")):
+        return None
+    if not all(isinstance(v, dict) for v in payload.values()):
+        return None
+
+    has_poixe_sig = False
+    by_model: dict[str, dict[str, tuple[float, float | None, float | None, float | None]]] = {}
+
+    for upstreams in payload.values():
+        for upstream, models in upstreams.items():
+            if not isinstance(models, dict):
+                continue
+            up_name = str(upstream or "").strip() or "default"
+            for model_name, obj in models.items():
+                if not isinstance(obj, dict):
+                    continue
+                pc = obj.get("price_config")
+                if not isinstance(pc, dict) or "input" not in pc:
+                    continue
+                lc = obj.get("level_config")
+                billing = obj.get("billing")
+                if isinstance(lc, dict) or isinstance(billing, dict):
+                    has_poixe_sig = True
+                if lc is None or (isinstance(lc, dict) and not lc):
+                    discount = 1.0
+                elif isinstance(lc, dict) and "2000" in lc:
+                    d_val = _num(lc.get("2000"))
+                    if d_val is None or not (0 < d_val <= 10):
+                        continue
+                    discount = d_val
+                else:
+                    continue
+
+                in_p = _num(pc.get("input"))
+                if in_p is None or in_p <= 0:
+                    continue
+                out_p = _num(pc.get("output"))
+                cache_p = _num(pc.get("cache"))
+                cw_p = _poixe_cache_write(billing)
+
+                eff_in = in_p * discount
+                eff_out = (out_p * discount) if (out_p is not None and out_p > 0) else None
+                eff_cache = (cache_p * discount) if (cache_p is not None and cache_p > 0) else None
+                eff_cw = (cw_p * discount) if (cw_p is not None and cw_p > 0) else None
+
+                mname = str(model_name or "").strip()
+                if not mname:
+                    continue
+                by_model.setdefault(mname, {})[up_name] = (eff_in, eff_out, eff_cache, eff_cw)
+
+    if not has_poixe_sig or not by_model:
+        return None
+
+    rows: list[dict[str, Any]] = []
+    group_ratio: dict[str, float] = {}
+    usable_group: dict[str, str] = {}
+
+    for mname, up_prices in by_model.items():
+        by_sig: dict[
+            tuple[float, float | None, float | None, float | None],
+            tuple[list[str], tuple[float, float | None, float | None, float | None]],
+        ] = {}
+        for up_name, vals in sorted(up_prices.items()):
+            sig = (
+                round(vals[0], 8),
+                round(vals[1], 8) if vals[1] is not None else None,
+                round(vals[2], 8) if vals[2] is not None else None,
+                round(vals[3], 8) if vals[3] is not None else None,
+            )
+            if sig not in by_sig:
+                by_sig[sig] = ([up_name], vals)
+            else:
+                by_sig[sig][0].append(up_name)
+
+        if len(by_sig) == 1:
+            _, vals = next(iter(by_sig.values()))
+            row = _per_million_row(mname, vals[0], vals[1], vals[2], vals[3], groups=["default"])
+            if row is not None:
+                rows.append(row)
+                group_ratio["default"] = 1.0
+                usable_group.setdefault("default", _POIXE_GROUP_DESCS["default"])
+            continue
+
+        default_sig = next((s for s, (ups, _) in by_sig.items() if "default" in ups), None)
+        if default_sig is None:
+            default_sig = min(by_sig, key=lambda s: (s[0], by_sig[s][0][0]))
+
+        group_entries: list[tuple[str, tuple[float, float | None, float | None, float | None]]] = [
+            ("default", by_sig[default_sig][1])
+        ]
+        for sig, (ups, vals) in sorted(by_sig.items(), key=lambda kv: (kv[1][0][0], kv[0][0])):
+            if sig == default_sig:
+                continue
+            gname = next((u for u in ups if u != "default"), ups[0])
+            group_entries.append((gname, vals))
+
+        gp: dict[str, Any] = {}
+        for gname, (ei, eo, ec, ecw) in group_entries:
+            out_val = eo if (eo is not None and eo > 0) else ei
+            entry: dict[str, Any] = {
+                "type": 0,
+                "price": ei / 2.0,
+                "group_ratio": 1.0,
+                "completion_ratio": out_val / ei,
+            }
+            if ec is not None and ec > 0:
+                entry["cache_hits_ratio"] = ec / ei
+            if ecw is not None and ecw > 0:
+                entry["create_cache_ratio"] = ecw / ei
+            gp[gname] = entry
+            group_ratio[gname] = 1.0
+            usable_group.setdefault(gname, _POIXE_GROUP_DESCS.get(gname, gname))
+
+        rows.append(
+            {
+                "model_name": mname,
+                "quota_type": 0,
+                "enable_groups": list(gp),
+                "group_price": gp,
+            }
+        )
+
+    if not rows:
+        return None
+    return {"data": rows, "group_ratio": group_ratio, "usable_group": usable_group}, _direct_status("USD"), "poixe-price-v2"
+
+
 ADAPTERS = (
     pricing_feed,
     explicit_per_million,
@@ -1108,6 +1273,7 @@ ADAPTERS = (
     public_schema,
     gateway_models,
     openrouter,
+    adapt_poixe_price_v2,
 )
 
 

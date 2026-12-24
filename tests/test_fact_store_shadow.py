@@ -824,6 +824,44 @@ class FactStoreShadowTests(unittest.TestCase):
             finally:
                 con.close()
 
+    def test_sync_prefers_root_domains_in_hash_dedup_and_mirror_merge(self) -> None:
+        """Shadow fact store matches build.py: registrable roots beat subdomains in hash dedup and mirror merge."""
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            repo.mkdir()
+            (repo / "config.json").write_text(json.dumps({"hide_after_days": 14, "stale_days": 2}), encoding="utf-8")
+            (repo / "seeds.txt").write_text(
+                "api.niceai.dev\napac.milorouter.com\napi-eo.ddtnew.com\nddtnew.com\nniceai.dev\nmilorouter.com\n",
+                encoding="utf-8",
+            )
+            t1 = _fresh_iso(-2)
+            t2 = _fresh_iso(-1)
+            # Hash-identical pairs: niceai.dev and milorouter.com
+            _write_gz_json(repo / "data" / "raw" / "api.niceai.dev.json.gz", _sample_raw_snap("api.niceai.dev", fetched_at=t2, system_name="NiceAI"))
+            _write_gz_json(repo / "data" / "raw" / "niceai.dev.json.gz", _sample_raw_snap("niceai.dev", fetched_at=t1, system_name="NiceAI"))
+            _write_gz_json(repo / "data" / "raw" / "apac.milorouter.com.json.gz", _sample_raw_snap("apac.milorouter.com", fetched_at=t2, system_name="MiloRouter"))
+            _write_gz_json(repo / "data" / "raw" / "milorouter.com.json.gz", _sample_raw_snap("milorouter.com", fetched_at=t1, system_name="MiloRouter"))
+            # Name-mirror pair with close quote counts (10 vs 11, 90.9% >= 85%): ddtnew.com
+            m10 = [{"model_name": f"m{i}", "quota_type": 0, "model_ratio": 1.0, "completion_ratio": 2.0, "enable_groups": ["default"]} for i in range(10)]
+            m11 = m10 + [{"model_name": "m10", "quota_type": 0, "model_ratio": 1.0, "completion_ratio": 2.0, "enable_groups": ["default"]}]
+            _write_gz_json(repo / "data" / "raw" / "api-eo.ddtnew.com.json.gz", _sample_raw_snap("api-eo.ddtnew.com", fetched_at=t2, system_name="DDTokens", models=m11))
+            _write_gz_json(repo / "data" / "raw" / "ddtnew.com.json.gz", _sample_raw_snap("ddtnew.com", fetched_at=t1, system_name="DDTokens", models=m10))
+
+            db = Path(td) / "shadow.db"
+            FS.sync_from_repo(repo, db_path=db, run_id="root_pref_run")
+            con = FS.open_store(db)
+            try:
+                priced = sorted(
+                    r[0] for r in con.execute("SELECT domain FROM station_decisions WHERE run_id='root_pref_run' AND decision='priced'")
+                )
+                self.assertEqual(priced, ["ddtnew.com", "milorouter.com", "niceai.dev"])
+                aliases = dict(con.execute("SELECT alias_domain, canonical_domain FROM station_alias").fetchall())
+                self.assertEqual(aliases["api.niceai.dev"], "niceai.dev")
+                self.assertEqual(aliases["apac.milorouter.com"], "milorouter.com")
+                self.assertEqual(aliases["api-eo.ddtnew.com"], "ddtnew.com")
+            finally:
+                con.close()
+
 
 if __name__ == "__main__":
     unittest.main()
