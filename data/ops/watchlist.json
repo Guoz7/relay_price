@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-24T15:52:55+00:00",
+  "generated_at": "2026-12-24T18:00:07+00:00",
   "passed": true,
   "resnap_domains": [
     "1.19848845.xyz",
@@ -55,7 +55,7 @@
       "domain": "88996.cloud",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 31.4%（430 次样本，平均延迟 10297ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 33.5%（409 次样本，平均延迟 10278ms，🏆 高可信度）"
     },
     {
       "domain": "8stoken.com",
@@ -67,7 +67,7 @@
       "domain": "91code.pro",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 3.7%（430 次样本，平均延迟 5227ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 3.9%（409 次样本，平均延迟 5474ms，🏆 高可信度）"
     },
     {
       "domain": "91token.com",
@@ -199,7 +199,7 @@
       "domain": "aicanapi.com",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 32.9%（428 次样本，平均延迟 12692ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 35.4%（407 次样本，平均延迟 12919ms，🏆 高可信度）"
     },
     {
       "domain": "aicod.uk",
@@ -223,7 +223,7 @@
       "domain": "anmory.com",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（428 次样本，平均延迟 2797ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（407 次样本，平均延迟 2932ms，🏆 高可信度）"
     },
     {
       "domain": "anyaigc.ai",
@@ -277,7 +277,7 @@
       "domain": "api.ablai.top",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（427 次样本，平均延迟 4113ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（406 次样本，平均延迟 4361ms，🏆 高可信度）"
     },
     {
       "domain": "api.agnes-ai.cn",
@@ -319,7 +319,7 @@
       "domain": "api.bltcy.ai",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（426 次样本，平均延迟 3516ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（405 次样本，平均延迟 3684ms，🏆 高可信度）"
     },
     {
       "domain": "api.boluomiapi.cc",
@@ -367,7 +367,7 @@
       "domain": "api.dev88.tech",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 34.3%（426 次样本，平均延迟 13029ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 36.8%（405 次样本，平均延迟 13264ms，🏆 高可信度）"
     },
     {
       "domain": "api.ebondai.com",
@@ -379,7 +379,7 @@
       "domain": "api.expansion.chat",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（426 次样本，平均延迟 3796ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（405 次样本，平均延迟 4038ms，🏆 高可信度）"
     },
     {
       "domain": "api.gemai.cc",
@@ -403,7 +403,7 @@
       "domain": "api.gueai.com",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（426 次样本，平均延迟 7222ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（405 次样本，平均延迟 7357ms，🏆 高可信度）"
     },
     {
       "domain": "api.hcnsec.cn",
@@ -439,7 +439,7 @@
       "domain": "api.linkapi.org",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（426 次样本，平均延迟 3820ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（405 次样本，平均延迟 4032ms，🏆 高可信度）"
     },
     {
       "domain": "api.lk888.ai",
@@ -595,7 +595,7 @@
       "domain": "api.tmlab.store",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（417 次样本，平均延迟 2158ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（396 次样本，平均延迟 2311ms，🏆 高可信度）"
     },
     {
       "domain": "api.tuturu.dev",
@@ -607,7 +607,7 @@
       "domain": "api.uglycat.cc",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.5%（425 次样本，平均延迟 1657ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.5%（404 次样本，平均延迟 1756ms，🏆 高可信度）"
     },
     {
       "domain": "api.usvip.cc",
@@ -625,7 +625,7 @@
       "domain": "api.whatai.cc",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.2%（430 次样本，平均延迟 1683ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.2%（409 次样本，平均延迟 1773ms，🏆 高可信度）"
     },
     {
       "domain": "api.xcode.best",
@@ -799,7 +799,7 @@
       "domain": "code.wenwen-ai.com",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（425 次样本，平均延迟 1999ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（404 次样本，平均延迟 2128ms，🏆 高可信度）"
     },
     {
       "domain": "code0.ai",
@@ -907,7 +907,7 @@
       "domain": "duckcoding.com",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（425 次样本，平均延迟 5106ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（404 次样本，平均延迟 5301ms，🏆 高可信度）"
     },
     {
       "domain": "dunduntoken.com",
@@ -967,13 +967,13 @@
       "domain": "foxcode.hshwk.org",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 27.1%（425 次样本，平均延迟 23611ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 23.3%（404 次样本，平均延迟 24792ms，🏆 高可信度）"
     },
     {
       "domain": "fuli.hxi.me",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.5%（425 次样本，平均延迟 1681ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.5%（404 次样本，平均延迟 1781ms，🏆 高可信度）"
     },
     {
       "domain": "fumin.ai",
@@ -1027,7 +1027,7 @@
       "domain": "henapi.top",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.5%（425 次样本，平均延迟 1648ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.5%（404 次样本，平均延迟 1738ms，🏆 高可信度）"
     },
     {
       "domain": "hk.ai.soulecho.cc",
@@ -1081,7 +1081,7 @@
       "domain": "instcopilot-api.com",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（425 次样本，平均延迟 5011ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（404 次样本，平均延迟 5143ms，🏆 高可信度）"
     },
     {
       "domain": "jiji.cc",
@@ -1123,7 +1123,7 @@
       "domain": "kg-api.cloud",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（422 次样本，平均延迟 3784ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（401 次样本，平均延迟 3979ms，🏆 高可信度）"
     },
     {
       "domain": "kk.kekecode.cc",
@@ -1363,13 +1363,13 @@
       "domain": "one-api.bltcy.top",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（421 次样本，平均延迟 3751ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（400 次样本，平均延迟 3975ms，🏆 高可信度）"
     },
     {
       "domain": "oneapi.paintbot.top",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.2%（421 次样本，平均延迟 9747ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.2%（400 次样本，平均延迟 10389ms，🏆 高可信度）"
     },
     {
       "domain": "oneimg.cc",
@@ -1609,7 +1609,7 @@
       "domain": "tokaify.com",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（417 次样本，平均延迟 5746ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（396 次样本，平均延迟 6170ms，🏆 高可信度）"
     },
     {
       "domain": "token.nameidi.com.cn",
@@ -1693,7 +1693,7 @@
       "domain": "wasdxx.xyz",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 21.2%（415 次样本，平均延迟 4417ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 17.0%（394 次样本，平均延迟 4809ms，🏆 高可信度）"
     },
     {
       "domain": "wawapii.com",
@@ -1729,7 +1729,7 @@
       "domain": "wzw.pp.ua",
       "verdict": "downgraded",
       "source": "tokenscanai",
-      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（417 次样本，平均延迟 1703ms，🏆 高可信度）"
+      "summary": "TokenAPI Scan 自动化巡检：通过率 0.0%（396 次样本，平均延迟 1804ms，🏆 高可信度）"
     },
     {
       "domain": "xiaoqie.xyz",
