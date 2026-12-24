@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-24T18:00:07+00:00",
+  "generated_at": "2026-12-24T23:36:01+00:00",
   "passed": true,
   "resnap_domains": [
     "1.19848845.xyz",
@@ -836,12 +836,6 @@
       "verdict": "downgraded",
       "source": "aisuce",
       "summary": "Ai速测综合 48.3 分（最快首字 0.88s，均延迟 9.46s）"
-    },
-    {
-      "domain": "codexauv.com",
-      "verdict": "downgraded",
-      "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 39.3%（24 时段），延迟 8180ms"
     },
     {
       "domain": "crs.ruinique.com",
