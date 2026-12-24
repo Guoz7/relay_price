@@ -547,11 +547,11 @@ export function HomeShowcaseDeck({
     return (
       <section
         aria-label="官方试运行与快捷工具"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/85 bg-white/90 px-3 py-1.5 text-[11.5px] shadow-2xs dark:border-slate-800 dark:bg-slate-900/90"
+        className="flex flex-nowrap items-center justify-between gap-2 rounded-xl border border-slate-200/85 bg-white/90 px-3 py-1.5 text-[11.5px] shadow-2xs dark:border-slate-800 dark:bg-slate-900/90"
       >
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1 font-medium text-slate-500 dark:text-slate-400">
-            <Sparkles className="h-3 w-3 text-blue-500" />
+        <div className="rp-no-scrollbar flex flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0 overflow-x-auto">
+          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-slate-500 dark:text-slate-400">
+            <Sparkles className="h-3 w-3 shrink-0 text-blue-500" />
             <span>赞助 / 试运行</span>
           </span>
           {heroAds.map((slot) => {
@@ -568,19 +568,19 @@ export function HomeShowcaseDeck({
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200/85 bg-slate-50/75 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-200/85 bg-slate-50/75 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200"
               >
                 <span>{shortName}</span>
-                <ArrowUpRight className="h-3 w-3 text-slate-400" />
+                <ArrowUpRight className="h-3 w-3 shrink-0 text-slate-400" />
               </a>
             ) : (
               <Link
                 key={slot.id}
                 href={href}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200/85 bg-slate-50/75 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-200/85 bg-slate-50/75 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200"
               >
                 <span>{shortName}</span>
-                <ArrowUpRight className="h-3 w-3 text-slate-400" />
+                <ArrowUpRight className="h-3 w-3 shrink-0 text-slate-400" />
               </Link>
             );
           })}

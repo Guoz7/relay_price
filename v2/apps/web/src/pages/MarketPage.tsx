@@ -2618,11 +2618,14 @@ export function MarketPage({
       setGoalMode(null);
       setOnlyClean(false);
       setOnlyLowTrial(false);
-      resetPage();
+      selectScenePreset("all");
       return;
     }
     setGoalMode(id);
     selectScenePreset(preset.scene);
+    if (!desktopMarket) {
+      setShowHiddenCosts(false);
+    }
     setSort(preset.sort);
     setDir(preset.dir);
     setOnlyClean(preset.onlyClean);
@@ -3343,7 +3346,7 @@ export function MarketPage({
             type="button"
             onClick={() => setShowLegend((v) => !v)}
             aria-expanded={showLegend}
-            className={`inline-flex min-h-[32px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+            className={`hidden sm:inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
               showLegend
                 ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
                 : "border-slate-200/80 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
@@ -3593,13 +3596,13 @@ export function MarketPage({
               ))}
             </div>
 
-            {/* Progressive-disclosure trigger for Tool × Goal shortcuts */}
+            {/* Progressive-disclosure trigger for Tool × Goal shortcuts (desktop; mobile uses model-locked bar) */}
             <button
               type="button"
               onClick={() => setUsageOpen((v) => !v)}
               aria-expanded={usageOpen}
               title="按你的开发工具（Claude Code / Codex / Cursor / 生图）与目标一键配好选站条件"
-              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+              className={`hidden md:inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
                 usageOpen || toolIntent || goalMode
                   ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
                   : "border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
@@ -3827,11 +3830,11 @@ export function MarketPage({
           </div>
         </div>
 
-        {/* Visual Price-Zone Distribution Bar + Calm Scene Switcher */}
+        {/* Visual Price-Zone Distribution Bar + Calm Scene Switcher (desktop; mobile keeps compact model-locked guide) */}
         {sceneFilterCounts && (
           <div
             aria-label="价格带分布与场景范围"
-            className="rp-no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 sm:px-4 py-1.5 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-400 tnum"
+            className="rp-no-print hidden md:flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 sm:px-4 py-1.5 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-400 tnum"
           >
             {data?.priceZoneCounts ? (
               <PriceZoneDistributionBar
@@ -5529,13 +5532,13 @@ export function MarketPage({
                   isFetching && !isLoading ? "opacity-55" : ""
                 }`}
               >
-                {/* Mobile 10-Second Starter Guide + Top-3 Quick Picks (Zero nested cards, hairline layout) */}
+                {/* Mobile Model-Locked Quick Picker + Top-3 Picks (NEVER switches user's chosen model!) */}
                 <div className="rp-no-print mb-3 rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900">
                   <div className="flex items-center justify-between gap-2 px-3 py-2">
-                    <span className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
-                      手机快速选站
+                    <span className="min-w-0 truncate text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
+                      {activeDisplayName} · 怎么挑
                     </span>
-                    <div className="flex items-center gap-2.5 text-[11px]">
+                    <div className="flex shrink-0 items-center gap-2.5 text-[11px]">
                       <Link
                         href="/verify?mode=disposable"
                         className="font-medium text-blue-600 hover:underline dark:text-blue-400"
@@ -5556,39 +5559,47 @@ export function MarketPage({
                     </div>
                   </div>
 
-                  {/* 3-Choice Purpose Pills */}
+                  {/* 3 Model-Locked Strategy Pills (stay strictly on activeDisplayName; tap again to reset) */}
                   <div className="grid grid-cols-3 gap-1.5 border-t border-slate-100 px-3 py-2 dark:border-slate-800/80">
                     <button
                       type="button"
-                      onClick={applyCodeScene}
+                      aria-pressed={goalMode === "stable"}
+                      onClick={() => applyGoalMode("stable")}
                       className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border px-2 text-[11.5px] font-semibold transition-colors ${
-                        quickTask === "code"
-                          ? "border-blue-600 bg-blue-600 text-white"
+                        goalMode === "stable"
+                          ? "border-emerald-600 bg-emerald-600 text-white"
                           : "border-slate-200/90 bg-slate-50/70 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
                       }`}
                     >
-                      <Code2 className="h-3.5 w-3.5 shrink-0" />
-                      <span>写代码</span>
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                      <span>求稳主力</span>
                     </button>
                     <button
                       type="button"
-                      onClick={applyChatScene}
+                      aria-pressed={goalMode === "backup"}
+                      onClick={() => applyGoalMode("backup")}
                       className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border px-2 text-[11.5px] font-semibold transition-colors ${
-                        quickTask === "chat"
+                        goalMode === "backup"
                           ? "border-blue-600 bg-blue-600 text-white"
                           : "border-slate-200/90 bg-slate-50/70 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
                       }`}
                     >
-                      <MessageCircle className="h-3.5 w-3.5 shrink-0" />
-                      <span>省钱日常</span>
-                    </button>
-                    <Link
-                      href="/free"
-                      className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-emerald-200/90 bg-emerald-50/70 px-2 text-[11.5px] font-semibold text-emerald-700 dark:border-emerald-800/80 dark:bg-emerald-950/40 dark:text-emerald-300"
-                    >
                       <Gift className="h-3.5 w-3.5 shrink-0" />
-                      <span>0元先试</span>
-                    </Link>
+                      <span>低起充先试</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={goalMode === "save"}
+                      onClick={() => applyGoalMode("save")}
+                      className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border px-2 text-[11.5px] font-semibold transition-colors ${
+                        goalMode === "save"
+                          ? "border-amber-600 bg-amber-600 text-white"
+                          : "border-slate-200/90 bg-slate-50/70 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
+                      }`}
+                    >
+                      <TrendingDown className="h-3.5 w-3.5 shrink-0" />
+                      <span>单价最低</span>
+                    </button>
                   </div>
 
                   {/* Top-3 Quick Picks (Page 1, unsearched) */}
