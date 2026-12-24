@@ -1953,6 +1953,7 @@ export function MarketPage({
 
   const desktopMarket = useDesktopMarket();
   const [mobilePicksOpen, setMobilePicksOpen] = useState(true);
+  const [mobileGuideOpen, setMobileGuideOpen] = useState(false);
   const listId = useId();
   const [expandedRow, setExpandedRow] = useState<{ domain: string; focus: MarketDetailFocus } | null>(null);
   const scrollAnchor = useRef<{ element: HTMLElement; top: number } | null>(null);
@@ -2172,40 +2173,57 @@ export function MarketPage({
       return "";
     };
 
-    // 1. 稳妥首选：非预警、非混池、非极低价，优先高稳/已实测
+    // 1. 口碑大站：综合流量热度（Tranco Top）+ 建站年限 + 综合口碑分 + 30天在线 + 平台实测
     const safePool = visibleRows.filter(
       (r) => isSafeCandidate(r) && !isRowTrapGroup(r) && r.quote.priceZone !== "extreme-low-risk",
     );
-    const stablePick =
-      safePool.find(
-        (r) =>
-          r.verifLevel === "L2+" ||
-          r.verifLevel === "L4+" ||
-          (r.uptime30d != null && r.uptime30d >= 99),
-      ) ?? safePool[0];
+    const bigSiteScore = (r: MarketRow): number => {
+      let s = (Number.isFinite(r.score) ? r.score : 0) * 0.5;
+      const tr = r.trafficRank;
+      if (tr != null && tr > 0) {
+        if (tr <= 50_000) s += 40;
+        else if (tr <= 150_000) s += 32;
+        else if (tr <= 500_000) s += 22;
+        else if (tr <= 2_000_000) s += 12;
+      }
+      if (r.domainAgeDays != null && r.domainAgeDays >= 730) s += 16;
+      else if (r.domainAgeDays != null && r.domainAgeDays >= 365) s += 8;
+      if (r.uptime30d != null && r.uptime30d >= 99) s += 10;
+      if (r.verifLevel === "L4+" || r.verifLevel === "L2+") s += 12;
+      return s;
+    };
+    const stablePick = [...safePool].sort((a, b) => bigSiteScore(b) - bigSiteScore(a))[0];
     if (stablePick) {
       const id = stablePick.siteToken || stablePick.domain;
       pickedIds.add(id);
-      const { minAmt } = marketTrial(stablePick);
+      const ageTag = fmtDomainAgeTag(stablePick.domainAgeDays);
+      const hasBigTraffic =
+        stablePick.trafficRank != null &&
+        stablePick.trafficRank > 0 &&
+        stablePick.trafficRank <= 2_000_000;
       const parts: string[] = [];
-      if (stablePick.uptime30d != null) parts.push(`30天${stablePick.uptime30d}%`);
-      if (stablePick.verifLevel === "L2+" || stablePick.verifLevel === "L4+") parts.push("已实测");
-      if (minAmt) parts.push(`¥${minAmt}起充`);
-      else {
-        const qTxt = fmtCompactQuote(stablePick);
-        if (qTxt) parts.push(qTxt);
+      if (hasBigTraffic) {
+        parts.push(`Top ${fmtTrafficRank(stablePick.trafficRank!).replace(/名$/, "")}`);
+      }
+      if (ageTag && ageTag.isVeteran) {
+        parts.push(ageTag.label);
+      } else if (stablePick.uptime30d != null) {
+        parts.push(`30天${stablePick.uptime30d}%`);
+      }
+      if (parts.length < 2 && Number.isFinite(stablePick.score) && stablePick.score > 0) {
+        parts.push(`口碑${Math.round(stablePick.score)}`);
       }
       out.push({
         siteId: id,
-        tag: "稳妥首选",
+        tag: "口碑大站",
         tagCls:
           "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75",
         name: stablePick.name || stablePick.domainMasked || stablePick.domain,
-        fact: parts.join(" · ") || "常规主力",
+        fact: parts.slice(0, 2).join(" · ") || "高口碑稳健",
       });
     }
 
-    // 2. 低门槛试水：有赠金/免费或 ≤¥10 低起充
+    // 2. 门槛最低：有赠金/免费或 ≤¥10 低起充
     const lowTrialPick = safePool
       .filter((r) => !pickedIds.has(r.siteToken || r.domain))
       .sort((a, b) => trialPriority(a) - trialPriority(b))
@@ -2229,7 +2247,7 @@ export function MarketPage({
       if (qTxt) parts.push(qTxt);
       out.push({
         siteId: id,
-        tag: "低门槛试水",
+        tag: "门槛最低",
         tagCls:
           "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/75",
         name: lowTrialPick.name || lowTrialPick.domainMasked || lowTrialPick.domain,
@@ -2237,7 +2255,7 @@ export function MarketPage({
       });
     }
 
-    // 3. 折后最低：当前页公开报价最低（如实标注低价风险/未核实汇率）
+    // 3. 报价最低：当前页公开报价最低（如实标注低价风险/未核实汇率）
     const priceCandidates = visibleRows
       .filter((r) => isSafeCandidate(r) && !pickedIds.has(r.siteToken || r.domain))
       .map((r) => {
@@ -2264,7 +2282,7 @@ export function MarketPage({
             : undefined;
       out.push({
         siteId: id,
-        tag: "折后最低",
+        tag: "报价最低",
         tagCls:
           "bg-amber-50 text-amber-800 ring-1 ring-amber-200/85 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/75",
         name: cheapestPick.name || cheapestPick.domainMasked || cheapestPick.domain,
@@ -5532,18 +5550,31 @@ export function MarketPage({
                   isFetching && !isLoading ? "opacity-55" : ""
                 }`}
               >
-                {/* Mobile Model-Locked Quick Picker + Top-3 Picks (NEVER switches user's chosen model!) */}
+                {/* Mobile Model-Locked Quick Picker + Self-Explanatory Criteria & Metric Guide */}
                 <div className="rp-no-print mb-3 rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900">
                   <div className="flex items-center justify-between gap-2 px-3 py-2">
-                    <span className="min-w-0 truncate text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
-                      {activeDisplayName} · 怎么挑
+                    <span className="min-w-0 truncate text-[12px] font-semibold text-slate-800 dark:text-slate-100">
+                      本模型怎么挑
                     </span>
                     <div className="flex shrink-0 items-center gap-2.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setMobileGuideOpen((v) => !v)}
+                        aria-expanded={mobileGuideOpen}
+                        className={`inline-flex items-center gap-0.5 font-medium transition-colors ${
+                          mobileGuideOpen
+                            ? "text-blue-600 dark:text-blue-400"
+                            : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        <HelpCircle className="h-3 w-3 shrink-0" />
+                        <span>看懂指标</span>
+                      </button>
                       <Link
                         href="/verify?mode=disposable"
                         className="font-medium text-blue-600 hover:underline dark:text-blue-400"
                       >
-                        有 Key 验真 →
+                        Key 验真 →
                       </Link>
                       {mobileTop3Picks.length >= 2 && page === 1 && !q.trim() && (
                         <button
@@ -5552,55 +5583,124 @@ export function MarketPage({
                           aria-expanded={mobilePicksOpen}
                           className="inline-flex items-center gap-0.5 font-medium text-slate-500 dark:text-slate-400"
                         >
-                          <span>{mobilePicksOpen ? "收起" : "看速选"}</span>
+                          <span>{mobilePicksOpen ? "收起" : "速选"}</span>
                           {mobilePicksOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                         </button>
                       )}
                     </div>
                   </div>
 
-                  {/* 3 Model-Locked Strategy Pills (stay strictly on activeDisplayName; tap again to reset) */}
+                  {/* On-demand Plain-Chinese Metric Guide for First-Time Mobile Users */}
+                  {mobileGuideOpen && (
+                    <div className="divide-y divide-slate-100 border-t border-slate-100 bg-blue-50/35 px-3 py-1 text-[11px] leading-relaxed text-slate-600 dark:divide-slate-800/80 dark:border-slate-800/80 dark:bg-blue-950/20 dark:text-slate-300">
+                      <div className="py-1.5">
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">怎么看是不是大站：</span>
+                        看「大站 Top X万」（全球访问排名越靠前、用的人越多）、「X年老站」（开得久不易跑路）和「推荐分」（综合流量、口碑、稳定与透明）。
+                      </div>
+                      <div className="py-1.5">
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">单价与汇率：</span>
+                        「¥入 / ¥出」是每百万 Token 折算价；标「未核实」指汇率由站方自报，充前先去官网核对实付金额。
+                      </div>
+                      <div className="py-1.5">
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">「站」与「模」两行：</span>
+                        「站 100%」是近 30 天网站本身能不能打开；「模」是这个模型有没有真调测过，标「待测」不代表不能用，先小额试水。
+                      </div>
+                      <div className="py-1.5">
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">手机怎么用最省心：</span>
+                        点卡片看验真报告与起充，看中点「收藏」回电脑配端；手里已有 Key 点上方「Key 验真」3 秒测真假。
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 3 Model-Locked Strategy Buttons — Explicit Criteria Right on the Button (NEVER switches model) */}
                   <div className="grid grid-cols-3 gap-1.5 border-t border-slate-100 px-3 py-2 dark:border-slate-800/80">
                     <button
                       type="button"
                       aria-pressed={goalMode === "stable"}
                       onClick={() => applyGoalMode("stable")}
-                      className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border px-2 text-[11.5px] font-semibold transition-colors ${
+                      className={`flex min-h-[44px] flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 text-center transition-colors ${
                         goalMode === "stable"
                           ? "border-emerald-600 bg-emerald-600 text-white"
-                          : "border-slate-200/90 bg-slate-50/70 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
+                          : "border-slate-200/90 bg-slate-50/70 text-slate-800 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
                       }`}
                     >
-                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                      <span>求稳主力</span>
+                      <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold leading-tight">
+                        <ShieldCheck className="h-3 w-3 shrink-0" />
+                        <span>口碑大站</span>
+                      </span>
+                      <span
+                        className={`mt-0.5 text-[9.5px] leading-tight tnum ${
+                          goalMode === "stable" ? "text-emerald-100" : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        高流量·老站·≥99%
+                      </span>
                     </button>
                     <button
                       type="button"
                       aria-pressed={goalMode === "backup"}
                       onClick={() => applyGoalMode("backup")}
-                      className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border px-2 text-[11.5px] font-semibold transition-colors ${
+                      className={`flex min-h-[44px] flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 text-center transition-colors ${
                         goalMode === "backup"
                           ? "border-blue-600 bg-blue-600 text-white"
-                          : "border-slate-200/90 bg-slate-50/70 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
+                          : "border-slate-200/90 bg-slate-50/70 text-slate-800 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
                       }`}
                     >
-                      <Gift className="h-3.5 w-3.5 shrink-0" />
-                      <span>低起充先试</span>
+                      <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold leading-tight">
+                        <Gift className="h-3 w-3 shrink-0" />
+                        <span>低门槛先试</span>
+                      </span>
+                      <span
+                        className={`mt-0.5 text-[9.5px] leading-tight tnum ${
+                          goalMode === "backup" ? "text-blue-100" : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        ≤¥10起充·可免试
+                      </span>
                     </button>
                     <button
                       type="button"
                       aria-pressed={goalMode === "save"}
                       onClick={() => applyGoalMode("save")}
-                      className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border px-2 text-[11.5px] font-semibold transition-colors ${
+                      className={`flex min-h-[44px] flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 text-center transition-colors ${
                         goalMode === "save"
                           ? "border-amber-600 bg-amber-600 text-white"
-                          : "border-slate-200/90 bg-slate-50/70 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
+                          : "border-slate-200/90 bg-slate-50/70 text-slate-800 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100"
                       }`}
                     >
-                      <TrendingDown className="h-3.5 w-3.5 shrink-0" />
-                      <span>单价最低</span>
+                      <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold leading-tight">
+                        <TrendingDown className="h-3 w-3 shrink-0" />
+                        <span>常规最低价</span>
+                      </span>
+                      <span
+                        className={`mt-0.5 text-[9.5px] leading-tight ${
+                          goalMode === "save" ? "text-amber-100" : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        挡掉坑价·低→高
+                      </span>
                     </button>
                   </div>
+
+                  {/* Active Rule Feedback Line when a Strategy is Selected */}
+                  {goalMode && (
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-3 py-1.5 text-[10.5px] text-slate-600 dark:border-slate-800/80 dark:bg-slate-950/50 dark:text-slate-300">
+                      <span className="min-w-0 truncate">
+                        {goalMode === "stable"
+                          ? "已筛：高流量与高口碑优先 · 30天在线≥99% · 默认组 · 剔除预警"
+                          : goalMode === "backup"
+                            ? "已筛：起充≤¥10 或免试 · 剔除极低价风险"
+                            : "已排：同模型折后单价由低到高 · 已挡掉极低价风险"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => applyGoalMode(goalMode)}
+                        className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                      >
+                        恢复全部
+                      </button>
+                    </div>
+                  )}
 
                   {/* Top-3 Quick Picks (Page 1, unsearched) */}
                   {mobilePicksOpen && !isLoading && !isError && page === 1 && !q.trim() && mobileTop3Picks.length >= 2 && (
@@ -5630,9 +5730,9 @@ export function MarketPage({
                             </span>
                           </div>
                           <div className="flex shrink-0 items-center gap-1 text-[11px] text-slate-500 tnum dark:text-slate-400">
-                            <span className="max-w-[130px] truncate">{pick.fact}</span>
+                            <span className="whitespace-nowrap">{pick.fact}</span>
                             {pick.caution && (
-                              <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                              <span className="whitespace-nowrap text-[10px] font-medium text-amber-600 dark:text-amber-400">
                                 ·{pick.caution}
                               </span>
                             )}
@@ -5869,6 +5969,17 @@ export function MarketPage({
                                     {rating.badgeText}
                                   </span>
                                 )}
+                                {!isFlaggedRow &&
+                                  row.trafficRank != null &&
+                                  row.trafficRank > 0 &&
+                                  row.trafficRank <= 200_000 && (
+                                    <span
+                                      className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-blue-50 px-1.5 py-[2px] text-[10.5px] font-semibold leading-none text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/75 tnum"
+                                      title={`全球访问热度 ${fmtRank(row.trafficRank)}（排名越靠前说明用的人越多）`}
+                                    >
+                                      大站 Top {fmtTrafficRank(row.trafficRank).replace(/名$/, "")}
+                                    </span>
+                                  )}
                                 {row.supportsInvoice && (
                                   <span className="inline-flex shrink-0 items-center rounded bg-teal-50 px-1 py-[2px] text-[10.5px] font-medium leading-none text-teal-700 ring-1 ring-teal-200/70 dark:bg-teal-950/60 dark:text-teal-300">
                                     可开票

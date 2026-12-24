@@ -169,7 +169,7 @@ export interface GoalModePreset {
   label: string;
   desc: string;
   scene: SceneId;
-  sort: "uptime" | "price" | "value";
+  sort: "score" | "uptime" | "price" | "value";
   dir: "desc" | "asc";
   onlyClean: boolean;
   onlyLowTrial: boolean;
@@ -178,18 +178,18 @@ export interface GoalModePreset {
 export const GOAL_MODE_PRESETS: readonly GoalModePreset[] = [
   {
     id: "stable",
-    label: "求稳主力",
-    desc: "30天在线 ≥99%、干净默认组优先",
+    label: "口碑大站",
+    desc: "高流量与高口碑优先，30天在线 ≥99%、干净默认组",
     scene: "production",
-    sort: "uptime",
+    sort: "score",
     dir: "desc",
     onlyClean: true,
     onlyLowTrial: false,
   },
   {
     id: "save",
-    label: "极致省钱",
-    desc: "同模型按实付单价由低到高",
+    label: "常规最低价",
+    desc: "同模型按实付单价由低到高，已过滤极低价风险",
     scene: "personal",
     sort: "price",
     dir: "asc",
@@ -198,8 +198,8 @@ export const GOAL_MODE_PRESETS: readonly GoalModePreset[] = [
   },
   {
     id: "backup",
-    label: "补低门槛备线",
-    desc: "性价比排序 + 起充 ≤¥10/可免试，随时切备",
+    label: "低门槛先试",
+    desc: "性价比排序 + 起充 ≤¥10 或可免试",
     scene: "personal",
     sort: "value",
     dir: "desc",
