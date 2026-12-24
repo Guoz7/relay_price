@@ -138,8 +138,23 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "chore: update V2A Stage 2 probe & authenticity ledger [skip ci]"
             for attempt in 1 2 3; do
-              git pull --rebase --autostash origin main || true
-              git push origin HEAD:main && break
+              if git pull --rebase --autostash origin main; then
+                git push origin HEAD:main && break
+              else
+                echo "::warning::Rebase conflict during V2A probe commit (attempt $attempt); aborting rebase and merging cleanly."
+                git rebase --abort || true
+                git fetch origin main
+                if git merge -X ours --no-edit origin/main; then
+                  python tools/verifications.py import-probes || true
+                  git add data/probes.json data/verifications/events.jsonl data/verifications/latest.json
+                  if ! git diff --cached --quiet; then
+                    git commit --amend --no-edit
+                  fi
+                  git push origin HEAD:main && break
+                else
+                  git merge --abort || true
+                fi
+              fi
               sleep 5
             done
           else

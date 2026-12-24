@@ -104,13 +104,30 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "chore: daily price refresh & README rankings [skip ci]"
             for attempt in 1 2 3; do
-              git pull --rebase --autostash origin main || true
-              git push origin HEAD:main && break
+              if git pull --rebase --autostash origin main; then
+                git push origin HEAD:main && break
+              else
+                echo "::warning::Rebase conflict during daily refresh commit (attempt $attempt); aborting rebase and regenerating verification ledger cleanly."
+                git rebase --abort || true
+                git reset --soft HEAD~1
+                git fetch origin main
+                git checkout origin/main -- data/probes.json data/verifications/events.jsonl || true
+                python tools/verifications.py import-probes || true
+                git add data/probes.json data/verifications/events.jsonl data/verifications/latest.json
+                git commit -m "chore: daily price refresh & README rankings [skip ci]"
+                if git merge -X ours --no-edit origin/main; then
+                  git push origin HEAD:main && break
+                else
+                  git merge --abort || true
+                fi
+              fi
               sleep 5
             done
           else
             echo "No metadata or README changes to commit."
           fi
+          # Safety guard: ensure data/verifications/latest.json is valid JSON before V2 snapshot rebuild
+          python -c "import json; json.load(open('data/verifications/latest.json', encoding='utf-8'))" || python tools/verifications.py import-probes
 
       - name: Upload built site artifact
         uses: actions/upload-artifact@v4
