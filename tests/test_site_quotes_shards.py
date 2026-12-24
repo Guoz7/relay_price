@@ -231,10 +231,10 @@ class SiteQuotesShardTests(unittest.TestCase):
                 ],
             )
 
-            # Verify exact 12-element tuple rounding and group_ratio=0 -> 1.0 fallback
+            # Verify exact 12-element tuple rounding and explicit 0.0 group_ratio preservation
             free_tuple = apiyi_rows[0]
             self.assertEqual(len(free_tuple), 12)
-            self.assertEqual(free_tuple[2], 1.0)   # 0.0 -> 1.0 fallback per spec
+            self.assertEqual(free_tuple[2], 0.0)   # preserve explicit 0.0 ratio for 0x charity groups
             self.assertEqual(free_tuple[8], 0.0)   # call_cny
             self.assertEqual(free_tuple[11], 1)    # is_free
 

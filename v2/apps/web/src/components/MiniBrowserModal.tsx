@@ -1377,7 +1377,7 @@ function SiteViewport({
               }}
               className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 hover:bg-amber-200 dark:bg-amber-950/70 dark:text-amber-200"
             >
-              升级 v1.2.0
+              升级 v1.6.4
             </button>
           )}
         </div>
@@ -4098,8 +4098,8 @@ export function MiniBrowserModal() {
                   companionExtVersion
                     ? hasManagedWindow
                       ? `4 窗伴侣插件 v${companionExtVersion} 已连接：按标签页动态防拒连 + 伴侣真窗 + 一键本地填表`
-                      : `4 窗伴侣插件 v${companionExtVersion} 已连接（建议升级 v1.2.0 修复跨域名跳转拒连、开启伴侣真窗与内置更新检测）`
-                    : "安装 4 窗伴侣插件 v1.2.0，全站站内直开防拒连 + 伴侣真窗原生登录与一键填表"
+                      : `4 窗伴侣插件 v${companionExtVersion} 已连接（建议升级 v1.6.4 修复跨域名跳转拒连、开启伴侣真窗与内置更新检测）`
+                    : "安装 4 窗伴侣插件 v1.6.4，全站站内直开防拒连 + 伴侣真窗原生登录与一键填表"
                 }
                 className={
                   companionExtVersion
@@ -4118,7 +4118,7 @@ export function MiniBrowserModal() {
                   className="hidden md:inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-extrabold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-200 dark:hover:bg-amber-900/70"
                 >
                   <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                  <span>升级伴侣 v1.2.0（修跳转与防掉登录）</span>
+                  <span>升级伴侣 v1.6.4（修跳转与防掉登录）</span>
                 </button>
               )}
 

@@ -82,7 +82,7 @@ function formatContextWindow(tokens: number): string {
   if (!Number.isFinite(tokens) || tokens <= 0) return "—";
   if (tokens >= 1_000_000) {
     const m = tokens / 1_000_000;
-    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+    return `${Number(m.toFixed(2))}M`;
   }
   if (tokens >= 1000) {
     return `${Math.round(tokens / 1000)}K`;
