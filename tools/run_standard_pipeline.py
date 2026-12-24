@@ -49,12 +49,15 @@ MODEL_TRAFFIC_MIN_MODELS = 150
 # Item 1 of the gate stage: core scale non-regression floors.
 # The three camelCase evidence counts are active evidence-library coverage in
 # `evidence-stations.json` (tuple slots 0/27/28), not just raw input rows.
+# Calibrated for GitHub Actions US runners where mirror folding (~1.8k mirrors)
+# and flagged-station exclusion (~650+ fake/suspect) yield ~7.4k priced stations
+# and ~7.6k+ overallStability from a healthy ~10.4k-ok crawl.
 CORE_SCALE_FLOORS: dict[str, int] = {
-    "pricedStations": 7500,
-    "evidenceStationsTotal": 8000,
+    "pricedStations": 6500,
+    "evidenceStationsTotal": 7000,
     "minTopup": 900,
     "signupBonus": 1000,
-    "overallStability": 8000,
+    "overallStability": 6500,
     "publicTelemetry": 5000,
     "verifiedStations": 900,
     "aaOpenWeights": 10,

@@ -289,11 +289,11 @@ class StandardPipelineTest(unittest.TestCase):
             self.assertNotIn(str(self.root), guard["detail"])
         scale = guards["core_scale_non_regression"]["detail"]
         for fragment in (
-            "pricedStations=8787/7500",
-            "evidenceStationsTotal=8100/8000",
+            "pricedStations=8787/6500",
+            "evidenceStationsTotal=8100/7000",
             "minTopup=950/900",
             "signupBonus=1050/1000",
-            "overallStability=8100/8000",
+            "overallStability=8100/6500",
             "publicTelemetry=5618/5000",
             "verifiedStations=952/900",
             "aaOpenWeights=47/10",
@@ -335,12 +335,12 @@ class StandardPipelineTest(unittest.TestCase):
         self.assertIn("minTopup=830<900", guard["detail"])
 
         small = {"schema": 3, "updatedAt": "2026-12-20T15:17:29Z", "s": {
-            f"s{i:05d}.example": [5.0, None, "OPEN"] for i in range(7999)
+            f"s{i:05d}.example": [5.0, None, "OPEN"] for i in range(6999)
         }}
         _write_json(evidence_path, small)
         guard = RSP.gate_core_scale(self.root)
         self.assertFalse(guard["passed"])
-        self.assertIn("evidenceStationsTotal=7999<8000", guard["detail"])
+        self.assertIn("evidenceStationsTotal=6999<7000", guard["detail"])
 
     # -- gate 2: model traffic coverage ----------------------------------
 
