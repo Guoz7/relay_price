@@ -59,6 +59,92 @@ const MODEL_PRESETS = [
   "gemini-4-carbon",
 ];
 
+const PLACEHOLDER_KEY_RE = /^sk-(?:你的|your|placeholder|demo|example|xxx)/i;
+
+function encodeUtf8Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary);
+}
+
+function isValidHttpsEndpoint(raw: string): boolean {
+  const trimmed = (raw || "").trim();
+  if (!trimmed || /[\r\n\0]/.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+function isRealApiKey(raw: string): boolean {
+  const trimmed = (raw || "").trim();
+  if (!trimmed || /[\r\n\0\s]/.test(trimmed)) return false;
+  if (PLACEHOLDER_KEY_RE.test(trimmed)) return false;
+  return trimmed.length >= 8;
+}
+
+function buildClientDeepLinks(params: {
+  rawBaseUrl: string;
+  origin: string;
+  v1Url: string;
+  apiKey: string;
+  providerName: string;
+  model: string;
+}): {
+  validHttps: boolean;
+  hasRealKey: boolean;
+  cherryUrl: string | null;
+  aionUiUrl: string | null;
+} {
+  const validHttps =
+    isValidHttpsEndpoint(params.rawBaseUrl) &&
+    isValidHttpsEndpoint(params.origin) &&
+    isValidHttpsEndpoint(params.v1Url);
+  const hasRealKey = isRealApiKey(params.apiKey);
+  if (!validHttps || !hasRealKey) {
+    return { validHttps, hasRealKey, cherryUrl: null, aionUiUrl: null };
+  }
+  const cleanName = params.providerName.replace(/[\r\n\0]+/g, "").trim() || "Relay API";
+  const cleanKey = params.apiKey.trim();
+  const cleanModel = params.model.replace(/[\r\n\0]+/g, "").trim();
+  const slug = cleanName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+  const cherryPayload = {
+    id: `relay-${slug || "custom"}`,
+    baseUrl: params.origin,
+    apiKey: cleanKey,
+    name: cleanName,
+    type: "openai",
+  };
+  const aionUiPayload = {
+    name: cleanName,
+    platform: "custom",
+    type: "openai",
+    baseUrl: params.v1Url,
+    apiKey: cleanKey,
+    models: cleanModel ? [cleanModel] : [],
+  };
+
+  return {
+    validHttps: true,
+    hasRealKey: true,
+    cherryUrl: `cherrystudio://providers/api-keys?v=1&data=${encodeURIComponent(
+      encodeUtf8Base64(JSON.stringify(cherryPayload)),
+    )}`,
+    aionUiUrl: `aionui://provider/add?v=1&data=${encodeURIComponent(
+      encodeUtf8Base64(JSON.stringify(aionUiPayload)),
+    )}`,
+  };
+}
+
 async function copyConfigText(text: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(text);
@@ -216,6 +302,18 @@ export function ClientConfigModal() {
     model,
     providerName,
   }), [cleanOrigin, v1Url, displayKey, model, providerName]);
+  const deepLinks = useMemo(
+    () =>
+      buildClientDeepLinks({
+        rawBaseUrl: baseUrl,
+        origin: cleanOrigin,
+        v1Url,
+        apiKey,
+        providerName,
+        model,
+      }),
+    [baseUrl, cleanOrigin, v1Url, apiKey, providerName, model],
+  );
   const { copiedId, copyBlock, copyFailed } = useConfigCopy(all, client, configModalSite);
   const snippets = useMemo(() => {
     if (client === "claude_code") {
@@ -519,6 +617,66 @@ export function ClientConfigModal() {
 
           {/* Generated Snippets */}
           <div className="space-y-2.5 min-w-0">
+            {client === "sdk" && (
+              <section
+                aria-label="桌面客户端一键导入"
+                className="min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-[11.5px] dark:border-slate-800 dark:bg-slate-950/40"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      桌面客户端一键导入
+                    </h3>
+                    {!deepLinks.validHttps ? (
+                      <p className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+                        仅支持有效的 HTTPS 接口地址拉起导入
+                      </p>
+                    ) : !deepLinks.hasRealKey ? (
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        在上方填入真实 API Key 后即可一键拉起客户端
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {deepLinks.cherryUrl ? (
+                      <a
+                        href={deepLinks.cherryUrl}
+                        className="inline-flex min-h-[34px] sm:min-h-0 items-center gap-1 whitespace-nowrap rounded-md bg-blue-600 px-2.5 py-1.5 sm:py-1 font-semibold text-white transition-colors hover:bg-blue-500"
+                      >
+                        <span>一键导入 Cherry Studio</span>
+                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        className="inline-flex min-h-[34px] sm:min-h-0 cursor-not-allowed items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1.5 sm:py-1 font-semibold text-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-500"
+                      >
+                        <span>一键导入 Cherry Studio</span>
+                      </button>
+                    )}
+
+                    {deepLinks.aionUiUrl ? (
+                      <a
+                        href={deepLinks.aionUiUrl}
+                        className="inline-flex min-h-[34px] sm:min-h-0 items-center gap-1 whitespace-nowrap rounded-md border border-blue-200 bg-white px-2.5 py-1.5 sm:py-1 font-semibold text-blue-700 transition-colors hover:border-blue-400 hover:bg-blue-50 dark:border-blue-900 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-950/60"
+                      >
+                        <span>一键导入 AionUI</span>
+                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        className="inline-flex min-h-[34px] sm:min-h-0 cursor-not-allowed items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1.5 sm:py-1 font-semibold text-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-500"
+                      >
+                        <span>一键导入 AionUI</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </section>
+            )}
             {client !== "cursor" && (
               <TerminalApplyBlock
                 client={client}

@@ -83,6 +83,7 @@ import {
 import {
   creditWalletByAdmin,
   deleteUpstreamChannel,
+  getAdminGatewayEconomics,
   listModels,
   listRedemptionCodesForAdmin,
   listUpstreamChannelsForAdmin,
@@ -2750,6 +2751,15 @@ function parseAdminPositiveId(raw: string): number | null {
   const n = Number(raw);
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
+
+adminRoutes.get("/admin/gateway/economics", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const report = await getAdminGatewayEconomics(c.env.DB);
+  return c.json({
+    ok: true as const,
+    ...report,
+  });
+});
 
 adminRoutes.get("/admin/gateway/channels", async (c) => {
   c.header("Cache-Control", "no-store");

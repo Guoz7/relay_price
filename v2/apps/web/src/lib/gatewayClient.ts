@@ -16,6 +16,29 @@ export class GatewayApiError extends Error {
 
 export type GatewayModelFamily = "DeepSeek" | "Claude" | "GPT" | "Gemini" | "Other";
 
+export type GatewayRoutingProfile = "balanced" | "verified" | "economy" | "stable" | "fast";
+
+export type GatewayOverallStatus = "healthy" | "degraded";
+
+export interface GatewayFreeCampaign {
+  id: string;
+  modelId: string;
+  modelDisplayName: string;
+  dailyCalls: number;
+  dailyTokens: number;
+  remainingPercent: number;
+  resetNote: string;
+  endsAt: string;
+}
+
+export interface GatewayApiEndpoint {
+  id: string;
+  label: string;
+  baseUrl: string;
+  rootUrl: string;
+  recommended?: boolean;
+}
+
 export interface GatewayCatalogModel {
   id: string;
   displayName: string;
@@ -24,7 +47,9 @@ export interface GatewayCatalogModel {
   inputCnyPerM: number;
   outputCnyPerM: number;
   cacheReadCnyPerM: number | null;
+  cacheWriteCnyPerM?: number | null;
   officialInputCnyPerM: number | null;
+  officialOutputCnyPerM?: number | null;
   contextWindow: number;
   description: string;
   sortOrder: number;
@@ -52,6 +77,48 @@ export interface GatewayCatalogResponse {
   billingUnit: "CNY";
   models: GatewayCatalogModel[];
   rechargeNotice?: GatewayRechargeNotice;
+  freeCampaign?: GatewayFreeCampaign | null;
+  apiEndpoints?: GatewayApiEndpoint[];
+}
+
+export interface GatewayFreeQuotaCampaign {
+  id: string;
+  modelId: string;
+  modelDisplayName: string;
+  dailyCalls: number;
+  dailyTokens: number;
+  remainingPercent: number;
+  endsAt: string;
+  resetNote?: string;
+}
+
+export interface GatewayFreeQuotaResponse {
+  ok: true;
+  bjDay: string;
+  campaign: GatewayFreeQuotaCampaign | null;
+  dailyCallsUsed: number;
+  dailyCallsRemaining: number;
+  dailyAttemptsUsed: number;
+  dailyAttemptsLimit: number;
+  dailyTokensUsed: number;
+  dailyTokensLimit: number;
+  bonusTokensRemaining: number;
+  hasActiveKey: boolean;
+}
+
+export interface GatewayStatusResponse {
+  ok: true;
+  overall: GatewayOverallStatus;
+  updatedAt: string;
+  successRate24hPct: number | null;
+  avgTtftMs24h: number | null;
+  activeModelCount: number;
+  endpoints: GatewayApiEndpoint[];
+}
+
+export interface GatewayStatusProbeResult {
+  status: GatewayStatusResponse;
+  rttMs: number;
 }
 
 export interface GatewayPaymentOrder {
@@ -126,6 +193,8 @@ export interface GatewayKeyItem {
   quotaLimitCny: number;
   usedCny: number;
   allowedModels: string[] | null;
+  routingProfile?: GatewayRoutingProfile;
+  maxPriceMultiplier?: number | null;
   lastUsedAt: string | null;
   createdAt: string;
 }
@@ -140,6 +209,8 @@ export interface CreateGatewayKeyInput {
   unlimitedQuota: boolean;
   quotaLimitCny?: number;
   allowedModels?: string[] | null;
+  routingProfile?: GatewayRoutingProfile;
+  maxPriceMultiplier?: number | null;
 }
 
 export interface CreateGatewayKeyResponse {
@@ -153,6 +224,8 @@ export interface UpdateGatewayKeyInput {
   name?: string;
   unlimitedQuota?: boolean;
   quotaLimitCny?: number;
+  routingProfile?: GatewayRoutingProfile;
+  maxPriceMultiplier?: number | null;
 }
 
 export interface UpdateGatewayKeyResponse {
@@ -174,6 +247,8 @@ export interface GatewayUsageLog {
   promptTokens: number;
   completionTokens: number;
   cachedTokens: number;
+  cacheWriteTokens?: number;
+  isFreeTrial?: boolean;
   costCny: number;
   latencyMs: number;
   httpStatus: number;
@@ -287,6 +362,12 @@ function fallbackErrorMessage(code: string, status: number): string {
   }
   if (code === "payment_gateway_error" || code === "payment_create_failed") {
     return "下单失败，请稍后重试";
+  }
+  if (code === "free_quota_exhausted") {
+    return "今日免费试跑额度已用完，北京时间次日 0 点重置，或充值后继续调用";
+  }
+  if (code === "price_guard_triggered") {
+    return "当前模型单价超出该密钥设置的限价保护倍数，可调高倍数或调整路线偏好";
   }
   if (code === "rate_limited" || status === 429) {
     return "操作过于频繁，请稍后再试";
@@ -414,10 +495,245 @@ export async function copyTextHonestly(text: string): Promise<boolean> {
   }
 }
 
-export function fetchGatewayCatalog(): Promise<GatewayCatalogResponse> {
-  return gatewayRequest<GatewayCatalogResponse>("/catalog", {
+const VALID_ROUTING_PROFILES = new Set<GatewayRoutingProfile>([
+  "balanced",
+  "verified",
+  "economy",
+  "stable",
+  "fast",
+]);
+
+export function normalizeRoutingProfile(raw: unknown): GatewayRoutingProfile {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim().toLowerCase() as GatewayRoutingProfile;
+    if (VALID_ROUTING_PROFILES.has(trimmed)) return trimmed;
+  }
+  return "balanced";
+}
+
+function toFiniteNumberOrNull(raw: unknown): number | null {
+  if (raw == null || raw === "") return null;
+  const n = typeof raw === "number" ? raw : Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function toNonNegativeNumber(raw: unknown, fallback = 0): number {
+  const n = toFiniteNumberOrNull(raw);
+  return n != null && n >= 0 ? n : fallback;
+}
+
+function toPositiveNumberOrNull(raw: unknown): number | null {
+  const n = toFiniteNumberOrNull(raw);
+  return n != null && n > 0 ? n : null;
+}
+
+function parseGatewayEndpoint(raw: unknown): GatewayApiEndpoint | null {
+  if (!isPlainObject(raw)) return null;
+  const baseUrl = typeof raw.baseUrl === "string" ? raw.baseUrl.trim() : "";
+  const rootUrl = typeof raw.rootUrl === "string" ? raw.rootUrl.trim() : "";
+  if (!baseUrl && !rootUrl) return null;
+  const id =
+    (typeof raw.id === "string" && raw.id.trim()) ||
+    baseUrl ||
+    rootUrl;
+  const label =
+    (typeof raw.label === "string" && raw.label.trim()) ||
+    "主线路";
+  return {
+    id,
+    label,
+    baseUrl: baseUrl || `${rootUrl.replace(/\/+$/, "")}/v1`,
+    rootUrl: rootUrl || baseUrl.replace(/\/v1\/?$/i, "").replace(/\/+$/, ""),
+    recommended: raw.recommended === true ? true : undefined,
+  };
+}
+
+function parseGatewayEndpointList(raw: unknown): GatewayApiEndpoint[] {
+  if (!Array.isArray(raw)) return [];
+  const list: GatewayApiEndpoint[] = [];
+  for (const item of raw) {
+    const parsed = parseGatewayEndpoint(item);
+    if (parsed) list.push(parsed);
+  }
+  return list;
+}
+
+function parseGatewayFreeCampaign(raw: unknown): GatewayFreeCampaign | null {
+  if (!isPlainObject(raw)) return null;
+  const modelId = typeof raw.modelId === "string" ? raw.modelId.trim() : "";
+  const dailyCalls = toNonNegativeNumber(raw.dailyCalls, 0);
+  if (!modelId || dailyCalls <= 0) return null;
+  return {
+    id: (typeof raw.id === "string" && raw.id.trim()) || modelId,
+    modelId,
+    modelDisplayName:
+      (typeof raw.modelDisplayName === "string" && raw.modelDisplayName.trim()) || modelId,
+    dailyCalls: Math.floor(dailyCalls),
+    dailyTokens: Math.floor(toNonNegativeNumber(raw.dailyTokens, 0)),
+    remainingPercent: Math.max(0, Math.min(100, toNonNegativeNumber(raw.remainingPercent, 0))),
+    resetNote:
+      (typeof raw.resetNote === "string" && raw.resetNote.trim()) || "北京时间 0 点重置",
+    endsAt: typeof raw.endsAt === "string" ? raw.endsAt.trim() : "",
+  };
+}
+
+function normalizeGatewayCatalogModel(raw: GatewayCatalogModel): GatewayCatalogModel {
+  return {
+    ...raw,
+    cacheReadCnyPerM: toFiniteNumberOrNull(raw.cacheReadCnyPerM),
+    cacheWriteCnyPerM: toFiniteNumberOrNull(raw.cacheWriteCnyPerM),
+    officialInputCnyPerM: toFiniteNumberOrNull(raw.officialInputCnyPerM),
+    officialOutputCnyPerM: toFiniteNumberOrNull(raw.officialOutputCnyPerM),
+  };
+}
+
+function normalizeGatewayKeyItem(raw: GatewayKeyItem): GatewayKeyItem {
+  return {
+    ...raw,
+    routingProfile: normalizeRoutingProfile(raw.routingProfile),
+    maxPriceMultiplier: toPositiveNumberOrNull(raw.maxPriceMultiplier),
+  };
+}
+
+function normalizeGatewayUsageLog(raw: GatewayUsageLog): GatewayUsageLog {
+  return {
+    ...raw,
+    isFreeTrial: raw.isFreeTrial === true,
+    cacheWriteTokens: toNonNegativeNumber(raw.cacheWriteTokens, 0),
+  };
+}
+
+function normalizeGatewayStatusResponse(
+  raw: Partial<GatewayStatusResponse> | Record<string, unknown>,
+): GatewayStatusResponse {
+  const overall: GatewayOverallStatus =
+    raw.overall === "degraded" ? "degraded" : "healthy";
+  const rate = toFiniteNumberOrNull(raw.successRate24hPct);
+  const ttft = toFiniteNumberOrNull(raw.avgTtftMs24h);
+  return {
+    ok: true,
+    overall,
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt.trim() : "",
+    successRate24hPct: rate != null && rate >= 0 ? Math.min(100, rate) : null,
+    avgTtftMs24h: ttft != null && ttft > 0 ? ttft : null,
+    activeModelCount: Math.floor(toNonNegativeNumber(raw.activeModelCount, 0)),
+    endpoints: parseGatewayEndpointList(raw.endpoints),
+  };
+}
+
+function normalizeGatewayFreeQuotaResponse(raw: GatewayFreeQuotaResponse): GatewayFreeQuotaResponse {
+  const parsedCampaign = parseGatewayFreeCampaign(raw.campaign);
+  return {
+    ok: true,
+    bjDay: typeof raw.bjDay === "string" ? raw.bjDay.trim() : "",
+    campaign: parsedCampaign
+      ? {
+          id: parsedCampaign.id,
+          modelId: parsedCampaign.modelId,
+          modelDisplayName: parsedCampaign.modelDisplayName,
+          dailyCalls: parsedCampaign.dailyCalls,
+          dailyTokens: parsedCampaign.dailyTokens,
+          remainingPercent: parsedCampaign.remainingPercent,
+          endsAt: parsedCampaign.endsAt,
+          resetNote: parsedCampaign.resetNote,
+        }
+      : null,
+    dailyCallsUsed: Math.floor(toNonNegativeNumber(raw.dailyCallsUsed, 0)),
+    dailyCallsRemaining: Math.floor(toNonNegativeNumber(raw.dailyCallsRemaining, 0)),
+    dailyAttemptsUsed: Math.floor(toNonNegativeNumber(raw.dailyAttemptsUsed, 0)),
+    dailyAttemptsLimit: Math.floor(toNonNegativeNumber(raw.dailyAttemptsLimit, 0)),
+    dailyTokensUsed: Math.floor(toNonNegativeNumber(raw.dailyTokensUsed, 0)),
+    dailyTokensLimit: Math.floor(toNonNegativeNumber(raw.dailyTokensLimit, 0)),
+    bonusTokensRemaining: Math.floor(toNonNegativeNumber(raw.bonusTokensRemaining, 0)),
+    hasActiveKey: raw.hasActiveKey === true,
+  };
+}
+
+export async function fetchGatewayCatalog(): Promise<GatewayCatalogResponse> {
+  const res = await gatewayRequest<GatewayCatalogResponse>("/catalog", {
     includeAuth: false,
   });
+  const endpoints = parseGatewayEndpointList(res.apiEndpoints);
+  return {
+    ...res,
+    models: Array.isArray(res.models) ? res.models.map(normalizeGatewayCatalogModel) : [],
+    freeCampaign: parseGatewayFreeCampaign(res.freeCampaign),
+    apiEndpoints: endpoints.length > 0 ? endpoints : undefined,
+  };
+}
+
+export async function fetchGatewayFreeQuota(
+  authToken?: string | null,
+): Promise<GatewayFreeQuotaResponse> {
+  const res = await gatewayRequest<GatewayFreeQuotaResponse>("/free-quota", {
+    noStore: true,
+    authToken,
+  });
+  return normalizeGatewayFreeQuotaResponse(res);
+}
+
+export async function fetchGatewayStatus(): Promise<GatewayStatusResponse> {
+  const res = await gatewayRequest<GatewayStatusResponse>("/status", {
+    includeAuth: false,
+    noStore: true,
+  });
+  return normalizeGatewayStatusResponse(res);
+}
+
+/**
+ * Executes a fresh uncached GET /api/v1/gateway/status and measures real browser RTT in ms.
+ */
+export async function probeGatewayStatus(retried = false): Promise<GatewayStatusProbeResult> {
+  const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+  let res: Response;
+  try {
+    res = await fetch(`${GATEWAY_BASE}/status`, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+        "X-RP-Client": "web-v2",
+      },
+    });
+  } catch (networkErr) {
+    const rawMsg = networkErr instanceof Error ? networkErr.message : String(networkErr || "");
+    const friendly =
+      /failed to fetch|load failed|networkerror|network request failed/i.test(rawMsg)
+        ? "网络连接暂时中断，请检查网络后重试"
+        : rawMsg || "测速请求失败，请稍后重试";
+    throw new GatewayApiError(friendly, 0, "network_error");
+  }
+  const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - startedAt;
+  const raw = await res.json().catch(() => null);
+  const data = isPlainObject(raw) ? raw : null;
+
+  if (
+    !retried &&
+    res.status === 403 &&
+    data &&
+    (data.error === "session_required" || data.error === "session_expired")
+  ) {
+    await ensureEdgeSession();
+    return probeGatewayStatus(true);
+  }
+
+  if (!res.ok || !data || data.ok !== true) {
+    const code =
+      (data && typeof data.error === "string" && data.error.trim()) ||
+      (!res.ok ? `http_${res.status}` : "invalid_response");
+    const rawMessage =
+      data && typeof data.message === "string" && data.message.trim() ? data.message.trim() : "";
+    const message =
+      rawMessage ||
+      (code === "invalid_response" ? "状态接口返回格式异常" : fallbackErrorMessage(code, res.status));
+    throw new GatewayApiError(message, res.status, code);
+  }
+
+  return {
+    status: normalizeGatewayStatusResponse(data),
+    rttMs: Math.max(1, Math.round(elapsed)),
+  };
 }
 
 export function fetchGatewayAccount(authToken?: string | null): Promise<GatewayAccountResponse> {
@@ -439,14 +755,18 @@ export function redeemGatewayCode(
   });
 }
 
-export function fetchGatewayKeys(authToken?: string | null): Promise<GatewayKeysResponse> {
-  return gatewayRequest<GatewayKeysResponse>("/keys", {
+export async function fetchGatewayKeys(authToken?: string | null): Promise<GatewayKeysResponse> {
+  const res = await gatewayRequest<GatewayKeysResponse>("/keys", {
     noStore: true,
     authToken,
   });
+  return {
+    ok: true,
+    keys: Array.isArray(res.keys) ? res.keys.map(normalizeGatewayKeyItem) : [],
+  };
 }
 
-export function createGatewayKey(
+export async function createGatewayKey(
   input: CreateGatewayKeyInput,
   authToken?: string | null,
 ): Promise<CreateGatewayKeyResponse> {
@@ -460,25 +780,39 @@ export function createGatewayKey(
   if (input.allowedModels !== undefined) {
     body.allowedModels = input.allowedModels;
   }
-  return gatewayRequest<CreateGatewayKeyResponse>("/keys", {
+  if (input.routingProfile !== undefined) {
+    body.routingProfile = input.routingProfile;
+  }
+  if (input.maxPriceMultiplier !== undefined) {
+    body.maxPriceMultiplier = input.maxPriceMultiplier;
+  }
+  const res = await gatewayRequest<CreateGatewayKeyResponse>("/keys", {
     method: "POST",
     body,
     noStore: true,
     authToken,
   });
+  return {
+    ...res,
+    key: normalizeGatewayKeyItem(res.key),
+  };
 }
 
-export function updateGatewayKey(
+export async function updateGatewayKey(
   id: number,
   input: UpdateGatewayKeyInput,
   authToken?: string | null,
 ): Promise<UpdateGatewayKeyResponse> {
-  return gatewayRequest<UpdateGatewayKeyResponse>(`/keys/${encodeURIComponent(String(id))}`, {
+  const res = await gatewayRequest<UpdateGatewayKeyResponse>(`/keys/${encodeURIComponent(String(id))}`, {
     method: "PATCH",
     body: input,
     noStore: true,
     authToken,
   });
+  return {
+    ...res,
+    key: normalizeGatewayKeyItem(res.key),
+  };
 }
 
 export function deleteGatewayKey(
@@ -538,11 +872,16 @@ export function parseGatewayTimestamp(raw: string | null | undefined): Date | nu
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-export function fetchGatewayUsage(authToken?: string | null): Promise<GatewayUsageResponse> {
-  return gatewayRequest<GatewayUsageResponse>("/usage", {
+export async function fetchGatewayUsage(authToken?: string | null): Promise<GatewayUsageResponse> {
+  const res = await gatewayRequest<GatewayUsageResponse>("/usage", {
     noStore: true,
     authToken,
   });
+  return {
+    ok: true,
+    logs: Array.isArray(res.logs) ? res.logs.map(normalizeGatewayUsageLog) : [],
+    ledger: Array.isArray(res.ledger) ? res.ledger : [],
+  };
 }
 
 export function createGatewayPayOrder(

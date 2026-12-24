@@ -3,12 +3,17 @@ import { isSafePublicHttpsOrigin } from "./direct-providers.js";
 
 export const MICRO_PER_CNY = 1_000_000;
 export const MIN_HOLD_MICRO = 1_000; // ¥0.001 minimum entry hold
+export const MAX_OUTPUT_BOUNDED_HOLD_MICRO = 500_000; // ¥0.50 cap on output-driven hold
 export const MAX_ACTIVE_KEYS_PER_USER = 20;
 export const MIN_KEY_QUOTA_MICRO = 10_000; // ¥0.01
 export const MAX_KEY_QUOTA_MICRO = 1_000_000_000_000; // ¥1,000,000
 export const MAX_TOKEN_NAME_BYTES = 50;
 export const CHANNEL_COOLDOWN_FAILURES = 3;
 export const CHANNEL_COOLDOWN_MS = 60_000;
+export const CIRCUIT_WINDOW_MS = 300_000; // 5-minute sliding window
+export const CIRCUIT_BASE_OPEN_MS = 60_000; // 60s initial cooldown
+export const CIRCUIT_MAX_OPEN_MS = 900_000; // 15m exponential backoff cap
+export const CIRCUIT_HALF_OPEN_LEASE_MS = 30_000; // 30s single-probe lease
 
 export type WalletStatus = "active" | "frozen";
 export type ApiKeyStatus = "active" | "disabled" | "revoked";
@@ -25,6 +30,10 @@ export type ModelFamily = "DeepSeek" | "Claude" | "GPT" | "Gemini" | "Other";
 export type ModelProtocol = "chat" | "responses" | "messages";
 export type UpstreamProtocol = "openai" | "anthropic" | "both";
 export type UpstreamChannelStatus = "active" | "paused" | "degraded";
+export type RoutingProfile = "balanced" | "verified" | "economy" | "stable" | "fast";
+export type ChannelQualityTier = "verified" | "standard" | "economy";
+export type HealthEventOutcome = "ok" | "attributable_fail" | "client_error";
+export type CircuitState = "closed" | "open" | "half_open";
 
 const VALID_FAMILIES = new Set<ModelFamily>(["DeepSeek", "Claude", "GPT", "Gemini", "Other"]);
 const VALID_MODEL_PROTOCOLS = new Set<ModelProtocol>(["chat", "responses", "messages"]);
@@ -32,6 +41,14 @@ const VALID_UPSTREAM_PROTOCOLS = new Set<UpstreamProtocol>(["openai", "anthropic
 const VALID_CHANNEL_STATUSES = new Set<UpstreamChannelStatus>(["active", "paused", "degraded"]);
 const VALID_KEY_MUTATION_STATUSES = new Set<"active" | "disabled">(["active", "disabled"]);
 const VALID_CODE_STATUSES = new Set<RedemptionCodeStatus>(["active", "redeemed", "revoked"]);
+const VALID_ROUTING_PROFILES = new Set<RoutingProfile>([
+  "balanced",
+  "verified",
+  "economy",
+  "stable",
+  "fast",
+]);
+const VALID_QUALITY_TIERS = new Set<ChannelQualityTier>(["verified", "standard", "economy"]);
 
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const CONTROL_CHAR_GLOBAL_RE = /[\u0000-\u001f\u007f]+/g;
@@ -86,6 +103,8 @@ export interface ApiKeySummary {
   usedMicro: number;
   usedCny: number;
   allowedModels: string[] | null;
+  routingProfile: RoutingProfile;
+  maxPriceMultiplier: number | null;
   lastUsedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -99,7 +118,9 @@ export interface ApiModel {
   inputCnyPerM: number;
   outputCnyPerM: number;
   cacheReadCnyPerM: number | null;
+  cacheWriteCnyPerM: number | null;
   officialInputCnyPerM: number | null;
+  officialOutputCnyPerM: number | null;
   contextWindow: number;
   enabled: boolean;
   sortOrder: number;
@@ -123,6 +144,15 @@ export interface UpstreamChannelRuntime {
   lastErrorCode: string | null;
   lastErrorAt: string | null;
   notes: string;
+  supplierSlug: string;
+  qualityTier: ChannelQualityTier;
+  costInputMicro: number | null;
+  costOutputMicro: number | null;
+  costCacheReadMicro: number | null;
+  costCacheWriteMicro: number | null;
+  observedTtftMs: number | null;
+  observedCacheHitBps: number | null;
+  isHalfOpenProbe?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -144,6 +174,14 @@ export interface UpstreamChannelAdminView {
   lastErrorCode: string | null;
   lastErrorAt: string | null;
   notes: string;
+  supplierSlug: string;
+  qualityTier: ChannelQualityTier;
+  costInputCnyPerM: number | null;
+  costOutputCnyPerM: number | null;
+  costCacheReadCnyPerM: number | null;
+  costCacheWriteCnyPerM: number | null;
+  observedTtftMs: number | null;
+  observedCacheHitBps: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -157,6 +195,8 @@ export interface UsageLogPublicItem {
   promptTokens: number;
   completionTokens: number;
   cachedTokens: number;
+  cacheWriteTokens: number;
+  isFreeTrial: boolean;
   costMicro: number;
   costCny: number;
   latencyMs: number;
@@ -194,6 +234,14 @@ export interface TokenUsageCounts {
   promptTokens: number;
   completionTokens: number;
   cachedTokens?: number;
+  cacheWriteTokens?: number;
+}
+
+export interface HoldOrderContext {
+  requestId: string;
+  modelId: string;
+  endpoint: string;
+  routingProfile?: RoutingProfile;
 }
 
 export interface SettleUsageInput {
@@ -205,12 +253,123 @@ export interface SettleUsageInput {
   channelId: number | null;
   holdMicro: number;
   costMicro: number;
+  purchaseMicro?: number | null;
   promptTokens: number;
   completionTokens: number;
   cachedTokens: number;
+  cacheWriteTokens?: number;
+  isFreeTrial?: boolean;
+  freeCampaignId?: string | null;
+  bjDay?: string | null;
+  routingProfile?: RoutingProfile;
   latencyMs: number;
   httpStatus: number;
   errorCode: string | null;
+}
+
+export interface GatewayAttemptInput {
+  requestId: string;
+  seq: number;
+  channelId: number;
+  result: string;
+  httpStatus: number | null;
+  errorCode: string | null;
+  ttftMs: number | null;
+  latencyMs: number;
+  purchaseMicro: number | null;
+}
+
+export interface HealthEventInput {
+  channelId: number;
+  modelId: string;
+  protocol: "openai" | "anthropic";
+  username: string;
+  ipCluster: string;
+  outcome: HealthEventOutcome;
+  errorCode?: string | null;
+  ttftMs?: number | null;
+  latencyMs?: number;
+  isHalfOpenProbe?: boolean;
+  nowMs?: number;
+}
+
+export interface GatewayFreeCampaignPublic {
+  id: string;
+  modelId: string;
+  modelDisplayName: string;
+  displayTitle: string;
+  dailyCalls: number;
+  dailyTokens: number;
+  remainingPercent: number;
+  resetNote: string;
+  endsAt: string;
+}
+
+export interface GatewayFreeQuotaView {
+  bjDay: string;
+  campaign: GatewayFreeCampaignPublic | null;
+  dailyCallsUsed: number;
+  dailyCallsRemaining: number;
+  dailyAttemptsUsed: number;
+  dailyAttemptsLimit: number;
+  dailyTokensUsed: number;
+  dailyTokensLimit: number;
+  bonusTokensRemaining: number;
+  hasActiveKey: boolean;
+}
+
+export interface GatewayApiEndpoint {
+  id: string;
+  label: string;
+  baseUrl: string;
+  rootUrl: string;
+  recommended?: boolean;
+}
+
+export interface GatewayPublicStatus {
+  overall: "healthy" | "degraded";
+  updatedAt: string;
+  successRate24hPct: number | null;
+  avgTtftMs24h: number | null;
+  activeModelCount: number;
+  endpoints: GatewayApiEndpoint[];
+}
+
+export interface AdminEconomicsWindow {
+  orderCount: number;
+  settledCount: number;
+  freeTrialCount: number;
+  revenueMicro: number;
+  revenueCny: number;
+  purchaseCostMicro: number;
+  purchaseCostCny: number;
+  grossMarginMicro: number;
+  grossMarginCny: number;
+  freeTrialCostMicro: number;
+  freeTrialCostCny: number;
+}
+
+export interface AdminChannelEconomicsHealth {
+  channelId: number;
+  name: string;
+  supplierSlug: string;
+  qualityTier: ChannelQualityTier;
+  status: UpstreamChannelStatus;
+  requests24h: number;
+  ok24h: number;
+  fail24h: number;
+  successRate24hPct: number | null;
+  avgTtftMs24h: number | null;
+  openCircuits: number;
+  revenueMicro24h: number;
+  purchaseCostMicro24h: number;
+  grossMarginMicro24h: number;
+}
+
+export interface AdminGatewayEconomicsReport {
+  window24h: AdminEconomicsWindow;
+  window7d: AdminEconomicsWindow;
+  channels: AdminChannelEconomicsHealth[];
 }
 
 interface WalletDbRow {
@@ -235,6 +394,8 @@ interface ApiKeyDbRow {
   quota_limit_micro: number;
   used_micro: number;
   allowed_models_json: string | null;
+  routing_profile?: string | null;
+  max_price_multiplier?: number | null;
   last_used_at: string | null;
   created_at: string;
   updated_at: string;
@@ -248,7 +409,9 @@ interface ApiModelDbRow {
   input_cny_per_m: number;
   output_cny_per_m: number;
   cache_read_cny_per_m: number | null;
+  cache_write_cny_per_m?: number | null;
   official_input_cny_per_m: number | null;
+  official_output_cny_per_m?: number | null;
   context_window: number;
   enabled: number;
   sort_order: number;
@@ -272,6 +435,14 @@ interface UpstreamChannelDbRow {
   last_error_code: string | null;
   last_error_at: string | null;
   notes: string;
+  supplier_slug?: string | null;
+  quality_tier?: string | null;
+  cost_input_micro?: number | null;
+  cost_output_micro?: number | null;
+  cost_cache_read_micro?: number | null;
+  cost_cache_write_micro?: number | null;
+  observed_ttft_ms?: number | null;
+  observed_cache_hit_bps?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -287,6 +458,8 @@ interface UsageLogDbRow {
   prompt_tokens: number;
   completion_tokens: number;
   cached_tokens: number;
+  cache_write_tokens?: number | null;
+  is_free_trial?: number | null;
   cost_micro: number;
   latency_ms: number;
   http_status: number;
@@ -618,41 +791,254 @@ export function normalizeSafeUpstreamBaseUrl(raw: unknown): string | null {
   return cleanPath ? `${parsed.origin}${cleanPath}` : parsed.origin;
 }
 
-// ================= PRICING & COST CALCULATION =================
+// ================= PRICING & COST CALCULATION (EXACT BIGINT 4-PRICE) =================
+
+export function isMissingTableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /no such table|SQLITE_ERROR.*no such table/i.test(msg);
+}
+
+export function getBeijingDayString(nowMs = Date.now()): string {
+  const bj = new Date(nowMs + 8 * 3600_000);
+  const y = bj.getUTCFullYear();
+  const m = String(bj.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(bj.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function cnyPerMToMicroRateBigInt(cnyPerM: number): bigint {
+  if (!Number.isFinite(cnyPerM) || cnyPerM <= 0) return 0n;
+  return BigInt(Math.round(cnyPerM * MICRO_PER_CNY));
+}
+
+function ceilDivNanoToMicro(totalNano: bigint): number {
+  if (totalNano <= 0n) return 0;
+  const micro = (totalNano + 999_999n) / 1_000_000n;
+  const maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
+  return Number(micro > maxSafe ? maxSafe : micro);
+}
+
+function splitFourBucketTokens(usage: TokenUsageCounts): {
+  uncachedInput: bigint;
+  cachedRead: bigint;
+  cacheWrite: bigint;
+  completion: bigint;
+} {
+  const prompt = BigInt(
+    Math.max(0, Math.floor(Number.isFinite(usage.promptTokens) ? usage.promptTokens : 0)),
+  );
+  const completion = BigInt(
+    Math.max(0, Math.floor(Number.isFinite(usage.completionTokens) ? usage.completionTokens : 0)),
+  );
+  const rawCached = BigInt(
+    Math.max(0, Math.floor(Number.isFinite(usage.cachedTokens ?? 0) ? (usage.cachedTokens ?? 0) : 0)),
+  );
+  const rawCacheWrite = BigInt(
+    Math.max(
+      0,
+      Math.floor(Number.isFinite(usage.cacheWriteTokens ?? 0) ? (usage.cacheWriteTokens ?? 0) : 0),
+    ),
+  );
+  const cachedRead = rawCached > prompt ? prompt : rawCached;
+  const remAfterRead = prompt - cachedRead;
+  const cacheWrite = rawCacheWrite > remAfterRead ? remAfterRead : rawCacheWrite;
+  const uncachedInput = remAfterRead - cacheWrite;
+  return { uncachedInput, cachedRead, cacheWrite, completion };
+}
 
 /**
- * Exact integer micro_cny token billing.
- * Since 1 CNY / 1,000,000 tokens === 1 micro_cny / token,
- * uncached_input * input_cny_per_m + cached * cache_price + output * output_cny_per_m
- * yields exact micro_cny with zero intermediate unit conversion drift.
+ * Exact BigInt 4-price integer micro_cny token billing.
+ * Each price in CNY/1M tokens is scaled to integer micro_cny/1M tokens (exact for up to 6 decimals),
+ * multiplied by exact token counts in BigInt, summed, and ceiling-divided by 1,000,000n.
+ * Zero IEEE-754 floating-point drift.
  */
 export function calculateTokenCostMicro(
-  model: Pick<ApiModel, "inputCnyPerM" | "outputCnyPerM" | "cacheReadCnyPerM">,
+  model: Pick<ApiModel, "inputCnyPerM" | "outputCnyPerM" | "cacheReadCnyPerM"> & {
+    cacheWriteCnyPerM?: number | null;
+  },
   usage: TokenUsageCounts,
 ): number {
-  const promptTokens = Math.max(0, Math.floor(Number.isFinite(usage.promptTokens) ? usage.promptTokens : 0));
-  const completionTokens = Math.max(
-    0,
-    Math.floor(Number.isFinite(usage.completionTokens) ? usage.completionTokens : 0),
-  );
-  const rawCached = Math.max(0, Math.floor(Number.isFinite(usage.cachedTokens ?? 0) ? (usage.cachedTokens ?? 0) : 0));
-  const cachedTokens = Math.min(promptTokens, rawCached);
-  const uncachedInput = Math.max(0, promptTokens - cachedTokens);
-
-  const cachePrice =
+  const { uncachedInput, cachedRead, cacheWrite, completion } = splitFourBucketTokens(usage);
+  const inputRate = cnyPerMToMicroRateBigInt(model.inputCnyPerM);
+  const outputRate = cnyPerMToMicroRateBigInt(model.outputCnyPerM);
+  const cacheReadRate =
     model.cacheReadCnyPerM !== null && Number.isFinite(model.cacheReadCnyPerM)
-      ? model.cacheReadCnyPerM
-      : model.inputCnyPerM;
+      ? cnyPerMToMicroRateBigInt(model.cacheReadCnyPerM)
+      : inputRate;
+  const cacheWriteRate =
+    model.cacheWriteCnyPerM !== null &&
+    model.cacheWriteCnyPerM !== undefined &&
+    Number.isFinite(model.cacheWriteCnyPerM)
+      ? cnyPerMToMicroRateBigInt(model.cacheWriteCnyPerM)
+      : inputRate;
 
-  const rawMicro =
-    uncachedInput * model.inputCnyPerM +
-    cachedTokens * cachePrice +
-    completionTokens * model.outputCnyPerM;
+  const totalNano =
+    uncachedInput * inputRate +
+    cachedRead * cacheReadRate +
+    cacheWrite * cacheWriteRate +
+    completion * outputRate;
+  return ceilDivNanoToMicro(totalNano);
+}
 
-  if (!Number.isFinite(rawMicro) || rawMicro <= 0) return 0;
-  // Normalize IEEE-754 representation artifacts (e.g. 1000 * 0.11 = 110.00000000000001) before ceil
-  const normalized = Number(rawMicro.toFixed(6));
-  return Math.max(0, Math.ceil(normalized));
+/**
+ * Exact BigInt 4-price upstream purchase cost calculation.
+ * Returns `null` when the channel has no configured purchase cost rates.
+ */
+export function calculatePurchaseCostMicro(
+  channel:
+    | Pick<
+        UpstreamChannelRuntime,
+        "costInputMicro" | "costOutputMicro" | "costCacheReadMicro" | "costCacheWriteMicro"
+      >
+    | null
+    | undefined,
+  usage: TokenUsageCounts,
+): number | null {
+  if (!channel) return null;
+  if (channel.costInputMicro === null && channel.costOutputMicro === null) {
+    return null;
+  }
+  const { uncachedInput, cachedRead, cacheWrite, completion } = splitFourBucketTokens(usage);
+  const inputRate = BigInt(Math.max(0, Math.trunc(channel.costInputMicro ?? 0)));
+  const outputRate = BigInt(Math.max(0, Math.trunc(channel.costOutputMicro ?? 0)));
+  const cacheReadRate = BigInt(
+    Math.max(0, Math.trunc(channel.costCacheReadMicro ?? channel.costInputMicro ?? 0)),
+  );
+  const cacheWriteRate = BigInt(
+    Math.max(0, Math.trunc(channel.costCacheWriteMicro ?? channel.costInputMicro ?? 0)),
+  );
+
+  const totalNano =
+    uncachedInput * inputRate +
+    cachedRead * cacheReadRate +
+    cacheWrite * cacheWriteRate +
+    completion * outputRate;
+  return ceilDivNanoToMicro(totalNano);
+}
+
+function estimateSerializedCharLen(val: unknown, depth = 0, cap = 50_000_000): number {
+  if (val === null || val === undefined) return 0;
+  if (typeof val === "string") return Math.min(val.length, cap);
+  if (typeof val === "number" || typeof val === "boolean") return 4;
+  if (depth >= 16) {
+    try {
+      const serialized = JSON.stringify(val);
+      return Math.min(cap, serialized ? serialized.length : 0);
+    } catch {
+      return cap;
+    }
+  }
+  let total = 2;
+  if (Array.isArray(val)) {
+    for (let i = 0; i < val.length; i++) {
+      total += estimateSerializedCharLen(val[i], depth + 1, cap - total) + 1;
+      if (total >= cap) return cap;
+    }
+    return total;
+  }
+  if (typeof val === "object") {
+    const entries = Object.entries(val as Record<string, unknown>);
+    for (let i = 0; i < entries.length; i++) {
+      const [k, v] = entries[i]!;
+      total += k.length + 3 + estimateSerializedCharLen(v, depth + 1, cap - total);
+      if (total >= cap) return cap;
+    }
+    return total;
+  }
+  return 0;
+}
+
+/**
+ * Dynamic bounded entry hold using exact BigInt math.
+ * - Estimates prompt tokens from serialized input (`Math.ceil(promptCharLen / 3)`)
+ * - Bounds output tokens to `Math.min(requestedMaxTokens || 256, 8192)`
+ * - Floors at `MIN_HOLD_MICRO` (¥0.001) and caps output-driven hold at `MAX_OUTPUT_BOUNDED_HOLD_MICRO` (¥0.50),
+ *   while allowing very large prompts to reserve up to their estimated input cost.
+ */
+export function estimateRequestHoldMicro(
+  model: Pick<ApiModel, "inputCnyPerM" | "outputCnyPerM" | "cacheReadCnyPerM"> & {
+    cacheWriteCnyPerM?: number | null;
+  },
+  body: Record<string, unknown>,
+): number {
+  let promptCharLen = 0;
+  let sawPromptField = false;
+  for (const field of ["messages", "input", "system", "instructions", "tools", "prompt"] as const) {
+    if (body[field] !== undefined && body[field] !== null) {
+      sawPromptField = true;
+      promptCharLen += estimateSerializedCharLen(body[field]);
+    }
+  }
+  if (!sawPromptField) {
+    promptCharLen = estimateSerializedCharLen(body);
+  }
+  const estPromptTokens = Math.ceil(promptCharLen / 3);
+
+  const rawMaxOut =
+    body.max_tokens ?? body.max_completion_tokens ?? body.max_output_tokens;
+  let requestedMaxTokens = 0;
+  if (typeof rawMaxOut === "number" && Number.isFinite(rawMaxOut) && rawMaxOut > 0) {
+    requestedMaxTokens = Math.floor(rawMaxOut);
+  } else if (typeof rawMaxOut === "string" && /^\d+$/.test(rawMaxOut.trim())) {
+    requestedMaxTokens = Number(rawMaxOut.trim());
+  }
+  const boundedOutTokens = Math.min(requestedMaxTokens > 0 ? requestedMaxTokens : 256, 8192);
+
+  const estInputMicro = calculateTokenCostMicro(model, {
+    promptTokens: estPromptTokens,
+    completionTokens: 0,
+  });
+  const estOutputMicro = calculateTokenCostMicro(model, {
+    promptTokens: 0,
+    completionTokens: boundedOutTokens,
+  });
+  const estTotalMicro = estInputMicro + estOutputMicro;
+  const holdCeiling = Math.max(MAX_OUTPUT_BOUNDED_HOLD_MICRO, estInputMicro);
+  return Math.max(MIN_HOLD_MICRO, Math.min(estTotalMicro, holdCeiling));
+}
+
+export function buildGatewayApiEndpoints(
+  env: Env,
+  fallbackOrigin: string,
+): { primaryOrigin: string; endpoints: GatewayApiEndpoint[] } {
+  const rec = env as unknown as Record<string, unknown>;
+  const parseSafeOrigin = (raw: unknown): string | null => {
+    if (typeof raw !== "string") return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      const u = new URL(trimmed);
+      if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+      return u.origin;
+    } catch {
+      return null;
+    }
+  };
+
+  const cleanFallback = parseSafeOrigin(fallbackOrigin) ?? "https://agentied.work";
+  const primaryOrigin = parseSafeOrigin(rec.GATEWAY_API_ORIGIN) ?? cleanFallback;
+  const backupOrigin = parseSafeOrigin(rec.GATEWAY_BACKUP_API_ORIGIN);
+
+  const endpoints: GatewayApiEndpoint[] = [
+    {
+      id: "primary",
+      label: "主线路",
+      baseUrl: `${primaryOrigin}/v1`,
+      rootUrl: primaryOrigin,
+      recommended: true,
+    },
+  ];
+
+  if (backupOrigin && backupOrigin !== primaryOrigin) {
+    endpoints.push({
+      id: "backup",
+      label: "备用线路",
+      baseUrl: `${backupOrigin}/v1`,
+      rootUrl: backupOrigin,
+    });
+  }
+
+  return { primaryOrigin, endpoints };
 }
 
 // ================= ROW MAPPERS =================
@@ -713,6 +1099,15 @@ function mapApiKeyRow(row: ApiKeyDbRow): ApiKeySummary {
   const status: ApiKeyStatus =
     row.status === "disabled" ? "disabled" : row.status === "revoked" ? "revoked" : "active";
   const allowedModels = parseJsonStringArray(row.allowed_models_json);
+  const rawProfile = typeof row.routing_profile === "string" ? row.routing_profile.trim() : "";
+  const routingProfile: RoutingProfile = VALID_ROUTING_PROFILES.has(rawProfile as RoutingProfile)
+    ? (rawProfile as RoutingProfile)
+    : "balanced";
+  const rawMult = row.max_price_multiplier;
+  const maxPriceMultiplier =
+    rawMult !== null && rawMult !== undefined && Number.isFinite(Number(rawMult)) && Number(rawMult) > 0
+      ? Number(rawMult)
+      : null;
   return {
     id: Number(row.id),
     username: row.username,
@@ -725,6 +1120,8 @@ function mapApiKeyRow(row: ApiKeyDbRow): ApiKeySummary {
     usedMicro,
     usedCny: microToCny(usedMicro),
     allowedModels: allowedModels && allowedModels.length > 0 ? allowedModels : null,
+    routingProfile,
+    maxPriceMultiplier,
     lastUsedAt: row.last_used_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -750,9 +1147,17 @@ function mapApiModelRow(row: ApiModelDbRow): ApiModel {
       row.cache_read_cny_per_m !== null && row.cache_read_cny_per_m !== undefined
         ? Number(row.cache_read_cny_per_m)
         : null,
+    cacheWriteCnyPerM:
+      row.cache_write_cny_per_m !== null && row.cache_write_cny_per_m !== undefined
+        ? Number(row.cache_write_cny_per_m)
+        : null,
     officialInputCnyPerM:
       row.official_input_cny_per_m !== null && row.official_input_cny_per_m !== undefined
         ? Number(row.official_input_cny_per_m)
+        : null,
+    officialOutputCnyPerM:
+      row.official_output_cny_per_m !== null && row.official_output_cny_per_m !== undefined
+        ? Number(row.official_output_cny_per_m)
         : null,
     contextWindow: Math.max(1024, Math.trunc(Number(row.context_window) || 128000)),
     enabled: Boolean(row.enabled),
@@ -762,6 +1167,12 @@ function mapApiModelRow(row: ApiModelDbRow): ApiModel {
   };
 }
 
+function parseNullableNonNegInt(raw: number | null | undefined): number | null {
+  if (raw === null || raw === undefined) return null;
+  const n = Math.trunc(Number(raw));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 function mapUpstreamChannelRuntime(row: UpstreamChannelDbRow): UpstreamChannelRuntime {
   const protocol: UpstreamProtocol = VALID_UPSTREAM_PROTOCOLS.has(row.protocol as UpstreamProtocol)
     ? (row.protocol as UpstreamProtocol)
@@ -769,6 +1180,10 @@ function mapUpstreamChannelRuntime(row: UpstreamChannelDbRow): UpstreamChannelRu
   const status: UpstreamChannelStatus = VALID_CHANNEL_STATUSES.has(row.status as UpstreamChannelStatus)
     ? (row.status as UpstreamChannelStatus)
     : "active";
+  const rawTier = typeof row.quality_tier === "string" ? row.quality_tier.trim() : "";
+  const qualityTier: ChannelQualityTier = VALID_QUALITY_TIERS.has(rawTier as ChannelQualityTier)
+    ? (rawTier as ChannelQualityTier)
+    : "standard";
   return {
     id: Number(row.id),
     name: row.name,
@@ -785,6 +1200,14 @@ function mapUpstreamChannelRuntime(row: UpstreamChannelDbRow): UpstreamChannelRu
     lastErrorCode: row.last_error_code ?? null,
     lastErrorAt: row.last_error_at ?? null,
     notes: row.notes ?? "",
+    supplierSlug: typeof row.supplier_slug === "string" ? row.supplier_slug : "",
+    qualityTier,
+    costInputMicro: parseNullableNonNegInt(row.cost_input_micro),
+    costOutputMicro: parseNullableNonNegInt(row.cost_output_micro),
+    costCacheReadMicro: parseNullableNonNegInt(row.cost_cache_read_micro),
+    costCacheWriteMicro: parseNullableNonNegInt(row.cost_cache_write_micro),
+    observedTtftMs: parseNullableNonNegInt(row.observed_ttft_ms),
+    observedCacheHitBps: parseNullableNonNegInt(row.observed_cache_hit_bps),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -808,6 +1231,14 @@ function toAdminChannelView(ch: UpstreamChannelRuntime): UpstreamChannelAdminVie
     lastErrorCode: ch.lastErrorCode,
     lastErrorAt: ch.lastErrorAt,
     notes: ch.notes,
+    supplierSlug: ch.supplierSlug,
+    qualityTier: ch.qualityTier,
+    costInputCnyPerM: ch.costInputMicro !== null ? microToCny(ch.costInputMicro) : null,
+    costOutputCnyPerM: ch.costOutputMicro !== null ? microToCny(ch.costOutputMicro) : null,
+    costCacheReadCnyPerM: ch.costCacheReadMicro !== null ? microToCny(ch.costCacheReadMicro) : null,
+    costCacheWriteCnyPerM: ch.costCacheWriteMicro !== null ? microToCny(ch.costCacheWriteMicro) : null,
+    observedTtftMs: ch.observedTtftMs,
+    observedCacheHitBps: ch.observedCacheHitBps,
     createdAt: ch.createdAt,
     updatedAt: ch.updatedAt,
   };
@@ -1039,6 +1470,7 @@ export async function holdBalanceAndKeyQuotaAtomically(
   username: string,
   keyId: number,
   holdMicro = MIN_HOLD_MICRO,
+  orderCtx?: HoldOrderContext,
 ): Promise<
   | { ok: true }
   | { ok: false; reason: "key_quota_exceeded" | "key_inactive" | "insufficient_balance" }
@@ -1046,7 +1478,106 @@ export async function holdBalanceAndKeyQuotaAtomically(
   const uname = normalizeUsername(username);
   const hold = Math.max(1, Math.trunc(holdMicro));
 
-  // Step 1: Atomically reserve holdMicro against per-key quota cap (prevents concurrent bypass)
+  // Preferred Phase 1 single-transaction atomic hold: Wallet + Key Quota + gw_orders in ONE db.batch().
+  if (orderCtx) {
+    const routingProfile: RoutingProfile = orderCtx.routingProfile ?? "balanced";
+    try {
+      const batchRes = await db.batch([
+        db
+          .prepare(
+            `INSERT INTO gw_orders (
+               request_id, username, key_id, model_id, endpoint, routing_profile,
+               is_free_trial, hold_micro, state, expires_at
+             )
+             SELECT ?, ?, ?, ?, ?, ?, 0, ?, 'held', datetime('now', '+15 minutes')
+             WHERE EXISTS (
+               SELECT 1 FROM api_wallets
+               WHERE username = ? AND status = 'active' AND balance_micro >= ?
+             )
+             AND EXISTS (
+               SELECT 1 FROM api_keys
+               WHERE id = ? AND username = ? AND status = 'active'
+                 AND (unlimited_quota = 1 OR used_micro + ? <= quota_limit_micro)
+             )`,
+          )
+          .bind(
+            orderCtx.requestId,
+            uname,
+            keyId,
+            orderCtx.modelId,
+            orderCtx.endpoint,
+            routingProfile,
+            hold,
+            uname,
+            hold,
+            keyId,
+            uname,
+            hold,
+          ),
+        db
+          .prepare(
+            `UPDATE api_wallets
+             SET balance_micro = balance_micro - ?,
+                 updated_at = datetime('now')
+             WHERE username = ?
+               AND EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held')`,
+          )
+          .bind(hold, uname, orderCtx.requestId),
+        db
+          .prepare(
+            `UPDATE api_keys
+             SET used_micro = used_micro + ?,
+                 updated_at = datetime('now')
+             WHERE id = ? AND username = ?
+               AND EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held')`,
+          )
+          .bind(hold, keyId, uname, orderCtx.requestId),
+      ]);
+
+      if (Number(batchRes[0]?.meta?.changes ?? 0) === 1) {
+        return { ok: true };
+      }
+
+      // Diagnose exact denial reason without any partial writes having occurred
+      const [keyRow, walletRow] = await Promise.all([
+        db
+          .prepare(
+            "SELECT status, unlimited_quota, quota_limit_micro, used_micro FROM api_keys WHERE id = ? AND username = ? LIMIT 1",
+          )
+          .bind(keyId, uname)
+          .first<{
+            status: string;
+            unlimited_quota: number;
+            quota_limit_micro: number;
+            used_micro: number;
+          }>(),
+        db
+          .prepare("SELECT status, balance_micro FROM api_wallets WHERE username = ? LIMIT 1")
+          .bind(uname)
+          .first<{ status: string; balance_micro: number }>(),
+      ]);
+      if (!keyRow || keyRow.status !== "active") {
+        return { ok: false, reason: "key_inactive" };
+      }
+      if (
+        !keyRow.unlimited_quota &&
+        Math.trunc(Number(keyRow.used_micro) || 0) + hold > Math.trunc(Number(keyRow.quota_limit_micro) || 0)
+      ) {
+        return { ok: false, reason: "key_quota_exceeded" };
+      }
+      if (!walletRow || walletRow.status !== "active" || Math.trunc(Number(walletRow.balance_micro) || 0) < hold) {
+        return { ok: false, reason: "insufficient_balance" };
+      }
+      return { ok: false, reason: "insufficient_balance" };
+    } catch (err) {
+      if (!isMissingTableError(err)) {
+        throw err;
+      }
+      // Graceful fallback to 0016-only hold when gw_orders table does not exist
+    }
+  }
+
+  // Legacy 0016 fallback (when gw_orders is absent or called via 4-arg direct helper)
   const keyRes = await db
     .prepare(
       `UPDATE api_keys
@@ -1071,7 +1602,6 @@ export async function holdBalanceAndKeyQuotaAtomically(
     return { ok: false, reason: "key_quota_exceeded" };
   }
 
-  // Step 2: Atomically reserve holdMicro against wallet balance; revert key hold on failure
   const revertKeyHold = async () => {
     try {
       await db
@@ -1103,12 +1633,384 @@ export async function holdBalanceAndKeyQuotaAtomically(
 
 export async function settleUsageAtomically(db: D1Database, input: SettleUsageInput): Promise<void> {
   const uname = normalizeUsername(input.username);
-  const holdMicro = Math.max(0, Math.trunc(input.holdMicro));
+  const isFreeTrial = input.isFreeTrial === true;
+  const holdMicro = isFreeTrial ? 0 : Math.max(0, Math.trunc(input.holdMicro));
   const latencyMs = Math.max(0, Math.trunc(input.latencyMs));
   const isError = input.httpStatus >= 400;
+  const promptTokens = isError ? 0 : Math.max(0, Math.trunc(input.promptTokens));
+  const completionTokens = isError ? 0 : Math.max(0, Math.trunc(input.completionTokens));
+  const cachedTokens = isError ? 0 : Math.max(0, Math.trunc(input.cachedTokens));
+  const cacheWriteTokens = isError ? 0 : Math.max(0, Math.trunc(input.cacheWriteTokens ?? 0));
+  const requestedCostMicro = isError || isFreeTrial ? 0 : Math.max(0, Math.trunc(input.costMicro));
+  const purchaseMicro =
+    input.purchaseMicro !== undefined && input.purchaseMicro !== null && Number.isFinite(input.purchaseMicro)
+      ? Math.max(0, Math.trunc(input.purchaseMicro))
+      : null;
+  const routingProfile: RoutingProfile = input.routingProfile ?? "balanced";
+  const totalFreeTokens = promptTokens + completionTokens;
+
+  // Preferred Phase 1 single-transaction atomic settlement via gw_orders state machine
+  try {
+    const stmts: D1PreparedStatement[] = [
+      // Ensure a 'held' gw_orders row exists for legacy 4-arg direct callers ONLY if not already logged
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO gw_orders (
+             request_id, username, key_id, model_id, endpoint, routing_profile,
+             is_free_trial, hold_micro, state, expires_at
+           )
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'held', datetime('now', '+15 minutes')
+           WHERE NOT EXISTS (SELECT 1 FROM api_usage_logs WHERE request_id = ?)`,
+        )
+        .bind(
+          input.requestId,
+          uname,
+          input.keyId,
+          input.modelId,
+          input.endpoint,
+          routingProfile,
+          isFreeTrial ? 1 : 0,
+          holdMicro,
+          input.requestId,
+        ),
+    ];
+
+    if (isError) {
+      stmts.push(
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO api_usage_logs (
+               request_id, username, key_id, model_id, endpoint, channel_id,
+               prompt_tokens, completion_tokens, cached_tokens, cost_micro,
+               latency_ms, http_status, error_code
+             )
+             SELECT ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?
+             WHERE EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held')`,
+          )
+          .bind(
+            input.requestId,
+            uname,
+            input.keyId,
+            input.modelId,
+            input.endpoint,
+            input.channelId,
+            latencyMs,
+            input.httpStatus,
+            input.errorCode,
+            input.requestId,
+          ),
+      );
+
+      if (!isFreeTrial && holdMicro > 0) {
+        stmts.push(
+          db
+            .prepare(
+              `UPDATE api_wallets
+               SET balance_micro = balance_micro + ?,
+                   updated_at = datetime('now')
+               WHERE username = ?
+                 AND EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held')`,
+            )
+            .bind(holdMicro, uname, input.requestId),
+          db
+            .prepare(
+              `UPDATE api_keys
+               SET used_micro = MAX(0, used_micro - ?),
+                   updated_at = datetime('now')
+               WHERE id = ?
+                 AND EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held')`,
+            )
+            .bind(holdMicro, input.keyId, input.requestId),
+        );
+      }
+
+      if (isFreeTrial && input.freeCampaignId && input.bjDay) {
+        // Release inflight slot while KEEPING attempts incremented to deter abuse
+        stmts.push(
+          db
+            .prepare(
+              `UPDATE gw_free_daily_usage
+               SET inflight = MAX(0, inflight - 1),
+                   updated_at = datetime('now')
+               WHERE campaign_id = ? AND username = ? AND bj_day = ?
+                 AND EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held' AND is_free_trial = 1)`,
+            )
+            .bind(input.freeCampaignId, uname, input.bjDay, input.requestId),
+        );
+      }
+
+      stmts.push(
+        db
+          .prepare(
+            `UPDATE gw_orders
+             SET state = 'released',
+                 channel_id = ?,
+                 charge_micro = 0,
+                 purchase_micro = ?,
+                 gross_margin_micro = CASE WHEN ? IS NULL THEN NULL ELSE -? END,
+                 prompt_tokens = 0,
+                 completion_tokens = 0,
+                 cached_tokens = 0,
+                 cache_write_tokens = 0,
+                 http_status = ?,
+                 error_code = ?,
+                 latency_ms = ?,
+                 settled_at = datetime('now')
+             WHERE request_id = ? AND state = 'held'`,
+          )
+          .bind(
+            input.channelId,
+            purchaseMicro,
+            purchaseMicro,
+            purchaseMicro,
+            input.httpStatus,
+            input.errorCode,
+            latencyMs,
+            input.requestId,
+          ),
+      );
+
+      await db.batch(stmts);
+      return;
+    }
+
+    // 2xx Success settlement:
+    // 1. Insert api_usage_logs with cost_micro clamped honestly to BOTH (wallet.balance + holdMicro)
+    //    AND remaining Key quota (key.quota_limit_micro - MAX(0, key.used_micro - holdMicro)) when unlimited_quota = 0.
+    stmts.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO api_usage_logs (
+             request_id, username, key_id, model_id, endpoint, channel_id,
+             prompt_tokens, completion_tokens, cached_tokens, cost_micro,
+             latency_ms, http_status, error_code
+           )
+           SELECT
+             ?, ?, ?, ?, ?, ?, ?, ?, ?,
+             CASE
+               WHEN ? = 1 THEN 0
+               ELSE MIN(
+                 ?,
+                 MAX(0, COALESCE((SELECT balance_micro FROM api_wallets WHERE username = ?), 0) + ?),
+                 COALESCE(
+                   (SELECT CASE
+                      WHEN unlimited_quota = 1 THEN ?
+                      ELSE MAX(0, quota_limit_micro - MAX(0, used_micro - ?))
+                    END
+                    FROM api_keys WHERE id = ?),
+                   ?
+                 )
+               )
+             END,
+             ?, ?, ?
+           WHERE EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held')`,
+        )
+        .bind(
+          input.requestId,
+          uname,
+          input.keyId,
+          input.modelId,
+          input.endpoint,
+          input.channelId,
+          promptTokens,
+          completionTokens,
+          cachedTokens,
+          isFreeTrial ? 1 : 0,
+          requestedCostMicro,
+          uname,
+          holdMicro,
+          requestedCostMicro,
+          holdMicro,
+          input.keyId,
+          requestedCostMicro,
+          latencyMs,
+          input.httpStatus,
+          input.errorCode,
+          input.requestId,
+        ),
+    );
+
+    if (isFreeTrial) {
+      stmts.push(
+        db
+          .prepare(
+            `UPDATE api_wallets
+             SET request_count = request_count + 1,
+                 updated_at = datetime('now')
+             WHERE username = ?
+               AND EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held')`,
+          )
+          .bind(uname, input.requestId),
+        db
+          .prepare(
+            `UPDATE api_keys
+             SET last_used_at = datetime('now'),
+                 updated_at = datetime('now')
+             WHERE id = ?
+               AND EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held')`,
+          )
+          .bind(input.keyId, input.requestId),
+      );
+
+      if (input.freeCampaignId && input.bjDay) {
+        if (totalFreeTokens > 0) {
+          // Debit bonus tokens ONLY when daily free quota was already exceeded before this completion
+          stmts.push(
+            db
+              .prepare(
+                `INSERT OR IGNORE INTO gw_free_bonus_ledger (username, delta_tokens, ref_id, note)
+                 SELECT
+                   ?,
+                   -MIN(
+                     COALESCE((SELECT SUM(delta_tokens) FROM gw_free_bonus_ledger WHERE username = ?), 0),
+                     ?
+                   ),
+                   ?,
+                   ?
+                 WHERE EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held' AND is_free_trial = 1)
+                   AND EXISTS (
+                     SELECT 1 FROM gw_free_daily_usage u
+                     JOIN gw_free_campaigns c ON c.id = u.campaign_id
+                     WHERE u.campaign_id = ? AND u.username = ? AND u.bj_day = ?
+                       AND (u.successes >= c.daily_calls OR u.used_tokens >= c.daily_tokens)
+                   )
+                   AND COALESCE((SELECT SUM(delta_tokens) FROM gw_free_bonus_ledger WHERE username = ?), 0) > 0`,
+              )
+              .bind(
+                uname,
+                uname,
+                totalFreeTokens,
+                input.requestId,
+                `免费赠送包扣减 (${input.modelId})`,
+                input.requestId,
+                input.freeCampaignId,
+                uname,
+                input.bjDay,
+                uname,
+              ),
+          );
+        }
+
+        stmts.push(
+          db
+            .prepare(
+              `UPDATE gw_free_daily_usage
+               SET successes = successes + 1,
+                   inflight = MAX(0, inflight - 1),
+                   used_tokens = used_tokens + ?,
+                   updated_at = datetime('now')
+               WHERE campaign_id = ? AND username = ? AND bj_day = ?
+                 AND EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held' AND is_free_trial = 1)`,
+            )
+            .bind(totalFreeTokens, input.freeCampaignId, uname, input.bjDay, input.requestId),
+          db
+            .prepare(
+              `UPDATE gw_free_campaigns
+               SET used_tokens = used_tokens + ?,
+                   updated_at = datetime('now')
+               WHERE id = ?
+                 AND EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held' AND is_free_trial = 1)`,
+            )
+            .bind(totalFreeTokens, input.freeCampaignId, input.requestId),
+        );
+      }
+    } else {
+      const ledgerNote = `${input.modelId} (${promptTokens}+${completionTokens} tok)`;
+      stmts.push(
+        db
+          .prepare(
+            `UPDATE api_wallets
+             SET balance_micro = MAX(
+                   0,
+                   balance_micro + ? - COALESCE((SELECT cost_micro FROM api_usage_logs WHERE request_id = ?), 0)
+                 ),
+                 used_micro = used_micro + COALESCE((SELECT cost_micro FROM api_usage_logs WHERE request_id = ?), 0),
+                 request_count = request_count + 1,
+                 updated_at = datetime('now')
+             WHERE username = ?
+               AND EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held')`,
+          )
+          .bind(holdMicro, input.requestId, input.requestId, uname, input.requestId),
+        db
+          .prepare(
+            `UPDATE api_keys
+             SET used_micro = MAX(
+                   0,
+                   used_micro + COALESCE((SELECT cost_micro FROM api_usage_logs WHERE request_id = ?), 0) - ?
+                 ),
+                 last_used_at = datetime('now'),
+                 updated_at = datetime('now')
+             WHERE id = ?
+               AND EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held')`,
+          )
+          .bind(input.requestId, holdMicro, input.keyId, input.requestId),
+        db
+          .prepare(
+            `INSERT INTO api_wallet_ledger (username, kind, delta_micro, balance_after_micro, ref_id, note)
+             SELECT
+               ?,
+               'usage_settle',
+               -COALESCE((SELECT cost_micro FROM api_usage_logs WHERE request_id = ?), 0),
+               COALESCE((SELECT balance_micro FROM api_wallets WHERE username = ?), 0),
+               ?,
+               ?
+             WHERE EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held')`,
+          )
+          .bind(uname, input.requestId, uname, input.requestId, ledgerNote, input.requestId),
+      );
+    }
+
+    // Final statement in transaction: transition gw_orders from 'held' -> 'settled'
+    stmts.push(
+      db
+        .prepare(
+          `UPDATE gw_orders
+           SET state = 'settled',
+               channel_id = ?,
+               charge_micro = COALESCE((SELECT cost_micro FROM api_usage_logs WHERE request_id = ?), 0),
+               purchase_micro = ?,
+               gross_margin_micro = CASE
+                 WHEN ? IS NULL THEN NULL
+                 ELSE COALESCE((SELECT cost_micro FROM api_usage_logs WHERE request_id = ?), 0) - ?
+               END,
+               prompt_tokens = ?,
+               completion_tokens = ?,
+               cached_tokens = ?,
+               cache_write_tokens = ?,
+               http_status = ?,
+               error_code = ?,
+               latency_ms = ?,
+               settled_at = datetime('now')
+           WHERE request_id = ? AND state = 'held'`,
+        )
+        .bind(
+          input.channelId,
+          input.requestId,
+          purchaseMicro,
+          purchaseMicro,
+          input.requestId,
+          purchaseMicro,
+          promptTokens,
+          completionTokens,
+          cachedTokens,
+          cacheWriteTokens,
+          input.httpStatus,
+          input.errorCode,
+          latencyMs,
+          input.requestId,
+        ),
+    );
+
+    await db.batch(stmts);
+    return;
+  } catch (err) {
+    if (!isMissingTableError(err)) {
+      throw err;
+    }
+    // Graceful fallback to 0016-only settlement when 0019 tables are absent
+  }
 
   if (isError) {
-    // Idempotency gate: claim unique request_id BEFORE refunding so duplicate calls never double-refund
     const claimLog = await db
       .prepare(
         `INSERT OR IGNORE INTO api_usage_logs (
@@ -1155,19 +2057,17 @@ export async function settleUsageAtomically(db: D1Database, input: SettleUsageIn
             .bind(holdMicro, input.keyId),
         ]);
       } catch (err) {
-        await db.prepare("DELETE FROM api_usage_logs WHERE request_id = ?").bind(input.requestId).run().catch(() => undefined);
+        await db
+          .prepare("DELETE FROM api_usage_logs WHERE request_id = ?")
+          .bind(input.requestId)
+          .run()
+          .catch(() => undefined);
         throw err;
       }
     }
     return;
   }
 
-  const requestedCostMicro = Math.max(0, Math.trunc(input.costMicro));
-  const promptTokens = Math.max(0, Math.trunc(input.promptTokens));
-  const completionTokens = Math.max(0, Math.trunc(input.completionTokens));
-  const cachedTokens = Math.max(0, Math.trunc(input.cachedTokens));
-
-  // Idempotency gate: claim unique request_id BEFORE touching wallet/key/ledger
   const claimLog = await db
     .prepare(
       `INSERT OR IGNORE INTO api_usage_logs (
@@ -1200,22 +2100,34 @@ export async function settleUsageAtomically(db: D1Database, input: SettleUsageIn
   const ledgerNote = `${input.modelId} (${promptTokens}+${completionTokens} tok)`;
 
   try {
-    // Single atomic D1 batch:
-    // 1. Clamp actual cost_micro honestly to available (balance_micro + holdMicro)
-    // 2. Adjust wallet balance by (holdMicro - actualCost) & increment used_micro/request_count
-    // 3. Adjust key used_micro by (actualCost - holdMicro) since holdMicro was reserved at entry
-    // 4. Write ledger with exact -actualCost and exact post-update balance_after_micro
     await db.batch([
       db
         .prepare(
           `UPDATE api_usage_logs
            SET cost_micro = MIN(
-             COALESCE((SELECT balance_micro FROM api_wallets WHERE username = ?), 0) + ?,
-             ?
+             ?,
+             MAX(0, COALESCE((SELECT balance_micro FROM api_wallets WHERE username = ?), 0) + ?),
+             COALESCE(
+               (SELECT CASE
+                  WHEN unlimited_quota = 1 THEN ?
+                  ELSE MAX(0, quota_limit_micro - MAX(0, used_micro - ?))
+                END
+                FROM api_keys WHERE id = ?),
+               ?
+             )
            )
            WHERE request_id = ?`,
         )
-        .bind(uname, holdMicro, requestedCostMicro, input.requestId),
+        .bind(
+          requestedCostMicro,
+          uname,
+          holdMicro,
+          requestedCostMicro,
+          holdMicro,
+          input.keyId,
+          requestedCostMicro,
+          input.requestId,
+        ),
       db
         .prepare(
           `UPDATE api_wallets
@@ -1256,8 +2168,177 @@ export async function settleUsageAtomically(db: D1Database, input: SettleUsageIn
         .bind(uname, input.requestId, uname, input.requestId, ledgerNote),
     ]);
   } catch (err) {
-    await db.prepare("DELETE FROM api_usage_logs WHERE request_id = ?").bind(input.requestId).run().catch(() => undefined);
+    await db
+      .prepare("DELETE FROM api_usage_logs WHERE request_id = ?")
+      .bind(input.requestId)
+      .run()
+      .catch(() => undefined);
     throw err;
+  }
+}
+
+export async function reapExpiredHeldOrdersForUser(
+  db: D1Database,
+  username: string,
+  limit = 10,
+): Promise<number> {
+  const uname = normalizeUsername(username);
+  if (!uname) return 0;
+  const safeLimit = Math.max(1, Math.min(50, Math.trunc(Number.isFinite(limit) ? limit : 10)));
+
+  let expiredRows: Array<{
+    request_id: string;
+    key_id: number;
+    model_id: string;
+    endpoint: string;
+    is_free_trial: number;
+    hold_micro: number;
+    created_at: string;
+  }>;
+  try {
+    const res = await db
+      .prepare(
+        `SELECT request_id, key_id, model_id, endpoint, is_free_trial, hold_micro, created_at
+         FROM gw_orders
+         WHERE username = ?
+           AND state = 'held'
+           AND datetime(expires_at) <= datetime('now')
+         ORDER BY expires_at ASC
+         LIMIT ?`,
+      )
+      .bind(uname, safeLimit)
+      .all<{
+        request_id: string;
+        key_id: number;
+        model_id: string;
+        endpoint: string;
+        is_free_trial: number;
+        hold_micro: number;
+        created_at: string;
+      }>();
+    expiredRows = res.results ?? [];
+  } catch (err) {
+    if (isMissingTableError(err)) return 0;
+    return 0;
+  }
+
+  if (expiredRows.length === 0) return 0;
+
+  const stmts: D1PreparedStatement[] = [];
+  const orderUpdateStmtIndices: number[] = [];
+
+  for (const row of expiredRows) {
+    const reqId = row.request_id;
+    const keyId = Math.trunc(Number(row.key_id) || 0);
+    const isFree = Boolean(row.is_free_trial);
+    const holdMicro = isFree ? 0 : Math.max(0, Math.trunc(Number(row.hold_micro) || 0));
+
+    stmts.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO api_usage_logs (
+             request_id, username, key_id, model_id, endpoint, channel_id,
+             prompt_tokens, completion_tokens, cached_tokens, cost_micro,
+             latency_ms, http_status, error_code
+           )
+           SELECT ?, ?, ?, ?, ?, NULL, 0, 0, 0, 0, 0, 504, 'hold_expired'
+           WHERE EXISTS (
+             SELECT 1 FROM gw_orders
+             WHERE request_id = ? AND state = 'held' AND datetime(expires_at) <= datetime('now')
+           )`,
+        )
+        .bind(reqId, uname, keyId, row.model_id, row.endpoint, reqId),
+    );
+
+    if (!isFree && holdMicro > 0) {
+      stmts.push(
+        db
+          .prepare(
+            `UPDATE api_wallets
+             SET balance_micro = balance_micro + ?,
+                 updated_at = datetime('now')
+             WHERE username = ?
+               AND EXISTS (
+                 SELECT 1 FROM gw_orders
+                 WHERE request_id = ? AND state = 'held' AND datetime(expires_at) <= datetime('now')
+               )`,
+          )
+          .bind(holdMicro, uname, reqId),
+        db
+          .prepare(
+            `UPDATE api_keys
+             SET used_micro = MAX(0, used_micro - ?),
+                 updated_at = datetime('now')
+             WHERE id = ? AND username = ?
+               AND EXISTS (
+                 SELECT 1 FROM gw_orders
+                 WHERE request_id = ? AND state = 'held' AND datetime(expires_at) <= datetime('now')
+               )`,
+          )
+          .bind(holdMicro, keyId, uname, reqId),
+      );
+    }
+
+    if (isFree) {
+      const createdMs = parseSqliteUtcMs(row.created_at) || Date.now();
+      const orderBjDay = getBeijingDayString(createdMs);
+      stmts.push(
+        db
+          .prepare(
+            `UPDATE gw_free_daily_usage
+             SET inflight = MAX(0, inflight - 1),
+                 updated_at = datetime('now')
+             WHERE username = ?
+               AND bj_day = ?
+               AND inflight > 0
+               AND campaign_id = (
+                 SELECT u2.campaign_id
+                 FROM gw_free_daily_usage u2
+                 JOIN gw_free_campaigns c2 ON c2.id = u2.campaign_id
+                 WHERE u2.username = ? AND u2.bj_day = ? AND u2.inflight > 0 AND c2.model_id = ?
+                 ORDER BY c2.enabled DESC, c2.id ASC
+                 LIMIT 1
+               )
+               AND EXISTS (
+                 SELECT 1 FROM gw_orders
+                 WHERE request_id = ? AND state = 'held' AND is_free_trial = 1
+                   AND datetime(expires_at) <= datetime('now')
+               )`,
+          )
+          .bind(uname, orderBjDay, uname, orderBjDay, row.model_id, reqId),
+      );
+    }
+
+    orderUpdateStmtIndices.push(stmts.length);
+    stmts.push(
+      db
+        .prepare(
+          `UPDATE gw_orders
+           SET state = 'released',
+               charge_micro = 0,
+               http_status = 504,
+               error_code = 'hold_expired',
+               settled_at = datetime('now')
+           WHERE request_id = ?
+             AND state = 'held'
+             AND datetime(expires_at) <= datetime('now')`,
+        )
+        .bind(reqId),
+    );
+  }
+
+  try {
+    const batchRes = await db.batch(stmts);
+    let reaped = 0;
+    for (const idx of orderUpdateStmtIndices) {
+      if (Number(batchRes[idx]?.meta?.changes ?? 0) === 1) {
+        reaped += 1;
+      }
+    }
+    return reaped;
+  } catch (err) {
+    if (isMissingTableError(err)) return 0;
+    return 0;
   }
 }
 
@@ -1357,6 +2438,123 @@ function validateAllowedModelsInput(
   return { ok: true, value: out };
 }
 
+function validateKeyPolicyInput(
+  rawBody: Record<string, unknown>,
+  defaults?: { routingProfile: RoutingProfile; maxPriceMultiplier: number | null },
+):
+  | {
+      ok: true;
+      hasPolicyField: boolean;
+      routingProfile: RoutingProfile;
+      maxPriceMultiplier: number | null;
+    }
+  | { ok: false; error: string; message: string } {
+  let hasPolicyField = false;
+  let routingProfile: RoutingProfile = defaults?.routingProfile ?? "balanced";
+  if ("routingProfile" in rawBody && rawBody.routingProfile !== undefined) {
+    hasPolicyField = true;
+    if (typeof rawBody.routingProfile !== "string") {
+      return {
+        ok: false,
+        error: "invalid_routing_profile",
+        message: "routingProfile 必须为 balanced、verified、economy、stable 或 fast",
+      };
+    }
+    const norm = rawBody.routingProfile.trim().toLowerCase() as RoutingProfile;
+    if (!VALID_ROUTING_PROFILES.has(norm)) {
+      return {
+        ok: false,
+        error: "invalid_routing_profile",
+        message: "routingProfile 必须为 balanced、verified、economy、stable 或 fast",
+      };
+    }
+    routingProfile = norm;
+  }
+
+  let maxPriceMultiplier: number | null = defaults?.maxPriceMultiplier ?? null;
+  if ("maxPriceMultiplier" in rawBody && rawBody.maxPriceMultiplier !== undefined) {
+    hasPolicyField = true;
+    if (rawBody.maxPriceMultiplier === null || rawBody.maxPriceMultiplier === "") {
+      maxPriceMultiplier = null;
+    } else {
+      const n =
+        typeof rawBody.maxPriceMultiplier === "number"
+          ? rawBody.maxPriceMultiplier
+          : typeof rawBody.maxPriceMultiplier === "string"
+            ? Number(rawBody.maxPriceMultiplier.trim())
+            : NaN;
+      if (!Number.isFinite(n) || n < 0.05 || n > 20) {
+        return {
+          ok: false,
+          error: "invalid_max_price_multiplier",
+          message: "maxPriceMultiplier 必须为 0.05 到 20 之间的数字或 null",
+        };
+      }
+      maxPriceMultiplier = Number(n.toFixed(6));
+    }
+  }
+
+  return { ok: true, hasPolicyField, routingProfile, maxPriceMultiplier };
+}
+
+async function upsertKeyPolicyGraceful(
+  db: D1Database,
+  keyId: number,
+  routingProfile: RoutingProfile,
+  maxPriceMultiplier: number | null,
+): Promise<void> {
+  try {
+    await db
+      .prepare(
+        `INSERT INTO gw_key_policies (key_id, routing_profile, max_price_multiplier, updated_at)
+         VALUES (?, ?, ?, datetime('now'))
+         ON CONFLICT(key_id) DO UPDATE SET
+           routing_profile = excluded.routing_profile,
+           max_price_multiplier = excluded.max_price_multiplier,
+           updated_at = datetime('now')`,
+      )
+      .bind(keyId, routingProfile, maxPriceMultiplier)
+      .run();
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
+}
+
+async function fetchApiKeyRowByWhere(
+  db: D1Database,
+  whereSql: string,
+  bindings: unknown[],
+): Promise<ApiKeyDbRow | null> {
+  try {
+    return await db
+      .prepare(
+        `SELECT k.id, k.username, k.name, k.key_hash, k.key_prefix, k.status, k.unlimited_quota,
+                k.quota_limit_micro, k.used_micro, k.allowed_models_json,
+                p.routing_profile, p.max_price_multiplier,
+                k.last_used_at, k.created_at, k.updated_at
+         FROM api_keys k
+         LEFT JOIN gw_key_policies p ON p.key_id = k.id
+         WHERE ${whereSql}
+         LIMIT 1`,
+      )
+      .bind(...bindings)
+      .first<ApiKeyDbRow>();
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    const legacyWhere = whereSql.replace(/\bk\./g, "");
+    return db
+      .prepare(
+        `SELECT id, username, name, key_hash, key_prefix, status, unlimited_quota,
+                quota_limit_micro, used_micro, allowed_models_json, last_used_at, created_at, updated_at
+         FROM api_keys
+         WHERE ${legacyWhere}
+         LIMIT 1`,
+      )
+      .bind(...bindings)
+      .first<ApiKeyDbRow>();
+  }
+}
+
 export async function mintUserApiKey(
   db: D1Database,
   username: string,
@@ -1405,6 +2603,11 @@ export async function mintUserApiKey(
     return { ok: false, error: "invalid_allowed_models", message: allowedRes.message, status: 400 };
   }
 
+  const policyRes = validateKeyPolicyInput(rawBody);
+  if (!policyRes.ok) {
+    return { ok: false, error: policyRes.error, message: policyRes.message, status: 400 };
+  }
+
   const countRow = await db
     .prepare("SELECT COUNT(*) AS cnt FROM api_keys WHERE username = ? AND status = 'active'")
     .bind(uname)
@@ -1433,21 +2636,21 @@ export async function mintUserApiKey(
     .bind(uname, name, keyHash, keyPrefix, unlimitedQuota ? 1 : 0, quotaLimitMicro, allowedModelsJson)
     .run();
 
-  const created = await db
-    .prepare(
-      `SELECT id, username, name, key_hash, key_prefix, status, unlimited_quota,
-              quota_limit_micro, used_micro, allowed_models_json, last_used_at, created_at, updated_at
-       FROM api_keys
-       WHERE key_hash = ?
-       LIMIT 1`,
-    )
-    .bind(keyHash)
-    .first<ApiKeyDbRow>();
-
-  if (!created) {
+  const baseCreated = await fetchApiKeyRowByWhere(db, "k.key_hash = ?", [keyHash]);
+  if (!baseCreated) {
     throw new GatewayStoreError("key_create_failed", "创建 API Key 失败", 503);
   }
 
+  if (policyRes.hasPolicyField) {
+    await upsertKeyPolicyGraceful(
+      db,
+      Number(baseCreated.id),
+      policyRes.routingProfile,
+      policyRes.maxPriceMultiplier,
+    );
+  }
+
+  const created = (await fetchApiKeyRowByWhere(db, "k.id = ?", [baseCreated.id])) ?? baseCreated;
   return { ok: true, key: mapApiKeyRow(created), apiKey };
 }
 
@@ -1461,16 +2664,7 @@ export async function authenticateApiKey(
     return null;
   }
   const keyHash = await sha256Hex(trimmed);
-  const row = await db
-    .prepare(
-      `SELECT id, username, name, key_hash, key_prefix, status, unlimited_quota,
-              quota_limit_micro, used_micro, allowed_models_json, last_used_at, created_at, updated_at
-       FROM api_keys
-       WHERE key_hash = ?
-       LIMIT 1`,
-    )
-    .bind(keyHash)
-    .first<ApiKeyDbRow>();
+  const row = await fetchApiKeyRowByWhere(db, "k.key_hash = ?", [keyHash]);
   if (!row || row.status !== "active") {
     return null;
   }
@@ -1479,17 +2673,35 @@ export async function authenticateApiKey(
 
 export async function listUserApiKeys(db: D1Database, username: string): Promise<ApiKeySummary[]> {
   const uname = normalizeUsername(username);
-  const res = await db
-    .prepare(
-      `SELECT id, username, name, key_hash, key_prefix, status, unlimited_quota,
-              quota_limit_micro, used_micro, allowed_models_json, last_used_at, created_at, updated_at
-       FROM api_keys
-       WHERE username = ? AND status != 'revoked'
-       ORDER BY id DESC`,
-    )
-    .bind(uname)
-    .all<ApiKeyDbRow>();
-  return (res.results ?? []).map(mapApiKeyRow);
+  try {
+    const res = await db
+      .prepare(
+        `SELECT k.id, k.username, k.name, k.key_hash, k.key_prefix, k.status, k.unlimited_quota,
+                k.quota_limit_micro, k.used_micro, k.allowed_models_json,
+                p.routing_profile, p.max_price_multiplier,
+                k.last_used_at, k.created_at, k.updated_at
+         FROM api_keys k
+         LEFT JOIN gw_key_policies p ON p.key_id = k.id
+         WHERE k.username = ? AND k.status != 'revoked'
+         ORDER BY k.id DESC`,
+      )
+      .bind(uname)
+      .all<ApiKeyDbRow>();
+    return (res.results ?? []).map(mapApiKeyRow);
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    const res = await db
+      .prepare(
+        `SELECT id, username, name, key_hash, key_prefix, status, unlimited_quota,
+                quota_limit_micro, used_micro, allowed_models_json, last_used_at, created_at, updated_at
+         FROM api_keys
+         WHERE username = ? AND status != 'revoked'
+         ORDER BY id DESC`,
+      )
+      .bind(uname)
+      .all<ApiKeyDbRow>();
+    return (res.results ?? []).map(mapApiKeyRow);
+  }
 }
 
 export async function updateUserApiKey(
@@ -1502,20 +2714,16 @@ export async function updateUserApiKey(
   | { ok: false; error: string; message: string; status: 400 | 404 | 409 }
 > {
   const uname = normalizeUsername(username);
-  const existing = await db
-    .prepare(
-      `SELECT id, username, name, key_hash, key_prefix, status, unlimited_quota,
-              quota_limit_micro, used_micro, allowed_models_json, last_used_at, created_at, updated_at
-       FROM api_keys
-       WHERE id = ? AND username = ? AND status != 'revoked'
-       LIMIT 1`,
-    )
-    .bind(keyId, uname)
-    .first<ApiKeyDbRow>();
+  const existing = await fetchApiKeyRowByWhere(
+    db,
+    "k.id = ? AND k.username = ? AND k.status != 'revoked'",
+    [keyId, uname],
+  );
 
   if (!existing) {
     return { ok: false, error: "key_not_found", message: "未找到该 API Key", status: 404 };
   }
+  const existingSummary = mapApiKeyRow(existing);
 
   let nextName = existing.name;
   if ("name" in rawBody && rawBody.name !== undefined) {
@@ -1591,6 +2799,14 @@ export async function updateUserApiKey(
     nextAllowedJson = allowedRes.value ? JSON.stringify(allowedRes.value) : null;
   }
 
+  const policyRes = validateKeyPolicyInput(rawBody, {
+    routingProfile: existingSummary.routingProfile,
+    maxPriceMultiplier: existingSummary.maxPriceMultiplier,
+  });
+  if (!policyRes.ok) {
+    return { ok: false, error: policyRes.error, message: policyRes.message, status: 400 };
+  }
+
   await db
     .prepare(
       `UPDATE api_keys
@@ -1605,17 +2821,16 @@ export async function updateUserApiKey(
     .bind(nextName, nextStatus, nextUnlimited ? 1 : 0, nextQuotaLimitMicro, nextAllowedJson, keyId, uname)
     .run();
 
-  const updated = await db
-    .prepare(
-      `SELECT id, username, name, key_hash, key_prefix, status, unlimited_quota,
-              quota_limit_micro, used_micro, allowed_models_json, last_used_at, created_at, updated_at
-       FROM api_keys
-       WHERE id = ? AND username = ?
-       LIMIT 1`,
-    )
-    .bind(keyId, uname)
-    .first<ApiKeyDbRow>();
+  if (policyRes.hasPolicyField) {
+    await upsertKeyPolicyGraceful(
+      db,
+      keyId,
+      policyRes.routingProfile,
+      policyRes.maxPriceMultiplier,
+    );
+  }
 
+  const updated = await fetchApiKeyRowByWhere(db, "k.id = ? AND k.username = ?", [keyId, uname]);
   if (!updated) {
     return { ok: false, error: "key_not_found", message: "未找到该 API Key", status: 404 };
   }
@@ -1646,19 +2861,39 @@ export async function listModels(
   db: D1Database,
   opts?: { includeDisabled?: boolean },
 ): Promise<ApiModel[]> {
-  const where = opts?.includeDisabled ? "" : "WHERE enabled = 1";
-  const res = await db
-    .prepare(
-      `SELECT id, display_name, family, protocols_json,
-              input_cny_per_m, output_cny_per_m, cache_read_cny_per_m,
-              official_input_cny_per_m, context_window, enabled, sort_order,
-              description, updated_at
-       FROM api_models
-       ${where}
-       ORDER BY sort_order ASC, id ASC`,
-    )
-    .all<ApiModelDbRow>();
-  return (res.results ?? []).map(mapApiModelRow);
+  const where = opts?.includeDisabled ? "" : "WHERE m.enabled = 1";
+  try {
+    const res = await db
+      .prepare(
+        `SELECT m.id, m.display_name, m.family, m.protocols_json,
+                m.input_cny_per_m, m.output_cny_per_m, m.cache_read_cny_per_m,
+                r.cache_write_cny_per_m,
+                m.official_input_cny_per_m, r.official_output_cny_per_m,
+                m.context_window, m.enabled, m.sort_order,
+                m.description, m.updated_at
+         FROM api_models m
+         LEFT JOIN gw_model_refs r ON r.model_id = m.id
+         ${where}
+         ORDER BY m.sort_order ASC, m.id ASC`,
+      )
+      .all<ApiModelDbRow>();
+    return (res.results ?? []).map(mapApiModelRow);
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    const legacyWhere = opts?.includeDisabled ? "" : "WHERE enabled = 1";
+    const res = await db
+      .prepare(
+        `SELECT id, display_name, family, protocols_json,
+                input_cny_per_m, output_cny_per_m, cache_read_cny_per_m,
+                official_input_cny_per_m, context_window, enabled, sort_order,
+                description, updated_at
+         FROM api_models
+         ${legacyWhere}
+         ORDER BY sort_order ASC, id ASC`,
+      )
+      .all<ApiModelDbRow>();
+    return (res.results ?? []).map(mapApiModelRow);
+  }
 }
 
 export async function getModelById(
@@ -1668,20 +2903,41 @@ export async function getModelById(
 ): Promise<ApiModel | null> {
   const id = modelId.trim();
   if (!id) return null;
-  const where = opts?.onlyEnabled ? "WHERE id = ? AND enabled = 1" : "WHERE id = ?";
-  const row = await db
-    .prepare(
-      `SELECT id, display_name, family, protocols_json,
-              input_cny_per_m, output_cny_per_m, cache_read_cny_per_m,
-              official_input_cny_per_m, context_window, enabled, sort_order,
-              description, updated_at
-       FROM api_models
-       ${where}
-       LIMIT 1`,
-    )
-    .bind(id)
-    .first<ApiModelDbRow>();
-  return row ? mapApiModelRow(row) : null;
+  const where = opts?.onlyEnabled ? "WHERE m.id = ? AND m.enabled = 1" : "WHERE m.id = ?";
+  try {
+    const row = await db
+      .prepare(
+        `SELECT m.id, m.display_name, m.family, m.protocols_json,
+                m.input_cny_per_m, m.output_cny_per_m, m.cache_read_cny_per_m,
+                r.cache_write_cny_per_m,
+                m.official_input_cny_per_m, r.official_output_cny_per_m,
+                m.context_window, m.enabled, m.sort_order,
+                m.description, m.updated_at
+         FROM api_models m
+         LEFT JOIN gw_model_refs r ON r.model_id = m.id
+         ${where}
+         LIMIT 1`,
+      )
+      .bind(id)
+      .first<ApiModelDbRow>();
+    return row ? mapApiModelRow(row) : null;
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    const legacyWhere = opts?.onlyEnabled ? "WHERE id = ? AND enabled = 1" : "WHERE id = ?";
+    const row = await db
+      .prepare(
+        `SELECT id, display_name, family, protocols_json,
+                input_cny_per_m, output_cny_per_m, cache_read_cny_per_m,
+                official_input_cny_per_m, context_window, enabled, sort_order,
+                description, updated_at
+         FROM api_models
+         ${legacyWhere}
+         LIMIT 1`,
+      )
+      .bind(id)
+      .first<ApiModelDbRow>();
+    return row ? mapApiModelRow(row) : null;
+  }
 }
 
 export async function upsertModel(
@@ -1777,6 +3033,31 @@ export async function upsertModel(
     }
   }
 
+  let officialOutputCnyPerM: number | null = existing?.officialOutputCnyPerM ?? null;
+  let hasModelRefField = false;
+  if ("officialOutputCnyPerM" in body) {
+    hasModelRefField = true;
+    if (body.officialOutputCnyPerM === null || body.officialOutputCnyPerM === "") {
+      officialOutputCnyPerM = null;
+    } else {
+      const v = parseNonNegativeNumber(body.officialOutputCnyPerM, 100_000);
+      if (v === null) return { ok: false, error: "invalid_official_output_price", message: "官网输出参考价无效", status: 400 };
+      officialOutputCnyPerM = v;
+    }
+  }
+
+  let cacheWriteCnyPerM: number | null = existing?.cacheWriteCnyPerM ?? null;
+  if ("cacheWriteCnyPerM" in body) {
+    hasModelRefField = true;
+    if (body.cacheWriteCnyPerM === null || body.cacheWriteCnyPerM === "") {
+      cacheWriteCnyPerM = null;
+    } else {
+      const v = parseNonNegativeNumber(body.cacheWriteCnyPerM, 100_000);
+      if (v === null) return { ok: false, error: "invalid_cache_write_price", message: "缓存写入价格无效", status: 400 };
+      cacheWriteCnyPerM = v;
+    }
+  }
+
   let contextWindow = existing?.contextWindow ?? 128000;
   if (body.contextWindow !== undefined) {
     const v = parseStrictInt(body.contextWindow, 1024, 10_000_000);
@@ -1842,6 +3123,24 @@ export async function upsertModel(
     )
     .run();
 
+  if (hasModelRefField) {
+    try {
+      await db
+        .prepare(
+          `INSERT INTO gw_model_refs (model_id, official_output_cny_per_m, cache_write_cny_per_m, updated_at)
+           VALUES (?, ?, ?, datetime('now'))
+           ON CONFLICT(model_id) DO UPDATE SET
+             official_output_cny_per_m = excluded.official_output_cny_per_m,
+             cache_write_cny_per_m = excluded.cache_write_cny_per_m,
+             updated_at = datetime('now')`,
+        )
+        .bind(id, officialOutputCnyPerM, cacheWriteCnyPerM)
+        .run();
+    } catch (err) {
+      if (!isMissingTableError(err)) throw err;
+    }
+  }
+
   const saved = await getModelById(db, id, { onlyEnabled: false });
   if (!saved) {
     throw new GatewayStoreError("model_upsert_failed", "保存模型配置失败", 503);
@@ -1873,24 +3172,116 @@ function weightedShuffle<T extends { weight: number }>(items: T[]): T[] {
   return out;
 }
 
+interface CircuitStateDbRow {
+  channel_id: number;
+  state: string;
+  revision: number;
+  open_until: number | null;
+  half_open_lease_until: number | null;
+  fail_reason: string | null;
+  updated_at: number;
+}
+
+interface ChannelHealthAggDbRow {
+  channel_id: number;
+  ok_cnt: number;
+  fail_cnt: number;
+  avg_ttft_ms: number | null;
+}
+
+function qualityTierRank(tier: ChannelQualityTier): number {
+  if (tier === "verified") return 0;
+  if (tier === "standard") return 1;
+  return 2;
+}
+
+function sortByBucketAndWeightedShuffle<T extends { weight: number; priority: number }>(
+  items: T[],
+  getKey: (item: T) => number,
+  direction: "asc" | "desc",
+): T[] {
+  const grouped = new Map<string, { score: number; priority: number; items: T[] }>();
+  for (const item of items) {
+    const score = getKey(item);
+    const groupKey = `${score}|${item.priority}`;
+    let bucket = grouped.get(groupKey);
+    if (!bucket) {
+      bucket = { score, priority: item.priority, items: [] };
+      grouped.set(groupKey, bucket);
+    }
+    bucket.items.push(item);
+  }
+  const ordered = Array.from(grouped.values()).sort((a, b) => {
+    if (a.score !== b.score) {
+      return direction === "asc" ? a.score - b.score : b.score - a.score;
+    }
+    return a.priority - b.priority;
+  });
+  const out: T[] = [];
+  for (const bucket of ordered) {
+    if (bucket.items.length === 1) {
+      out.push(bucket.items[0]!);
+    } else {
+      out.push(...weightedShuffle(bucket.items));
+    }
+  }
+  return out;
+}
+
 export async function selectOrderedUpstreamChannels(
   db: D1Database,
   modelId: string,
   endpointProtocol: "openai" | "anthropic",
-  nowMs = Date.now(),
+  nowOrOpts:
+    | number
+    | {
+        nowMs?: number;
+        routingProfile?: RoutingProfile;
+        allowClaimHalfOpenProbe?: boolean;
+      } = Date.now(),
 ): Promise<UpstreamChannelRuntime[]> {
-  const res = await db
-    .prepare(
-      `SELECT id, name, base_url, protocol, api_key_enc, models_json, model_mapping_json,
-              priority, weight, status, timeout_ms, consecutive_failures,
-              last_error_code, last_error_at, notes, created_at, updated_at
-       FROM api_upstream_channels
-       WHERE status = 'active'
-       ORDER BY priority ASC, id ASC`,
-    )
-    .all<UpstreamChannelDbRow>();
+  const nowMs = typeof nowOrOpts === "number" ? nowOrOpts : (nowOrOpts.nowMs ?? Date.now());
+  const routingProfile: RoutingProfile =
+    typeof nowOrOpts === "number" ? "balanced" : (nowOrOpts.routingProfile ?? "balanced");
+  const allowClaimHalfOpenProbe =
+    typeof nowOrOpts === "number" ? true : (nowOrOpts.allowClaimHalfOpenProbe ?? true);
 
-  const matching = (res.results ?? [])
+  let hasEconomicsTables = true;
+  let rows: UpstreamChannelDbRow[];
+  try {
+    const res = await db
+      .prepare(
+        `SELECT c.id, c.name, c.base_url, c.protocol, c.api_key_enc, c.models_json, c.model_mapping_json,
+                c.priority, c.weight, c.status, c.timeout_ms, c.consecutive_failures,
+                c.last_error_code, c.last_error_at, c.notes,
+                e.supplier_slug, e.quality_tier, e.cost_input_micro, e.cost_output_micro,
+                e.cost_cache_read_micro, e.cost_cache_write_micro,
+                e.observed_ttft_ms, e.observed_cache_hit_bps,
+                c.created_at, c.updated_at
+         FROM api_upstream_channels c
+         LEFT JOIN gw_channel_economics e ON e.channel_id = c.id
+         WHERE c.status = 'active'
+         ORDER BY c.priority ASC, c.id ASC`,
+      )
+      .all<UpstreamChannelDbRow>();
+    rows = res.results ?? [];
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    hasEconomicsTables = false;
+    const res = await db
+      .prepare(
+        `SELECT id, name, base_url, protocol, api_key_enc, models_json, model_mapping_json,
+                priority, weight, status, timeout_ms, consecutive_failures,
+                last_error_code, last_error_at, notes, created_at, updated_at
+         FROM api_upstream_channels
+         WHERE status = 'active'
+         ORDER BY priority ASC, id ASC`,
+      )
+      .all<UpstreamChannelDbRow>();
+    rows = res.results ?? [];
+  }
+
+  const matching = rows
     .map(mapUpstreamChannelRuntime)
     .filter((ch) => {
       const protoOk = ch.protocol === "both" || ch.protocol === endpointProtocol;
@@ -1898,40 +3289,504 @@ export async function selectOrderedUpstreamChannels(
       return ch.models.includes("*") || ch.models.includes(modelId);
     });
 
-  if (matching.length <= 1) return matching;
+  if (matching.length === 0) return [];
 
-  // Group by (isCoolingDown ? 1 : 0, priority) ascending, then weighted random shuffle among ties
-  const grouped = new Map<string, { cool: number; priority: number; items: UpstreamChannelRuntime[] }>();
+  // Legacy 0016-only path: use simple consecutive_failures cooldown + priority + weighted shuffle
+  if (!hasEconomicsTables) {
+    if (matching.length === 1) return matching;
+    const grouped = new Map<string, { cool: number; priority: number; items: UpstreamChannelRuntime[] }>();
+    for (const ch of matching) {
+      const lastErrMs = parseSqliteUtcMs(ch.lastErrorAt);
+      const isCoolingDown =
+        ch.consecutiveFailures >= CHANNEL_COOLDOWN_FAILURES &&
+        lastErrMs > 0 &&
+        nowMs - lastErrMs < CHANNEL_COOLDOWN_MS;
+      const cool = isCoolingDown ? 1 : 0;
+      const groupKey = `${cool}|${ch.priority}`;
+      let bucket = grouped.get(groupKey);
+      if (!bucket) {
+        bucket = { cool, priority: ch.priority, items: [] };
+        grouped.set(groupKey, bucket);
+      }
+      bucket.items.push(ch);
+    }
+
+    const orderedBuckets = Array.from(grouped.values()).sort((a, b) => {
+      if (a.cool !== b.cool) return a.cool - b.cool;
+      return a.priority - b.priority;
+    });
+
+    const result: UpstreamChannelRuntime[] = [];
+    for (const bucket of orderedBuckets) {
+      if (bucket.items.length === 1) {
+        result.push(bucket.items[0]!);
+      } else {
+        result.push(...weightedShuffle(bucket.items));
+      }
+    }
+    return result;
+  }
+
+  // Phase 1 path: Multi-source circuit breaker filtering + single half-open CAS probe + 5-tier routing
+  const circuitMap = new Map<number, CircuitStateDbRow>();
+  try {
+    const csRes = await db
+      .prepare(
+        `SELECT channel_id, state, revision, open_until, half_open_lease_until, fail_reason, updated_at
+         FROM gw_circuit_states
+         WHERE model_id = ? AND protocol = ?`,
+      )
+      .bind(modelId, endpointProtocol)
+      .all<CircuitStateDbRow>();
+    for (const row of csRes.results ?? []) {
+      circuitMap.set(Number(row.channel_id), row);
+    }
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
+
+  const eligible: UpstreamChannelRuntime[] = [];
+  const probes: UpstreamChannelRuntime[] = [];
+
   for (const ch of matching) {
-    const lastErrMs = parseSqliteUtcMs(ch.lastErrorAt);
-    const isCoolingDown =
-      ch.consecutiveFailures >= CHANNEL_COOLDOWN_FAILURES &&
-      lastErrMs > 0 &&
-      nowMs - lastErrMs < CHANNEL_COOLDOWN_MS;
-    const cool = isCoolingDown ? 1 : 0;
-    const groupKey = `${cool}|${ch.priority}`;
-    let bucket = grouped.get(groupKey);
-    if (!bucket) {
-      bucket = { cool, priority: ch.priority, items: [] };
-      grouped.set(groupKey, bucket);
+    const cs = circuitMap.get(ch.id);
+    if (!cs || cs.state === "closed") {
+      eligible.push(ch);
+      continue;
     }
-    bucket.items.push(ch);
+
+    if (cs.state === "open") {
+      const openUntil = Number(cs.open_until ?? 0);
+      if (openUntil > nowMs) {
+        // Circuit is actively open -> exclude from routing
+        continue;
+      }
+      if (!allowClaimHalfOpenProbe) {
+        // Pre-check mode: report availability without CAS-claiming the half_open lease
+        probes.push({ ...ch, isHalfOpenProbe: false });
+        continue;
+      }
+      // Cooldown elapsed -> attempt single half_open probe via CAS on revision
+      const leaseUntil = nowMs + CIRCUIT_HALF_OPEN_LEASE_MS;
+      const casRes = await db
+        .prepare(
+          `UPDATE gw_circuit_states
+           SET state = 'half_open',
+               revision = revision + 1,
+               half_open_lease_until = ?,
+               updated_at = ?
+           WHERE channel_id = ? AND model_id = ? AND protocol = ?
+             AND state = 'open' AND revision = ?`,
+        )
+        .bind(leaseUntil, nowMs, ch.id, modelId, endpointProtocol, cs.revision)
+        .run();
+      if (Number(casRes.meta?.changes ?? 0) === 1) {
+        probes.push({ ...ch, isHalfOpenProbe: true });
+      }
+      continue;
+    }
+
+    if (cs.state === "half_open") {
+      const leaseUntil = Number(cs.half_open_lease_until ?? 0);
+      if (leaseUntil > nowMs) {
+        // Another request currently holds the half_open probe lease -> skip
+        continue;
+      }
+      if (!allowClaimHalfOpenProbe) {
+        // Pre-check mode: report availability without mutating the expired lease
+        probes.push({ ...ch, isHalfOpenProbe: false });
+        continue;
+      }
+      // Expired lease -> atomically reclaim half_open probe via CAS on revision
+      const nextLease = nowMs + CIRCUIT_HALF_OPEN_LEASE_MS;
+      const casRes = await db
+        .prepare(
+          `UPDATE gw_circuit_states
+           SET revision = revision + 1,
+               half_open_lease_until = ?,
+               updated_at = ?
+           WHERE channel_id = ? AND model_id = ? AND protocol = ?
+             AND state = 'half_open' AND revision = ?`,
+        )
+        .bind(nextLease, nowMs, ch.id, modelId, endpointProtocol, cs.revision)
+        .run();
+      if (Number(casRes.meta?.changes ?? 0) === 1) {
+        probes.push({ ...ch, isHalfOpenProbe: true });
+      }
+    }
   }
 
-  const orderedBuckets = Array.from(grouped.values()).sort((a, b) => {
-    if (a.cool !== b.cool) return a.cool - b.cool;
-    return a.priority - b.priority;
-  });
+  if (eligible.length === 0 && probes.length === 0) {
+    return [];
+  }
 
-  const result: UpstreamChannelRuntime[] = [];
-  for (const bucket of orderedBuckets) {
-    if (bucket.items.length === 1) {
-      result.push(bucket.items[0]!);
+  // Load 24h channel health metrics for intelligent profile ranking
+  const healthMap = new Map<number, { okCnt: number; failCnt: number; avgTtftMs: number | null }>();
+  const since24h = nowMs - 86_400_000;
+  try {
+    const modelHealthRes = await db
+      .prepare(
+        `SELECT channel_id,
+                SUM(CASE WHEN outcome = 'ok' THEN 1 ELSE 0 END) AS ok_cnt,
+                SUM(CASE WHEN outcome = 'attributable_fail' THEN 1 ELSE 0 END) AS fail_cnt,
+                AVG(CASE WHEN outcome = 'ok' AND ttft_ms IS NOT NULL THEN ttft_ms END) AS avg_ttft_ms
+         FROM gw_channel_health_events
+         WHERE model_id = ? AND protocol = ? AND created_at >= ?
+         GROUP BY channel_id`,
+      )
+      .bind(modelId, endpointProtocol, since24h)
+      .all<ChannelHealthAggDbRow>();
+    for (const r of modelHealthRes.results ?? []) {
+      healthMap.set(Number(r.channel_id), {
+        okCnt: Math.max(0, Math.trunc(Number(r.ok_cnt) || 0)),
+        failCnt: Math.max(0, Math.trunc(Number(r.fail_cnt) || 0)),
+        avgTtftMs:
+          r.avg_ttft_ms !== null && r.avg_ttft_ms !== undefined && Number.isFinite(Number(r.avg_ttft_ms))
+            ? Math.round(Number(r.avg_ttft_ms))
+            : null,
+      });
+    }
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
+
+  const getSuccessRate = (ch: UpstreamChannelRuntime): number | null => {
+    const h = healthMap.get(ch.id);
+    if (!h) return null;
+    const tot = h.okCnt + h.failCnt;
+    return tot > 0 ? h.okCnt / tot : null;
+  };
+
+  const getTtftMs = (ch: UpstreamChannelRuntime): number | null => {
+    const h = healthMap.get(ch.id);
+    if (h?.avgTtftMs !== null && h?.avgTtftMs !== undefined) return h.avgTtftMs;
+    return ch.observedTtftMs;
+  };
+
+  let rankedEligible: UpstreamChannelRuntime[];
+  if (eligible.length <= 1) {
+    rankedEligible = eligible;
+  } else if (routingProfile === "verified") {
+    rankedEligible = sortByBucketAndWeightedShuffle(
+      eligible,
+      (ch) => {
+        const tier = qualityTierRank(ch.qualityTier);
+        const sr = getSuccessRate(ch);
+        const srPenalty = sr !== null ? Math.round((1 - sr) * 100) : 5;
+        return tier * 1000 + srPenalty;
+      },
+      "asc",
+    );
+  } else if (routingProfile === "economy") {
+    rankedEligible = sortByBucketAndWeightedShuffle(
+      eligible,
+      (ch) => (ch.costInputMicro !== null ? ch.costInputMicro : Number.MAX_SAFE_INTEGER),
+      "asc",
+    );
+  } else if (routingProfile === "stable") {
+    rankedEligible = sortByBucketAndWeightedShuffle(
+      eligible,
+      (ch) => {
+        const sr = getSuccessRate(ch);
+        return Math.round((sr !== null ? sr : 0.9) * 10_000);
+      },
+      "desc",
+    );
+  } else if (routingProfile === "fast") {
+    rankedEligible = sortByBucketAndWeightedShuffle(
+      eligible,
+      (ch) => {
+        const ttft = getTtftMs(ch);
+        return ttft !== null ? ttft : Number.MAX_SAFE_INTEGER;
+      },
+      "asc",
+    );
+  } else {
+    // balanced: composite 0.35*P + 0.45*S + 0.20*L; falls back cleanly to priority when cold
+    const costs = eligible
+      .map((c) => c.costInputMicro)
+      .filter((v): v is number => v !== null);
+    const ttfts = eligible
+      .map((c) => getTtftMs(c))
+      .filter((v): v is number => v !== null);
+    const hasAnyHealth = eligible.some((c) => getSuccessRate(c) !== null);
+    const isCold = costs.length === 0 && ttfts.length === 0 && !hasAnyHealth;
+
+    if (isCold) {
+      rankedEligible = sortByBucketAndWeightedShuffle(eligible, (ch) => ch.priority, "asc");
     } else {
-      result.push(...weightedShuffle(bucket.items));
+      const minCost = costs.length > 0 ? Math.min(...costs) : 0;
+      const maxCost = costs.length > 0 ? Math.max(...costs) : 0;
+      const minTtft = ttfts.length > 0 ? Math.min(...ttfts) : 0;
+      const maxTtft = ttfts.length > 0 ? Math.max(...ttfts) : 0;
+
+      rankedEligible = sortByBucketAndWeightedShuffle(
+        eligible,
+        (ch) => {
+          const P =
+            ch.costInputMicro === null
+              ? 0.5
+              : maxCost === minCost
+                ? 1
+                : (maxCost - ch.costInputMicro) / (maxCost - minCost);
+          const sr = getSuccessRate(ch);
+          const baseS = sr !== null ? sr : 0.9;
+          const S = Math.min(1, baseS + (ch.qualityTier === "verified" ? 0.05 : 0));
+          const ttft = getTtftMs(ch);
+          const L =
+            ttft === null
+              ? 0.5
+              : maxTtft === minTtft
+                ? 1
+                : (maxTtft - ttft) / (maxTtft - minTtft);
+          const composite = 0.35 * P + 0.45 * S + 0.2 * L;
+          return Math.round(composite * 1000);
+        },
+        "desc",
+      );
     }
   }
-  return result;
+
+  // Place any claimed half_open probe channel first so the single probe actually executes
+  // (with seamless failover to rankedEligible if the probe fails).
+  return probes.length > 0 ? [...probes, ...rankedEligible] : rankedEligible;
+}
+
+export async function recordGatewayAttempt(
+  db: D1Database,
+  input: GatewayAttemptInput,
+): Promise<void> {
+  try {
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO gw_attempts (
+           request_id, seq, channel_id, result, http_status, error_code,
+           ttft_ms, latency_ms, purchase_micro
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        input.requestId,
+        Math.max(1, Math.trunc(input.seq)),
+        input.channelId,
+        input.result.slice(0, 64),
+        input.httpStatus,
+        input.errorCode ? input.errorCode.slice(0, 64) : null,
+        input.ttftMs !== null && Number.isFinite(input.ttftMs) ? Math.max(0, Math.round(input.ttftMs)) : null,
+        Math.max(0, Math.round(input.latencyMs)),
+        input.purchaseMicro !== null && Number.isFinite(input.purchaseMicro)
+          ? Math.max(0, Math.trunc(input.purchaseMicro))
+          : null,
+      )
+      .run();
+  } catch (err) {
+    if (!isMissingTableError(err)) {
+      // Non-fatal attempt log failure
+    }
+  }
+}
+
+export async function recordChannelHealthEventAndEvaluateCircuit(
+  db: D1Database,
+  input: HealthEventInput,
+): Promise<void> {
+  const nowMs = input.nowMs ?? Date.now();
+  const ttftMs =
+    input.ttftMs !== undefined && input.ttftMs !== null && Number.isFinite(input.ttftMs)
+      ? Math.max(0, Math.round(input.ttftMs))
+      : null;
+  const latencyMs = Math.max(0, Math.round(input.latencyMs ?? 0));
+  const errorCode = input.errorCode ? input.errorCode.slice(0, 64) : null;
+
+  try {
+    await db
+      .prepare(
+        `INSERT INTO gw_channel_health_events (
+           channel_id, model_id, protocol, username, ip_cluster,
+           outcome, error_code, ttft_ms, latency_ms, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        input.channelId,
+        input.modelId,
+        input.protocol,
+        normalizeUsername(input.username),
+        input.ipCluster.slice(0, 64),
+        input.outcome,
+        errorCode,
+        ttftMs,
+        latencyMs,
+        nowMs,
+      )
+      .run();
+
+    if (input.outcome === "ok") {
+      if (ttftMs !== null) {
+        await db
+          .prepare(
+            `UPDATE gw_channel_economics
+             SET observed_ttft_ms = CASE
+                   WHEN observed_ttft_ms IS NULL THEN ?
+                   ELSE CAST(ROUND(observed_ttft_ms * 0.7 + ? * 0.3) AS INTEGER)
+                 END,
+                 updated_at = datetime('now')
+             WHERE channel_id = ?`,
+          )
+          .bind(ttftMs, ttftMs, input.channelId)
+          .run()
+          .catch(() => undefined);
+      }
+
+      // Close circuit ONLY on verified half_open probe completion or after an open circuit's cooldown elapsed.
+      // A stale pre-outage `ok` MUST NOT close an actively open or probing circuit.
+      await db
+        .prepare(
+          `UPDATE gw_circuit_states
+           SET state = 'closed',
+               revision = 1,
+               open_until = NULL,
+               half_open_lease_until = NULL,
+               fail_reason = NULL,
+               updated_at = ?
+           WHERE channel_id = ? AND model_id = ? AND protocol = ?
+             AND ((state = 'half_open' AND ? = 1) OR (state = 'open' AND open_until <= ?))`,
+        )
+        .bind(
+          nowMs,
+          input.channelId,
+          input.modelId,
+          input.protocol,
+          input.isHalfOpenProbe ? 1 : 0,
+          nowMs,
+        )
+        .run();
+      return;
+    }
+
+    if (input.outcome !== "attributable_fail") {
+      // client_error never trips circuit breaker
+      return;
+    }
+
+    const existingCircuit = await db
+      .prepare(
+        `SELECT channel_id, state, revision, open_until, half_open_lease_until, fail_reason, updated_at
+         FROM gw_circuit_states
+         WHERE channel_id = ? AND model_id = ? AND protocol = ?
+         LIMIT 1`,
+      )
+      .bind(input.channelId, input.modelId, input.protocol)
+      .first<CircuitStateDbRow>();
+
+    // Only a genuine half_open probe failure may take the half_open -> open fast-path.
+    // Non-probe stale failures MUST NOT poison an active half_open probe!
+    if (input.isHalfOpenProbe === true) {
+      const prevRev = existingCircuit ? Math.max(1, Math.trunc(Number(existingCircuit.revision) || 1)) : 1;
+      const exponent = Math.min(4, Math.floor(Math.max(0, prevRev - 1) / 2));
+      const backoffMs = Math.min(CIRCUIT_MAX_OPEN_MS, CIRCUIT_BASE_OPEN_MS * Math.pow(2, exponent));
+      const openUntil = nowMs + backoffMs;
+      await db
+        .prepare(
+          `INSERT INTO gw_circuit_states (
+             channel_id, model_id, protocol, state, revision, open_until,
+             half_open_lease_until, fail_reason, updated_at
+           ) VALUES (?, ?, ?, 'open', 2, ?, NULL, ?, ?)
+           ON CONFLICT(channel_id, model_id, protocol) DO UPDATE SET
+             state = 'open',
+             revision = revision + 1,
+             open_until = excluded.open_until,
+             half_open_lease_until = NULL,
+             fail_reason = excluded.fail_reason,
+             updated_at = excluded.updated_at
+           WHERE gw_circuit_states.state = 'half_open'
+              OR gw_circuit_states.state = 'closed'
+              OR (gw_circuit_states.state = 'open' AND gw_circuit_states.open_until <= excluded.updated_at)`,
+        )
+        .bind(
+          input.channelId,
+          input.modelId,
+          input.protocol,
+          openUntil,
+          errorCode || "half_open_probe_failed",
+          nowMs,
+        )
+        .run();
+      return;
+    }
+
+    // If circuit is currently half_open or actively open, non-probe failures must not overwrite it
+    if (
+      existingCircuit?.state === "half_open" ||
+      (existingCircuit?.state === "open" && Number(existingCircuit.open_until ?? 0) > nowMs)
+    ) {
+      return;
+    }
+
+    // Multi-source anti-poison-pill evaluation over the last 5 minutes:
+    // Require attributable_fails >= 3 AND distinct_usernames >= 2
+    // AND attributable_fail rate >= 50% (a single user switching networks cannot solo-trip).
+    const windowStart = nowMs - CIRCUIT_WINDOW_MS;
+    const agg = await db
+      .prepare(
+        `SELECT
+           SUM(CASE WHEN outcome = 'attributable_fail' THEN 1 ELSE 0 END) AS fail_cnt,
+           SUM(CASE WHEN outcome = 'ok' THEN 1 ELSE 0 END) AS ok_cnt,
+           COUNT(DISTINCT CASE WHEN outcome = 'attributable_fail' THEN username END) AS distinct_users
+         FROM gw_channel_health_events
+         WHERE channel_id = ? AND model_id = ? AND protocol = ? AND created_at >= ?`,
+      )
+      .bind(input.channelId, input.modelId, input.protocol, windowStart)
+      .first<{
+        fail_cnt: number;
+        ok_cnt: number;
+        distinct_users: number;
+      }>();
+
+    const failCnt = Math.max(0, Math.trunc(Number(agg?.fail_cnt) || 0));
+    const okCnt = Math.max(0, Math.trunc(Number(agg?.ok_cnt) || 0));
+    const distinctUsers = Math.max(0, Math.trunc(Number(agg?.distinct_users) || 0));
+    const denom = failCnt + okCnt;
+
+    if (
+      failCnt >= 3 &&
+      distinctUsers >= 2 &&
+      denom > 0 &&
+      failCnt / denom >= 0.5
+    ) {
+      const prevRev = existingCircuit ? Math.max(1, Math.trunc(Number(existingCircuit.revision) || 1)) : 1;
+      const exponent = Math.min(4, Math.floor(Math.max(0, prevRev - 1) / 2));
+      const backoffMs = Math.min(CIRCUIT_MAX_OPEN_MS, CIRCUIT_BASE_OPEN_MS * Math.pow(2, exponent));
+      const openUntil = nowMs + backoffMs;
+      await db
+        .prepare(
+          `INSERT INTO gw_circuit_states (
+             channel_id, model_id, protocol, state, revision, open_until,
+             half_open_lease_until, fail_reason, updated_at
+           ) VALUES (?, ?, ?, 'open', 2, ?, NULL, ?, ?)
+           ON CONFLICT(channel_id, model_id, protocol) DO UPDATE SET
+             state = 'open',
+             revision = revision + 1,
+             open_until = excluded.open_until,
+             half_open_lease_until = NULL,
+             fail_reason = excluded.fail_reason,
+             updated_at = excluded.updated_at
+           WHERE gw_circuit_states.state = 'closed'
+              OR (gw_circuit_states.state = 'open' AND gw_circuit_states.open_until <= excluded.updated_at)`,
+        )
+        .bind(
+          input.channelId,
+          input.modelId,
+          input.protocol,
+          openUntil,
+          errorCode || "multi_source_fail_threshold",
+          nowMs,
+        )
+        .run();
+    }
+  } catch (err) {
+    if (!isMissingTableError(err)) {
+      // Non-fatal health/circuit telemetry update
+    }
+  }
 }
 
 export async function recordChannelSuccess(db: D1Database, channelId: number): Promise<void> {
@@ -2029,19 +3884,235 @@ function validateModelMappingInput(
   return { ok: true, mapping: out };
 }
 
+interface ChannelEconomicsPatch {
+  hasAnyField: boolean;
+  supplierSlug: string;
+  qualityTier: ChannelQualityTier;
+  costInputMicro: number | null;
+  costOutputMicro: number | null;
+  costCacheReadMicro: number | null;
+  costCacheWriteMicro: number | null;
+}
+
+function parseOptionalRateMicro(
+  body: Record<string, unknown>,
+  cnyField: string,
+  microField: string,
+  fallback: number | null,
+): { ok: true; present: boolean; value: number | null } | { ok: false; message: string } {
+  const hasCny = cnyField in body && body[cnyField] !== undefined;
+  const hasMicro = microField in body && body[microField] !== undefined;
+  if (!hasCny && !hasMicro) {
+    return { ok: true, present: false, value: fallback };
+  }
+  const raw = hasCny ? body[cnyField] : body[microField];
+  if (raw === null || raw === "") {
+    return { ok: true, present: true, value: null };
+  }
+  if (hasCny) {
+    const n = parseNonNegativeNumber(raw, 100_000);
+    if (n === null) {
+      return { ok: false, message: `${cnyField} 必须为非负数字或 null` };
+    }
+    return { ok: true, present: true, value: cnyToMicro(n) };
+  }
+  const m = parseStrictInt(raw, 0, 100_000_000_000);
+  if (m === null) {
+    return { ok: false, message: `${microField} 必须为非负整数或 null` };
+  }
+  return { ok: true, present: true, value: m };
+}
+
+function validateChannelEconomicsInput(
+  body: Record<string, unknown>,
+  existing?: UpstreamChannelRuntime | null,
+): { ok: true; value: ChannelEconomicsPatch } | { ok: false; error: string; message: string } {
+  let hasAnyField = false;
+  let supplierSlug = existing?.supplierSlug ?? "";
+  if ("supplierSlug" in body && body.supplierSlug !== undefined) {
+    hasAnyField = true;
+    supplierSlug = body.supplierSlug === null ? "" : sanitizeText(body.supplierSlug, 64);
+  }
+
+  let qualityTier: ChannelQualityTier = existing?.qualityTier ?? "standard";
+  if ("qualityTier" in body && body.qualityTier !== undefined) {
+    hasAnyField = true;
+    if (typeof body.qualityTier !== "string") {
+      return {
+        ok: false,
+        error: "invalid_quality_tier",
+        message: "qualityTier 仅支持 verified、standard 或 economy",
+      };
+    }
+    const norm = body.qualityTier.trim().toLowerCase() as ChannelQualityTier;
+    if (!VALID_QUALITY_TIERS.has(norm)) {
+      return {
+        ok: false,
+        error: "invalid_quality_tier",
+        message: "qualityTier 仅支持 verified、standard 或 economy",
+      };
+    }
+    qualityTier = norm;
+  }
+
+  const cIn = parseOptionalRateMicro(
+    body,
+    "costInputCnyPerM",
+    "costInputMicro",
+    existing?.costInputMicro ?? null,
+  );
+  if (!cIn.ok) return { ok: false, error: "invalid_cost_input", message: cIn.message };
+  if (cIn.present) hasAnyField = true;
+
+  const cOut = parseOptionalRateMicro(
+    body,
+    "costOutputCnyPerM",
+    "costOutputMicro",
+    existing?.costOutputMicro ?? null,
+  );
+  if (!cOut.ok) return { ok: false, error: "invalid_cost_output", message: cOut.message };
+  if (cOut.present) hasAnyField = true;
+
+  const cRead = parseOptionalRateMicro(
+    body,
+    "costCacheReadCnyPerM",
+    "costCacheReadMicro",
+    existing?.costCacheReadMicro ?? null,
+  );
+  if (!cRead.ok) return { ok: false, error: "invalid_cost_cache_read", message: cRead.message };
+  if (cRead.present) hasAnyField = true;
+
+  const cWrite = parseOptionalRateMicro(
+    body,
+    "costCacheWriteCnyPerM",
+    "costCacheWriteMicro",
+    existing?.costCacheWriteMicro ?? null,
+  );
+  if (!cWrite.ok) return { ok: false, error: "invalid_cost_cache_write", message: cWrite.message };
+  if (cWrite.present) hasAnyField = true;
+
+  return {
+    ok: true,
+    value: {
+      hasAnyField,
+      supplierSlug,
+      qualityTier,
+      costInputMicro: cIn.value,
+      costOutputMicro: cOut.value,
+      costCacheReadMicro: cRead.value,
+      costCacheWriteMicro: cWrite.value,
+    },
+  };
+}
+
+async function upsertChannelEconomicsGraceful(
+  db: D1Database,
+  channelId: number,
+  econ: ChannelEconomicsPatch,
+): Promise<void> {
+  try {
+    await db
+      .prepare(
+        `INSERT INTO gw_channel_economics (
+           channel_id, supplier_slug, quality_tier,
+           cost_input_micro, cost_output_micro, cost_cache_read_micro, cost_cache_write_micro,
+           updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(channel_id) DO UPDATE SET
+           supplier_slug = excluded.supplier_slug,
+           quality_tier = excluded.quality_tier,
+           cost_input_micro = excluded.cost_input_micro,
+           cost_output_micro = excluded.cost_output_micro,
+           cost_cache_read_micro = excluded.cost_cache_read_micro,
+           cost_cache_write_micro = excluded.cost_cache_write_micro,
+           updated_at = datetime('now')`,
+      )
+      .bind(
+        channelId,
+        econ.supplierSlug,
+        econ.qualityTier,
+        econ.costInputMicro,
+        econ.costOutputMicro,
+        econ.costCacheReadMicro,
+        econ.costCacheWriteMicro,
+      )
+      .run();
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
+}
+
+async function fetchChannelWithEconomicsByWhere(
+  db: D1Database,
+  whereSql: string,
+  bindings: unknown[],
+): Promise<UpstreamChannelDbRow | null> {
+  try {
+    return await db
+      .prepare(
+        `SELECT c.id, c.name, c.base_url, c.protocol, c.api_key_enc, c.models_json, c.model_mapping_json,
+                c.priority, c.weight, c.status, c.timeout_ms, c.consecutive_failures,
+                c.last_error_code, c.last_error_at, c.notes,
+                e.supplier_slug, e.quality_tier, e.cost_input_micro, e.cost_output_micro,
+                e.cost_cache_read_micro, e.cost_cache_write_micro,
+                e.observed_ttft_ms, e.observed_cache_hit_bps,
+                c.created_at, c.updated_at
+         FROM api_upstream_channels c
+         LEFT JOIN gw_channel_economics e ON e.channel_id = c.id
+         WHERE ${whereSql}
+         LIMIT 1`,
+      )
+      .bind(...bindings)
+      .first<UpstreamChannelDbRow>();
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    const legacyWhere = whereSql.replace(/\bc\./g, "");
+    return db
+      .prepare(
+        `SELECT id, name, base_url, protocol, api_key_enc, models_json, model_mapping_json,
+                priority, weight, status, timeout_ms, consecutive_failures,
+                last_error_code, last_error_at, notes, created_at, updated_at
+         FROM api_upstream_channels
+         WHERE ${legacyWhere}
+         LIMIT 1`,
+      )
+      .bind(...bindings)
+      .first<UpstreamChannelDbRow>();
+  }
+}
+
 export async function listUpstreamChannelsForAdmin(
   db: D1Database,
 ): Promise<UpstreamChannelAdminView[]> {
-  const res = await db
-    .prepare(
-      `SELECT id, name, base_url, protocol, api_key_enc, models_json, model_mapping_json,
-              priority, weight, status, timeout_ms, consecutive_failures,
-              last_error_code, last_error_at, notes, created_at, updated_at
-       FROM api_upstream_channels
-       ORDER BY priority ASC, id ASC`,
-    )
-    .all<UpstreamChannelDbRow>();
-  return (res.results ?? []).map((row) => toAdminChannelView(mapUpstreamChannelRuntime(row)));
+  try {
+    const res = await db
+      .prepare(
+        `SELECT c.id, c.name, c.base_url, c.protocol, c.api_key_enc, c.models_json, c.model_mapping_json,
+                c.priority, c.weight, c.status, c.timeout_ms, c.consecutive_failures,
+                c.last_error_code, c.last_error_at, c.notes,
+                e.supplier_slug, e.quality_tier, e.cost_input_micro, e.cost_output_micro,
+                e.cost_cache_read_micro, e.cost_cache_write_micro,
+                e.observed_ttft_ms, e.observed_cache_hit_bps,
+                c.created_at, c.updated_at
+         FROM api_upstream_channels c
+         LEFT JOIN gw_channel_economics e ON e.channel_id = c.id
+         ORDER BY c.priority ASC, c.id ASC`,
+      )
+      .all<UpstreamChannelDbRow>();
+    return (res.results ?? []).map((row) => toAdminChannelView(mapUpstreamChannelRuntime(row)));
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    const res = await db
+      .prepare(
+        `SELECT id, name, base_url, protocol, api_key_enc, models_json, model_mapping_json,
+                priority, weight, status, timeout_ms, consecutive_failures,
+                last_error_code, last_error_at, notes, created_at, updated_at
+         FROM api_upstream_channels
+         ORDER BY priority ASC, id ASC`,
+      )
+      .all<UpstreamChannelDbRow>();
+    return (res.results ?? []).map((row) => toAdminChannelView(mapUpstreamChannelRuntime(row)));
+  }
 }
 
 export async function upsertUpstreamChannel(
@@ -2061,17 +4132,7 @@ export async function upsertUpstreamChannel(
     return { ok: false, error: "invalid_name", message: "请填写渠道名称", status: 400 };
   }
 
-  const existingRow = await db
-    .prepare(
-      `SELECT id, name, base_url, protocol, api_key_enc, models_json, model_mapping_json,
-              priority, weight, status, timeout_ms, consecutive_failures,
-              last_error_code, last_error_at, notes, created_at, updated_at
-       FROM api_upstream_channels
-       WHERE name = ?
-       LIMIT 1`,
-    )
-    .bind(name)
-    .first<UpstreamChannelDbRow>();
+  const existingRow = await fetchChannelWithEconomicsByWhere(db, "c.name = ?", [name]);
   const existing = existingRow ? mapUpstreamChannelRuntime(existingRow) : null;
 
   let baseUrl = existing?.baseUrl ?? "";
@@ -2167,6 +4228,11 @@ export async function upsertUpstreamChannel(
     notes = body.notes === null ? "" : sanitizeText(body.notes, 400);
   }
 
+  const econRes = validateChannelEconomicsInput(body, existing);
+  if (!econRes.ok) {
+    return { ok: false, error: econRes.error, message: econRes.message, status: 400 };
+  }
+
   await db
     .prepare(
       `INSERT INTO api_upstream_channels (
@@ -2201,21 +4267,16 @@ export async function upsertUpstreamChannel(
     )
     .run();
 
-  const saved = await db
-    .prepare(
-      `SELECT id, name, base_url, protocol, api_key_enc, models_json, model_mapping_json,
-              priority, weight, status, timeout_ms, consecutive_failures,
-              last_error_code, last_error_at, notes, created_at, updated_at
-       FROM api_upstream_channels
-       WHERE name = ?
-       LIMIT 1`,
-    )
-    .bind(name)
-    .first<UpstreamChannelDbRow>();
-
-  if (!saved) {
+  const baseSaved = await fetchChannelWithEconomicsByWhere(db, "c.name = ?", [name]);
+  if (!baseSaved) {
     return { ok: false, error: "channel_save_failed", message: "保存上游渠道失败", status: 503 };
   }
+
+  if (econRes.value.hasAnyField) {
+    await upsertChannelEconomicsGraceful(db, Number(baseSaved.id), econRes.value);
+  }
+
+  const saved = (await fetchChannelWithEconomicsByWhere(db, "c.id = ?", [baseSaved.id])) ?? baseSaved;
   return { ok: true, channel: toAdminChannelView(mapUpstreamChannelRuntime(saved)) };
 }
 
@@ -2231,18 +4292,7 @@ export async function patchUpstreamChannel(
   if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
     return { ok: false, error: "invalid_payload", message: "请求体必须为 JSON 对象", status: 400 };
   }
-  const existingRow = await db
-    .prepare(
-      `SELECT id, name, base_url, protocol, api_key_enc, models_json, model_mapping_json,
-              priority, weight, status, timeout_ms, consecutive_failures,
-              last_error_code, last_error_at, notes, created_at, updated_at
-       FROM api_upstream_channels
-       WHERE id = ?
-       LIMIT 1`,
-    )
-    .bind(id)
-    .first<UpstreamChannelDbRow>();
-
+  const existingRow = await fetchChannelWithEconomicsByWhere(db, "c.id = ?", [id]);
   if (!existingRow) {
     return { ok: false, error: "channel_not_found", message: "未找到该上游渠道", status: 404 };
   }
@@ -2339,6 +4389,11 @@ export async function patchUpstreamChannel(
     nextNotes = body.notes === null ? "" : sanitizeText(body.notes, 400);
   }
 
+  const econRes = validateChannelEconomicsInput(body, existing);
+  if (!econRes.ok) {
+    return { ok: false, error: econRes.error, message: econRes.message, status: 400 };
+  }
+
   const resetFailures = body.resetFailures === true;
 
   try {
@@ -2388,18 +4443,24 @@ export async function patchUpstreamChannel(
     throw err;
   }
 
-  const updated = await db
-    .prepare(
-      `SELECT id, name, base_url, protocol, api_key_enc, models_json, model_mapping_json,
-              priority, weight, status, timeout_ms, consecutive_failures,
-              last_error_code, last_error_at, notes, created_at, updated_at
-       FROM api_upstream_channels
-       WHERE id = ?
-       LIMIT 1`,
-    )
-    .bind(id)
-    .first<UpstreamChannelDbRow>();
+  if (econRes.value.hasAnyField) {
+    await upsertChannelEconomicsGraceful(db, id, econRes.value);
+  }
 
+  if (resetFailures) {
+    await db
+      .prepare(
+        `UPDATE gw_circuit_states
+         SET state = 'closed', revision = 1, open_until = NULL,
+             half_open_lease_until = NULL, fail_reason = NULL, updated_at = ?
+         WHERE channel_id = ?`,
+      )
+      .bind(Date.now(), id)
+      .run()
+      .catch(() => undefined);
+  }
+
+  const updated = await fetchChannelWithEconomicsByWhere(db, "c.id = ?", [id]);
   if (!updated) {
     return { ok: false, error: "channel_not_found", message: "未找到该上游渠道", status: 404 };
   }
@@ -2556,20 +4617,42 @@ export async function listUserUsageLogs(
 ): Promise<UsageLogPublicItem[]> {
   const uname = normalizeUsername(username);
   const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
-  const res = await db
-    .prepare(
-      `SELECT id, request_id, username, key_id, model_id, endpoint,
-              prompt_tokens, completion_tokens, cached_tokens, cost_micro,
-              latency_ms, http_status, error_code, created_at
-       FROM api_usage_logs
-       WHERE username = ?
-       ORDER BY id DESC
-       LIMIT ?`,
-    )
-    .bind(uname, safeLimit)
-    .all<UsageLogDbRow>();
+  let rows: UsageLogDbRow[];
+  try {
+    const res = await db
+      .prepare(
+        `SELECT l.id, l.request_id, l.username, l.key_id, l.model_id, l.endpoint,
+                l.prompt_tokens, l.completion_tokens, l.cached_tokens,
+                COALESCE(o.cache_write_tokens, 0) AS cache_write_tokens,
+                COALESCE(o.is_free_trial, 0) AS is_free_trial,
+                l.cost_micro, l.latency_ms, l.http_status, l.error_code, l.created_at
+         FROM api_usage_logs l
+         LEFT JOIN gw_orders o ON o.request_id = l.request_id
+         WHERE l.username = ?
+         ORDER BY l.id DESC
+         LIMIT ?`,
+      )
+      .bind(uname, safeLimit)
+      .all<UsageLogDbRow>();
+    rows = res.results ?? [];
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    const res = await db
+      .prepare(
+        `SELECT id, request_id, username, key_id, model_id, endpoint,
+                prompt_tokens, completion_tokens, cached_tokens, cost_micro,
+                latency_ms, http_status, error_code, created_at
+         FROM api_usage_logs
+         WHERE username = ?
+         ORDER BY id DESC
+         LIMIT ?`,
+      )
+      .bind(uname, safeLimit)
+      .all<UsageLogDbRow>();
+    rows = res.results ?? [];
+  }
 
-  return (res.results ?? []).map((r) => {
+  return rows.map((r) => {
     const costMicro = Math.max(0, Math.trunc(Number(r.cost_micro) || 0));
     return {
       id: Number(r.id),
@@ -2580,6 +4663,8 @@ export async function listUserUsageLogs(
       promptTokens: Math.max(0, Math.trunc(Number(r.prompt_tokens) || 0)),
       completionTokens: Math.max(0, Math.trunc(Number(r.completion_tokens) || 0)),
       cachedTokens: Math.max(0, Math.trunc(Number(r.cached_tokens) || 0)),
+      cacheWriteTokens: Math.max(0, Math.trunc(Number(r.cache_write_tokens) || 0)),
+      isFreeTrial: Boolean(r.is_free_trial),
       costMicro,
       costCny: microToCny(costMicro),
       latencyMs: Math.max(0, Math.trunc(Number(r.latency_ms) || 0)),
@@ -2588,6 +4673,524 @@ export async function listUserUsageLogs(
       createdAt: r.created_at,
     };
   });
+}
+
+// ================= FREE TRIAL QUOTA SYSTEM =================
+
+interface FreeCampaignDbRow {
+  id: string;
+  model_id: string;
+  model_display_name?: string | null;
+  display_title: string;
+  daily_calls: number;
+  daily_tokens: number;
+  total_budget_tokens: number;
+  used_tokens: number;
+  enabled: number;
+  starts_at: string;
+  ends_at: string;
+}
+
+function mapFreeCampaignPublic(row: FreeCampaignDbRow): GatewayFreeCampaignPublic {
+  const totalBudget = Math.max(1, Math.trunc(Number(row.total_budget_tokens) || 1));
+  const used = Math.max(0, Math.trunc(Number(row.used_tokens) || 0));
+  const remPct = Math.max(
+    0,
+    Math.min(100, Number((((totalBudget - used) / totalBudget) * 100).toFixed(1))),
+  );
+  return {
+    id: row.id,
+    modelId: row.model_id,
+    modelDisplayName:
+      (typeof row.model_display_name === "string" && row.model_display_name.trim()) ||
+      row.display_title ||
+      row.model_id,
+    displayTitle: row.display_title || row.model_id,
+    dailyCalls: Math.max(1, Math.trunc(Number(row.daily_calls) || 1)),
+    dailyTokens: Math.max(1, Math.trunc(Number(row.daily_tokens) || 1)),
+    remainingPercent: remPct,
+    resetNote: "北京时间 0 点重置",
+    endsAt: row.ends_at,
+  };
+}
+
+export async function getActiveFreeCampaignForModel(
+  db: D1Database,
+  modelId: string,
+): Promise<GatewayFreeCampaignPublic | null> {
+  try {
+    const row = await db
+      .prepare(
+        `SELECT c.id, c.model_id, m.display_name AS model_display_name, c.display_title,
+                c.daily_calls, c.daily_tokens, c.total_budget_tokens, c.used_tokens,
+                c.enabled, c.starts_at, c.ends_at
+         FROM gw_free_campaigns c
+         LEFT JOIN api_models m ON m.id = c.model_id
+         WHERE c.model_id = ?
+           AND c.enabled = 1
+           AND datetime(c.starts_at) <= datetime('now')
+           AND datetime(c.ends_at) > datetime('now')
+           AND c.used_tokens < c.total_budget_tokens
+         ORDER BY c.id ASC
+         LIMIT 1`,
+      )
+      .bind(modelId.trim())
+      .first<FreeCampaignDbRow>();
+    return row ? mapFreeCampaignPublic(row) : null;
+  } catch (err) {
+    if (isMissingTableError(err)) return null;
+    throw err;
+  }
+}
+
+export async function getPrimaryActiveFreeCampaign(
+  db: D1Database,
+): Promise<GatewayFreeCampaignPublic | null> {
+  try {
+    const row = await db
+      .prepare(
+        `SELECT c.id, c.model_id, m.display_name AS model_display_name, c.display_title,
+                c.daily_calls, c.daily_tokens, c.total_budget_tokens, c.used_tokens,
+                c.enabled, c.starts_at, c.ends_at
+         FROM gw_free_campaigns c
+         LEFT JOIN api_models m ON m.id = c.model_id
+         WHERE c.enabled = 1
+           AND datetime(c.starts_at) <= datetime('now')
+           AND datetime(c.ends_at) > datetime('now')
+           AND c.used_tokens < c.total_budget_tokens
+         ORDER BY c.id ASC
+         LIMIT 1`,
+      )
+      .first<FreeCampaignDbRow>();
+    return row ? mapFreeCampaignPublic(row) : null;
+  } catch (err) {
+    if (isMissingTableError(err)) return null;
+    throw err;
+  }
+}
+
+export async function reserveFreeTrialSlotAtomically(
+  db: D1Database,
+  input: {
+    campaignId: string;
+    requestId: string;
+    username: string;
+    keyId: number;
+    modelId: string;
+    endpoint: string;
+    routingProfile?: RoutingProfile;
+    bjDay?: string;
+  },
+): Promise<{ reserved: true; campaignId: string; bjDay: string } | { reserved: false }> {
+  const uname = normalizeUsername(input.username);
+  const bjDay = input.bjDay ?? getBeijingDayString();
+  const routingProfile: RoutingProfile = input.routingProfile ?? "balanced";
+
+  try {
+    const batchRes = await db.batch([
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO gw_free_daily_usage (campaign_id, username, bj_day)
+           VALUES (?, ?, ?)`,
+        )
+        .bind(input.campaignId, uname, bjDay),
+      db
+        .prepare(
+          `INSERT INTO gw_orders (
+             request_id, username, key_id, model_id, endpoint, routing_profile,
+             is_free_trial, hold_micro, state, expires_at
+           )
+           SELECT ?, ?, ?, ?, ?, ?, 1, 0, 'held', datetime('now', '+15 minutes')
+           WHERE EXISTS (
+             SELECT 1
+             FROM gw_free_campaigns c
+             JOIN gw_free_daily_usage u
+               ON u.campaign_id = c.id AND u.username = ? AND u.bj_day = ?
+             WHERE c.id = ?
+               AND c.enabled = 1
+               AND datetime(c.starts_at) <= datetime('now')
+               AND datetime(c.ends_at) > datetime('now')
+               AND c.used_tokens < c.total_budget_tokens
+               AND u.attempts < (c.daily_calls * 3)
+               AND (
+                 (u.successes + u.inflight < c.daily_calls AND u.used_tokens < c.daily_tokens)
+                 OR (
+                   u.inflight < 1
+                   AND COALESCE((SELECT SUM(delta_tokens) FROM gw_free_bonus_ledger WHERE username = ?), 0) > 0
+                 )
+               )
+           )`,
+        )
+        .bind(
+          input.requestId,
+          uname,
+          input.keyId,
+          input.modelId,
+          input.endpoint,
+          routingProfile,
+          uname,
+          bjDay,
+          input.campaignId,
+          uname,
+        ),
+      db
+        .prepare(
+          `UPDATE gw_free_daily_usage
+           SET attempts = attempts + 1,
+               inflight = inflight + 1,
+               updated_at = datetime('now')
+           WHERE campaign_id = ? AND username = ? AND bj_day = ?
+             AND EXISTS (
+               SELECT 1 FROM gw_orders
+               WHERE request_id = ? AND state = 'held' AND is_free_trial = 1
+             )`,
+        )
+        .bind(input.campaignId, uname, bjDay, input.requestId),
+    ]);
+
+    if (Number(batchRes[1]?.meta?.changes ?? 0) === 1) {
+      return { reserved: true, campaignId: input.campaignId, bjDay };
+    }
+    return { reserved: false };
+  } catch (err) {
+    if (isMissingTableError(err)) return { reserved: false };
+    throw err;
+  }
+}
+
+export async function getUserFreeQuotaView(
+  db: D1Database,
+  username: string,
+  nowMs = Date.now(),
+): Promise<GatewayFreeQuotaView> {
+  const uname = normalizeUsername(username);
+  await reapExpiredHeldOrdersForUser(db, uname).catch(() => 0);
+  const bjDay = getBeijingDayString(nowMs);
+  const [campaign, keyCountRow] = await Promise.all([
+    getPrimaryActiveFreeCampaign(db),
+    db
+      .prepare("SELECT COUNT(*) AS cnt FROM api_keys WHERE username = ? AND status = 'active'")
+      .bind(uname)
+      .first<{ cnt: number }>(),
+  ]);
+
+  const hasActiveKey = (Number(keyCountRow?.cnt) || 0) > 0;
+  let bonusTokensRemaining = 0;
+  try {
+    const bonusRow = await db
+      .prepare("SELECT COALESCE(SUM(delta_tokens), 0) AS total FROM gw_free_bonus_ledger WHERE username = ?")
+      .bind(uname)
+      .first<{ total: number }>();
+    bonusTokensRemaining = Math.max(0, Math.trunc(Number(bonusRow?.total) || 0));
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
+
+  if (!campaign) {
+    return {
+      bjDay,
+      campaign: null,
+      dailyCallsUsed: 0,
+      dailyCallsRemaining: 0,
+      dailyAttemptsUsed: 0,
+      dailyAttemptsLimit: 0,
+      dailyTokensUsed: 0,
+      dailyTokensLimit: 0,
+      bonusTokensRemaining,
+      hasActiveKey,
+    };
+  }
+
+  let attempts = 0;
+  let successes = 0;
+  let inflight = 0;
+  let usedTokens = 0;
+  try {
+    const uRow = await db
+      .prepare(
+        `SELECT attempts, successes, inflight, used_tokens
+         FROM gw_free_daily_usage
+         WHERE campaign_id = ? AND username = ? AND bj_day = ?
+         LIMIT 1`,
+      )
+      .bind(campaign.id, uname, bjDay)
+      .first<{ attempts: number; successes: number; inflight: number; used_tokens: number }>();
+    if (uRow) {
+      attempts = Math.max(0, Math.trunc(Number(uRow.attempts) || 0));
+      successes = Math.max(0, Math.trunc(Number(uRow.successes) || 0));
+      inflight = Math.max(0, Math.trunc(Number(uRow.inflight) || 0));
+      usedTokens = Math.max(0, Math.trunc(Number(uRow.used_tokens) || 0));
+    }
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
+
+  return {
+    bjDay,
+    campaign,
+    dailyCallsUsed: successes,
+    dailyCallsRemaining: Math.max(0, campaign.dailyCalls - successes - inflight),
+    dailyAttemptsUsed: attempts,
+    dailyAttemptsLimit: campaign.dailyCalls * 3,
+    dailyTokensUsed: usedTokens,
+    dailyTokensLimit: campaign.dailyTokens,
+    bonusTokensRemaining,
+    hasActiveKey,
+  };
+}
+
+// ================= PUBLIC GATEWAY STATUS (ZERO SUPPLIER LEAK) =================
+
+export async function getGatewayPublicStatus(
+  db: D1Database,
+  endpoints: GatewayApiEndpoint[],
+  nowMs = Date.now(),
+): Promise<GatewayPublicStatus> {
+  const since24h = nowMs - 86_400_000;
+  const [modelCntRow, chCntRow] = await Promise.all([
+    db.prepare("SELECT COUNT(*) AS cnt FROM api_models WHERE enabled = 1").first<{ cnt: number }>(),
+    db
+      .prepare("SELECT COUNT(*) AS cnt FROM api_upstream_channels WHERE status = 'active'")
+      .first<{ cnt: number }>(),
+  ]);
+
+  const activeModelCount = Math.max(0, Math.trunc(Number(modelCntRow?.cnt) || 0));
+  const activeChannelCount = Math.max(0, Math.trunc(Number(chCntRow?.cnt) || 0));
+
+  let okCnt = 0;
+  let failCnt = 0;
+  let avgTtftMs24h: number | null = null;
+  let openCircuitChannels = 0;
+
+  try {
+    const healthRow = await db
+      .prepare(
+        `SELECT
+           SUM(CASE WHEN outcome = 'ok' THEN 1 ELSE 0 END) AS ok_cnt,
+           SUM(CASE WHEN outcome = 'attributable_fail' THEN 1 ELSE 0 END) AS fail_cnt,
+           AVG(CASE WHEN outcome = 'ok' AND ttft_ms IS NOT NULL THEN ttft_ms END) AS avg_ttft_ms
+         FROM gw_channel_health_events
+         WHERE created_at >= ?`,
+      )
+      .bind(since24h)
+      .first<{ ok_cnt: number; fail_cnt: number; avg_ttft_ms: number | null }>();
+
+    okCnt = Math.max(0, Math.trunc(Number(healthRow?.ok_cnt) || 0));
+    failCnt = Math.max(0, Math.trunc(Number(healthRow?.fail_cnt) || 0));
+    if (
+      healthRow?.avg_ttft_ms !== null &&
+      healthRow?.avg_ttft_ms !== undefined &&
+      Number.isFinite(Number(healthRow.avg_ttft_ms))
+    ) {
+      avgTtftMs24h = Math.round(Number(healthRow.avg_ttft_ms));
+    }
+
+    const openRow = await db
+      .prepare(
+        `SELECT COUNT(DISTINCT channel_id) AS cnt
+         FROM gw_circuit_states
+         WHERE state = 'open' AND (open_until IS NULL OR open_until > ?)`,
+      )
+      .bind(nowMs)
+      .first<{ cnt: number }>();
+    openCircuitChannels = Math.max(0, Math.trunc(Number(openRow?.cnt) || 0));
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
+
+  const total = okCnt + failCnt;
+  const successRate24hPct =
+    total > 0 ? Number(((okCnt / total) * 100).toFixed(2)) : null;
+
+  const isDegraded =
+    activeModelCount === 0 ||
+    (successRate24hPct !== null && total >= 5 && successRate24hPct < 90) ||
+    (activeChannelCount > 0 && openCircuitChannels >= activeChannelCount);
+
+  return {
+    overall: isDegraded ? "degraded" : "healthy",
+    updatedAt: new Date(nowMs).toISOString(),
+    successRate24hPct,
+    avgTtftMs24h,
+    activeModelCount,
+    endpoints,
+  };
+}
+
+// ================= ADMIN ECONOMICS & CHANNEL HEALTH =================
+
+function emptyAdminEconomicsWindow(): AdminEconomicsWindow {
+  return {
+    orderCount: 0,
+    settledCount: 0,
+    freeTrialCount: 0,
+    revenueMicro: 0,
+    revenueCny: 0,
+    purchaseCostMicro: 0,
+    purchaseCostCny: 0,
+    grossMarginMicro: 0,
+    grossMarginCny: 0,
+    freeTrialCostMicro: 0,
+    freeTrialCostCny: 0,
+  };
+}
+
+interface OrderWindowAggRow {
+  order_count: number;
+  settled_count: number;
+  free_trial_count: number;
+  revenue_micro: number;
+  purchase_cost_micro: number;
+  gross_margin_micro: number;
+  free_trial_cost_micro: number;
+}
+
+function mapOrderWindowAgg(row: OrderWindowAggRow | null): AdminEconomicsWindow {
+  if (!row) return emptyAdminEconomicsWindow();
+  const revenueMicro = Math.max(0, Math.trunc(Number(row.revenue_micro) || 0));
+  const purchaseCostMicro = Math.max(0, Math.trunc(Number(row.purchase_cost_micro) || 0));
+  const grossMarginMicro = Math.trunc(Number(row.gross_margin_micro) || 0);
+  const freeTrialCostMicro = Math.max(0, Math.trunc(Number(row.free_trial_cost_micro) || 0));
+  return {
+    orderCount: Math.max(0, Math.trunc(Number(row.order_count) || 0)),
+    settledCount: Math.max(0, Math.trunc(Number(row.settled_count) || 0)),
+    freeTrialCount: Math.max(0, Math.trunc(Number(row.free_trial_count) || 0)),
+    revenueMicro,
+    revenueCny: microToCny(revenueMicro),
+    purchaseCostMicro,
+    purchaseCostCny: microToCny(purchaseCostMicro),
+    grossMarginMicro,
+    grossMarginCny: microToCny(grossMarginMicro),
+    freeTrialCostMicro,
+    freeTrialCostCny: microToCny(freeTrialCostMicro),
+  };
+}
+
+export async function getAdminGatewayEconomics(
+  db: D1Database,
+  nowMs = Date.now(),
+): Promise<AdminGatewayEconomicsReport> {
+  const since24hMs = nowMs - 86_400_000;
+  const queryWindow = async (sqliteInterval: string): Promise<AdminEconomicsWindow> => {
+    const row = await db
+      .prepare(
+        `SELECT
+           COUNT(*) AS order_count,
+           SUM(CASE WHEN state = 'settled' THEN 1 ELSE 0 END) AS settled_count,
+           SUM(CASE WHEN state = 'settled' AND is_free_trial = 1 THEN 1 ELSE 0 END) AS free_trial_count,
+           COALESCE(SUM(CASE WHEN state = 'settled' THEN COALESCE(charge_micro, 0) ELSE 0 END), 0) AS revenue_micro,
+           COALESCE(SUM(CASE WHEN state = 'settled' THEN COALESCE(purchase_micro, 0) ELSE 0 END), 0) AS purchase_cost_micro,
+           COALESCE(SUM(CASE WHEN state = 'settled' THEN COALESCE(gross_margin_micro, COALESCE(charge_micro, 0) - COALESCE(purchase_micro, 0)) ELSE 0 END), 0) AS gross_margin_micro,
+           COALESCE(SUM(CASE WHEN state = 'settled' AND is_free_trial = 1 THEN COALESCE(purchase_micro, 0) ELSE 0 END), 0) AS free_trial_cost_micro
+         FROM gw_orders
+         WHERE created_at >= datetime('now', ?)`,
+      )
+      .bind(sqliteInterval)
+      .first<OrderWindowAggRow>();
+    return mapOrderWindowAgg(row);
+  };
+
+  try {
+    const [window24h, window7d, channels, healthRes, circuitRes, orderChRes] = await Promise.all([
+      queryWindow("-24 hours"),
+      queryWindow("-7 days"),
+      listUpstreamChannelsForAdmin(db),
+      db
+        .prepare(
+          `SELECT channel_id,
+                  SUM(CASE WHEN outcome = 'ok' THEN 1 ELSE 0 END) AS ok_cnt,
+                  SUM(CASE WHEN outcome = 'attributable_fail' THEN 1 ELSE 0 END) AS fail_cnt,
+                  AVG(CASE WHEN outcome = 'ok' AND ttft_ms IS NOT NULL THEN ttft_ms END) AS avg_ttft_ms
+           FROM gw_channel_health_events
+           WHERE created_at >= ?
+           GROUP BY channel_id`,
+        )
+        .bind(since24hMs)
+        .all<ChannelHealthAggDbRow>(),
+      db
+        .prepare(
+          `SELECT channel_id, COUNT(*) AS cnt
+           FROM gw_circuit_states
+           WHERE state = 'open' AND (open_until IS NULL OR open_until > ?)
+           GROUP BY channel_id`,
+        )
+        .bind(nowMs)
+        .all<{ channel_id: number; cnt: number }>(),
+      db
+        .prepare(
+          `SELECT channel_id,
+                  COALESCE(SUM(CASE WHEN state = 'settled' THEN COALESCE(charge_micro, 0) ELSE 0 END), 0) AS rev_micro,
+                  COALESCE(SUM(CASE WHEN state = 'settled' THEN COALESCE(purchase_micro, 0) ELSE 0 END), 0) AS pur_micro,
+                  COALESCE(SUM(CASE WHEN state = 'settled' THEN COALESCE(gross_margin_micro, COALESCE(charge_micro, 0) - COALESCE(purchase_micro, 0)) ELSE 0 END), 0) AS mar_micro
+           FROM gw_orders
+           WHERE channel_id IS NOT NULL AND created_at >= datetime('now', '-24 hours')
+           GROUP BY channel_id`,
+        )
+        .all<{ channel_id: number; rev_micro: number; pur_micro: number; mar_micro: number }>(),
+    ]);
+
+    const hMap = new Map<number, ChannelHealthAggDbRow>();
+    for (const r of healthRes.results ?? []) {
+      hMap.set(Number(r.channel_id), r);
+    }
+    const cMap = new Map<number, number>();
+    for (const r of circuitRes.results ?? []) {
+      cMap.set(Number(r.channel_id), Math.max(0, Math.trunc(Number(r.cnt) || 0)));
+    }
+    const oMap = new Map<number, { rev: number; pur: number; mar: number }>();
+    for (const r of orderChRes.results ?? []) {
+      oMap.set(Number(r.channel_id), {
+        rev: Math.max(0, Math.trunc(Number(r.rev_micro) || 0)),
+        pur: Math.max(0, Math.trunc(Number(r.pur_micro) || 0)),
+        mar: Math.trunc(Number(r.mar_micro) || 0),
+      });
+    }
+
+    const channelHealth: AdminChannelEconomicsHealth[] = channels.map((ch) => {
+      const h = hMap.get(ch.id);
+      const ok24h = Math.max(0, Math.trunc(Number(h?.ok_cnt) || 0));
+      const fail24h = Math.max(0, Math.trunc(Number(h?.fail_cnt) || 0));
+      const requests24h = ok24h + fail24h;
+      const successRate24hPct =
+        requests24h > 0 ? Number(((ok24h / requests24h) * 100).toFixed(2)) : null;
+      const avgTtftMs24h =
+        h?.avg_ttft_ms !== null && h?.avg_ttft_ms !== undefined && Number.isFinite(Number(h.avg_ttft_ms))
+          ? Math.round(Number(h.avg_ttft_ms))
+          : ch.observedTtftMs;
+      const ord = oMap.get(ch.id);
+      return {
+        channelId: ch.id,
+        name: ch.name,
+        supplierSlug: ch.supplierSlug,
+        qualityTier: ch.qualityTier,
+        status: ch.status,
+        requests24h,
+        ok24h,
+        fail24h,
+        successRate24hPct,
+        avgTtftMs24h,
+        openCircuits: cMap.get(ch.id) ?? 0,
+        revenueMicro24h: ord?.rev ?? 0,
+        purchaseCostMicro24h: ord?.pur ?? 0,
+        grossMarginMicro24h: ord?.mar ?? 0,
+      };
+    });
+
+    return {
+      window24h,
+      window7d,
+      channels: channelHealth,
+    };
+  } catch (err) {
+    if (isMissingTableError(err)) {
+      return {
+        window24h: emptyAdminEconomicsWindow(),
+        window7d: emptyAdminEconomicsWindow(),
+        channels: [],
+      };
+    }
+    throw err;
+  }
 }
 
 export async function listUserLedger(

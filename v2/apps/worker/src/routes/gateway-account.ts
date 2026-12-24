@@ -14,7 +14,11 @@ import {
   verifyEpaySignature,
 } from "../lib/gateway-payments.js";
 import {
+  buildGatewayApiEndpoints,
   ensureWallet,
+  getGatewayPublicStatus,
+  getPrimaryActiveFreeCampaign,
+  getUserFreeQuotaView,
   listModels,
   listUserApiKeys,
   listUserLedger,
@@ -141,15 +145,19 @@ function parsePositiveId(raw: string): number | null {
 // Public catalog (60s cache, zero upstream supplier exposure)
 gatewayAccountRoutes.get("/catalog", async (c) => {
   const origin = resolvePublicOrigin(c);
-  const models = await listModels(c.env.DB, { includeDisabled: false });
+  const { primaryOrigin, endpoints } = buildGatewayApiEndpoints(c.env, origin);
+  const [models, freeCampaign] = await Promise.all([
+    listModels(c.env.DB, { includeDisabled: false }),
+    getPrimaryActiveFreeCampaign(c.env.DB),
+  ]);
   const payCfg = resolvePaymentConfig(c.env);
 
   c.header("Cache-Control", "public, max-age=60");
   return c.json({
     ok: true as const,
     brandName: "中转雷达 API",
-    baseUrl: `${origin}/v1`,
-    anthropicBaseUrl: origin,
+    baseUrl: `${primaryOrigin}/v1`,
+    anthropicBaseUrl: primaryOrigin,
     billingUnit: "CNY",
     models: models.map((m) => ({
       id: m.id,
@@ -159,11 +167,15 @@ gatewayAccountRoutes.get("/catalog", async (c) => {
       inputCnyPerM: m.inputCnyPerM,
       outputCnyPerM: m.outputCnyPerM,
       cacheReadCnyPerM: m.cacheReadCnyPerM,
+      cacheWriteCnyPerM: m.cacheWriteCnyPerM,
       officialInputCnyPerM: m.officialInputCnyPerM,
+      officialOutputCnyPerM: m.officialOutputCnyPerM,
       contextWindow: m.contextWindow,
       sortOrder: m.sortOrder,
       description: m.description,
     })),
+    freeCampaign,
+    apiEndpoints: endpoints,
     rechargeNotice: {
       supportQq: "547366488",
       cardShopUrl: payCfg.cardShopUrl,
@@ -173,6 +185,31 @@ gatewayAccountRoutes.get("/catalog", async (c) => {
       minCny: payCfg.minCny,
       maxCny: payCfg.maxCny,
     },
+  });
+});
+
+// Public gateway status (30s cache, zero supplier/channel leakage)
+gatewayAccountRoutes.get("/status", async (c) => {
+  const origin = resolvePublicOrigin(c);
+  const { endpoints } = buildGatewayApiEndpoints(c.env, origin);
+  const status = await getGatewayPublicStatus(c.env.DB, endpoints);
+
+  c.header("Cache-Control", "public, max-age=30");
+  return c.json({
+    ok: true as const,
+    ...status,
+  });
+});
+
+// Authenticated user free-trial quota status (no-store)
+gatewayAccountRoutes.get("/free-quota", async (c) => {
+  const auth = await requireGatewayUsername(c);
+  if (!auth.ok) return auth.response;
+
+  const quota = await getUserFreeQuotaView(c.env.DB, auth.username);
+  return c.json({
+    ok: true as const,
+    ...quota,
   });
 });
 

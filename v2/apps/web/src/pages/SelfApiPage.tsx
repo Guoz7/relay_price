@@ -16,6 +16,8 @@ import {
   Wallet,
   Zap,
 } from "lucide-react";
+import { ApiStatusPopover } from "../components/ApiStatusPopover";
+import { FreeTrialStrip } from "../components/FreeTrialStrip";
 import {
   GatewayConsolePanel,
   type GatewayConsoleHandle,
@@ -90,7 +92,17 @@ function formatContextWindow(tokens: number): string {
   return String(tokens);
 }
 
-function computeOfficialFold(inputCnyPerM: number, officialInputCnyPerM: number | null): string | null {
+interface OfficialDiscountInfo {
+  foldLabel: string;
+  powerHint: string | null;
+}
+
+function computeOfficialDiscount(
+  inputCnyPerM: number,
+  officialInputCnyPerM: number | null,
+  signedIn: boolean,
+  walletBalanceCny: number | null,
+): OfficialDiscountInfo | null {
   if (
     officialInputCnyPerM == null ||
     !Number.isFinite(officialInputCnyPerM) ||
@@ -102,8 +114,28 @@ function computeOfficialFold(inputCnyPerM: number, officialInputCnyPerM: number 
     return null;
   }
   const fold = (inputCnyPerM / officialInputCnyPerM) * 10;
-  if (fold < 0.1 || fold >= 9.95) return null;
-  return fold.toFixed(1);
+  if (fold >= 9.95) return null;
+  const foldLabel = fold < 0.1 ? "<0.1" : fold.toFixed(1);
+
+  let powerHint: string | null = null;
+  if (
+    signedIn &&
+    walletBalanceCny != null &&
+    Number.isFinite(walletBalanceCny) &&
+    walletBalanceCny >= 1
+  ) {
+    const equiv = Math.floor((walletBalanceCny * officialInputCnyPerM) / inputCnyPerM);
+    if (equiv > Math.floor(walletBalanceCny)) {
+      powerHint = `当前余额约抵官方 ¥${equiv.toLocaleString()}`;
+    }
+  } else {
+    const equiv = Math.floor((10 * officialInputCnyPerM) / inputCnyPerM);
+    if (equiv > 10) {
+      powerHint = `¥10 约抵官方 ¥${equiv.toLocaleString()}`;
+    }
+  }
+
+  return { foldLabel, powerHint };
 }
 
 function buildQuickSnippet(
@@ -314,9 +346,11 @@ export function SelfApiPage() {
   });
 
   const { authToken } = useAppStore();
+  const signedIn = Boolean(authToken);
   const consoleRef = useRef<GatewayConsoleHandle>(null);
 
   const [ephemeralKey, setEphemeralKey] = useState<string | null>(null);
+  const [walletBalanceCny, setWalletBalanceCny] = useState<number | null>(null);
   const routeSearch = useSearch();
   const [family, setFamily] = useState<FamilyFilter>("all");
   const [tool, setTool] = useState<ToolShortcut>("all");
@@ -330,7 +364,10 @@ export function SelfApiPage() {
   const handledPayOrderRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!authToken) setEphemeralKey(null);
+    if (!authToken) {
+      setEphemeralKey(null);
+      setWalletBalanceCny(null);
+    }
   }, [authToken]);
 
   useEffect(() => {
@@ -504,6 +541,21 @@ export function SelfApiPage() {
     });
   };
 
+  const openFreeTrialConfig = (modelId: string) => {
+    const matched = allModels.find((m) => m.id === modelId);
+    const messagesOnly = Boolean(
+      matched && hasProtocol(matched, "messages") && !hasProtocol(matched, "chat"),
+    );
+    appStore.openConfigGenerator({
+      name: brandName,
+      baseUrl: messagesOnly ? anthropicBaseUrl : baseUrl,
+      apiKey: ephemeralKey ?? undefined,
+      model: modelId,
+      rawModel: modelId,
+      protocol: messagesOnly ? "anthropic" : "openai",
+    });
+  };
+
   const handleConfigureKey = (apiKey: string) => {
     openModelConfig(defaultModel, apiKey);
   };
@@ -537,7 +589,7 @@ export function SelfApiPage() {
   const unitLabel = unit === "1M" ? "元 / 1M" : "元 / 1K";
 
   return (
-    <div className="mx-auto max-w-[1200px]">
+    <div className="mx-auto max-w-[1200px] pb-12">
       <V3WorkspaceFrame>
         {/* Page Header */}
         <V3PageHeader
@@ -610,6 +662,13 @@ export function SelfApiPage() {
           }
         />
 
+        {/* Zero-Recharge Free Trial Strip */}
+        <FreeTrialStrip
+          freeCampaign={catalog?.freeCampaign}
+          onFocusKeys={() => consoleRef.current?.focusPanel("keys")}
+          onQuickConfig={openFreeTrialConfig}
+        />
+
         {/* Workspace Band 1: Unified Account Console */}
         <GatewayConsolePanel
           ref={consoleRef}
@@ -617,6 +676,7 @@ export function SelfApiPage() {
           baseUrl={baseUrl}
           brandName={brandName}
           onCreatedKeyChange={setEphemeralKey}
+          onWalletBalanceChange={setWalletBalanceCny}
           onConfigureKey={handleConfigureKey}
           onOpenEnterpriseInquiry={openEnterpriseInquiry}
         />
@@ -735,7 +795,12 @@ export function SelfApiPage() {
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {filteredModels.map((m) => {
                       const isExpanded = expandedModelId === m.id;
-                      const fold = computeOfficialFold(m.inputCnyPerM, m.officialInputCnyPerM);
+                      const discount = computeOfficialDiscount(
+                        m.inputCnyPerM,
+                        m.officialInputCnyPerM,
+                        signedIn,
+                        walletBalanceCny,
+                      );
                       const playgroundHref = `/playground?model=${encodeURIComponent(m.id)}&baseUrl=${encodeURIComponent(baseUrl)}&name=${encodeURIComponent(brandName)}`;
                       const modelCopyKey = `model:${m.id}`;
 
@@ -786,8 +851,8 @@ export function SelfApiPage() {
                               </div>
                             </td>
 
-                            <td className="px-3 py-3 align-top whitespace-nowrap">
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[12px]">
+                            <td className="px-3 py-3 align-top">
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-nowrap font-mono text-[12px]">
                                 <span className="text-slate-900 dark:text-slate-100">
                                   <span className="font-sans text-[11px] text-slate-400">入 </span>
                                   {formatModelPrice(m.inputCnyPerM, unit)}
@@ -803,11 +868,16 @@ export function SelfApiPage() {
                                   </span>
                                 )}
                               </div>
-                              {fold && (
-                                <div className="mt-1">
-                                  <span className="inline-block rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                    约官网 {fold} 折
+                              {discount && (
+                                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  <span className="inline-block whitespace-nowrap rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                    约官网 {discount.foldLabel} 折
                                   </span>
+                                  {discount.powerHint && (
+                                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                      {discount.powerHint}
+                                    </span>
+                                  )}
                                 </div>
                               )}
                             </td>
@@ -874,7 +944,12 @@ export function SelfApiPage() {
               <div className="divide-y divide-slate-100 md:hidden dark:divide-slate-800">
                 {filteredModels.map((m) => {
                   const isExpanded = expandedModelId === m.id;
-                  const fold = computeOfficialFold(m.inputCnyPerM, m.officialInputCnyPerM);
+                  const discount = computeOfficialDiscount(
+                    m.inputCnyPerM,
+                    m.officialInputCnyPerM,
+                    signedIn,
+                    walletBalanceCny,
+                  );
                   const playgroundHref = `/playground?model=${encodeURIComponent(m.id)}&baseUrl=${encodeURIComponent(baseUrl)}&name=${encodeURIComponent(brandName)}`;
                   const modelCopyKey = `m-mobile:${m.id}`;
 
@@ -914,12 +989,18 @@ export function SelfApiPage() {
                               {normalizeProtocolLabel(proto)}
                             </span>
                           ))}
-                          {fold && (
+                          {discount && (
                             <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              约官网 {fold} 折
+                              约官网 {discount.foldLabel} 折
                             </span>
                           )}
                         </div>
+
+                        {discount?.powerHint && (
+                          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            {discount.powerHint}
+                          </div>
+                        )}
 
                         {m.description && (
                           <p className="mt-1 text-[11.5px] text-slate-500 dark:text-slate-400">
@@ -1036,6 +1117,13 @@ export function SelfApiPage() {
           </div>
         </footer>
       </V3WorkspaceFrame>
+
+      {/* Lightweight Status & Live Speed Test Popover */}
+      <ApiStatusPopover
+        catalogEndpoints={catalog?.apiEndpoints}
+        fallbackBaseUrl={baseUrl}
+        fallbackRootUrl={anthropicBaseUrl}
+      />
     </div>
   );
 }

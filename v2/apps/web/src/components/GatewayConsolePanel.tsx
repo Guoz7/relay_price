@@ -23,6 +23,7 @@ import {
   LogIn,
   Plus,
   RefreshCw,
+  SlidersHorizontal,
   Terminal,
   Trash2,
   Wallet,
@@ -37,6 +38,7 @@ import {
   fetchGatewayPayOrders,
   fetchGatewayUsage,
   GatewayApiError,
+  normalizeRoutingProfile,
   parseGatewayTimestamp,
   redeemGatewayCode,
   safeHttpsUrl,
@@ -48,6 +50,7 @@ import {
   type GatewayPayChannel,
   type GatewayPaymentOrder,
   type GatewayPayOrderStatus,
+  type GatewayRoutingProfile,
   type GatewayUsageLog,
 } from "../lib/gatewayClient";
 import { appStore, useAppStore } from "../lib/store";
@@ -68,6 +71,7 @@ interface GatewayConsolePanelProps {
   baseUrl: string;
   brandName: string;
   onCreatedKeyChange?: (apiKey: string | null) => void;
+  onWalletBalanceChange?: (balanceCny: number | null) => void;
   onConfigureKey: (apiKey: string) => void;
   onOpenEnterpriseInquiry: () => void;
 }
@@ -89,6 +93,52 @@ interface EphemeralCreatedKey {
 const DEFAULT_SUPPORT_QQ = "547366488";
 const MAX_KEY_NAME_UTF8_BYTES = 50;
 const MAX_LIMIT_CNY = 1_000_000;
+const MAX_PRICE_MULTIPLIER = 20;
+
+const CREATE_ROUTING_OPTIONS: ReadonlyArray<{
+  value: "balanced" | "verified" | "economy";
+  label: string;
+  hint: string;
+}> = [
+  { value: "balanced", label: "均衡稳健", hint: "兼顾速度、质量与成本" },
+  { value: "verified", label: "品质保真", hint: "优先高一致与稳定回复" },
+  { value: "economy", label: "性价比优先", hint: "优先更低按量单价" },
+];
+
+const ROUTING_SHORT_LABEL: Record<GatewayRoutingProfile, string> = {
+  balanced: "均衡",
+  verified: "保真",
+  economy: "省钱",
+  stable: "稳态",
+  fast: "极速",
+};
+
+const ROUTING_FULL_LABEL: Record<GatewayRoutingProfile, string> = {
+  balanced: "均衡稳健",
+  verified: "品质保真",
+  economy: "性价比优先",
+  stable: "稳态优先",
+  fast: "极速响应",
+};
+
+const ROUTING_PILL_CLASS: Record<GatewayRoutingProfile, string> = {
+  balanced:
+    "border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200",
+  verified:
+    "border-blue-200 bg-blue-50/75 text-blue-700 hover:border-blue-300 dark:border-blue-800/80 dark:bg-blue-950/50 dark:text-blue-300",
+  economy:
+    "border-emerald-200 bg-emerald-50/75 text-emerald-700 hover:border-emerald-300 dark:border-emerald-800/80 dark:bg-emerald-950/50 dark:text-emerald-300",
+  stable:
+    "border-indigo-200 bg-indigo-50/75 text-indigo-700 hover:border-indigo-300 dark:border-indigo-800/80 dark:bg-indigo-950/50 dark:text-indigo-300",
+  fast:
+    "border-amber-200 bg-amber-50/75 text-amber-700 hover:border-amber-300 dark:border-amber-800/80 dark:bg-amber-950/50 dark:text-amber-300",
+};
+
+const PRICE_GUARD_PRESETS = [0.5, 0.8, 1] as const;
+
+function formatMultiplier(val: number): string {
+  return Number(val.toFixed(2)).toString();
+}
 
 function utf8ByteLength(value: string): number {
   if (typeof TextEncoder !== "undefined") {
@@ -210,6 +260,8 @@ function formatPayOrderStatus(status: GatewayPayOrderStatus): {
 function formatUsageErrorLabel(errorCode: string | null | undefined, httpStatus: number): string | null {
   const code = (errorCode || "").trim().toLowerCase();
   if (!code && httpStatus < 400) return null;
+  if (code.includes("free_quota_exhausted")) return "免费额度已用完";
+  if (code.includes("price_guard_triggered")) return "触发限价保护";
   if (code.includes("insufficient_balance") || code.includes("balance")) return "余额不足";
   if (code.includes("quota") || code.includes("limit_exceeded") || code.includes("key_limit")) return "密钥限额已用完";
   if (
@@ -251,6 +303,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
       baseUrl,
       brandName,
       onCreatedKeyChange,
+      onWalletBalanceChange,
       onConfigureKey,
       onOpenEnterpriseInquiry,
     },
@@ -268,6 +321,8 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     authTokenRef.current = authToken;
     const onCreatedKeyChangeRef = useRef(onCreatedKeyChange);
     onCreatedKeyChangeRef.current = onCreatedKeyChange;
+    const onWalletBalanceChangeRef = useRef(onWalletBalanceChange);
+    onWalletBalanceChangeRef.current = onWalletBalanceChange;
 
     const sessionScope = tokenScopeTag(authToken);
     const sessionScopeRef = useRef(sessionScope);
@@ -288,6 +343,9 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     const [keyName, setKeyName] = useState("");
     const [unlimitedQuota, setUnlimitedQuota] = useState(true);
     const [quotaLimitInput, setQuotaLimitInput] = useState("");
+    const [routingProfile, setRoutingProfile] = useState<"balanced" | "verified" | "economy">("balanced");
+    const [priceGuardOpen, setPriceGuardOpen] = useState(false);
+    const [maxPriceMultiplierInput, setMaxPriceMultiplierInput] = useState("");
     const [creatingKey, setCreatingKey] = useState(false);
 
     // Key row mutation states
@@ -344,6 +402,9 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         setKeyName("");
         setQuotaLimitInput("");
         setUnlimitedQuota(true);
+        setRoutingProfile("balanced");
+        setPriceGuardOpen(false);
+        setMaxPriceMultiplierInput("");
         setRechargeModalOpen(false);
         setRechargeModalOrderNo(null);
         setRechargeModalOrder(null);
@@ -357,6 +418,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         mountedRef.current = false;
         window.clearTimeout(copyTimerRef.current);
         onCreatedKeyChangeRef.current?.(null);
+        onWalletBalanceChangeRef.current?.(null);
       };
     }, []);
 
@@ -427,6 +489,14 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     authExpiredRef.current = authExpired;
 
     const wallet = accountQ.data?.wallet;
+    const reportedWalletBalance =
+      signedIn && !isSwitchingAuth && !authExpired && wallet && Number.isFinite(wallet.balanceCny)
+        ? wallet.balanceCny
+        : null;
+
+    useEffect(() => {
+      onWalletBalanceChangeRef.current?.(reportedWalletBalance);
+    }, [reportedWalletBalance]);
     const displayUser = accountQ.data?.username || authUser?.username || "当前账号";
     const keys: GatewayKeyItem[] = keysQ.data?.keys ?? [];
     const logs: GatewayUsageLog[] = usageQ.data?.logs ?? [];
@@ -475,6 +545,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
       if (!signedIn) return;
       setNotice(null);
       void accountQ.refetch();
+      void qc.invalidateQueries({ queryKey: ["gateway-console", "free-quota", sessionScope] });
       if (expanded) {
         void keysQ.refetch();
         if (activeTab === "usage" || activeTab === "recharge") {
@@ -521,6 +592,21 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         quotaLimitCny = Math.round(parsed * 100) / 100;
       }
 
+      let maxPriceMultiplier: number | null | undefined;
+      const trimmedMult = maxPriceMultiplierInput.trim();
+      if (trimmedMult) {
+        const parsedMult = Number(trimmedMult);
+        if (!Number.isFinite(parsedMult) || parsedMult < 0.05 || parsedMult > MAX_PRICE_MULTIPLIER) {
+          setNotice({
+            tone: "error",
+            text: `限价保护倍数需在 0.05 至 ${MAX_PRICE_MULTIPLIER} 倍之间`,
+            scope: scopeAtStart,
+          });
+          return;
+        }
+        maxPriceMultiplier = Math.round(parsedMult * 100) / 100;
+      }
+
       setCreatingKey(true);
       setNotice(null);
       try {
@@ -529,6 +615,8 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
             name: finalName,
             unlimitedQuota,
             quotaLimitCny,
+            routingProfile,
+            ...(maxPriceMultiplier != null ? { maxPriceMultiplier } : {}),
           },
           tokenAtStart,
         );
@@ -546,6 +634,9 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         setKeyName("");
         setQuotaLimitInput("");
         setUnlimitedQuota(true);
+        setRoutingProfile("balanced");
+        setPriceGuardOpen(false);
+        setMaxPriceMultiplierInput("");
         setConfirmDeleteId(null);
 
         // Update cached key list with sanitized metadata only (res.key has prefix only)
@@ -558,6 +649,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
           },
         );
         void qc.invalidateQueries({ queryKey: ["gateway-console", "keys", scopeAtStart] });
+        void qc.invalidateQueries({ queryKey: ["gateway-console", "free-quota", scopeAtStart] });
       } catch (err) {
         if (!isStillSameSession(tokenAtStart, scopeAtStart)) return;
         setNotice({
@@ -598,11 +690,55 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
           text: `密钥「${item.name}」已${nextStatus === "active" ? "启用" : "停用"}`,
           scope: scopeAtStart,
         });
+        void qc.invalidateQueries({ queryKey: ["gateway-console", "free-quota", scopeAtStart] });
       } catch (err) {
         if (!isStillSameSession(tokenAtStart, scopeAtStart)) return;
         setNotice({
           tone: "error",
           text: errMessage(err, "更新密钥状态失败"),
+          scope: scopeAtStart,
+        });
+      } finally {
+        if (isStillSameSession(tokenAtStart, scopeAtStart)) {
+          setBusyKeyId(null);
+        }
+      }
+    };
+
+    const handleChangeKeyRouting = async (
+      item: GatewayKeyItem,
+      nextProfile: GatewayRoutingProfile,
+    ) => {
+      if (!authToken || busyKeyId != null) return;
+      if (normalizeRoutingProfile(item.routingProfile) === nextProfile) return;
+      const tokenAtStart = authToken;
+      const scopeAtStart = sessionScopeRef.current;
+
+      setBusyKeyId(item.id);
+      setNotice(null);
+      try {
+        const res = await updateGatewayKey(item.id, { routingProfile: nextProfile }, tokenAtStart);
+        if (!isStillSameSession(tokenAtStart, scopeAtStart)) return;
+        qc.setQueryData<{ ok: true; keys: GatewayKeyItem[] }>(
+          ["gateway-console", "keys", scopeAtStart],
+          (prev) => {
+            if (!prev) return prev;
+            return {
+              ok: true,
+              keys: prev.keys.map((k) => (k.id === item.id ? res.key : k)),
+            };
+          },
+        );
+        setNotice({
+          tone: "ok",
+          text: `密钥「${item.name}」路线偏好已切换为${ROUTING_FULL_LABEL[nextProfile]}`,
+          scope: scopeAtStart,
+        });
+      } catch (err) {
+        if (!isStillSameSession(tokenAtStart, scopeAtStart)) return;
+        setNotice({
+          tone: "error",
+          text: errMessage(err, "更新路线偏好失败"),
           scope: scopeAtStart,
         });
       } finally {
@@ -641,6 +777,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
           text: `已删除密钥「${item.name}」`,
           scope: scopeAtStart,
         });
+        void qc.invalidateQueries({ queryKey: ["gateway-console", "free-quota", scopeAtStart] });
       } catch (err) {
         if (!isStillSameSession(tokenAtStart, scopeAtStart)) return;
         setNotice({
@@ -935,72 +1072,175 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
             {/* TAB 1: API KEYS */}
             {activeTab === "keys" && (
               <div>
-                {/* 1-row inline Create Key form */}
+                {/* 1-row inline Create Key form + progressive disclosure for price guard */}
                 <form
                   onSubmit={handleCreateKey}
-                  className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3.5 py-2.5 sm:px-4 dark:border-slate-800"
+                  className="border-b border-slate-100 px-3.5 py-2.5 sm:px-4 dark:border-slate-800"
                 >
-                  <input
-                    ref={keyNameInputRef}
-                    type="text"
-                    value={keyName}
-                    onChange={(e) => setKeyName(e.target.value)}
-                    placeholder="密钥名称（如 Claude Code）"
-                    aria-label="密钥名称"
-                    maxLength={50}
-                    disabled={effectiveCreatingKey || walletFrozen}
-                    className="h-8 min-w-[160px] flex-1 rounded-md border border-slate-200 bg-white px-2.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none sm:max-w-[240px] sm:text-[12px] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={keyNameInputRef}
+                      type="text"
+                      value={keyName}
+                      onChange={(e) => setKeyName(e.target.value)}
+                      placeholder="密钥名称（如 Claude Code）"
+                      aria-label="密钥名称"
+                      maxLength={50}
+                      disabled={effectiveCreatingKey || walletFrozen}
+                      className="h-8 min-w-[150px] flex-1 rounded-md border border-slate-200 bg-white px-2.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none sm:max-w-[210px] sm:text-[12px] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    />
 
-                  <div className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50/80 p-0.5 text-[11.5px] dark:border-slate-700 dark:bg-slate-800/70">
+                    <div className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50/80 p-0.5 text-[11.5px] dark:border-slate-700 dark:bg-slate-800/70">
+                      <button
+                        type="button"
+                        onClick={() => setUnlimitedQuota(true)}
+                        className={`rounded px-2 py-1 font-medium transition-colors ${
+                          unlimitedQuota
+                            ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white"
+                            : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                        }`}
+                      >
+                        不限额
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUnlimitedQuota(false)}
+                        className={`rounded px-2 py-1 font-medium transition-colors ${
+                          !unlimitedQuota
+                            ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white"
+                            : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                        }`}
+                      >
+                        限额 ¥
+                      </button>
+                    </div>
+
+                    {!unlimitedQuota && (
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        max={MAX_LIMIT_CNY}
+                        value={quotaLimitInput}
+                        onChange={(e) => setQuotaLimitInput(e.target.value)}
+                        placeholder="上限金额"
+                        aria-label="密钥消费上限（人民币）"
+                        required
+                        disabled={effectiveCreatingKey || walletFrozen}
+                        className="h-8 w-24 rounded-md border border-slate-200 bg-white px-2 font-mono text-[16px] text-slate-900 focus:border-blue-500 focus:outline-none sm:text-[12px] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                      />
+                    )}
+
+                    <div
+                      role="radiogroup"
+                      aria-label="路线偏好"
+                      className="inline-flex max-w-full items-center rounded-md border border-slate-200 bg-slate-50/80 p-0.5 text-[11.5px] dark:border-slate-700 dark:bg-slate-800/70"
+                    >
+                      {CREATE_ROUTING_OPTIONS.map((opt) => {
+                        const active = routingProfile === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            title={opt.hint}
+                            disabled={effectiveCreatingKey || walletFrozen}
+                            onClick={() => setRoutingProfile(opt.value)}
+                            className={`whitespace-nowrap rounded px-2 py-1 font-medium transition-colors ${
+                              active
+                                ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
+                                : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
                     <button
                       type="button"
-                      onClick={() => setUnlimitedQuota(true)}
-                      className={`rounded px-2 py-1 font-medium transition-colors ${
-                        unlimitedQuota
-                          ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white"
-                          : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                      aria-expanded={priceGuardOpen}
+                      disabled={effectiveCreatingKey || walletFrozen}
+                      onClick={() => setPriceGuardOpen((v) => !v)}
+                      className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-md border px-2 text-[11.5px] font-medium transition-colors ${
+                        priceGuardOpen || maxPriceMultiplierInput.trim()
+                          ? "border-amber-300 bg-amber-50/75 text-amber-800 dark:border-amber-800/80 dark:bg-amber-950/45 dark:text-amber-300"
+                          : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                       }`}
                     >
-                      不限额
+                      <SlidersHorizontal className="h-3 w-3" />
+                      <span>
+                        {maxPriceMultiplierInput.trim()
+                          ? `限价 ≤${maxPriceMultiplierInput.trim()}x`
+                          : "限价保护"}
+                      </span>
                     </button>
+
                     <button
-                      type="button"
-                      onClick={() => setUnlimitedQuota(false)}
-                      className={`rounded px-2 py-1 font-medium transition-colors ${
-                        !unlimitedQuota
-                          ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-700 dark:text-white"
-                          : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                      }`}
+                      type="submit"
+                      disabled={effectiveCreatingKey || walletFrozen}
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-blue-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
                     >
-                      限额 ¥
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>{effectiveCreatingKey ? "生成中…" : "生成 Key"}</span>
                     </button>
                   </div>
 
-                  {!unlimitedQuota && (
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      max={MAX_LIMIT_CNY}
-                      value={quotaLimitInput}
-                      onChange={(e) => setQuotaLimitInput(e.target.value)}
-                      placeholder="上限金额"
-                      aria-label="密钥消费上限（人民币）"
-                      required
-                      disabled={effectiveCreatingKey || walletFrozen}
-                      className="h-8 w-28 rounded-md border border-slate-200 bg-white px-2.5 font-mono text-[16px] text-slate-900 focus:border-blue-500 focus:outline-none sm:text-[12px] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                    />
+                  {priceGuardOpen && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2 text-[11.5px] text-slate-600 dark:border-slate-800 dark:text-slate-300">
+                      <span className="font-medium text-slate-700 dark:text-slate-200">
+                        限价保护倍数
+                      </span>
+                      <div className="inline-flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setMaxPriceMultiplierInput("")}
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                            !maxPriceMultiplierInput.trim()
+                              ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                              : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                          }`}
+                        >
+                          不限
+                        </button>
+                        {PRICE_GUARD_PRESETS.map((preset) => {
+                          const presetStr = String(preset);
+                          const active = maxPriceMultiplierInput.trim() === presetStr;
+                          return (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => setMaxPriceMultiplierInput(presetStr)}
+                              className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium transition-colors ${
+                                active
+                                  ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                              }`}
+                            >
+                              ≤ 官网 {preset} 倍
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <label className="inline-flex items-center gap-1">
+                        <span className="text-slate-500 dark:text-slate-400">自定义 ≤ 官网</span>
+                        <input
+                          type="number"
+                          step="0.05"
+                          min="0.05"
+                          max={MAX_PRICE_MULTIPLIER}
+                          value={maxPriceMultiplierInput}
+                          onChange={(e) => setMaxPriceMultiplierInput(e.target.value)}
+                          placeholder="不限"
+                          aria-label="自定义限价保护倍数"
+                          className="h-7 w-20 rounded-md border border-slate-200 bg-white px-2 font-mono text-[16px] text-slate-900 focus:border-blue-500 focus:outline-none sm:text-[11.5px] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        />
+                        <span className="text-slate-500 dark:text-slate-400">倍</span>
+                      </label>
+                    </div>
                   )}
-
-                  <button
-                    type="submit"
-                    disabled={effectiveCreatingKey || walletFrozen}
-                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-blue-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>{effectiveCreatingKey ? "生成中…" : "生成 Key"}</span>
-                  </button>
                 </form>
 
                 {/* One-time Created Key Highlight Bar */}
@@ -1076,12 +1316,13 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                     <table className="w-full border-collapse text-left text-[12px] tnum">
                       <thead>
                         <tr className="border-b border-slate-100 bg-slate-50/40 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/30 dark:text-slate-400">
-                          <th className="px-3.5 py-2 sm:px-4">名称</th>
-                          <th className="px-3 py-2">密钥前缀</th>
-                          <th className="px-3 py-2">额度使用</th>
-                          <th className="hidden px-3 py-2 sm:table-cell">最近调用</th>
-                          <th className="px-3 py-2">状态</th>
-                          <th className="px-3.5 py-2 text-right sm:px-4">操作</th>
+                          <th className="whitespace-nowrap px-3.5 py-2 sm:px-4">名称</th>
+                          <th className="whitespace-nowrap px-3 py-2">密钥前缀</th>
+                          <th className="whitespace-nowrap px-3 py-2">路线偏好</th>
+                          <th className="whitespace-nowrap px-3 py-2">额度使用</th>
+                          <th className="hidden whitespace-nowrap px-3 py-2 sm:table-cell">最近调用</th>
+                          <th className="whitespace-nowrap px-3 py-2">状态</th>
+                          <th className="whitespace-nowrap px-3.5 py-2 text-right sm:px-4">操作</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1089,6 +1330,15 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                           const busy = busyKeyId === item.id;
                           const confirming = confirmDeleteId === item.id;
                           const active = item.status === "active";
+                          const currentRouting = normalizeRoutingProfile(item.routingProfile);
+                          const hasPriceGuard =
+                            item.maxPriceMultiplier != null &&
+                            Number.isFinite(item.maxPriceMultiplier) &&
+                            item.maxPriceMultiplier > 0;
+                          const rowRoutingOptions: GatewayRoutingProfile[] =
+                            currentRouting === "stable" || currentRouting === "fast"
+                              ? ["balanced", "verified", "economy", currentRouting]
+                              : ["balanced", "verified", "economy"];
                           return (
                             <tr
                               key={item.id}
@@ -1104,10 +1354,41 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                                   </div>
                                 )}
                               </td>
-                              <td className="px-3 py-2.5 font-mono text-[11.5px] text-slate-600 dark:text-slate-300">
+                              <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11.5px] text-slate-600 dark:text-slate-300">
                                 {item.keyPrefix}
                               </td>
-                              <td className="px-3 py-2.5 font-mono text-slate-700 dark:text-slate-300">
+                              <td className="whitespace-nowrap px-3 py-2.5">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <select
+                                    aria-label={`调整密钥 ${item.name} 的路线偏好`}
+                                    value={currentRouting}
+                                    disabled={busy}
+                                    onChange={(e) =>
+                                      void handleChangeKeyRouting(
+                                        item,
+                                        normalizeRoutingProfile(e.target.value),
+                                      )
+                                    }
+                                    className={`h-6 cursor-pointer rounded-md border px-1.5 text-[11px] font-medium transition-colors focus:border-blue-500 focus:outline-none disabled:opacity-50 ${ROUTING_PILL_CLASS[currentRouting]}`}
+                                  >
+                                    {rowRoutingOptions.map((opt) => (
+                                      <option
+                                        key={opt}
+                                        value={opt}
+                                        className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                                      >
+                                        {ROUTING_SHORT_LABEL[opt]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {hasPriceGuard && (
+                                    <span className="inline-flex items-center rounded border border-amber-200/80 bg-amber-50/75 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300">
+                                      限价 ≤{formatMultiplier(item.maxPriceMultiplier!)}x
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-700 dark:text-slate-300">
                                 ¥{formatCny(item.usedCny)}
                                 <span className="text-slate-400 dark:text-slate-500">
                                   {" "}
@@ -1503,17 +1784,29 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                                     缓 {formatTokenCount(log.cachedTokens)}
                                   </span>
                                 )}
-                              </td>
-                              <td className="px-3 py-2 whitespace-nowrap font-mono">
-                                {zeroChargeError ? (
-                                  <span className="font-sans text-[11.5px] font-medium text-emerald-700 dark:text-emerald-400">
-                                    报错零扣费
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-800 dark:text-slate-200">
-                                    ¥{formatCostCny(log.costCny)}
+                                {log.cacheWriteTokens != null && log.cacheWriteTokens > 0 && (
+                                  <span className="ml-1.5 text-slate-500 dark:text-slate-400">
+                                    写 {formatTokenCount(log.cacheWriteTokens)}
                                   </span>
                                 )}
+                              </td>
+                              <td className="px-3 py-2 whitespace-nowrap font-mono">
+                                <div className="inline-flex items-center gap-1.5">
+                                  {zeroChargeError ? (
+                                    <span className="font-sans text-[11.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                                      报错零扣费
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-800 dark:text-slate-200">
+                                      ¥{formatCostCny(log.costCny)}
+                                    </span>
+                                  )}
+                                  {log.isFreeTrial && (
+                                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-sans text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                      免费试跑
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="px-3 py-2 whitespace-nowrap font-mono text-slate-500 dark:text-slate-400">
                                 {formatLatency(log.latencyMs)}

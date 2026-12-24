@@ -1002,44 +1002,93 @@ export async function settlePaymentOrderAtomically(
     };
   }
 
-  const priorStatus = existing.status;
-  const priorTradeNo = existing.trade_no;
+  const amountMicro = Math.trunc(Number(existing.amount_micro));
+  const ledgerNote = buildOnlinePayLedgerNote(existing.channel, isManual, input.note);
+  const claimId = randomHex(8);
 
-  let claimChanges = 0;
+  // Single-transaction atomic settlement: mark order paid + ensure wallet + credit wallet + insert ledger
+  // inside ONE db.batch() so a crash between marking 'paid' and crediting wallet is impossible.
+  const claimOrderStmt = isManual
+    ? db
+        .prepare(
+          `UPDATE api_payment_orders
+           SET status = 'paid',
+               trade_no = COALESCE(trade_no, ?),
+               paid_at = datetime('now'),
+               meta_json = json_set(
+                 CASE WHEN json_valid(meta_json) THEN meta_json ELSE '{}' END,
+                 '$.claim',
+                 ?
+               ),
+               updated_at = datetime('now')
+           WHERE order_no = ?
+             AND status IN ('pending', 'expired')
+             AND pay_amount_fen = ?`,
+        )
+        .bind(cleanTradeNo, claimId, orderNo, expectedFen)
+    : db
+        .prepare(
+          `UPDATE api_payment_orders
+           SET status = 'paid',
+               trade_no = COALESCE(trade_no, ?),
+               paid_at = datetime('now'),
+               meta_json = json_set(
+                 CASE WHEN json_valid(meta_json) THEN meta_json ELSE '{}' END,
+                 '$.claim',
+                 ?
+               ),
+               updated_at = datetime('now')
+           WHERE order_no = ?
+             AND provider = ?
+             AND status IN ('pending', 'expired')
+             AND pay_amount_fen = ?
+             AND (trade_no IS NULL OR trade_no = ?)`,
+        )
+        .bind(cleanTradeNo, claimId, orderNo, normalizedProvider, expectedFen, cleanTradeNo);
+
+  let batchResults: D1Result[];
   try {
-    const claimRes = isManual
-      ? await db
-          .prepare(
-            `UPDATE api_payment_orders
-             SET status = 'paid',
-                 trade_no = COALESCE(trade_no, ?),
-                 paid_at = datetime('now'),
-                 updated_at = datetime('now')
-             WHERE order_no = ?
-               AND status IN ('pending', 'expired')
-               AND pay_amount_fen = ?`,
-          )
-          .bind(cleanTradeNo, orderNo, expectedFen)
-          .run()
-      : await db
-          .prepare(
-            `UPDATE api_payment_orders
-             SET status = 'paid',
-                 trade_no = COALESCE(trade_no, ?),
-                 paid_at = datetime('now'),
-                 updated_at = datetime('now')
-             WHERE order_no = ?
-               AND provider = ?
-               AND status IN ('pending', 'expired')
-               AND pay_amount_fen = ?
-               AND (trade_no IS NULL OR trade_no = ?)`,
-          )
-          .bind(cleanTradeNo, orderNo, normalizedProvider, expectedFen, cleanTradeNo)
-          .run();
-    claimChanges = Number(claimRes.meta?.changes ?? 0);
+    batchResults = await db.batch([
+      claimOrderStmt,
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO api_wallets (username)
+           SELECT ?
+           WHERE EXISTS (
+             SELECT 1 FROM api_payment_orders
+             WHERE order_no = ? AND status = 'paid' AND json_extract(meta_json, '$.claim') = ?
+           )`,
+        )
+        .bind(existing.username, orderNo, claimId),
+      db
+        .prepare(
+          `UPDATE api_wallets
+           SET balance_micro = balance_micro + ?,
+               total_recharged_micro = total_recharged_micro + ?,
+               updated_at = datetime('now')
+           WHERE username = ?
+             AND EXISTS (
+               SELECT 1 FROM api_payment_orders
+               WHERE order_no = ? AND status = 'paid' AND json_extract(meta_json, '$.claim') = ?
+             )`,
+        )
+        .bind(amountMicro, amountMicro, existing.username, orderNo, claimId),
+      db
+        .prepare(
+          `INSERT INTO api_wallet_ledger (username, kind, delta_micro, balance_after_micro, ref_id, note)
+           SELECT ?, 'online_pay', ?, balance_micro, ?, ?
+           FROM api_wallets
+           WHERE username = ?
+             AND EXISTS (
+               SELECT 1 FROM api_payment_orders
+               WHERE order_no = ? AND status = 'paid' AND json_extract(meta_json, '$.claim') = ?
+             )`,
+        )
+        .bind(existing.username, amountMicro, orderNo, ledgerNote, existing.username, orderNo, claimId),
+    ]);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err ?? "");
-    if (/UNIQUE constraint failed/i.test(msg)) {
+    if (/UNIQUE constraint failed/i.test(msg) && /api_payment_orders|trade_no/i.test(msg)) {
       return {
         ok: false,
         error: "trade_no_conflict",
@@ -1050,6 +1099,7 @@ export async function settlePaymentOrderAtomically(
     throw err;
   }
 
+  const claimChanges = Number(batchResults[0]?.meta?.changes ?? 0);
   if (claimChanges !== 1) {
     const latest = await db
       .prepare(
@@ -1080,58 +1130,6 @@ export async function settlePaymentOrderAtomically(
       message: "订单状态发生并发变更，无法入账",
       status: 409,
     };
-  }
-
-  const amountMicro = Math.trunc(Number(existing.amount_micro));
-  const ledgerNote = buildOnlinePayLedgerNote(existing.channel, isManual, input.note);
-
-  try {
-    await db.batch([
-      db
-        .prepare("INSERT OR IGNORE INTO api_wallets (username) VALUES (?)")
-        .bind(existing.username),
-      db
-        .prepare(
-          `UPDATE api_wallets
-           SET balance_micro = balance_micro + ?,
-               total_recharged_micro = total_recharged_micro + ?,
-               updated_at = datetime('now')
-           WHERE username = ?`,
-        )
-        .bind(amountMicro, amountMicro, existing.username),
-      db
-        .prepare(
-          `INSERT INTO api_wallet_ledger (username, kind, delta_micro, balance_after_micro, ref_id, note)
-           SELECT ?, 'online_pay', ?, balance_micro, ?, ?
-           FROM api_wallets
-           WHERE username = ?`,
-        )
-        .bind(existing.username, amountMicro, orderNo, ledgerNote, existing.username),
-    ]);
-  } catch (err) {
-    // Best-effort compensating revert ONLY when the ledger row was NOT committed,
-    // preventing double-credit if D1 committed before an RPC/network timeout.
-    try {
-      await db
-        .prepare(
-          `UPDATE api_payment_orders
-           SET status = ?,
-               trade_no = ?,
-               paid_at = NULL,
-               updated_at = datetime('now')
-           WHERE order_no = ?
-             AND status = 'paid'
-             AND NOT EXISTS (
-               SELECT 1 FROM api_wallet_ledger
-               WHERE kind = 'online_pay' AND ref_id = ?
-             )`,
-        )
-        .bind(priorStatus, priorTradeNo, orderNo, orderNo)
-        .run();
-    } catch {
-      // ignore compensating revert error
-    }
-    throw err;
   }
 
   const [updatedRow, wallet] = await Promise.all([
