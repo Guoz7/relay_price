@@ -692,6 +692,194 @@ class AdapterTests(unittest.TestCase):
         self.assertAlmostEqual(q.cache_write_usd, 13.9656)
         self.assertIsNone(q.input_cny)
 
+    def test_poixe_price_v2_single_and_multi_upstream(self):
+        payload = {
+            "claude": {
+                "anthropic": {
+                    "claude-sonnet-5-5": {
+                        "price_config": {"input": 2, "cache": 0.1, "output": 10},
+                        "level_config": {"2000": 0.8},
+                        "billing": {
+                            "type": "claude",
+                            "rows": [
+                                {
+                                    "condition": "标准",
+                                    "components": [
+                                        {"name": "输入", "price": 2},
+                                        {"name": "缓存读取", "price": 0.1},
+                                        {"name": "缓存写入(5m)", "price": 2.5},
+                                        {"name": "缓存写入(1h)", "price": 4},
+                                        {"name": "输出", "price": 10},
+                                    ],
+                                }
+                            ],
+                        },
+                    }
+                },
+                "default": {
+                    "claude-sonnet-5-5": {
+                        "price_config": {"input": 2, "cache": 0.1, "output": 10},
+                        "level_config": {"2000": 0.8},
+                        "billing": {
+                            "type": "claude",
+                            "rows": [
+                                {
+                                    "condition": "标准",
+                                    "components": [
+                                        {"name": "缓存写入(5m)", "price": 2.5},
+                                    ],
+                                }
+                            ],
+                        },
+                    }
+                },
+                "cli2api": {
+                    "claude-sonnet-5-5": {
+                        "price_config": {"input": 2, "cache": 0.1, "output": 10},
+                        "level_config": {"2000": 0.6},
+                        "billing": {
+                            "type": "claude",
+                            "rows": [
+                                {
+                                    "condition": "标准",
+                                    "components": [
+                                        {"name": "缓存写入(5m)", "price": 2.5},
+                                    ],
+                                }
+                            ],
+                        },
+                    }
+                },
+            },
+            "deepseek": {
+                "aliyun": {
+                    "deepseek-v4-flash": {
+                        "price_config": {"input": 0, "cache": 0, "output": 0},
+                        "level_config": {"2000": 0.8},
+                        "billing": {"type": "", "rows": None},
+                    }
+                },
+                "deepseek": {
+                    "deepseek-v4-flash": {
+                        "price_config": {"input": 0.3, "cache": 0.006, "output": 1.2},
+                        "level_config": {"2000": 0.8},
+                    }
+                },
+                "default": {
+                    "deepseek-v4-flash": {
+                        "price_config": {"input": 0.3, "cache": 0.006, "output": 1.2},
+                        "level_config": {"2000": 0.8},
+                    }
+                },
+            },
+            "qwen": {
+                "default": {
+                    "qwen3-235b-a22b": {
+                        "price_config": {"input": 0.27, "cache": 0, "output": 1.1},
+                        "level_config": {"2000": 0.8},
+                    },
+                    "no-level-discount": {
+                        "price_config": {"input": 1.0, "cache": 0, "output": 4.0},
+                        "level_config": {},
+                    },
+                    "bad-level-discount": {
+                        "price_config": {"input": 1.0, "cache": 0, "output": 4.0},
+                        "level_config": {"2000": 0},
+                    },
+                    "ambiguous-level-key": {
+                        "price_config": {"input": 1.0, "cache": 0, "output": 4.0},
+                        "level_config": {"9999": 0.5},
+                    },
+                },
+                "siliconflow": {
+                    "qwen3-235b-a22b": {
+                        "price_config": {"input": 0.27, "cache": 0, "output": 1.1},
+                        "level_config": {"2000": 1},
+                    },
+                },
+            },
+            "chatgpt": {
+                "openai": {
+                    "gpt-custom": {
+                        "price_config": {"input": 4.0, "cache": 0.4, "output": 16.0},
+                        "level_config": {"2000": 0.5},
+                    }
+                },
+                "azure": {
+                    "gpt-custom": {
+                        "price_config": {"input": 4.0, "cache": 0.4, "output": 16.0},
+                        "level_config": {"2000": 0.8},
+                    }
+                },
+            },
+        }
+        pr, st, sysname = A.adapt(payload)
+        self.assertEqual(sysname, "poixe-price-v2")
+        self.assertEqual(st, {"quota_display_type": "USD", "quota_per_unit": 500000})
+        self.assertEqual(pr["group_ratio"], {"default": 1.0, "cli2api": 1.0, "siliconflow": 1.0, "azure": 1.0})
+
+        # Single-price model deduplicates into one clean default row
+        ds_row = next(r for r in pr["data"] if r["model_name"] == "deepseek-v4-flash")
+        self.assertEqual(ds_row["enable_groups"], ["default"])
+        self.assertNotIn("group_price", ds_row)
+
+        qs, meta = P.normalize_station("poixe.com", pr, st)
+        self.assertEqual(meta["dropped_placeholder"], 0)
+        self.assertEqual(meta["dropped_unknown"], 0)
+        models = {q.model for q in qs}
+        self.assertEqual(models, {"claude-sonnet-5-5", "deepseek-v4-flash", "qwen3-235b-a22b", "no-level-discount", "gpt-custom"})
+        self.assertNotIn("bad-level-discount", models)
+        self.assertNotIn("ambiguous-level-key", models)
+
+        # Claude has 0.8x standard default + 0.6x cli2api promo lane, including cache_write
+        c_std = next(q for q in qs if q.model == "claude-sonnet-5-5" and q.lane == "standard")
+        self.assertEqual(c_std.group, "default")
+        self.assertAlmostEqual(c_std.input_usd, 1.6)
+        self.assertAlmostEqual(c_std.output_usd, 8.0)
+        self.assertAlmostEqual(c_std.cache_usd, 0.08)
+        self.assertAlmostEqual(c_std.cache_write_usd, 2.0)
+        self.assertIsNone(c_std.input_cny)
+
+        c_cli = next(q for q in qs if q.model == "claude-sonnet-5-5" and q.lane == "promo")
+        self.assertEqual(c_cli.group, "cli2api")
+        self.assertAlmostEqual(c_cli.input_usd, 1.2)
+        self.assertAlmostEqual(c_cli.output_usd, 6.0)
+        self.assertAlmostEqual(c_cli.cache_usd, 0.06)
+        self.assertAlmostEqual(c_cli.cache_write_usd, 1.5)
+        self.assertIn("自称CLI渠道", c_cli.caveats)
+
+        # DeepSeek single-price 0.8x
+        ds = next(q for q in qs if q.model == "deepseek-v4-flash")
+        self.assertEqual(ds.group, "default")
+        self.assertAlmostEqual(ds.input_usd, 0.24)
+        self.assertAlmostEqual(ds.output_usd, 0.96)
+        self.assertAlmostEqual(ds.cache_usd, 0.0048)
+
+        # Qwen multi-upstream: default 0.8x wins standard, siliconflow 1.0x kept in all_groups
+        qw = next(q for q in qs if q.model == "qwen3-235b-a22b")
+        self.assertEqual(qw.group, "default")
+        self.assertAlmostEqual(qw.input_usd, 0.216)
+        self.assertAlmostEqual(qw.output_usd, 0.88)
+        self.assertEqual({g["group"] for g in qw.all_groups}, {"default", "siliconflow"})
+        sf = next(g for g in qw.all_groups if g["group"] == "siliconflow")
+        self.assertAlmostEqual(sf["in_usd"], 0.27)
+
+        # Empty level_config defaults to 1.0
+        nl = next(q for q in qs if q.model == "no-level-discount")
+        self.assertAlmostEqual(nl.input_usd, 1.0)
+        self.assertAlmostEqual(nl.output_usd, 4.0)
+
+        # Multi-upstream without 'default' assigns lowest price to 'default' and keeps higher upstream
+        gc = next(q for q in qs if q.model == "gpt-custom")
+        self.assertEqual(gc.group, "default")
+        self.assertAlmostEqual(gc.input_usd, 2.0)
+        self.assertEqual({g["group"] for g in gc.all_groups}, {"default", "azure"})
+
+        # Strict structure guards
+        self.assertIsNone(A.adapt_poixe_price_v2({"chatgpt": {"default": {"m": {"price_config": {"input": 1}}}}}))
+        self.assertIsNone(A.adapt_poixe_price_v2({"data": {"default": {"m": {"price_config": {"input": 1}, "level_config": {"2000": 0.8}}}}}))
+        self.assertIsNone(A.adapt_poixe_price_v2({"chatgpt": {"default": {"m": {"price_config": {"input": 0}, "level_config": {"2000": 0.8}}}}}))
+
     def test_non_token_plan_schemas_stay_unsupported(self):
         self.assertIsNone(A.adapt({"currency": "IDR", "methods": ["qris"], "plans": [{"id": "weekly", "price": 15000}]}))
         self.assertIsNone(A.adapt({"data": {"subscription_plans": [{"name": "weekly", "price": 9.9}]}}))

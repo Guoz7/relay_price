@@ -31502,6 +31502,9 @@
  "ai.kx-api.top": {
   "builtwith_rank": null,
   "crux_rank": null,
+  "domain_age_days": 53,
+  "domain_expires_at": "2027-11-01",
+  "domain_registered_at": "2026-11-01",
   "majestic_rank": null,
   "net_checked_at": "2026-12-09T19:11:20+00:00",
   "netapi_rank": null,
@@ -37650,6 +37653,9 @@
  "ai.sg65.cn": {
   "builtwith_rank": null,
   "crux_rank": null,
+  "domain_age_days": 1270,
+  "domain_expires_at": "2027-07-02",
+  "domain_registered_at": "2023-07-02",
   "majestic_rank": null,
   "net_checked_at": "2026-12-24T16:19:16+00:00",
   "netapi_rank": null,
@@ -39038,6 +39044,9 @@
  "ai.tack2ai.cn": {
   "builtwith_rank": null,
   "crux_rank": null,
+  "domain_age_days": 240,
+  "domain_expires_at": "2027-04-28",
+  "domain_registered_at": "2026-04-28",
   "majestic_rank": null,
   "net_checked_at": "2026-12-24T16:19:16+00:00",
   "netapi_rank": null,
@@ -58874,8 +58883,8 @@
  "all.ipacs.top": {
   "builtwith_rank": null,
   "crux_rank": null,
-  "domain_age_days": 709,
-  "domain_expires_at": "2026-12-17",
+  "domain_age_days": 737,
+  "domain_expires_at": "2027-12-17",
   "domain_registered_at": "2024-12-17",
   "linked_from": [
    "api.yuboar.com"
@@ -103889,6 +103898,9 @@
  "api.ipacs.top": {
   "builtwith_rank": null,
   "crux_rank": null,
+  "domain_age_days": 737,
+  "domain_expires_at": "2027-12-17",
+  "domain_registered_at": "2024-12-17",
   "linked_from": [
    "api.yuboar.com"
   ],
@@ -105122,6 +105134,9 @@
  "api.jiuzhan.top": {
   "builtwith_rank": null,
   "crux_rank": 50000,
+  "domain_age_days": 72,
+  "domain_expires_at": "2027-10-13",
+  "domain_registered_at": "2026-10-13",
   "majestic_rank": null,
   "net_checked_at": "2026-12-24T16:19:16+00:00",
   "netapi_rank": null,
@@ -105349,6 +105364,9 @@
  "api.jpny.top": {
   "builtwith_rank": null,
   "crux_rank": null,
+  "domain_age_days": 820,
+  "domain_expires_at": "2027-09-24",
+  "domain_registered_at": "2024-09-24",
   "majestic_rank": null,
   "net_checked_at": "2026-12-24T16:19:16+00:00",
   "netapi_rank": null,
@@ -106011,6 +106029,9 @@
  "api.karens-api.top": {
   "builtwith_rank": null,
   "crux_rank": null,
+  "domain_age_days": 351,
+  "domain_expires_at": "2028-01-06",
+  "domain_registered_at": "2026-01-06",
   "majestic_rank": null,
   "net_checked_at": "2026-12-24T16:19:16+00:00",
   "netapi_rank": null,
@@ -107711,6 +107732,9 @@
  "api.kwwai.top": {
   "builtwith_rank": null,
   "crux_rank": null,
+  "domain_age_days": 1113,
+  "domain_expires_at": "2028-12-07",
+  "domain_registered_at": "2023-12-07",
   "majestic_rank": null,
   "net_checked_at": "2026-12-09T19:11:20+00:00",
   "netapi_rank": null,
@@ -133336,6 +133360,9 @@
  "api.smmmc.cn": {
   "builtwith_rank": null,
   "crux_rank": null,
+  "domain_age_days": 1080,
+  "domain_expires_at": "2028-01-09",
+  "domain_registered_at": "2024-01-09",
   "majestic_rank": null,
   "net_checked_at": "2026-12-24T16:19:16+00:00",
   "netapi_rank": null,
@@ -146884,6 +146911,9 @@
  "api.xiaomeihua.cn": {
   "builtwith_rank": null,
   "crux_rank": null,
+  "domain_age_days": 248,
+  "domain_expires_at": "2027-04-19",
+  "domain_registered_at": "2026-04-19",
   "majestic_rank": null,
   "net_checked_at": "2026-12-24T16:19:16+00:00",
   "netapi_rank": null,
@@ -163302,7 +163332,7 @@
  "api3.jiuzhan.top": {
   "builtwith_rank": null,
   "crux_rank": null,
-  "domain_age_days": 57,
+  "domain_age_days": 72,
   "domain_expires_at": "2027-10-13",
   "domain_registered_at": "2026-10-13",
   "majestic_rank": null,
@@ -176349,7 +176379,7 @@
  "backup-yingshe.jiuzhan.top": {
   "builtwith_rank": null,
   "crux_rank": null,
-  "domain_age_days": 57,
+  "domain_age_days": 72,
   "domain_expires_at": "2027-10-13",
   "domain_registered_at": "2026-10-13",
   "majestic_rank": null,
@@ -306743,7 +306773,7 @@
  "jiuzhan.top": {
   "builtwith_rank": null,
   "crux_rank": null,
-  "domain_age_days": 57,
+  "domain_age_days": 72,
   "domain_expires_at": "2027-10-13",
   "domain_registered_at": "2026-10-13",
   "majestic_rank": null,
@@ -308165,7 +308195,7 @@
  "jpny.top": {
   "builtwith_rank": null,
   "crux_rank": null,
-  "domain_age_days": 796,
+  "domain_age_days": 820,
   "domain_expires_at": "2027-09-24",
   "domain_registered_at": "2024-09-24",
   "majestic_rank": null,
@@ -310047,8 +310077,8 @@
  "karens-api.top": {
   "builtwith_rank": null,
   "crux_rank": null,
-  "domain_age_days": 335,
-  "domain_expires_at": "2027-01-06",
+  "domain_age_days": 351,
+  "domain_expires_at": "2028-01-06",
   "domain_registered_at": "2026-01-06",
   "majestic_rank": null,
   "net_checked_at": "2026-11-29T20:19:24+00:00",
@@ -314402,7 +314432,7 @@
  "kwwai.top": {
   "builtwith_rank": null,
   "crux_rank": null,
-  "domain_age_days": 1089,
+  "domain_age_days": 1113,
   "domain_expires_at": "2028-12-07",
   "domain_registered_at": "2023-12-07",
   "majestic_rank": null,
@@ -314420,7 +314450,7 @@
  "kx-api.top": {
   "builtwith_rank": null,
   "crux_rank": null,
-  "domain_age_days": 29,
+  "domain_age_days": 53,
   "domain_expires_at": "2027-11-01",
   "domain_registered_at": "2026-11-01",
   "majestic_rank": null,
@@ -368702,6 +368732,9 @@
  "newapi.lollipops.top": {
   "builtwith_rank": null,
   "crux_rank": null,
+  "domain_age_days": 185,
+  "domain_expires_at": "2027-06-21",
+  "domain_registered_at": "2026-06-21",
   "majestic_rank": null,
   "net_checked_at": "2026-12-24T16:19:16+00:00",
   "netapi_rank": null,
@@ -450594,8 +450627,8 @@
  "smmmc.cn": {
   "builtwith_rank": null,
   "crux_rank": null,
-  "domain_age_days": 1055,
-  "domain_expires_at": "2027-01-09",
+  "domain_age_days": 1080,
+  "domain_expires_at": "2028-01-09",
   "domain_registered_at": "2024-01-09",
   "majestic_rank": null,
   "net_checked_at": "2026-11-30T09:52:01+00:00",
@@ -477568,6 +477601,9 @@
  "sub2api.shanlingy.cn": {
   "builtwith_rank": null,
   "crux_rank": null,
+  "domain_age_days": 249,
+  "domain_expires_at": "2027-04-18",
+  "domain_registered_at": "2026-04-18",
   "majestic_rank": null,
   "net_checked_at": "2026-12-24T16:19:16+00:00",
   "netapi_rank": null,
@@ -530657,7 +530693,7 @@
  "xiaomeihua.cn": {
   "builtwith_rank": null,
   "crux_rank": null,
-  "domain_age_days": 224,
+  "domain_age_days": 248,
   "domain_expires_at": "2027-04-19",
   "domain_registered_at": "2026-04-19",
   "majestic_rank": null,

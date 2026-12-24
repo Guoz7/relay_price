@@ -133,6 +133,126 @@ class PslTests(unittest.TestCase):
         B.merge_mirrors(q2, st2, {})
         self.assertEqual(len(st2), 1)
 
+    def test_load_snapshots_hash_dedup_prefers_root_over_subdomains(self):
+        tmp = Path(tempfile.mkdtemp())
+        old_root, old_raw, old_data = B.ROOT, B.RAW, B.DATA
+        try:
+            raw = tmp / "raw"
+            raw.mkdir()
+            (tmp / "stations-state.json").write_text("{}", encoding="utf-8")
+            # Subdomains listed BEFORE root domains in seeds.txt (matching alphabetical seed order)
+            (tmp / "seeds.txt").write_text(
+                "\n".join([
+                    "api-eo.ddtnew.com",
+                    "api.niceai.dev",
+                    "apac.milorouter.com",
+                    "long-sub.example.org",
+                    "api.example.org",
+                    "ddtnew.com",
+                    "niceai.dev",
+                    "milorouter.com",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            now = datetime(2026, 12, 24, 16, 0, tzinfo=timezone.utc)
+            fresh = "2026-12-24T12:00:00+00:00"
+
+            def _write_snap(dom: str, sys_name: str | None, model: str, price: float | None = 1.0, fetched: str = fresh):
+                snap = {
+                    "domain": dom,
+                    "fetched_at": fetched,
+                    "status": {"system_name": sys_name, "price": price, "quota_per_unit": 500000},
+                    "pricing": {
+                        "data": [{"model_name": model, "quota_type": 0, "model_ratio": 1.0, "completion_ratio": 4.0, "enable_groups": ["default"]}],
+                        "group_ratio": {"default": 1.0},
+                        "usable_group": {"default": "默认"},
+                    },
+                }
+                with gzip.open(raw / f"{dom}.json.gz", "wt", encoding="utf-8") as fh:
+                    json.dump(snap, fh, ensure_ascii=False)
+
+            _write_snap("api-eo.ddtnew.com", "DDTokens", "gpt-5.4", 1.0)
+            _write_snap("ddtnew.com", "DDTokens", "gpt-5.4", 1.0)
+            _write_snap("api.niceai.dev", "NiceAI", "claude-sonnet-5-5", None)
+            _write_snap("niceai.dev", "NiceAI", "claude-sonnet-5-5", None)
+            _write_snap("apac.milorouter.com", "MiloRouter", "deepseek-v4-flash", None)
+            _write_snap("milorouter.com", None, "deepseek-v4-flash", None)
+            # Two subdomains without a root: shorter subdomain wins over longer
+            _write_snap("long-sub.example.org", "ExampleRelay", "gpt-5.4", 1.0)
+            _write_snap("api.example.org", "ExampleRelay", "gpt-5.4", 1.0)
+            # Expired root must not shadow a live subdomain
+            _write_snap("stale-root.io", "StaleRoot", "gpt-5.4", 1.0, fetched="2026-10-01T00:00:00+00:00")
+            _write_snap("api.stale-root.io", "StaleRoot", "gpt-5.4", 1.0, fetched=fresh)
+
+            B.ROOT, B.RAW, B.DATA = tmp, raw, tmp
+            qs, stations = B.load_snapshots({"hide_after_days": 14, "stale_days": 2, "exclude_domains": []}, now)
+
+            self.assertEqual(
+                set(stations),
+                {"ddtnew.com", "niceai.dev", "milorouter.com", "api.example.org", "api.stale-root.io"},
+            )
+            self.assertEqual(stations["ddtnew.com"]["aliases"], ["api-eo.ddtnew.com"])
+            self.assertEqual(stations["niceai.dev"]["aliases"], ["api.niceai.dev"])
+            self.assertEqual(stations["milorouter.com"]["aliases"], ["apac.milorouter.com"])
+            self.assertEqual(stations["milorouter.com"]["display_name"], "MiloRouter")
+            self.assertEqual(stations["api.example.org"]["aliases"], ["long-sub.example.org"])
+            self.assertEqual({q.domain for q in qs}, set(stations))
+        finally:
+            B.ROOT, B.RAW, B.DATA = old_root, old_raw, old_data
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_merge_mirrors_prefers_healthy_root_domains_with_safeguards(self):
+        d18 = datetime(2026, 12, 18, 12, tzinfo=timezone.utc)
+        d21 = datetime(2026, 12, 21, 12, tzinfo=timezone.utc)
+
+        def _mk_quotes(dom: str, n: int) -> list[P.Quote]:
+            return [
+                P.Quote(domain=dom, model=f"m{i}", canonical=f"m{i}", family="other", kind="token",
+                        group="default", group_ratio=1.0, group_desc=None)
+                for i in range(n)
+            ]
+
+        stations = {
+            # ddtnew.com: slightly fewer quotes (104 vs 109, 95.4%) & older fetch, both healthy -> root wins
+            "api-eo.ddtnew.com": {"display_name": "DDTokens", "fetched_at": d21, "consecutive_failures": 0, "aliases": []},
+            "ddtnew.com": {"display_name": "DDTokens", "fetched_at": d18, "consecutive_failures": 0, "aliases": []},
+            # niceai.dev: equal quote counts -> root wins
+            "api.niceai.dev": {"display_name": "NiceAI", "fetched_at": d21, "consecutive_failures": 0, "aliases": []},
+            "niceai.dev": {"display_name": "NiceAI", "fetched_at": d18, "consecutive_failures": 0, "aliases": []},
+            # milorouter.com: equal quote counts -> root wins
+            "apac.milorouter.com": {"display_name": "MiloRouter", "fetched_at": d21, "consecutive_failures": 0, "aliases": []},
+            "milorouter.com": {"display_name": "MiloRouter", "fetched_at": d18, "consecutive_failures": 0, "aliases": []},
+            # Safeguard 1: failing root (>=3 failures) must NOT beat healthy subdomain
+            "failing-root.com": {"display_name": "FailSite", "fetched_at": d21, "consecutive_failures": 5, "aliases": []},
+            "api.failing-root.com": {"display_name": "FailSite", "fetched_at": d18, "consecutive_failures": 0, "aliases": []},
+            # Safeguard 2: sparse stub root (20 vs 200 quotes = 10% < 85%) must NOT beat full subdomain
+            "stub-root.cn": {"display_name": "StubSite", "fetched_at": d21, "consecutive_failures": 0, "aliases": []},
+            "api.stub-root.cn": {"display_name": "StubSite", "fetched_at": d21, "consecutive_failures": 0, "aliases": []},
+        }
+        quotes = (
+            _mk_quotes("api-eo.ddtnew.com", 109)
+            + _mk_quotes("ddtnew.com", 104)
+            + _mk_quotes("api.niceai.dev", 51)
+            + _mk_quotes("niceai.dev", 51)
+            + _mk_quotes("apac.milorouter.com", 56)
+            + _mk_quotes("milorouter.com", 56)
+            + _mk_quotes("failing-root.com", 50)
+            + _mk_quotes("api.failing-root.com", 50)
+            + _mk_quotes("stub-root.cn", 20)
+            + _mk_quotes("api.stub-root.cn", 200)
+        )
+        out = B.merge_mirrors(quotes, stations, {})
+        self.assertEqual(
+            set(stations),
+            {"ddtnew.com", "niceai.dev", "milorouter.com", "api.failing-root.com", "api.stub-root.cn"},
+        )
+        self.assertIn("api-eo.ddtnew.com", stations["ddtnew.com"]["aliases"])
+        self.assertIn("api.niceai.dev", stations["niceai.dev"]["aliases"])
+        self.assertIn("apac.milorouter.com", stations["milorouter.com"]["aliases"])
+        self.assertIn("failing-root.com", stations["api.failing-root.com"]["aliases"])
+        self.assertIn("stub-root.cn", stations["api.stub-root.cn"]["aliases"])
+        self.assertEqual({q.domain for q in out}, set(stations))
+
 
 # ---------------------------------------------------------------- 2. receipts + cross-framework status
 NEWAPI_STATUS = {
