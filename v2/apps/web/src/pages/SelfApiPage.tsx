@@ -402,7 +402,7 @@ export function SelfApiPage() {
       if (!authToken) {
         appStore.openAuthGate("登录后即可在线充值或兑换自营 API 额度", "login");
       } else {
-        consoleRef.current?.openRecharge("online");
+        consoleRef.current?.openRecharge();
       }
       return;
     }
@@ -569,7 +569,7 @@ export function SelfApiPage() {
   };
 
   const handlePrimaryRechargeAction = () => {
-    consoleRef.current?.openRecharge("online");
+    consoleRef.current?.openRecharge();
   };
 
   const openEnterpriseInquiry = () => {

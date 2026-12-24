@@ -2409,4 +2409,131 @@ describe("Phase 1 Gateway Economics, Resilience & Free Trial Quota", () => {
       .get() as { inflight: number; successes: number; attempts: number };
     expect(bobFreeRow).toEqual({ inflight: 0, successes: 0, attempts: 1 });
   });
+
+  it("revokes unused redemption codes by batchNote or single code without affecting redeemed codes", async () => {
+    const aliceToken = await seedSession(kvCtx.kv, "alice");
+
+    // Mint 3 codes in batch A and 2 codes in batch B
+    const mintA = await app.fetch(
+      new Request(`${SITE_ORIGIN}/api/v1/admin/gateway/codes`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ADMIN_SECRET}`,
+        },
+        body: JSON.stringify({ count: 3, amountCny: 2, batchNote: "ldxp-test-batch-a" }),
+      }),
+      env,
+    );
+    expect(mintA.status).toBe(201);
+    const bodyA = (await mintA.json()) as { ok: true; codes: string[] };
+    expect(bodyA.codes).toHaveLength(3);
+
+    const mintB = await app.fetch(
+      new Request(`${SITE_ORIGIN}/api/v1/admin/gateway/codes`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ADMIN_SECRET}`,
+        },
+        body: JSON.stringify({ count: 2, amountCny: 10, batchNote: "ldxp-test-batch-b" }),
+      }),
+      env,
+    );
+    expect(mintB.status).toBe(201);
+    const bodyB = (await mintB.json()) as { ok: true; codes: string[] };
+
+    // Redeem 1st code of batch A before revoking the batch
+    const redeemOk = await app.fetch(
+      new Request(`${SITE_ORIGIN}/api/v1/gateway/redeem`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-RP-Auth": aliceToken,
+          Origin: SITE_ORIGIN,
+        },
+        body: JSON.stringify({ code: bodyA.codes[0] }),
+      }),
+      env,
+    );
+    expect(redeemOk.status).toBe(200);
+    expect(((await redeemOk.json()) as { balanceCny: number }).balanceCny).toBe(2);
+
+    // Revoke entire batch A -> only the 2 unused active codes are revoked; redeemed code stays redeemed
+    const revokeBatch = await app.fetch(
+      new Request(`${SITE_ORIGIN}/api/v1/admin/gateway/codes/revoke`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ADMIN_SECRET}`,
+        },
+        body: JSON.stringify({ batchNote: "ldxp-test-batch-a" }),
+      }),
+      env,
+    );
+    expect(revokeBatch.status).toBe(200);
+    expect(await revokeBatch.json()).toEqual({
+      ok: true,
+      scope: "batch",
+      target: "ldxp-test-batch-a",
+      revokedCount: 2,
+    });
+
+    // Attempting to redeem a revoked code fails cleanly
+    const redeemRevoked = await app.fetch(
+      new Request(`${SITE_ORIGIN}/api/v1/gateway/redeem`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-RP-Auth": aliceToken,
+          Origin: SITE_ORIGIN,
+        },
+        body: JSON.stringify({ code: bodyA.codes[1] }),
+      }),
+      env,
+    );
+    expect(redeemRevoked.status).toBe(400);
+    expect(((await redeemRevoked.json()) as { error: string }).error).toBe("code_invalid_or_used");
+
+    // Batch B is untouched; revoking 1 single code by plaintext revokes exactly 1 and leaves the 2nd active
+    const revokeSingle = await app.fetch(
+      new Request(`${SITE_ORIGIN}/api/v1/admin/gateway/codes/revoke`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ADMIN_SECRET}`,
+        },
+        body: JSON.stringify({ code: bodyB.codes[0] }),
+      }),
+      env,
+    );
+    expect(revokeSingle.status).toBe(200);
+    expect(((await revokeSingle.json()) as { revokedCount: number }).revokedCount).toBe(1);
+
+    // Filtering GET /admin/gateway/codes?batchNote=ldxp-test-batch-b returns only batch B (1 active + 1 revoked)
+    const listB = await app.fetch(
+      new Request(`${SITE_ORIGIN}/api/v1/admin/gateway/codes?batchNote=ldxp-test-batch-b`, {
+        headers: { Authorization: `Bearer ${ADMIN_SECRET}` },
+      }),
+      env,
+    );
+    expect(listB.status).toBe(200);
+    const listBJson = (await listB.json()) as { codes: Array<{ status: string; batchNote: string }> };
+    expect(listBJson.codes).toHaveLength(2);
+    expect(listBJson.codes.map((c) => c.status).sort()).toEqual(["active", "revoked"]);
+
+    // Rejects ambiguous request with both code and batchNote
+    const badRevoke = await app.fetch(
+      new Request(`${SITE_ORIGIN}/api/v1/admin/gateway/codes/revoke`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ADMIN_SECRET}`,
+        },
+        body: JSON.stringify({ code: bodyB.codes[1], batchNote: "ldxp-test-batch-b" }),
+      }),
+      env,
+    );
+    expect(badRevoke.status).toBe(400);
+  });
 });

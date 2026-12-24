@@ -362,10 +362,18 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     const [rechargeModalOrderNo, setRechargeModalOrderNo] = useState<string | null>(null);
     const [rechargeModalOrder, setRechargeModalOrder] = useState<GatewayPaymentOrder | null>(null);
 
+    const supportQq = (catalog?.rechargeNotice?.supportQq || DEFAULT_SUPPORT_QQ).trim();
+    const cardShopUrl = safeHttpsUrl(catalog?.rechargeNotice?.cardShopUrl);
+    const onlinePayAvailable = Boolean(catalog?.rechargeNotice?.onlinePayAvailable);
+    const defaultRechargeTab: RechargeModalTab =
+      !onlinePayAvailable && Boolean(cardShopUrl) ? "code" : "online";
+    const defaultRechargeTabRef = useRef<RechargeModalTab>(defaultRechargeTab);
+    defaultRechargeTabRef.current = defaultRechargeTab;
+
     const authExpiredRef = useRef(false);
 
     const openRechargeModal = (
-      tab: RechargeModalTab = "online",
+      tab?: RechargeModalTab,
       orderNo?: string | null,
       order?: GatewayPaymentOrder | null,
     ) => {
@@ -373,7 +381,9 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         appStore.setAuthModalOpen(true);
         return;
       }
-      setRechargeModalTab(tab);
+      const resolvedTab: RechargeModalTab =
+        orderNo || order ? "online" : tab ?? defaultRechargeTabRef.current;
+      setRechargeModalTab(resolvedTab);
       setRechargeModalOrderNo(orderNo ?? order?.orderNo ?? null);
       setRechargeModalOrder(order ?? null);
       setRechargeModalOpen(true);
@@ -443,7 +453,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
           }, 120);
         },
         openRecharge(tab?: RechargeModalTab, orderNo?: string | null) {
-          openRechargeModal(tab ?? "online", orderNo ?? null, null);
+          openRechargeModal(tab, orderNo ?? null, null);
         },
       }),
       [activeTab],
@@ -509,10 +519,6 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
       !isSwitchingAuth && createdKey && createdKey.scope === sessionScope ? createdKey : null;
     const effectiveCreatingKey = !isSwitchingAuth && creatingKey;
     const effectiveRedeeming = !isSwitchingAuth && redeeming;
-
-    const supportQq = (catalog?.rechargeNotice?.supportQq || DEFAULT_SUPPORT_QQ).trim();
-    const cardShopUrl = safeHttpsUrl(catalog?.rechargeNotice?.cardShopUrl);
-    const onlinePayAvailable = Boolean(catalog?.rechargeNotice?.onlinePayAvailable);
 
     const isRefreshing =
       accountQ.isFetching ||
@@ -931,7 +937,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => openRechargeModal("online")}
+              onClick={() => openRechargeModal()}
               disabled={walletFrozen}
               className="inline-flex h-7 items-center gap-1 rounded-md bg-emerald-600 px-2.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
             >
@@ -1496,6 +1502,17 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                   >
                     <span>{effectiveRedeeming ? "充值中…" : "立即到账"}</span>
                   </button>
+                  {cardShopUrl && (
+                    <a
+                      href={cardShopUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-blue-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700"
+                    >
+                      <span>去小铺买码</span>
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </a>
+                  )}
                   <span className="text-[11.5px] text-slate-500 dark:text-slate-400">
                     人民币 1:1 记账，余额永久有效
                   </span>
@@ -1506,13 +1523,27 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                   <div className="flex flex-col justify-between gap-2 px-3.5 py-3 sm:px-4">
                     <div>
                       <div className="font-semibold text-slate-900 dark:text-slate-100">
-                        联系获取充值码
+                        {cardShopUrl ? "在线购买充值码" : "联系获取充值码"}
                       </div>
                       <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">
-                        客服 QQ：<span className="font-mono text-slate-700 dark:text-slate-200">{supportQq}</span>
+                        {cardShopUrl
+                          ? "小铺下单自动发 RP- 码；售后 QQ："
+                          : "客服 QQ："}
+                        <span className="font-mono text-slate-700 dark:text-slate-200">{supportQq}</span>
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      {cardShopUrl && (
+                        <a
+                          href={cardShopUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-[11.5px] font-semibold text-white transition-colors hover:bg-blue-700"
+                        >
+                          <span>去小铺购码</span>
+                          <ArrowUpRight className="h-3 w-3" />
+                        </a>
+                      )}
                       <button
                         type="button"
                         onClick={() => void handleCopy("support-qq", supportQq)}
@@ -1525,17 +1556,6 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                         )}
                         <span>{copiedTarget === "support-qq" ? "已复制 QQ" : "复制 QQ"}</span>
                       </button>
-                      {cardShopUrl && (
-                        <a
-                          href={cardShopUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                        >
-                          <span>在线购码</span>
-                          <ArrowUpRight className="h-3 w-3" />
-                        </a>
-                      )}
                     </div>
                   </div>
 

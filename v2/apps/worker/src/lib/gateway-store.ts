@@ -4561,32 +4561,36 @@ export async function mintRedemptionCodes(
 
 export async function listRedemptionCodesForAdmin(
   db: D1Database,
-  opts?: { status?: string; limit?: number },
+  opts?: { status?: string; batchNote?: string; limit?: number },
 ): Promise<RedemptionCodeAdminItem[]> {
   const limit = Math.max(1, Math.min(200, Math.trunc(opts?.limit ?? 100)));
   const rawStatus = (opts?.status || "").trim().toLowerCase();
   const useStatus = VALID_CODE_STATUSES.has(rawStatus as RedemptionCodeStatus) ? rawStatus : null;
+  const batchNote = sanitizeText(opts?.batchNote, 200);
 
-  const stmt = useStatus
-    ? db
-        .prepare(
-          `SELECT code_hint, amount_micro, batch_note, status, redeemed_by,
-                  redeemed_at, expires_at, created_by, created_at
-           FROM api_redemption_codes
-           WHERE status = ?
-           ORDER BY created_at DESC, code_hint ASC
-           LIMIT ?`,
-        )
-        .bind(useStatus, limit)
-    : db
-        .prepare(
-          `SELECT code_hint, amount_micro, batch_note, status, redeemed_by,
-                  redeemed_at, expires_at, created_by, created_at
-           FROM api_redemption_codes
-           ORDER BY created_at DESC, code_hint ASC
-           LIMIT ?`,
-        )
-        .bind(limit);
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+  if (useStatus) {
+    clauses.push("status = ?");
+    params.push(useStatus);
+  }
+  if (batchNote) {
+    clauses.push("batch_note = ?");
+    params.push(batchNote);
+  }
+  const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+  params.push(limit);
+
+  const stmt = db
+    .prepare(
+      `SELECT code_hint, amount_micro, batch_note, status, redeemed_by,
+              redeemed_at, expires_at, created_by, created_at
+       FROM api_redemption_codes
+       ${whereSql}
+       ORDER BY created_at DESC, code_hint ASC
+       LIMIT ?`,
+    )
+    .bind(...params);
 
   const res = await stmt.all<RedemptionCodeDbRow>();
   return (res.results ?? []).map((r) => {
@@ -4606,6 +4610,96 @@ export async function listRedemptionCodesForAdmin(
       createdAt: r.created_at,
     };
   });
+}
+
+export async function revokeRedemptionCodesForAdmin(
+  db: D1Database,
+  rawInput: unknown,
+): Promise<
+  | {
+      ok: true;
+      scope: "batch" | "code" | "hash";
+      target: string;
+      revokedCount: number;
+    }
+  | { ok: false; error: string; message: string; status: 400 }
+> {
+  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
+    return { ok: false, error: "invalid_payload", message: "请求体必须为 JSON 对象", status: 400 };
+  }
+  const body = rawInput as Record<string, unknown>;
+  const rawCode = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
+  const rawHash = typeof body.codeHash === "string" ? body.codeHash.trim().toLowerCase() : "";
+  const batchNote = sanitizeText(body.batchNote, 200);
+
+  const provided = [rawCode ? 1 : 0, rawHash ? 1 : 0, batchNote ? 1 : 0].reduce((a, b) => a + b, 0);
+  if (provided !== 1) {
+    return {
+      ok: false,
+      error: "invalid_revoke_target",
+      message: "请仅指定 code、codeHash 或 batchNote 其中一项",
+      status: 400,
+    };
+  }
+
+  if (rawCode) {
+    if (rawCode.length < 8 || rawCode.length > 64) {
+      return { ok: false, error: "invalid_code", message: "充值码格式无效", status: 400 };
+    }
+    const hash = await sha256Hex(rawCode);
+    const res = await db
+      .prepare(
+        `UPDATE api_redemption_codes
+         SET status = 'revoked'
+         WHERE code_hash = ? AND status = 'active'`,
+      )
+      .bind(hash)
+      .run();
+    const revokedCount = Number(res.meta?.changes ?? 0);
+    return {
+      ok: true,
+      scope: "code",
+      target: `${rawCode.slice(0, 7)}...${rawCode.slice(-4)}`,
+      revokedCount,
+    };
+  }
+
+  if (rawHash) {
+    if (!/^[0-9a-f]{64}$/.test(rawHash)) {
+      return { ok: false, error: "invalid_code_hash", message: "codeHash 必须为 64 位十六进制 SHA-256", status: 400 };
+    }
+    const res = await db
+      .prepare(
+        `UPDATE api_redemption_codes
+         SET status = 'revoked'
+         WHERE code_hash = ? AND status = 'active'`,
+      )
+      .bind(rawHash)
+      .run();
+    const revokedCount = Number(res.meta?.changes ?? 0);
+    return {
+      ok: true,
+      scope: "hash",
+      target: `${rawHash.slice(0, 12)}...`,
+      revokedCount,
+    };
+  }
+
+  const res = await db
+    .prepare(
+      `UPDATE api_redemption_codes
+       SET status = 'revoked'
+       WHERE batch_note = ? AND status = 'active'`,
+    )
+    .bind(batchNote)
+    .run();
+  const revokedCount = Number(res.meta?.changes ?? 0);
+  return {
+    ok: true,
+    scope: "batch",
+    target: batchNote,
+    revokedCount,
+  };
 }
 
 // ================= USER USAGE & LEDGER (STRICTLY ZERO CHANNEL LEAK) =================

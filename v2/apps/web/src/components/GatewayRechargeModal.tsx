@@ -225,7 +225,11 @@ export function GatewayRechargeModal({
     return String(presets[0] ?? 50);
   }, [presets]);
 
-  const [activeTab, setActiveTab] = useState<RechargeModalTab>(initialTab);
+  const preferCodeTab = !onlinePayAvailable && Boolean(cardShopUrl);
+
+  const [activeTab, setActiveTab] = useState<RechargeModalTab>(
+    initialOrder || initialOrderNo ? "online" : preferCodeTab ? "code" : initialTab,
+  );
   const [amountInput, setAmountInput] = useState<string>(defaultPresetAmount);
   const [channel, setChannel] = useState<GatewayOnlinePayChannel>("alipay");
   const [submitting, setSubmitting] = useState(false);
@@ -330,7 +334,13 @@ export function GatewayRechargeModal({
     }
 
     resetEphemeralState();
-    setActiveTab(initialOrder || initialOrderNo ? "online" : initialTab);
+    setActiveTab(
+      initialOrder || initialOrderNo
+        ? "online"
+        : initialTab === "code" || preferCodeTab
+          ? "code"
+          : initialTab,
+    );
     setAmountInput(defaultPresetAmount);
 
     if (!authToken || isSwitchingAuth) return;
@@ -786,11 +796,15 @@ export function GatewayRechargeModal({
           aria-label="充值方式"
           className="flex items-center gap-6 border-b border-slate-100 px-5 dark:border-slate-800"
         >
-          {(
-            [
-              { id: "online", label: "在线充值", icon: CreditCard },
-              { id: "code", label: "充值码兑换", icon: Gift },
-            ] as const
+          {(preferCodeTab
+            ? ([
+                { id: "code", label: "充值码兑换", icon: Gift },
+                { id: "online", label: "在线充值", icon: CreditCard },
+              ] as const)
+            : ([
+                { id: "online", label: "在线充值", icon: CreditCard },
+                { id: "code", label: "充值码兑换", icon: Gift },
+              ] as const)
           ).map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -1285,24 +1299,52 @@ export function GatewayRechargeModal({
                       </button>
 
                       <div className="grid grid-cols-2 gap-2">
+                        {cardShopUrl ? (
+                          <a
+                            href={cardShopUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-blue-700"
+                          >
+                            <span>去小铺买充值码</span>
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab("code");
+                              setNotice(null);
+                            }}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-emerald-700"
+                          >
+                            <Gift className="h-3.5 w-3.5" />
+                            <span>改用充值码</span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => {
-                            setActiveTab("code");
-                            setNotice(null);
-                          }}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-emerald-700"
-                        >
-                          <Gift className="h-3.5 w-3.5" />
-                          <span>改用充值码</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleEnterpriseClick}
+                          onClick={
+                            cardShopUrl
+                              ? () => {
+                                  setActiveTab("code");
+                                  setNotice(null);
+                                }
+                              : handleEnterpriseClick
+                          }
                           className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-[12.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                         >
-                          <Building2 className="h-3.5 w-3.5" />
-                          <span>对公充值</span>
+                          {cardShopUrl ? (
+                            <>
+                              <Gift className="h-3.5 w-3.5" />
+                              <span>已有码直接兑换</span>
+                            </>
+                          ) : (
+                            <>
+                              <Building2 className="h-3.5 w-3.5" />
+                              <span>对公充值</span>
+                            </>
+                          )}
                         </button>
                       </div>
                     </div>
@@ -1366,6 +1408,28 @@ export function GatewayRechargeModal({
         {/* TAB 2: REDEMPTION CODE */}
         {activeTab === "code" && (
           <form onSubmit={handleRedeemSubmit}>
+            {cardShopUrl && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-blue-50/45 px-5 py-3.5 dark:border-slate-800 dark:bg-blue-950/20">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+                    在线买充值码，付款后自动发码
+                  </div>
+                  <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">
+                    小铺内认准「中转雷达自营」RP- 充值码，回本页粘贴即时到账
+                  </p>
+                </div>
+                <a
+                  href={cardShopUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-3.5 py-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-blue-700"
+                >
+                  <span>去小铺买码</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            )}
+
             <div className="space-y-4 px-5 py-5">
               <div>
                 <label
@@ -1385,7 +1449,7 @@ export function GatewayRechargeModal({
                       setRedeemCode(e.target.value);
                       setNotice(null);
                     }}
-                    placeholder="粘贴充值码，兑换后立即到账"
+                    placeholder="粘贴 RP-XXXX-XXXX-XXXX 充值码，兑换后立即到账"
                     autoComplete="off"
                     spellCheck={false}
                     disabled={effectiveRedeeming || walletFrozen}

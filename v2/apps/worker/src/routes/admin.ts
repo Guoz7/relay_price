@@ -89,6 +89,7 @@ import {
   listUpstreamChannelsForAdmin,
   mintRedemptionCodes,
   patchUpstreamChannel,
+  revokeRedemptionCodesForAdmin,
   upsertModel,
   upsertUpstreamChannel,
 } from "../lib/gateway-store.js";
@@ -2844,9 +2845,14 @@ adminRoutes.post("/admin/gateway/models", async (c) => {
 adminRoutes.get("/admin/gateway/codes", async (c) => {
   c.header("Cache-Control", "no-store");
   const status = (c.req.query("status") || "").trim();
+  const batchNote = (c.req.query("batchNote") || "").trim();
   const rawLimit = Number(c.req.query("limit") || 100);
   const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.trunc(rawLimit))) : 100;
-  const codes = await listRedemptionCodesForAdmin(c.env.DB, { status: status || undefined, limit });
+  const codes = await listRedemptionCodesForAdmin(c.env.DB, {
+    status: status || undefined,
+    batchNote: batchNote || undefined,
+    limit,
+  });
   return c.json({
     ok: true as const,
     codes,
@@ -2867,6 +2873,21 @@ adminRoutes.post("/admin/gateway/codes", async (c) => {
     return c.json({ ok: false, error: res.error, message: res.message }, res.status);
   }
   return c.json(res, 201);
+});
+
+adminRoutes.post("/admin/gateway/codes/revoke", async (c) => {
+  c.header("Cache-Control", "no-store");
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  }
+  const res = await revokeRedemptionCodesForAdmin(c.env.DB, body);
+  if (!res.ok) {
+    return c.json({ ok: false, error: res.error, message: res.message }, res.status);
+  }
+  return c.json(res);
 });
 
 adminRoutes.post("/admin/gateway/wallets/:username/credit", async (c) => {
