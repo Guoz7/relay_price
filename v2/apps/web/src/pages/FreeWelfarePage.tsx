@@ -1228,7 +1228,9 @@ export function FreeWelfarePage() {
               <button
                 type="button"
                 onClick={() => {
-                  if (isOutboundGate) {
+                  const isNarrowMobile =
+                    typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
+                  if (isOutboundGate || isNarrowMobile) {
                     void handleOpenOutbound(row);
                   } else {
                     appStore.openMiniBrowser(row.domain, displayName, row.siteToken);
@@ -1240,12 +1242,14 @@ export function FreeWelfarePage() {
                   <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-blue-600 font-mono text-[10px] font-bold text-white">
                     1
                   </span>
-                  <span className="truncate">{step1Label}</span>
+                  <span className="truncate md:hidden">直达官网注册并创建 API Key</span>
+                  <span className="hidden truncate md:inline">{step1Label}</span>
                 </span>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400 md:hidden" />
                 {isOutboundGate ? (
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <ExternalLink className="hidden h-3.5 w-3.5 shrink-0 text-slate-400 md:block" />
                 ) : (
-                  <Globe className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <Globe className="hidden h-3.5 w-3.5 shrink-0 text-slate-400 md:block" />
                 )}
               </button>
 
@@ -2068,34 +2072,45 @@ export function FreeWelfarePage() {
                             )}
                           </button>
 
-                          {row.passport ? (
-                            <SmartGateActionButton
-                              passport={row.passport}
-                              domain={row.domain}
-                              siteToken={row.siteToken}
-                              name={displayName}
-                              compact
-                              className="h-7 shrink-0 rounded-md px-2 text-[11px] font-semibold"
-                              onOpenPreview={() =>
-                                appStore.openMiniBrowser(row.domain, displayName, row.siteToken)
-                              }
-                              onOpenCompanion={() =>
-                                appStore.openMiniBrowser(row.domain, displayName, row.siteToken)
-                              }
-                              onOpenOutbound={() => void handleOpenOutbound(row)}
-                            />
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                appStore.openMiniBrowser(row.domain, displayName, row.siteToken)
-                              }
-                              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-blue-600 px-2 text-[11px] font-semibold text-white hover:bg-blue-700"
-                            >
-                              <Globe className="h-3 w-3 shrink-0" />
-                              <span>开窗</span>
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenOutbound(row)}
+                            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-200/90 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700 md:hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          >
+                            <span>直达官网</span>
+                            <ExternalLink className="h-3 w-3 shrink-0" />
+                          </button>
+
+                          <div className="hidden shrink-0 md:inline-flex">
+                            {row.passport ? (
+                              <SmartGateActionButton
+                                passport={row.passport}
+                                domain={row.domain}
+                                siteToken={row.siteToken}
+                                name={displayName}
+                                compact
+                                className="h-7 shrink-0 rounded-md px-2 text-[11px] font-semibold"
+                                onOpenPreview={() =>
+                                  appStore.openMiniBrowser(row.domain, displayName, row.siteToken)
+                                }
+                                onOpenCompanion={() =>
+                                  appStore.openMiniBrowser(row.domain, displayName, row.siteToken)
+                                }
+                                onOpenOutbound={() => void handleOpenOutbound(row)}
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  appStore.openMiniBrowser(row.domain, displayName, row.siteToken)
+                                }
+                                className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-blue-600 px-2 text-[11px] font-semibold text-white hover:bg-blue-700"
+                              >
+                                <Globe className="h-3 w-3 shrink-0" />
+                                <span>开窗</span>
+                              </button>
+                            )}
+                          </div>
 
                           <button
                             type="button"

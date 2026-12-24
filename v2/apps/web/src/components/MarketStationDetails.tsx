@@ -2372,7 +2372,7 @@ export function MarketStationDetails({
           <button
             type="button"
             onClick={openWindowForKey}
-            className="inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1 text-[11.5px] font-semibold text-white transition-colors hover:bg-blue-700"
+            className="hidden md:inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1 text-[11.5px] font-semibold text-white transition-colors hover:bg-blue-700"
           >
             <Zap className="h-3.5 w-3.5 shrink-0" />
             <span>站内开窗建 Key</span>

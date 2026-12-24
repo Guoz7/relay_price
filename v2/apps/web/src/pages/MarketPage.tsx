@@ -1952,6 +1952,7 @@ export function MarketPage({
   const [page, setPage] = useState(restoredNav?.page ?? 1);
 
   const desktopMarket = useDesktopMarket();
+  const [mobilePicksOpen, setMobilePicksOpen] = useState(true);
   const listId = useId();
   const [expandedRow, setExpandedRow] = useState<{ domain: string; focus: MarketDetailFocus } | null>(null);
   const scrollAnchor = useRef<{ element: HTMLElement; top: number } | null>(null);
@@ -2141,6 +2142,139 @@ export function MarketPage({
       quoteContext: buildRowQuoteContext(row, activeModel.slug, activeModel.displayName),
     }));
   }, [currentMarket, siteTokenMap]);
+
+  const mobileTop3Picks = useMemo(() => {
+    if (desktopMarket || visibleRows.length < 2) return [];
+    const activeSlug = data?.model.slug || model;
+    const activeCanonical = data?.model.canonical;
+    const isSafeCandidate = (row: MarketRow) =>
+      !row.isFlagged &&
+      row.verifLevel !== "L2!" &&
+      !marketShield(row, row.quote.modelSlug || activeSlug, activeCanonical).isAlert;
+
+    const pickedIds = new Set<string>();
+    const out: Array<{
+      siteId: string;
+      tag: string;
+      tagCls: string;
+      name: string;
+      fact: string;
+      caution?: string;
+    }> = [];
+
+    const fmtCompactQuote = (row: MarketRow) => {
+      if (row.quote.isFree) return "免费";
+      if (row.quote.kind === "call" && row.quote.callCny != null && row.quote.callCny > 0) {
+        return `${fmtMoney(row.quote.callCny)}/次`;
+      }
+      const inCny = comparableInput(row);
+      if (inCny != null) return `入 ${fmtMoney(inCny)}`;
+      return "";
+    };
+
+    // 1. 稳妥首选：非预警、非混池、非极低价，优先高稳/已实测
+    const safePool = visibleRows.filter(
+      (r) => isSafeCandidate(r) && !isRowTrapGroup(r) && r.quote.priceZone !== "extreme-low-risk",
+    );
+    const stablePick =
+      safePool.find(
+        (r) =>
+          r.verifLevel === "L2+" ||
+          r.verifLevel === "L4+" ||
+          (r.uptime30d != null && r.uptime30d >= 99),
+      ) ?? safePool[0];
+    if (stablePick) {
+      const id = stablePick.siteToken || stablePick.domain;
+      pickedIds.add(id);
+      const { minAmt } = marketTrial(stablePick);
+      const parts: string[] = [];
+      if (stablePick.uptime30d != null) parts.push(`30天${stablePick.uptime30d}%`);
+      if (stablePick.verifLevel === "L2+" || stablePick.verifLevel === "L4+") parts.push("已实测");
+      if (minAmt) parts.push(`¥${minAmt}起充`);
+      else {
+        const qTxt = fmtCompactQuote(stablePick);
+        if (qTxt) parts.push(qTxt);
+      }
+      out.push({
+        siteId: id,
+        tag: "稳妥首选",
+        tagCls:
+          "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75",
+        name: stablePick.name || stablePick.domainMasked || stablePick.domain,
+        fact: parts.join(" · ") || "常规主力",
+      });
+    }
+
+    // 2. 低门槛试水：有赠金/免费或 ≤¥10 低起充
+    const lowTrialPick = safePool
+      .filter((r) => !pickedIds.has(r.siteToken || r.domain))
+      .sort((a, b) => trialPriority(a) - trialPriority(b))
+      .find((r) => trialPriority(r) <= 10);
+    if (lowTrialPick) {
+      const id = lowTrialPick.siteToken || lowTrialPick.domain;
+      pickedIds.add(id);
+      const { minAmt } = marketTrial(lowTrialPick);
+      const offer = resolveBonusOffer({
+        signupBonus: lowTrialPick.dossier?.signupBonus,
+        checkinEnabled: hasDailyCheckin(lowTrialPick.dossier),
+        hasFree: Boolean(lowTrialPick.hasFree || lowTrialPick.quote.isFree),
+        isFreeQuote: isRowFreeQuote(lowTrialPick),
+        trialBadge: lowTrialPick.trialBadge,
+        noticeExcerpt: lowTrialPick.dossier?.noticeExcerpt,
+      });
+      const parts: string[] = [];
+      if (offer?.label) parts.push(offer.label);
+      else if (minAmt) parts.push(`¥${minAmt}起充`);
+      const qTxt = fmtCompactQuote(lowTrialPick);
+      if (qTxt) parts.push(qTxt);
+      out.push({
+        siteId: id,
+        tag: "低门槛试水",
+        tagCls:
+          "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/75",
+        name: lowTrialPick.name || lowTrialPick.domainMasked || lowTrialPick.domain,
+        fact: parts.join(" · ") || "低起充试水",
+      });
+    }
+
+    // 3. 折后最低：当前页公开报价最低（如实标注低价风险/未核实汇率）
+    const priceCandidates = visibleRows
+      .filter((r) => isSafeCandidate(r) && !pickedIds.has(r.siteToken || r.domain))
+      .map((r) => {
+        const val =
+          r.quote.kind === "call"
+            ? r.quote.callCny != null && r.quote.callCny > 0
+              ? r.quote.callCny
+              : null
+            : comparableInput(r);
+        return { row: r, val };
+      })
+      .filter((x): x is { row: MarketRow; val: number } => x.val != null && Number.isFinite(x.val) && x.val > 0)
+      .sort((a, b) => a.val - b.val);
+    const cheapestPick = priceCandidates[0]?.row;
+    if (cheapestPick) {
+      const id = cheapestPick.siteToken || cheapestPick.domain;
+      pickedIds.add(id);
+      const qTxt = fmtCompactQuote(cheapestPick);
+      const caution =
+        cheapestPick.quote.priceZone === "extreme-low-risk"
+          ? "极低价需留意"
+          : isRateGuarded(cheapestPick.passport)
+            ? "汇率未核实"
+            : undefined;
+      out.push({
+        siteId: id,
+        tag: "折后最低",
+        tagCls:
+          "bg-amber-50 text-amber-800 ring-1 ring-amber-200/85 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800/75",
+        name: cheapestPick.name || cheapestPick.domainMasked || cheapestPick.domain,
+        fact: qTxt || "公开低价",
+        caution,
+      });
+    }
+
+    return out;
+  }, [desktopMarket, visibleRows, data?.model, model]);
 
   const sceneFilterCounts = useMemo(() => {
     const zc = data?.priceZoneCounts;
@@ -3485,7 +3619,7 @@ export function MarketPage({
                 type="button"
                 onClick={() => appStore.openMultiWorkspace(trialSites)}
                 title={`优先免试和低起充，同屏打开 ${trialSites.length} 家：${trialSites.map((site) => site.name).join("、")}`}
-                className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2 py-1 text-[11.5px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:text-white"
+                className="hidden md:inline-flex shrink-0 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2 py-1 text-[11.5px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:text-white"
               >
                 3窗试水
               </button>
@@ -3658,9 +3792,9 @@ export function MarketPage({
               );
             })()}
 
-            {/* View Mode Toggle */}
+            {/* View Mode Toggle (desktop only; mobile always uses native mobile card list) */}
             <div
-              className="inline-flex h-8 shrink-0 items-center rounded-lg bg-slate-100/90 p-0.5 text-[11px] dark:bg-slate-800/90"
+              className="hidden md:inline-flex h-8 shrink-0 items-center rounded-lg bg-slate-100/90 p-0.5 text-[11px] dark:bg-slate-800/90"
               title="切换列表视图与卡片视图"
             >
               <button
@@ -4807,7 +4941,7 @@ export function MarketPage({
             </div>
           )}
 
-          {viewMode === "table" ? (
+          {viewMode === "table" || !desktopMarket ? (
             <>
               {/* Desktop 7-Column Table (100% features preserved, table-auto prevents hidden-col 0px theft & right void) */}
               <div className="hidden md:block overflow-x-auto">
@@ -5395,6 +5529,120 @@ export function MarketPage({
                   isFetching && !isLoading ? "opacity-55" : ""
                 }`}
               >
+                {/* Mobile 10-Second Starter Guide + Top-3 Quick Picks (Zero nested cards, hairline layout) */}
+                <div className="rp-no-print mb-3 rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                    <span className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
+                      手机快速选站
+                    </span>
+                    <div className="flex items-center gap-2.5 text-[11px]">
+                      <Link
+                        href="/verify?mode=disposable"
+                        className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                      >
+                        有 Key 验真 →
+                      </Link>
+                      {mobileTop3Picks.length >= 2 && page === 1 && !q.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setMobilePicksOpen((v) => !v)}
+                          aria-expanded={mobilePicksOpen}
+                          className="inline-flex items-center gap-0.5 font-medium text-slate-500 dark:text-slate-400"
+                        >
+                          <span>{mobilePicksOpen ? "收起" : "看速选"}</span>
+                          {mobilePicksOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 3-Choice Purpose Pills */}
+                  <div className="grid grid-cols-3 gap-1.5 border-t border-slate-100 px-3 py-2 dark:border-slate-800/80">
+                    <button
+                      type="button"
+                      onClick={applyCodeScene}
+                      className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border px-2 text-[11.5px] font-semibold transition-colors ${
+                        quickTask === "code"
+                          ? "border-blue-600 bg-blue-600 text-white"
+                          : "border-slate-200/90 bg-slate-50/70 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
+                      }`}
+                    >
+                      <Code2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>写代码</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={applyChatScene}
+                      className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border px-2 text-[11.5px] font-semibold transition-colors ${
+                        quickTask === "chat"
+                          ? "border-blue-600 bg-blue-600 text-white"
+                          : "border-slate-200/90 bg-slate-50/70 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
+                      }`}
+                    >
+                      <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span>省钱日常</span>
+                    </button>
+                    <Link
+                      href="/free"
+                      className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-emerald-200/90 bg-emerald-50/70 px-2 text-[11.5px] font-semibold text-emerald-700 dark:border-emerald-800/80 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    >
+                      <Gift className="h-3.5 w-3.5 shrink-0" />
+                      <span>0元先试</span>
+                    </Link>
+                  </div>
+
+                  {/* Top-3 Quick Picks (Page 1, unsearched) */}
+                  {mobilePicksOpen && !isLoading && !isError && page === 1 && !q.trim() && mobileTop3Picks.length >= 2 && (
+                    <div className="divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800/80 dark:border-slate-800/80">
+                      {mobileTop3Picks.map((pick) => (
+                        <button
+                          key={pick.tag}
+                          type="button"
+                          onClick={() => {
+                            setExpandedRow({ domain: pick.siteId, focus: "verif" });
+                            window.requestAnimationFrame(() => {
+                              document
+                                .getElementById(`${listId}-record-${pick.siteId}`)
+                                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                            });
+                          }}
+                          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors active:bg-slate-50 dark:active:bg-slate-800/60"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none ${pick.tagCls}`}
+                            >
+                              {pick.tag}
+                            </span>
+                            <span className="truncate text-[12.5px] font-semibold text-slate-900 dark:text-slate-100">
+                              {pick.name}
+                            </span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1 text-[11px] text-slate-500 tnum dark:text-slate-400">
+                            <span className="max-w-[130px] truncate">{pick.fact}</span>
+                            {pick.caution && (
+                              <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                                ·{pick.caution}
+                              </span>
+                            )}
+                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* One-Line Mobile Workflow + Self-API Escape Hatch */}
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-slate-100 bg-slate-50/60 px-3 py-1.5 text-[11px] text-slate-500 dark:border-slate-800/80 dark:bg-slate-950/40 dark:text-slate-400">
+                    <span>点卡片看验真与起充，点「收藏」回电脑配端</span>
+                    <Link
+                      href="/api"
+                      className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      懒得选？用自营 API →
+                    </Link>
+                  </div>
+                </div>
                 {isLoading && (
                   <div className="divide-y divide-slate-100 p-3 dark:divide-slate-800">
                     <div className="pb-3 text-center text-[12px] font-medium text-blue-600 dark:text-blue-400">
@@ -5512,7 +5760,6 @@ export function MarketPage({
                       const rankNum = pageOffset + idx + 1;
                       const siteId = row.siteToken || row.domain;
                       const displayDomain = row.domainMasked || row.domain;
-                      const isCmp = isRowInCompare(row);
                       const truth = readRowTruth(row);
                       const disclosure = stationDisclosure(row, "mobile");
                       const { expanded: isExpanded, focus: expandFocus } = disclosure;
@@ -5572,7 +5819,7 @@ export function MarketPage({
                         <Fragment key={siteId}>
                           <article
                             {...disclosure.record}
-                            className={`min-w-0 cursor-pointer rounded-2xl border p-4 transition-colors ${cardSurfaceCls} ${
+                            className={`min-w-0 scroll-mt-20 cursor-pointer rounded-2xl border p-4 transition-colors ${cardSurfaceCls} ${
                               isEliminatedRow ? "opacity-55 hover:opacity-90" : ""
                             }`}
                           >
@@ -5745,25 +5992,21 @@ export function MarketPage({
 
                             {showHiddenCosts && <HiddenCostCardStrip row={row} />}
 
-                            {/* Preview, save and compare remain independent of the disclosure. */}
+                            {/* Mobile Touch Actions: 详情 | 直达官网 ↗ | 收藏 (no mobile iframe windowing) */}
                             {(() => {
                               const isSaved = isSiteSavedInVault(vault, siteTokenMap, row.domain, row.siteToken);
                               const activeModelSlug = data?.model.slug || model;
                               return (
-                                <div className="rp-no-print mt-3 grid grid-cols-[1fr_1.25fr_0.8fr_1fr] gap-1.5 border-t border-slate-100 pt-3 dark:border-slate-800/80">
+                                <div className="rp-no-print mt-3 grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 dark:border-slate-800/80">
                                   {disclosure.toggle}
-                                  <SmartGateActionButton
-                                    passport={row.passport}
-                                    domain={displayDomain}
-                                    siteToken={row.siteToken}
-                                    name={row.name}
-                                    compact
-                                    className="min-h-[36px] w-full justify-center px-2 text-[11.5px]"
-                                    onOpenPreview={disclosure.preview}
-                                    onOpenCompanion={disclosure.preview}
-                                    onOpenOutbound={() => void handleRowOutbound(row)}
-                                  />
-
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleRowOutbound(row)}
+                                    className="inline-flex min-h-[36px] w-full box-border items-center justify-center gap-1 whitespace-nowrap rounded-md border border-slate-200/90 bg-white px-2 text-[11.5px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                  >
+                                    <span>直达官网</span>
+                                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -5783,18 +6026,7 @@ export function MarketPage({
                                     }`}
                                   >
                                     <Star className={`h-3 w-3 shrink-0 ${isSaved ? "fill-amber-500 text-amber-500" : ""}`} />
-                                    <span>{isSaved ? "已存" : "存"}</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleRowCompare(row)}
-                                    className={`inline-flex min-h-[36px] w-full box-border items-center justify-center whitespace-nowrap rounded-md border px-2 text-[11.5px] font-medium transition-colors ${
-                                      isCmp
-                                        ? "border-blue-500 bg-blue-600 text-white"
-                                        : "border-slate-200/90 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                                    }`}
-                                  >
-                                    {isCmp ? "✓对比" : "+对比"}
+                                    <span>{isSaved ? "已收藏" : "收藏"}</span>
                                   </button>
                                 </div>
                               );

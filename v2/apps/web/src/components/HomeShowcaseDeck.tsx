@@ -604,7 +604,7 @@ export function HomeShowcaseDeck({
             onClick={handleOpenTop4}
             disabled={marqueeItems.length === 0}
             title="一键在站内四分屏同时打开前 4 家精选站点试水"
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/70 transition-colors hover:bg-blue-600 hover:text-white disabled:opacity-40 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800"
+            className="hidden md:inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/70 transition-colors hover:bg-blue-600 hover:text-white disabled:opacity-40 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800"
           >
             <LayoutGrid className="h-3 w-3 shrink-0" />
             <span>4窗试水</span>
@@ -737,7 +737,7 @@ export function HomeShowcaseDeck({
                 onClick={handleOpenTop4}
                 disabled={marqueeItems.length === 0}
                 title="一键在站内四分屏同时打开前 4 家精选站点试水"
-                className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-blue-50 px-1.5 py-[2px] text-[10.5px] font-semibold text-blue-700 ring-1 ring-blue-200/70 transition-colors hover:bg-blue-600 hover:text-white disabled:opacity-40 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800 dark:hover:bg-blue-600 dark:hover:text-white"
+                className="hidden md:inline-flex items-center gap-1 whitespace-nowrap rounded bg-blue-50 px-1.5 py-[2px] text-[10.5px] font-semibold text-blue-700 ring-1 ring-blue-200/70 transition-colors hover:bg-blue-600 hover:text-white disabled:opacity-40 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800 dark:hover:bg-blue-600 dark:hover:text-white"
               >
                 <LayoutGrid className="h-2.5 w-2.5 shrink-0" />
                 <span>4窗试水</span>
