@@ -762,7 +762,13 @@ export function SelfApiPage() {
 
                       return (
                         <Fragment key={m.id}>
-                          <tr className="transition-colors hover:bg-slate-50/55 dark:hover:bg-slate-800/30">
+                          <tr
+                            className={`transition-colors ${
+                              isFreeModel
+                                ? "border-l-2 border-l-emerald-500 bg-emerald-50/20 hover:bg-emerald-50/35 dark:bg-emerald-950/15 dark:hover:bg-emerald-950/25"
+                                : "hover:bg-slate-50/55 dark:hover:bg-slate-800/30"
+                            }`}
+                          >
                             <td className="px-4 py-3 align-top">
                               <div className="flex items-start gap-2.5">
                                 <ModelFamilyLogo family={m.family} size={16} className="mt-0.5" />
@@ -772,8 +778,8 @@ export function SelfApiPage() {
                                       {m.displayName}
                                     </span>
                                     {isFreeModel && freeCampaign && (
-                                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                        每日免费 {freeCampaign.dailyCalls} 次
+                                      <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                        每日免费 {freeCampaign.dailyCalls} 次 · 免充
                                       </span>
                                     )}
                                     <button
@@ -813,6 +819,14 @@ export function SelfApiPage() {
                             </td>
 
                             <td className="px-3 py-3 align-top">
+                              {isFreeModel && freeCampaign && (
+                                <div className="mb-1 text-[12px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                  今日前 {freeCampaign.dailyCalls} 次 ¥0 免费
+                                  <span className="ml-1.5 font-normal text-[11px] text-slate-400 dark:text-slate-500">
+                                    超出按下方单价
+                                  </span>
+                                </div>
+                              )}
                               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-nowrap font-mono text-[12px]">
                                 <span className="text-slate-900 dark:text-slate-100">
                                   <span className="font-sans text-[11px] text-slate-400">入 </span>
@@ -908,7 +922,14 @@ export function SelfApiPage() {
                   const modelCopyKey = `m-mobile:${m.id}`;
 
                   return (
-                    <div key={m.id}>
+                    <div
+                      key={m.id}
+                      className={
+                        isFreeModel
+                          ? "border-l-2 border-l-emerald-500 bg-emerald-50/20 dark:bg-emerald-950/15"
+                          : undefined
+                      }
+                    >
                       <div className="px-3.5 py-3 tnum">
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -917,7 +938,7 @@ export function SelfApiPage() {
                               {m.displayName}
                             </span>
                             {isFreeModel && freeCampaign && (
-                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                              <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
                                 每日免费 {freeCampaign.dailyCalls} 次
                               </span>
                             )}
