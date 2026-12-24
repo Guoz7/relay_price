@@ -642,22 +642,26 @@ export function SelfApiPage() {
                 <Zap className="h-3.5 w-3.5 shrink-0" />
                 <span>一键配客户端</span>
               </button>
-              <button
-                type="button"
-                onClick={handlePrimaryRechargeAction}
-                className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 sm:py-1 text-[12px] font-medium text-emerald-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-800/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/80"
-              >
-                <Wallet className="h-3.5 w-3.5 shrink-0" />
-                <span>去充值</span>
-              </button>
-              <button
-                type="button"
-                onClick={handlePrimaryKeyAction}
-                className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 sm:py-1 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700"
-              >
-                <KeyRound className="h-3.5 w-3.5 shrink-0" />
-                <span>创建 API Key</span>
-              </button>
+              {!authToken && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handlePrimaryRechargeAction}
+                    className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 sm:py-1 text-[12px] font-medium text-emerald-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-800/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/80"
+                  >
+                    <Wallet className="h-3.5 w-3.5 shrink-0" />
+                    <span>去充值</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePrimaryKeyAction}
+                    className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 sm:py-1 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700"
+                  >
+                    <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                    <span>创建 API Key</span>
+                  </button>
+                </>
+              )}
             </>
           }
         />

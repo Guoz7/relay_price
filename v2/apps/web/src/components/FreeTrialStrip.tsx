@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { KeyRound, LogIn, Zap } from "lucide-react";
+import { LogIn, Zap } from "lucide-react";
 import {
   fetchGatewayFreeQuota,
   GatewayApiError,
@@ -151,10 +151,9 @@ export function FreeTrialStrip({
             <button
               type="button"
               onClick={onFocusKeys}
-              className="inline-flex min-h-[32px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+              className="inline-flex min-h-[28px] sm:min-h-0 shrink-0 items-center whitespace-nowrap text-[12px] font-medium text-emerald-700 transition-colors hover:text-emerald-800 hover:underline dark:text-emerald-300 dark:hover:text-emerald-200"
             >
-              <KeyRound className="h-3.5 w-3.5 shrink-0" />
-              <span>创建 Key 立即试跑</span>
+              <span>下方生成 Key 即可免费调用 →</span>
             </button>
           ) : (
             <button
