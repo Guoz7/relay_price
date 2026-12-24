@@ -75,6 +75,7 @@ export interface GatewayCatalogResponse {
   baseUrl: string;
   anthropicBaseUrl: string;
   billingUnit: "CNY";
+  multiChannelActive?: boolean;
   models: GatewayCatalogModel[];
   rechargeNotice?: GatewayRechargeNotice;
   freeCampaign?: GatewayFreeCampaign | null;
@@ -656,6 +657,7 @@ export async function fetchGatewayCatalog(): Promise<GatewayCatalogResponse> {
   const endpoints = parseGatewayEndpointList(res.apiEndpoints);
   return {
     ...res,
+    multiChannelActive: res.multiChannelActive === true,
     models: Array.isArray(res.models) ? res.models.map(normalizeGatewayCatalogModel) : [],
     freeCampaign: parseGatewayFreeCampaign(res.freeCampaign),
     apiEndpoints: endpoints.length > 0 ? endpoints : undefined,

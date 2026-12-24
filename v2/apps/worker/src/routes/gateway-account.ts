@@ -146,11 +146,15 @@ function parsePositiveId(raw: string): number | null {
 gatewayAccountRoutes.get("/catalog", async (c) => {
   const origin = resolvePublicOrigin(c);
   const { primaryOrigin, endpoints } = buildGatewayApiEndpoints(c.env, origin);
-  const [models, freeCampaign] = await Promise.all([
+  const [models, freeCampaign, activeChannelRow] = await Promise.all([
     listModels(c.env.DB, { includeDisabled: false }),
     getPrimaryActiveFreeCampaign(c.env.DB),
+    c.env.DB.prepare("SELECT COUNT(*) AS cnt FROM api_upstream_channels WHERE status = 'active'")
+      .first<{ cnt: number }>()
+      .catch(() => null),
   ]);
   const payCfg = resolvePaymentConfig(c.env);
+  const multiChannelActive = Number(activeChannelRow?.cnt ?? 0) >= 2;
 
   c.header("Cache-Control", "public, max-age=60");
   return c.json({
@@ -159,6 +163,7 @@ gatewayAccountRoutes.get("/catalog", async (c) => {
     baseUrl: `${primaryOrigin}/v1`,
     anthropicBaseUrl: primaryOrigin,
     billingUnit: "CNY",
+    multiChannelActive,
     models: models.map((m) => ({
       id: m.id,
       displayName: m.displayName,
