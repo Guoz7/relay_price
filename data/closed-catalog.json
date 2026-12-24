@@ -74690,7 +74690,7 @@
    "system": "new-api"
   },
   "bluecode.fun": {
-   "collected_at": "2026-12-13T08:52:25+00:00",
+   "collected_at": "2026-12-24T13:57:24+00:00",
    "domain": "bluecode.fun",
    "families": [],
    "groups": [
@@ -77548,7 +77548,7 @@
    }
   },
   "ccaiu.com": {
-   "collected_at": "2026-12-13T08:53:34+00:00",
+   "collected_at": "2026-12-24T13:57:16+00:00",
    "domain": "ccaiu.com",
    "families": [
     "openai",
@@ -77568,7 +77568,7 @@
      "ratio": 2.2
     },
     {
-     "models_count": 20,
+     "models_count": 21,
      "name": "不降智 0.05",
      "platform": "openai",
      "ratio": 0.05
@@ -77584,35 +77584,30 @@
      "ratio": 0.25
     },
     {
-     "name": "ccmax0.85 倍率有注入",
+     "name": "ccmax 0 注入可蒸馏  1 倍率",
+     "platform": "anthropic",
+     "ratio": 1.0
+    },
+    {
+     "name": "coding",
+     "platform": "anthropic",
+     "ratio": 1.15
+    },
+    {
+     "name": "ccmax0.85 倍率 0注入",
      "platform": "anthropic",
      "ratio": 0.85
     },
     {
-     "name": "ccmax0 注入 1.4 倍率禁止蒸馏",
-     "platform": "anthropic",
-     "ratio": 1.4
-    },
-    {
-     "models_count": 9,
+     "models_count": 10,
      "name": "gemini-0.3倍率",
      "platform": "gemini",
      "ratio": 0.3
     },
     {
-     "name": "ccmax-coding",
-     "platform": "anthropic",
-     "ratio": 1.15
-    },
-    {
      "name": "ccmax 微提示词注入 1 倍率禁蒸馏",
      "platform": "anthropic",
      "ratio": 1.0
-    },
-    {
-     "name": "对接分组  ccmax",
-     "platform": "anthropic",
-     "ratio": 1.1
     },
     {
      "name": "对接 0注入 1.9",
@@ -77673,7 +77668,7 @@
      "ratio": 0.12
     },
     {
-     "models_count": 25,
+     "models_count": 26,
      "name": "gpt特价-0.035倍率",
      "platform": "openai",
      "ratio": 0.035
@@ -77704,7 +77699,7 @@
      "ratio": 2.0
     }
    ],
-   "model_count": 79,
+   "model_count": 81,
    "models": [
     "claude-fable-5",
     "claude-fable-5-1",
@@ -77735,6 +77730,7 @@
     "gemini-3.8-flash",
     "gemini-4-argon",
     "gemini-4-carbon",
+    "gemini-4-helium",
     "gemini-4-hydrogen",
     "gemini-4-neon",
     "gpt-5.2",
@@ -77754,6 +77750,7 @@
     "gpt-6.1-terra",
     "gpt-6.2-astra",
     "gpt-6.2-sol",
+    "gpt-6.3-astra",
     "grok-4.20-0309-non-reasoning",
     "grok-4.20-0309-reasoning",
     "grok-4.20-multi-agent",
@@ -184110,7 +184107,7 @@
    "system": "new-api"
   },
   "tingbao.vip": {
-   "collected_at": "2026-12-13T17:55:27+00:00",
+   "collected_at": "2026-12-24T13:57:39+00:00",
    "domain": "tingbao.vip",
    "families": [
     "claude",
@@ -184187,7 +184184,7 @@
     "grok-4.6",
     "grok-4.7"
    ],
-   "source": "authenticated_recovery",
+   "source": "authenticated_pricing",
    "system": "new-api"
   },
   "tinysnow.one": {
@@ -192350,7 +192347,7 @@
    "system": "new-api"
   },
   "us-api.modelbridgeapi.com": {
-   "collected_at": "2026-12-13T08:52:15+00:00",
+   "collected_at": "2026-12-24T13:57:15+00:00",
    "domain": "us-api.modelbridgeapi.com",
    "families": [
     "openai",
@@ -192370,7 +192367,7 @@
      "ratio": 2.2
     },
     {
-     "models_count": 20,
+     "models_count": 21,
      "name": "不降智 0.05",
      "platform": "openai",
      "ratio": 0.05
@@ -192386,35 +192383,30 @@
      "ratio": 0.25
     },
     {
-     "name": "ccmax0.85 倍率有注入",
+     "name": "ccmax 0 注入可蒸馏  1 倍率",
+     "platform": "anthropic",
+     "ratio": 1.0
+    },
+    {
+     "name": "coding",
+     "platform": "anthropic",
+     "ratio": 1.15
+    },
+    {
+     "name": "ccmax0.85 倍率 0注入",
      "platform": "anthropic",
      "ratio": 0.85
     },
     {
-     "name": "ccmax0 注入 1.4 倍率禁止蒸馏",
-     "platform": "anthropic",
-     "ratio": 1.4
-    },
-    {
-     "models_count": 9,
+     "models_count": 10,
      "name": "gemini-0.3倍率",
      "platform": "gemini",
      "ratio": 0.3
     },
     {
-     "name": "ccmax-coding",
-     "platform": "anthropic",
-     "ratio": 1.15
-    },
-    {
      "name": "ccmax 微提示词注入 1 倍率禁蒸馏",
      "platform": "anthropic",
      "ratio": 1.0
-    },
-    {
-     "name": "对接分组  ccmax",
-     "platform": "anthropic",
-     "ratio": 1.1
     },
     {
      "name": "对接 0注入 1.9",
@@ -192475,7 +192467,7 @@
      "ratio": 0.12
     },
     {
-     "models_count": 25,
+     "models_count": 26,
      "name": "gpt特价-0.035倍率",
      "platform": "openai",
      "ratio": 0.035
@@ -192506,7 +192498,7 @@
      "ratio": 2.0
     }
    ],
-   "model_count": 79,
+   "model_count": 81,
    "models": [
     "claude-fable-5",
     "claude-fable-5-1",
@@ -192537,6 +192529,7 @@
     "gemini-3.8-flash",
     "gemini-4-argon",
     "gemini-4-carbon",
+    "gemini-4-helium",
     "gemini-4-hydrogen",
     "gemini-4-neon",
     "gpt-5.2",
@@ -192556,6 +192549,7 @@
     "gpt-6.1-terra",
     "gpt-6.2-astra",
     "gpt-6.2-sol",
+    "gpt-6.3-astra",
     "grok-4.20-0309-non-reasoning",
     "grok-4.20-0309-reasoning",
     "grok-4.20-multi-agent",
@@ -209740,17 +209734,25 @@
    "system": "sub2api"
   },
   "yangyangapi.shop": {
-   "collected_at": "2026-12-13T17:41:18+00:00",
+   "collected_at": "2026-12-24T13:57:29+00:00",
    "domain": "yangyangapi.shop",
-   "families": [],
+   "families": [
+    "claude",
+    "openai",
+    "deepseek",
+    "grok",
+    "kimi",
+    "gemini"
+   ],
    "groups": [
     {
+     "models_count": 73,
      "name": "多模型余额",
      "platform": "composite",
      "ratio": 1.0
     }
    ],
-   "model_count": 75,
+   "model_count": 73,
    "models": [
     "auto",
     "claude-3-5-haiku-20241022",
@@ -209794,23 +209796,11 @@
     "deepseek-v4.1-flash",
     "gemini-4-argon",
     "gemini-4-carbon",
-    "gpt-6",
-    "gpt-6-astra",
-    "gpt-6-luna",
-    "gpt-6-sol",
     "gpt-6.1-sol",
     "gpt-6.1-terra",
     "gpt-6.2-astra",
     "gpt-6.2-sol",
-    "gpt-image-1.5",
-    "gpt-image-2",
-    "gpt-image-2-1.5k",
-    "gpt-image-2-4k",
-    "gpt-image-2-w",
-    "gpt-image-2.5",
-    "gpt-image-2.5-4k",
-    "gpt-image-2.5-flare",
-    "gpt-image-2.5-sunburst",
+    "gpt-6.3-astra",
     "grok-4.20-non-reasoning",
     "grok-4.20-reasoning",
     "grok-4.5-latest",
@@ -209819,16 +209809,26 @@
     "grok-build",
     "grok-build-latest",
     "grok-composer",
-    "grok-imagine",
-    "grok-imagine-edit",
-    "grok-imagine-video-1.5",
     "grok-latest",
     "kimi-k2.6",
     "kimi-k2.7-code",
     "kimi-k2.7-code-highspeed",
-    "kimi-k3"
+    "kimi-k3",
+    "gpt-image-2",
+    "gpt-image-2-1.5k",
+    "gpt-image-2-4k",
+    "gpt-image-2-w",
+    "gpt-image-2.5",
+    "gpt-image-2.5-4k",
+    "gpt-image-2.5-flare",
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.6-sunburst",
+    "grok-imagine",
+    "grok-imagine-edit",
+    "grok-imagine-video-1.5"
    ],
-   "source": "authenticated_recovery",
+   "source": "authenticated_sub2api_v1_models",
    "system": "sub2api"
   },
   "yangyue99.store": {
@@ -218515,5 +218515,5 @@
    }
   }
  },
- "updated_at": "2026-12-20T15:51:06+00:00"
+ "updated_at": "2026-12-24T13:58:07+00:00"
 }
