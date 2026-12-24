@@ -34,12 +34,12 @@ interface PresetProvider {
 const RECOMMENDED_PROVIDERS: PresetProvider[] = [
   {
     id: "agentied",
-    name: "Agentied API（官方试运行）",
-    badge: "官方试运行 · 1:1 人民币",
-    baseUrl: "https://agentied.top",
-    siteUrl: "https://agentied.top/",
+    name: "中转雷达 API",
+    badge: "自营按量 · 1:1 人民币",
+    baseUrl: "https://agentied.work",
+    siteUrl: "/api",
     defaultModel: "deepseek-v4.1-flash",
-    note: "仅保留已跑通的 DeepSeek 按量线路（1:1 人民币），价格以公开报价档案为准。",
+    note: "同一把 Key 通用 DeepSeek / Claude / GPT 主力模型，每日含 DeepSeek V4.1 Flash 免费额度。",
   },
 ];
 
@@ -54,9 +54,10 @@ const MODEL_PRESETS = [
   "deepseek-v4.1-flash",
   "claude-sonnet-5-5",
   "claude-opus-5-5",
-  "gpt-6.2-sol",
+  "claude-haiku-5-5",
+  "gpt-6.2-astra",
+  "gpt-6.1-sol",
   "gpt-6-astra",
-  "gemini-4-carbon",
 ];
 
 const PLACEHOLDER_KEY_RE = /^sk-(?:你的|your|placeholder|demo|example|xxx)/i;
@@ -255,8 +256,8 @@ export function TerminalApplyBlock({ client, configs, title, placeholder, inputs
 export function ClientConfigModal() {
   const { configModalOpen, configModalSite, vault, preferredClient } = useAppStore();
   const [client, setClient] = useState<ClientId>("claude_code");
-  const [baseUrl, setBaseUrl] = useState("https://agentied.top");
-  const [providerName, setProviderName] = useState("Agentied API");
+  const [baseUrl, setBaseUrl] = useState("https://agentied.work");
+  const [providerName, setProviderName] = useState("中转雷达 API");
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("deepseek-v4.1-flash");
 
@@ -278,8 +279,8 @@ export function ClientConfigModal() {
           : configModalSite.name || configModalSite.baseUrl,
       );
     } else {
-      setBaseUrl("https://agentied.top");
-      setProviderName("Agentied API");
+      setBaseUrl("https://agentied.work");
+      setProviderName("中转雷达 API");
     }
     // Sample preference only on open/site change: a manual tab switch must not reset this draft.
   }, [configModalOpen, configModalSite]);
@@ -287,7 +288,7 @@ export function ClientConfigModal() {
   const cleanOrigin = useMemo(() => normalizeRelayOrigin(baseUrl), [baseUrl]);
   const isAgentied = useMemo(() => {
     try {
-      return new URL(cleanOrigin).origin === "https://agentied.top";
+      return new URL(cleanOrigin).origin === "https://agentied.work";
     } catch {
       return false;
     }
@@ -430,17 +431,16 @@ export function ClientConfigModal() {
           <div>
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
               <span className="text-[12px] font-semibold text-slate-700 dark:text-slate-300">
-                1. 选择中转站（官方试运行通道或从你的 Vault 一键带入）
+                1. 选择中转站（站内自营或从你的密码本一键带入）
               </span>
               {isAgentied && (
-                <a
-                  href="https://agentied.top/"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <Link
+                  href="/api?tab=keys"
+                  onClick={() => appStore.closeConfigGenerator()}
                   className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
                 >
-                  还没有 Key？前往 Agentied API 注册领取 <ArrowUpRight className="h-3 w-3" />
-                </a>
+                  还没有 Key？前往自营 API 生成 <ArrowRight className="h-3 w-3" />
+                </Link>
               )}
             </div>
             <div className="grid grid-cols-1 gap-2">
@@ -553,7 +553,7 @@ export function ClientConfigModal() {
                   if (normalizeRelayOrigin(e.target.value) !== cleanOrigin) setApiKey("");
                   setBaseUrl(e.target.value);
                 }}
-                placeholder="https://agentied.top"
+                placeholder="https://agentied.work"
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-[12px] text-slate-900 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               />
             </div>
@@ -760,15 +760,14 @@ export function ClientConfigModal() {
                 打开完整 10 秒配置中心 (/setup)
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
-              <a
-                href="https://agentied.top/"
-                target="_blank"
-                rel="noopener noreferrer"
+              <Link
+                href="/api?tab=keys"
+                onClick={() => appStore.closeConfigGenerator()}
                 className="inline-flex min-h-[36px] sm:min-h-0 items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
               >
                 <Sparkles className="h-3 w-3" />
-                前往 Agentied API 获取稳定 Key ↗
-              </a>
+                前往自营 API 生成 Key
+              </Link>
             </div>
           </div>
           <div className="pb-safe sm:hidden" />

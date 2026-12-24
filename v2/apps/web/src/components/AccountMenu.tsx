@@ -17,7 +17,7 @@ import {
   User,
   Wallet,
 } from "lucide-react";
-import { fetchGatewayAccount, tokenScopeTag } from "../lib/gatewayClient";
+import { fetchGatewayAccount, fetchGatewayFreeQuota, tokenScopeTag } from "../lib/gatewayClient";
 import { appStore, useAppStore } from "../lib/store";
 
 function formatBalanceCny(value: number | null | undefined): string {
@@ -58,6 +58,15 @@ export function AccountMenu() {
     retry: false,
   });
 
+  // Share the exact React Query key with GatewayConsolePanel; lazy-fetch only when user opens the menu
+  const freeQuotaQ = useQuery({
+    queryKey: ["gateway-console", "free-quota", sessionScope],
+    queryFn: () => fetchGatewayFreeQuota(authToken),
+    enabled: signedIn && open,
+    staleTime: 20_000,
+    retry: false,
+  });
+
   useEffect(() => {
     setOpen(false);
   }, [location]);
@@ -88,6 +97,8 @@ export function AccountMenu() {
   const hasBalance = wallet != null && Number.isFinite(wallet.balanceCny);
   const balanceText = hasBalance ? formatBalanceCny(wallet.balanceCny) : accountQ.isLoading ? "…" : "—";
   const isWalletFrozen = wallet?.status === "frozen";
+  const freeCampaign = freeQuotaQ.data?.campaign ?? null;
+  const freeRemaining = freeQuotaQ.data?.dailyCallsRemaining;
 
   const displayName = authUser?.displayName || authUser?.username || "我的账号";
   const handleLogout = async () => {
@@ -242,6 +253,34 @@ export function AccountMenu() {
                   <span>充值</span>
                 </button>
               </div>
+
+              {freeCampaign && freeRemaining != null && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => goTo("/api")}
+                  className="mt-2 flex w-full items-center justify-between gap-2 border-t border-slate-200/70 pt-2 text-left text-[11.5px] transition-colors hover:text-blue-600 dark:border-slate-800 dark:hover:text-blue-400"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        freeRemaining === 0 ? "bg-amber-500" : "bg-emerald-500"
+                      }`}
+                    />
+                    <span className="truncate">今日免费 {freeCampaign.modelDisplayName}</span>
+                  </span>
+                  <span
+                    className={`shrink-0 font-mono font-semibold tnum ${
+                      freeRemaining === 0
+                        ? "text-amber-600 dark:text-amber-400"
+                        : "text-emerald-600 dark:text-emerald-400"
+                    }`}
+                  >
+                    {freeRemaining}/{freeCampaign.dailyCalls} 次
+                  </span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="border-b border-slate-100 bg-slate-50/75 px-3.5 py-3 dark:border-slate-800 dark:bg-slate-950/60">

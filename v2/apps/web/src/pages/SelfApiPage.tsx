@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import {
   Building2,
   Check,
@@ -16,6 +16,7 @@ import { ApiStatusPopover } from "../components/ApiStatusPopover";
 import {
   GatewayConsolePanel,
   type GatewayConsoleHandle,
+  type SelfApiView,
 } from "../components/GatewayConsolePanel";
 import { ModelFamilyLogo } from "../components/ModelFamilyLogo";
 import {
@@ -340,10 +341,12 @@ export function SelfApiPage() {
     canonicalPath: "/api",
   });
 
+  const [, setLocation] = useLocation();
   const { authToken } = useAppStore();
   const signedIn = Boolean(authToken);
   const consoleRef = useRef<GatewayConsoleHandle>(null);
 
+  const [activeView, setActiveView] = useState<SelfApiView>("models");
   const [ephemeralKey, setEphemeralKey] = useState<string | null>(null);
   const [walletBalanceCny, setWalletBalanceCny] = useState<number | null>(null);
   const routeSearch = useSearch();
@@ -377,11 +380,7 @@ export function SelfApiPage() {
       handledPayOrderRef.current = payOrder;
       params.delete("pay_order");
       const nextSearch = params.toString();
-      window.history.replaceState(
-        window.history.state,
-        "",
-        `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`,
-      );
+      setLocation(`${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, { replace: true });
       consoleRef.current?.openRecharge("online", payOrder);
       return;
     }
@@ -389,12 +388,9 @@ export function SelfApiPage() {
     if (action === "recharge") {
       params.delete("action");
       const nextSearch = params.toString();
-      window.history.replaceState(
-        window.history.state,
-        "",
-        `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`,
-      );
+      setLocation(`${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, { replace: true });
       if (!authToken) {
+        setActiveView("recharge");
         appStore.openAuthGate("登录后即可在线充值或兑换自营 API 额度", "login");
       } else {
         consoleRef.current?.openRecharge();
@@ -405,18 +401,15 @@ export function SelfApiPage() {
     if (tab === "keys" || tab === "usage" || tab === "recharge") {
       params.delete("tab");
       const nextSearch = params.toString();
-      window.history.replaceState(
-        window.history.state,
-        "",
-        `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`,
-      );
+      setLocation(`${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, { replace: true });
+      setActiveView(tab);
       if (!authToken) {
         appStore.openAuthGate("登录后即可管理自营 API 密钥与账单明细", "login");
       } else {
         consoleRef.current?.focusPanel(tab);
       }
     }
-  }, [authToken, routeSearch]);
+  }, [authToken, routeSearch, setLocation]);
 
   useEffect(() => {
     return () => window.clearTimeout(copyTimerRef.current);
@@ -610,53 +603,20 @@ export function SelfApiPage() {
           }
         />
 
-        {/* Workspace Band 1: Unified Account, Wallet, Free Entitlement & Keys */}
+        {/* Unified Workspace: Metric Strip + Site-Pattern Segmented Views (Models | Keys | Recharge | Usage) */}
         <GatewayConsolePanel
           ref={consoleRef}
           catalog={catalog}
           baseUrl={baseUrl}
           brandName={brandName}
+          activeView={activeView}
+          onSelectView={setActiveView}
+          modelCount={allModels.length}
           onCreatedKeyChange={setEphemeralKey}
           onWalletBalanceChange={setWalletBalanceCny}
           onConfigureKey={handleConfigureKey}
           onOpenEnterpriseInquiry={openEnterpriseInquiry}
-        />
-
-        {/* Workspace Band 2: Curated DS / Claude / GPT Catalog */}
-        <section aria-label="主力模型与价格">
-          {/* Compact Section Bar (full filter bar only when > 12 models) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/45 px-3.5 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
-            {showModelFilters ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <V3SegmentedControl<FamilyFilter>
-                  ariaLabel="模型系列筛选"
-                  value={family}
-                  onChange={setFamily}
-                  options={familyOptions}
-                />
-                <V3SegmentedControl<ToolShortcut>
-                  ariaLabel="按客户端快捷筛选"
-                  value={tool}
-                  onChange={setTool}
-                  options={[
-                    { value: "all", label: "全部工具" },
-                    { value: "claude_code", label: "Claude Code" },
-                    { value: "codex", label: "Codex CLI" },
-                    { value: "cursor", label: "Cursor" },
-                  ]}
-                />
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12px]">
-                <span className="font-semibold text-slate-800 dark:text-slate-100">
-                  在售主力模型{allModels.length > 0 ? `（${allModels.length} 款）` : ""}
-                </span>
-                <span className="text-[11.5px] text-slate-500 dark:text-slate-400">
-                  同一把 Key 通用全部模型
-                </span>
-              </div>
-            )}
-
+          modelsToolbarRight={
             <div className="flex flex-wrap items-center gap-2">
               <V3SegmentedControl<PriceUnit>
                 ariaLabel="计价单位"
@@ -693,9 +653,32 @@ export function SelfApiPage() {
                 </>
               )}
             </div>
-          </div>
+          }
+          modelsContent={
+            <section aria-label="主力模型与价格">
+              {showModelFilters && (
+                <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/45 px-3.5 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
+                  <V3SegmentedControl<FamilyFilter>
+                    ariaLabel="模型系列筛选"
+                    value={family}
+                    onChange={setFamily}
+                    options={familyOptions}
+                  />
+                  <V3SegmentedControl<ToolShortcut>
+                    ariaLabel="按客户端快捷筛选"
+                    value={tool}
+                    onChange={setTool}
+                    options={[
+                      { value: "all", label: "全部工具" },
+                      { value: "claude_code", label: "Claude Code" },
+                      { value: "codex", label: "Codex CLI" },
+                      { value: "cursor", label: "Cursor" },
+                    ]}
+                  />
+                </div>
+              )}
 
-          {/* Model Table / States */}
+              {/* Model Table / States */}
           {catalogQ.isPending && !catalog ? (
             <div role="status" className="py-12 text-center text-[12.5px] text-slate-500 dark:text-slate-400">
               正在加载主力模型目录…
@@ -1046,7 +1029,9 @@ export function SelfApiPage() {
               </div>
             </>
           )}
-        </section>
+            </section>
+          }
+        />
 
         {/* Quiet Enterprise Footer Strip (buyer-focused, zero B2B supplier-recruitment noise) */}
         <footer className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200/80 px-3.5 py-2.5 text-[12px] sm:px-4 dark:border-slate-800">

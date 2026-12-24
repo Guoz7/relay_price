@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -58,8 +59,10 @@ import {
   GatewayRechargeModal,
   type RechargeModalTab,
 } from "./GatewayRechargeModal";
+import { V3SegmentedControl, V3Toolbar } from "./V3Primitives";
 
 export type ConsoleTab = "keys" | "recharge" | "usage";
+export type SelfApiView = "models" | ConsoleTab;
 
 export interface GatewayConsoleHandle {
   focusPanel: (tab?: ConsoleTab) => void;
@@ -70,6 +73,11 @@ interface GatewayConsolePanelProps {
   catalog?: GatewayCatalogResponse;
   baseUrl: string;
   brandName: string;
+  activeView: SelfApiView;
+  onSelectView: (view: SelfApiView) => void;
+  modelCount?: number;
+  modelsToolbarRight?: ReactNode;
+  modelsContent: ReactNode;
   onCreatedKeyChange?: (apiKey: string | null) => void;
   onWalletBalanceChange?: (balanceCny: number | null) => void;
   onConfigureKey: (apiKey: string) => void;
@@ -302,6 +310,11 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
       catalog,
       baseUrl,
       brandName,
+      activeView,
+      onSelectView,
+      modelCount,
+      modelsToolbarRight,
+      modelsContent,
       onCreatedKeyChange,
       onWalletBalanceChange,
       onConfigureKey,
@@ -310,7 +323,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     ref,
   ) {
     const qc = useQueryClient();
-    const { authToken, authUser } = useAppStore();
+    const { authToken } = useAppStore();
     const signedIn = Boolean(authToken);
 
     const containerRef = useRef<HTMLElement>(null);
@@ -319,6 +332,8 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     const mountedRef = useRef(true);
     const authTokenRef = useRef<string | null>(authToken);
     authTokenRef.current = authToken;
+    const onSelectViewRef = useRef(onSelectView);
+    onSelectViewRef.current = onSelectView;
     const onCreatedKeyChangeRef = useRef(onCreatedKeyChange);
     onCreatedKeyChangeRef.current = onCreatedKeyChange;
     const onWalletBalanceChangeRef = useRef(onWalletBalanceChange);
@@ -330,8 +345,6 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     const prevAuthTokenRef = useRef<string | null>(authToken);
     const isSwitchingAuth = prevAuthTokenRef.current !== authToken;
 
-    const [expanded, setExpanded] = useState(true);
-    const [activeTab, setActiveTab] = useState<ConsoleTab>("keys");
     const [notice, setNotice] = useState<NoticeState>(null);
 
     // Ephemeral one-time created key (strictly local memory, never cached in React Query or storage)
@@ -438,18 +451,18 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
       ref,
       () => ({
         focusPanel(tab?: ConsoleTab) {
+          const targetTab: ConsoleTab = tab ?? (activeView === "models" ? "keys" : activeView);
+          onSelectViewRef.current(targetTab);
           if (!authTokenRef.current) {
             appStore.setAuthModalOpen(true);
             return;
           }
-          setExpanded(true);
-          if (tab) setActiveTab(tab);
           containerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
           window.setTimeout(() => {
             if (!mountedRef.current) return;
-            if ((tab ?? activeTab) === "recharge") {
+            if (targetTab === "recharge") {
               redeemInputRef.current?.focus();
-            } else if ((tab ?? activeTab) === "keys") {
+            } else if (targetTab === "keys") {
               keyNameInputRef.current?.focus();
             }
           }, 120);
@@ -458,7 +471,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
           openRechargeModal(tab, orderNo ?? null, null);
         },
       }),
-      [activeTab],
+      [activeView],
     );
 
     const accountQ = useQuery({
@@ -480,7 +493,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     const keysQ = useQuery({
       queryKey: ["gateway-console", "keys", sessionScope],
       queryFn: () => fetchGatewayKeys(authToken),
-      enabled: signedIn && expanded,
+      enabled: signedIn,
       staleTime: 15_000,
       retry: false,
     });
@@ -488,7 +501,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     const usageQ = useQuery({
       queryKey: ["gateway-console", "usage", sessionScope],
       queryFn: () => fetchGatewayUsage(authToken),
-      enabled: signedIn && expanded && (activeTab === "usage" || activeTab === "recharge"),
+      enabled: signedIn && (activeView === "usage" || activeView === "recharge"),
       staleTime: 15_000,
       retry: false,
     });
@@ -496,7 +509,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     const payOrdersQ = useQuery({
       queryKey: ["gateway-console", "pay-orders", sessionScope],
       queryFn: () => fetchGatewayPayOrders(authToken),
-      enabled: signedIn && expanded && activeTab === "recharge",
+      enabled: signedIn && activeView === "recharge",
       staleTime: 15_000,
       retry: false,
     });
@@ -517,7 +530,6 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     useEffect(() => {
       onWalletBalanceChangeRef.current?.(reportedWalletBalance);
     }, [reportedWalletBalance]);
-    const displayUser = accountQ.data?.username || authUser?.username || "当前账号";
     const keys: GatewayKeyItem[] = keysQ.data?.keys ?? [];
     const logs: GatewayUsageLog[] = usageQ.data?.logs ?? [];
     const ledger: GatewayLedgerItem[] = usageQ.data?.ledger ?? [];
@@ -532,9 +544,9 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
 
     const isRefreshing =
       accountQ.isFetching ||
-      (expanded && keysQ.isFetching) ||
-      (expanded && (activeTab === "usage" || activeTab === "recharge") && usageQ.isFetching) ||
-      (expanded && activeTab === "recharge" && payOrdersQ.isFetching);
+      (activeView === "keys" && keysQ.isFetching) ||
+      ((activeView === "usage" || activeView === "recharge") && usageQ.isFetching) ||
+      (activeView === "recharge" && payOrdersQ.isFetching);
 
     const isStillSameSession = (tokenAtStart: string | null, scopeAtStart: string) =>
       mountedRef.current &&
@@ -562,14 +574,12 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
       setNotice(null);
       void accountQ.refetch();
       void qc.invalidateQueries({ queryKey: ["gateway-console", "free-quota", sessionScope] });
-      if (expanded) {
-        void keysQ.refetch();
-        if (activeTab === "usage" || activeTab === "recharge") {
-          void usageQ.refetch();
-        }
-        if (activeTab === "recharge") {
-          void payOrdersQ.refetch();
-        }
+      void keysQ.refetch();
+      if (activeView === "usage" || activeView === "recharge") {
+        void usageQ.refetch();
+      }
+      if (activeView === "recharge") {
+        void payOrdersQ.refetch();
       }
     };
 
@@ -850,67 +860,13 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     const recentLedger = useMemo(() => ledger.slice(0, 20), [ledger]);
     const recentLogs = useMemo(() => logs.slice(0, 50), [logs]);
 
-    // Logged-out view: ONE unmistakable focus on free entitlement + single primary login CTA
-    if (!signedIn) {
-      return (
-        <section
-          ref={containerRef}
-          aria-label="控制台入口"
-          className="border-b border-slate-200 bg-emerald-50/35 px-3.5 py-4 sm:px-5 dark:border-slate-800 dark:bg-emerald-950/20"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3.5">
-            <div className="min-w-0">
-              {freeCampaign ? (
-                <>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
-                    <span className="text-[15px] font-bold tracking-tight text-slate-900 tnum dark:text-white">
-                      每天免费{" "}
-                      <span className="font-mono text-emerald-600 dark:text-emerald-400">
-                        {freeCampaign.dailyCalls} 次
-                      </span>{" "}
-                      {freeCampaign.modelDisplayName}
-                    </span>
-                    <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                      免充值直接用
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[12px] text-slate-600 dark:text-slate-300">
-                    登录后免费生成 API Key 即可调用；同一把 Key 充值后通用 Claude / GPT 等全部主力模型
-                  </p>
-                </>
-              ) : (
-                <>
-                  <div className="text-[14.5px] font-semibold text-slate-900 dark:text-white">
-                    登录生成 API Key，人民币 1:1 按量调用全站主力模型
-                  </div>
-                  <p className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
-                    已有中转雷达账号免登复用 · 余额永久有效
-                  </p>
-                </>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => appStore.setAuthModalOpen(true)}
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-4 py-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              <span>{freeCampaign ? `登录领 ${freeCampaign.dailyCalls} 次免费额度` : "登录 / 注册开始使用"}</span>
-            </button>
-          </div>
-        </section>
-      );
-    }
-
     const activeFreeCampaign =
-      freeQuotaQ.isSuccess && freeQuotaQ.data.campaign === null
+      signedIn && freeQuotaQ.isSuccess && freeQuotaQ.data.campaign === null
         ? null
-        : freeQuotaQ.data?.campaign ?? freeCampaign;
-    const freeRemaining = freeQuotaQ.data?.dailyCallsRemaining;
-    const freeBonusTokens = freeQuotaQ.data?.bonusTokensRemaining ?? 0;
-    const freeDepleted = freeRemaining === 0;
+        : (signedIn ? freeQuotaQ.data?.campaign : undefined) ?? freeCampaign;
+    const freeRemaining = signedIn ? freeQuotaQ.data?.dailyCallsRemaining : undefined;
+    const freeBonusTokens = signedIn ? (freeQuotaQ.data?.bonusTokensRemaining ?? 0) : 0;
+    const freeDepleted = signedIn && freeRemaining === 0;
     const showFreeEntitlement =
       Boolean(activeFreeCampaign) &&
       !(freeQuotaQ.error instanceof GatewayApiError && freeQuotaQ.error.status === 401);
@@ -927,69 +883,102 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     }
     const hasAdvancedConfig = advancedSummaryParts.length > 0;
     const isZeroKeyState =
-      !keysQ.isPending && !keysQ.isError && keys.length === 0 && !visibleCreatedKey;
+      signedIn && !keysQ.isPending && !keysQ.isError && keys.length === 0 && !visibleCreatedKey;
 
-    // Logged-in view
+    const jumpToCreateKey = () => {
+      onSelectView("keys");
+      setNotice(null);
+      window.setTimeout(() => {
+        if (mountedRef.current) keyNameInputRef.current?.focus();
+      }, 80);
+    };
+
+    const guestTabCopy: Record<ConsoleTab, { title: string; desc: string; cta: string }> = {
+      keys: {
+        title:
+          showFreeEntitlement && activeFreeCampaign
+            ? `登录后生成 API Key，立即免费用 ${activeFreeCampaign.dailyCalls} 次 ${activeFreeCampaign.modelDisplayName}`
+            : "登录后生成并管理你的自营 API Key",
+        desc: "同一把 Key 通用全部主力模型，支持按 Key 设置消费限额与限价保护。",
+        cta: "登录 / 注册生成 Key",
+      },
+      recharge: {
+        title: "登录后充值自营 API 余额",
+        desc: "支持充值码即时兑换与在线充值，人民币 1:1 记账，余额永久有效。",
+        cta: "登录 / 注册去充值",
+      },
+      usage: {
+        title: "登录后查看调用明细与余额流水",
+        desc: "逐笔展示模型、输入/输出/缓存 Token、耗时与实扣金额，报错自动零扣费。",
+        cta: "登录 / 注册查看明细",
+      },
+    };
+
+    const viewOptions: ReadonlyArray<{ value: SelfApiView; label: string; count?: number }> = [
+      {
+        value: "models",
+        label: "模型与价格",
+        count: modelCount && modelCount > 0 ? modelCount : undefined,
+      },
+      {
+        value: "keys",
+        label: "API 密钥",
+        count: signedIn && !authExpired && keys.length > 0 ? keys.length : undefined,
+      },
+      { value: "recharge", label: "充值余额" },
+      { value: "usage", label: "调用明细" },
+    ];
+
     return (
       <>
-      <section
-        ref={containerRef}
-        aria-label={`${brandName} 控制台`}
-        className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
-      >
-        {/* Compact Account Identity & Action Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/45 px-3.5 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
-          <div className="flex min-w-0 flex-wrap items-center gap-2 text-[12.5px]">
-            <span className="font-semibold text-slate-900 dark:text-slate-100">{displayUser}</span>
-            {walletFrozen && (
-              <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
-                账户已冻结
-              </span>
-            )}
-          </div>
+      <section ref={containerRef} aria-label={`${brandName} 工作区`} className="bg-white dark:bg-slate-900">
+        {/* Top Metric Band: Guest Free-Call Highlight OR Logged-in 3-Column Flat KPI Strip */}
+        {!signedIn ? (
+          <div className="border-b border-slate-100 bg-emerald-50/35 px-3.5 py-3.5 sm:px-4 dark:border-slate-800 dark:bg-emerald-950/20">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                {freeCampaign ? (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+                      <span className="text-[15px] font-bold tracking-tight text-slate-900 tnum dark:text-white">
+                        每天免费{" "}
+                        <span className="font-mono text-emerald-600 dark:text-emerald-400">
+                          {freeCampaign.dailyCalls} 次
+                        </span>{" "}
+                        {freeCampaign.modelDisplayName}
+                      </span>
+                      <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        免充值直接用
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[12px] text-slate-600 dark:text-slate-300">
+                      登录后免费生成 API Key 即可调用；同一把 Key 充值后通用 Claude / GPT 等全部主力模型
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-[14.5px] font-semibold text-slate-900 dark:text-white">
+                      登录生成 API Key，人民币 1:1 按量调用全站主力模型
+                    </div>
+                    <p className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
+                      已有中转雷达账号免登复用 · 余额永久有效
+                    </p>
+                  </>
+                )}
+              </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => openRechargeModal()}
-              disabled={walletFrozen}
-              className="inline-flex h-7 items-center gap-1 rounded-md bg-emerald-600 px-2.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
-            >
-              <Wallet className="h-3 w-3" />
-              <span>充值</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleRefreshAll}
-              disabled={isRefreshing}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-            >
-              <RefreshCw className={`h-3 w-3 ${isRefreshing ? "animate-spin" : ""}`} />
-              <span>刷新</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              aria-expanded={expanded}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-            >
-              {expanded ? (
-                <>
-                  <span>收起</span>
-                  <ChevronUp className="h-3.5 w-3.5" />
-                </>
-              ) : (
-                <>
-                  <span>展开</span>
-                  <ChevronDown className="h-3.5 w-3.5" />
-                </>
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={() => appStore.setAuthModalOpen(true)}
+                className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>{freeCampaign ? `登录领 ${freeCampaign.dailyCalls} 次免费额度` : "登录 / 注册开始使用"}</span>
+              </button>
+            </div>
           </div>
-        </div>
-
-        {/* High-Hierarchy Flat Wallet KPI Strip (Zero card-in-card nesting) */}
-        {!authExpired && (
+        ) : !authExpired ? (
           <div
             className={`grid grid-cols-1 divide-y divide-slate-100 border-b border-slate-100 tnum md:divide-x md:divide-y-0 dark:divide-slate-800 dark:border-slate-800 ${
               showFreeEntitlement && activeFreeCampaign ? "md:grid-cols-3" : "md:grid-cols-2"
@@ -1013,11 +1002,19 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                     />
                     <span>今日免费调用 · {activeFreeCampaign.modelDisplayName}</span>
                   </span>
-                  {!freeDepleted && (
+                  {!freeDepleted && isZeroKeyState && activeView === "models" ? (
+                    <button
+                      type="button"
+                      onClick={jumpToCreateKey}
+                      className="shrink-0 font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
+                    >
+                      建 Key 免费用 →
+                    </button>
+                  ) : !freeDepleted ? (
                     <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
                       免充值可用
                     </span>
-                  )}
+                  ) : null}
                 </div>
                 <div className="mt-1.5 flex items-baseline gap-1.5">
                   <span
@@ -1048,8 +1045,15 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
 
             <div className="px-3.5 py-3 sm:px-4">
               <div className="flex items-center justify-between gap-2 text-[11.5px] text-slate-500 dark:text-slate-400">
-                <span>可用余额</span>
-                {wallet && wallet.balanceCny === 0 && !walletFrozen && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span>可用余额</span>
+                  {walletFrozen && (
+                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
+                      已冻结
+                    </span>
+                  )}
+                </span>
+                {!walletFrozen && (
                   <button
                     type="button"
                     onClick={() => openRechargeModal()}
@@ -1085,7 +1089,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
               </p>
             </div>
           </div>
-        )}
+        ) : null}
 
         {/* Auth expired notice */}
         {authExpired && (
@@ -1105,7 +1109,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         )}
 
         {/* Account load error (non-401) */}
-        {!authExpired && accountQ.isError && (
+        {signedIn && !authExpired && accountQ.isError && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-200 bg-rose-50/70 px-3.5 py-2 text-[12px] text-rose-700 sm:px-4 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-300">
             <span>{errMessage(accountQ.error, "无法读取余额账户信息")}</span>
             <button
@@ -1118,78 +1122,107 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
           </div>
         )}
 
-        {expanded && !authExpired && (
-          <div>
-            {/* 3 Flat Tabs */}
-            <div
-              role="tablist"
-              aria-label="控制台分页"
-              className="flex items-center gap-5 border-b border-slate-100 px-3.5 sm:px-4 dark:border-slate-800"
-            >
-              {(
-                [
-                  { id: "keys", label: "API 密钥", icon: KeyRound, count: keys.length },
-                  { id: "recharge", label: "充值余额", icon: Wallet, count: 0 },
-                  { id: "usage", label: "调用明细", icon: Activity, count: 0 },
-                ] as const
-              ).map((tab) => {
-                const Icon = tab.icon;
-                const active = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => {
-                      setActiveTab(tab.id);
-                      setNotice(null);
-                    }}
-                    className={`relative inline-flex items-center gap-1.5 py-2.5 text-[12.5px] font-medium transition-colors ${
-                      active
-                        ? "text-blue-600 dark:text-blue-400"
-                        : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{tab.label}</span>
-                    {tab.count > 0 && (
-                      <span className="rounded bg-slate-100 px-1 text-[10.5px] font-mono text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
-                        {tab.count}
-                      </span>
-                    )}
-                    {active && (
-                      <span className="absolute right-0 bottom-0 left-0 h-0.5 rounded-full bg-blue-600 dark:bg-blue-400" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+        {/* Unified Site-Pattern Workspace Toolbar (Matches /free: directory & console as sibling tabs) */}
+        <V3Toolbar>
+          <V3SegmentedControl<SelfApiView>
+            ariaLabel="自营 API 视图"
+            value={activeView}
+            onChange={(next) => {
+              onSelectView(next);
+              setNotice(null);
+            }}
+            options={viewOptions}
+          />
 
-            {/* Inline feedback notice */}
-            {visibleNotice && (
-              <div
-                role={visibleNotice.tone === "error" ? "alert" : "status"}
-                className={`flex items-center justify-between gap-2 border-b px-3.5 py-2 text-[12px] sm:px-4 ${
-                  visibleNotice.tone === "ok"
-                    ? "border-emerald-200/80 bg-emerald-50/70 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200"
-                    : "border-rose-200/80 bg-rose-50/70 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-200"
-                }`}
-              >
-                <span>{visibleNotice.text}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeView === "models" ? (
+              modelsToolbarRight
+            ) : signedIn && !authExpired ? (
+              <>
                 <button
                   type="button"
-                  onClick={() => setNotice(null)}
-                  aria-label="关闭提示"
-                  className="rounded p-0.5 opacity-70 hover:opacity-100"
+                  onClick={() => openRechargeModal()}
+                  disabled={walletFrozen}
+                  className="inline-flex h-7 items-center gap-1 rounded-md bg-emerald-600 px-2.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <Wallet className="h-3 w-3" />
+                  <span>充值</span>
                 </button>
-              </div>
-            )}
+                <button
+                  type="button"
+                  onClick={handleRefreshAll}
+                  disabled={isRefreshing}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                >
+                  <RefreshCw className={`h-3 w-3 ${isRefreshing ? "animate-spin" : ""}`} />
+                  <span>刷新</span>
+                </button>
+              </>
+            ) : null}
+          </div>
+        </V3Toolbar>
 
+        {/* Inline feedback notice */}
+        {signedIn && !authExpired && visibleNotice && (
+          <div
+            role={visibleNotice.tone === "error" ? "alert" : "status"}
+            className={`flex items-center justify-between gap-2 border-b px-3.5 py-2 text-[12px] sm:px-4 ${
+              visibleNotice.tone === "ok"
+                ? "border-emerald-200/80 bg-emerald-50/70 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200"
+                : "border-rose-200/80 bg-rose-50/70 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-200"
+            }`}
+          >
+            <span>{visibleNotice.text}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              aria-label="关闭提示"
+              className="rounded p-0.5 opacity-70 hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* VIEW 0: MODELS CATALOG */}
+        {activeView === "models" && modelsContent}
+
+        {/* GUEST PROMPT FOR PERSONAL TABS */}
+        {activeView !== "models" && !signedIn && (
+          <div className="px-4 py-10 text-center">
+            <div className="mx-auto inline-flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              {activeView === "keys" ? (
+                <KeyRound className="h-4.5 w-4.5" />
+              ) : activeView === "recharge" ? (
+                <Wallet className="h-4.5 w-4.5" />
+              ) : (
+                <Activity className="h-4.5 w-4.5" />
+              )}
+            </div>
+            <div className="mt-2.5 text-[14px] font-semibold text-slate-900 dark:text-white">
+              {guestTabCopy[activeView].title}
+            </div>
+            <p className="mx-auto mt-1 max-w-md text-[12px] text-slate-500 dark:text-slate-400">
+              {guestTabCopy[activeView].desc}
+            </p>
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => appStore.setAuthModalOpen(true)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>{guestTabCopy[activeView].cta}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* SIGNED-IN CONSOLE VIEWS */}
+        {signedIn && !authExpired && activeView !== "models" && (
+          <div>
             {/* TAB 1: API KEYS */}
-            {activeTab === "keys" && (
+            {activeView === "keys" && (
               <div>
                 {/* Create Key form — cohesive activation prompt when 0 keys, compact row once keys exist */}
                 <form
@@ -1616,7 +1649,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
             )}
 
             {/* TAB 2: RECHARGE */}
-            {activeTab === "recharge" && (
+            {activeView === "recharge" && (
               <div>
                 {/* 1-row inline Redemption Code Form */}
                 <form
@@ -1891,7 +1924,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
             )}
 
             {/* TAB 3: USAGE LOGS */}
-            {activeTab === "usage" && (
+            {activeView === "usage" && (
               <div>
                 {usageQ.isPending ? (
                   <div className="px-4 py-6 text-center text-[12px] text-slate-500 dark:text-slate-400">
@@ -2020,10 +2053,10 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         }}
         onSuccess={() => {
           void accountQ.refetch();
-          if (expanded && (activeTab === "usage" || activeTab === "recharge")) {
+          if (activeView === "usage" || activeView === "recharge") {
             void usageQ.refetch();
           }
-          if (expanded && activeTab === "recharge") {
+          if (activeView === "recharge") {
             void payOrdersQ.refetch();
           }
         }}

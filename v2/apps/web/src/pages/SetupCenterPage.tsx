@@ -32,7 +32,6 @@ import { TerminalApplyBlock, useConfigCopy } from "../components/ClientConfigMod
 import { ToolsSubNav } from "../components/ToolsSubNav";
 import { V3WorkspaceFrame, V3PageHeader, V3Toolbar, V3SegmentedControl, V3SectionHeader } from "../components/V3Primitives";
 import { buildAllClientConfigs, normalizeRelayOrigin, type PreferredClientId } from "../lib/clientConfigTemplates";
-import { buildSelfOpUrl } from "../lib/utm";
 
 type ProviderMode = "custom" | "onekey";
 type SetupClientId =
@@ -64,24 +63,25 @@ interface OneKeyRoute {
   protocols: string[];
 }
 
-/** 官方试运行通道：只保留已跑通的 agentied.top 一条线路；其他域名一律按第三方站（custom 模式）处理。 */
+/** 站内自营统一通道：使用 https://agentied.work；其他域名一律按第三方站（custom 模式）处理。 */
 const ONEKEY_ROUTE: OneKeyRoute = {
   id: "agentied",
-  name: "Agentied API（官方试运行）",
-  roleBadge: "官方试运行 · 1:1 人民币",
-  baseUrl: "https://agentied.top",
-  siteUrl: "https://agentied.top/",
-  note: "仅保留已跑通的 DeepSeek 按量线路（1:1 人民币），各模型价格以公开报价档案为准。",
+  name: "中转雷达 API",
+  roleBadge: "自营按量 · 1:1 人民币",
+  baseUrl: "https://agentied.work",
+  siteUrl: "/api",
+  note: "同一把 Key 通用 DeepSeek / Claude / GPT 主力模型，每日含 DeepSeek V4.1 Flash 免费额度。",
   protocols: ["OpenAI Chat", "Responses API", "Anthropic Messages"],
 };
 
 const MODEL_PRESETS: Array<{ id: string; label: string; tag: string }> = [
-  { id: "deepseek-v3.2", label: "deepseek-v3.2", tag: "高频高性价比" },
-  { id: "deepseek-v4.1-flash", label: "deepseek-v4.1-flash", tag: "Agentied 主推" },
+  { id: "deepseek-v4.1-flash", label: "deepseek-v4.1-flash", tag: "每日免费 30 次" },
   { id: "claude-sonnet-5-5", label: "claude-sonnet-5-5", tag: "Coding 主力" },
   { id: "claude-opus-5-5", label: "claude-opus-5-5", tag: "深度推理" },
-  { id: "gpt-6.2-sol", label: "gpt-6.2-sol", tag: "Codex 推荐" },
-  { id: "gemini-4-carbon", label: "gemini-4-carbon", tag: "长上下文" },
+  { id: "claude-haiku-5-5", label: "claude-haiku-5-5", tag: "轻量高速" },
+  { id: "gpt-6.2-astra", label: "gpt-6.2-astra", tag: "Codex 主力" },
+  { id: "gpt-6.1-sol", label: "gpt-6.1-sol", tag: "日常均衡" },
+  { id: "gpt-6-astra", label: "gpt-6-astra", tag: "GPT-6 标准" },
 ];
 
 const CLIENT_TABS: Array<{
@@ -422,11 +422,11 @@ export function SetupCenterPage() {
     let isAgentiedUrl = false;
     try {
       const parsedUrl = new URL(normalizeRelayOrigin(qBaseUrl, ""));
-      isAgentiedUrl = parsedUrl.origin === "https://agentied.top";
+      isAgentiedUrl = parsedUrl.origin === "https://agentied.work";
     } catch {
       // Invalid or absent addresses stay in the editable custom-provider flow.
     }
-    // 仅 agentied.top 走官方试运行一键配置；其他任何 baseUrl 一律按普通第三方站（custom 模式）处理。
+    // 仅自营 agentied.work 走一键自营配置；其他任何 baseUrl 一律按普通第三方站（custom 模式）处理。
     const isForeignOneKey = qMode === "onekey" && Boolean(qBaseUrl) && !isAgentiedUrl;
 
     if (qMode === "onekey" && !isForeignOneKey) {
@@ -708,15 +708,6 @@ export function SetupCenterPage() {
   }, [urlInfo, displayKey, effectiveModel, providerDisplayName, clineProvider]);
   const { copiedId, copyBlock: triggerCopy, copyFailed } = useConfigCopy(snippets, clientTab, queryRevision);
 
-  const activeOneKeyOutboundUrl = useMemo(
-    () =>
-      buildSelfOpUrl(activeOneKeyRoute.siteUrl, "setup_onekey", {
-        model: effectiveModel,
-        content: activeOneKeyRoute.id,
-      }),
-    [activeOneKeyRoute, effectiveModel],
-  );
-
   return (
     <V3WorkspaceFrame className="min-w-0">
       <V3PageHeader leading={<ToolsSubNav />} title="10 秒客户端配置" actions={
@@ -765,7 +756,7 @@ export function SetupCenterPage() {
       <section>
         <V3Toolbar>
           <div className="flex min-w-0 flex-wrap gap-2">
-            <V3SegmentedControl<ProviderMode> ariaLabel="通道来源" value={mode} options={[{value:"custom",label:"第三方站点"},{value:"onekey",label:"自营 agentied.top"}]} onChange={next => { if (mode !== next) setApiKey(""); setMode(next); }} />
+            <V3SegmentedControl<ProviderMode> ariaLabel="通道来源" value={mode} options={[{value:"custom",label:"第三方站点"},{value:"onekey",label:"自营 agentied.work"}]} onChange={next => { if (mode !== next) setApiKey(""); setMode(next); }} />
             <V3SegmentedControl<SetupClientId> ariaLabel="选择客户端" value={clientTab} options={CLIENT_TABS.map(t => ({value:t.id,label:t.label,title:t.sub}))} onChange={(next) => {
               setClientTab(next);
               appStore.setPreferredClient(PREFERRED_CLIENT[next]);
@@ -1040,12 +1031,12 @@ export function SetupCenterPage() {
             </div>
           </div>
         ) : (
-          /* Mode B: 官方试运行通道（仅 agentied.top） */
+          /* Mode B: 站内自营统一通道（agentied.work） */
           <div className="space-y-3 py-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-emerald-900 dark:text-emerald-200">
                 <Server className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                官方试运行通道 · DeepSeek 按量 · 1:1 人民币透明计费
+                中转雷达自营 API · 1:1 人民币透明按量
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {activeOneKeyRoute.protocols.map((p) => (
@@ -1077,7 +1068,7 @@ export function SetupCenterPage() {
             <div className="grid grid-cols-1 gap-2.5">
               <div className="min-w-0">
                 <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-200">
-                  目标模型 ID（Agentied 标准调用名）
+                  目标模型 ID（自营标准调用名）
                 </label>
                 <input
                   type="text"
@@ -1122,7 +1113,7 @@ export function SetupCenterPage() {
                 <label className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[12px] font-semibold text-slate-700 dark:text-slate-200">
                   <span className="inline-flex items-center gap-1">
                     <KeyRound className="h-3.5 w-3.5 text-slate-400" />
-                    你的 Agentied API Key（选填）
+                    你的自营 API Key（选填）
                   </span>
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                     <ShieldCheck className="h-3 w-3 shrink-0" />
@@ -1158,21 +1149,19 @@ export function SetupCenterPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200/70 pt-3 dark:border-emerald-900/60">
               <div className="flex flex-wrap items-center gap-2">
                 <Link
-                  href="/api"
+                  href="/api?tab=keys"
                   className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-emerald-700 sm:min-h-0"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  查看官方试运行通道说明
+                  前往生成自营 API Key
                 </Link>
-                <a
-                  href={activeOneKeyOutboundUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <Link
+                  href="/api"
                   className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-[12px] font-semibold text-emerald-800 transition hover:bg-emerald-50 sm:min-h-0 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
                 >
-                  前往 Agentied API 获取 Key
+                  查看自营模型与报价
                   <ArrowUpRight className="h-3.5 w-3.5" />
-                </a>
+                </Link>
                 <Link
                   href={`/playground?model=${encodeURIComponent(effectiveModel)}`}
                   className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-semibold text-slate-700 transition hover:border-blue-400 hover:text-blue-700 sm:min-h-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
