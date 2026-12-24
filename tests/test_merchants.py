@@ -268,6 +268,53 @@ class MerchantGovernanceTests(unittest.TestCase):
         self.assertNotIn("manage_token_sha256", idx["merchants"]["good.test"])
         self.assertNotIn("token_sha256", idx["merchants"]["good.test"]["ownership_proof"])
 
+    def test_legacy_merchant_without_domain_field_renders_after_suspend(self):
+        captured: list[tuple[str, str, str]] = []
+
+        class FakeSite:
+            def page(self, route, title, desc, body, **kwargs):
+                captured.append((route, title, body))
+
+        with tempfile.TemporaryDirectory() as td:
+            data_dir = Path(td)
+            (data_dir / "merchants.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "merchants": {
+                            "legacy-no-domain.test": {
+                                "name": "Legacy Station",
+                                "verified": True,
+                            }
+                        },
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            rep = MC.reconcile_merchants(
+                data_dir=data_dir,
+                verif_map={"legacy-no-domain.test": {"verdict": "suspect", "summary": "flagged"}},
+                write=True,
+            )
+            self.assertEqual(rep["auto_suspended_this_run"], ["legacy-no-domain.test"])
+            loaded = MC.load_merchants(data_dir)
+            self.assertEqual(loaded["legacy-no-domain.test"]["domain"], "legacy-no-domain.test")
+
+        # Also test direct dict without "domain" passed straight into build_merchant_page
+        raw_map = {
+            "missing-domain.test": {
+                "name": "Missing Domain",
+                "status": "suspended",
+                "suspend_reason": "auto_suspended_verdict:suspect",
+            }
+        }
+        MP.build_merchant_page(FakeSite(), {}, merchants_map=raw_map, notices_list=[], verif_map={})
+        self.assertEqual(len(captured), 1)
+        self.assertIn("missing-domain.test", captured[0][2])
+        idx = json.loads(MP.build_merchants_static_index(raw_map, [], {}))
+        self.assertEqual(idx["merchants"]["missing-domain.test"]["domain"], "missing-domain.test")
+
 
 if __name__ == "__main__":
     unittest.main()

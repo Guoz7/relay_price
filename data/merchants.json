@@ -5,6 +5,7 @@
   "verified_count": 1,
   "merchants": {
     "myapi-ai.com": {
+      "domain": "myapi-ai.com",
       "name": "墨云 API",
       "verified": true,
       "ticket_id": "sub_20261221_23f3522b",

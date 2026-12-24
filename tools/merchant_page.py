@@ -24,14 +24,14 @@ def build_merchant_page(
     verif_map = verif_map or {}
     gh_issues = str(cfg.get("github_issues_url") or "").strip()
 
-    verified_list = [m for m in merchants_map.values() if m.get("status") == "verified"]
-    suspended_list = [m for m in merchants_map.values() if m.get("status") in ("suspended", "revoked")]
-    approved_notices = [n for n in notices_list if n.get("status") == "approved"]
+    verified_list = [(dom, m) for dom, m in merchants_map.items() if isinstance(m, dict) and m.get("status") == "verified"]
+    suspended_list = [(dom, m) for dom, m in merchants_map.items() if isinstance(m, dict) and m.get("status") in ("suspended", "revoked")]
+    approved_notices = [n for n in notices_list if isinstance(n, dict) and n.get("status") == "approved"]
 
     verified_rows = []
-    for m in sorted(verified_list, key=lambda x: str(x.get("domain") or "")):
-        dom = str(m.get("domain") or "")
-        brand = str(m.get("brand_name") or dom)
+    for dom_key, m in sorted(verified_list, key=lambda x: str(x[1].get("domain") or x[0] or "")):
+        dom = str(m.get("domain") or dom_key or "")
+        brand = str(m.get("brand_name") or m.get("name") or dom)
         proof = m.get("ownership_proof") if isinstance(m.get("ownership_proof"), dict) else {}
         sla = m.get("sla") if isinstance(m.get("sla"), dict) else {}
         tier_lbl = {"claimed": "已认领站长", "probe_partner": "供 Key 定时实测伙伴", "verified_sponsor": "透明赞助伙伴"}.get(
@@ -65,8 +65,8 @@ def build_merchant_page(
     suspended_html = ""
     if suspended_list:
         sus_items = "".join(
-            f'<li><b>{E(m.get("domain"))}</b>（状态：<code>{E(m.get("status"))}</code>）— {E(m.get("suspend_reason") or "触发风控")}</li>'
-            for m in sorted(suspended_list, key=lambda x: str(x.get("domain") or ""))
+            f'<li><b>{E(str(m.get("domain") or dom_key or ""))}</b>（状态：<code>{E(str(m.get("status") or ""))}</code>）— {E(str(m.get("suspend_reason") or "触发风控"))}</li>'
+            for dom_key, m in sorted(suspended_list, key=lambda x: str(x[1].get("domain") or x[0] or ""))
         )
         suspended_html = f'<div class="callout warn"><p><b>风控熔断 / 停权公示（{len(suspended_list)} 家）：</b> 以下站点因实测掉包/造假或违规行为被冻结认领及发公告资格：</p><ul>{sus_items}</ul></div>'
 
@@ -224,8 +224,8 @@ def build_merchants_static_index(
     })
     pub_merchants = {
         dom: {
-            "domain": m.get("domain"),
-            "brand_name": m.get("brand_name"),
+            "domain": m.get("domain") or dom,
+            "brand_name": m.get("brand_name") or m.get("name") or dom,
             "status": m.get("status"),
             "tier": m.get("tier"),
             "ownership_proof": {
@@ -234,6 +234,7 @@ def build_merchants_static_index(
             },
         }
         for dom, m in sorted(merchants_map.items())
+        if isinstance(m, dict)
     }
     return json.dumps({
         "schema_version": 1,

@@ -160,7 +160,16 @@ def load_merchants(data_dir: Path | None = None) -> dict[str, dict[str, Any]]:
     raw = doc.get("merchants") if isinstance(doc, dict) else {}
     if not isinstance(raw, dict):
         return {}
-    return {str(k).lower(): v for k, v in raw.items() if isinstance(v, dict)}
+    out: dict[str, dict[str, Any]] = {}
+    for k, v in raw.items():
+        if not isinstance(v, dict):
+            continue
+        dom = str(k).lower()
+        rec = dict(v)
+        if not rec.get("domain"):
+            rec["domain"] = dom
+        out[dom] = rec
+    return out
 
 
 def save_merchants(merchants: dict[str, dict[str, Any]], data_dir: Path | None = None) -> Path:
@@ -432,6 +441,8 @@ def reconcile_merchants(
     expired_notices = 0
 
     for dom, m in merchants.items():
+        if not m.get("domain"):
+            m["domain"] = dom
         vr = verif_map.get(dom)
         verdict = str((vr or {}).get("verdict") or "").lower()
         if verdict in ("fake", "suspect") and m.get("status") != "suspended":

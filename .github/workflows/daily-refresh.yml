@@ -26,12 +26,12 @@ concurrency:
 jobs:
   refresh-build-deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 120
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 20
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -105,7 +105,7 @@ jobs:
             git commit -m "chore: daily price refresh & README rankings [skip ci]"
             for attempt in 1 2 3; do
               if git pull --rebase --autostash origin main; then
-                git push origin HEAD:main && break
+                if git push origin HEAD:main; then break; fi
               else
                 echo "::warning::Rebase conflict during daily refresh commit (attempt $attempt); aborting rebase and regenerating verification ledger cleanly."
                 git rebase --abort || true
@@ -116,7 +116,7 @@ jobs:
                 git add data/probes.json data/verifications/events.jsonl data/verifications/latest.json
                 git commit -m "chore: daily price refresh & README rankings [skip ci]"
                 if git merge -X ours --no-edit origin/main; then
-                  git push origin HEAD:main && break
+                  if git push origin HEAD:main; then break; fi
                 else
                   git merge --abort || true
                 fi
