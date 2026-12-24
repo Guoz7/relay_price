@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-23T23:36:43Z",
+  "generated_at": "2026-12-24T23:21:35Z",
   "tiers": {
     "t0_size": 150,
     "t1_only_size": 850,
     "t01_size": 1000,
-    "full_corpus_size": 37638
+    "full_corpus_size": 37645
   },
   "slos": {
     "gate1_iframe_coverage_t01": {
@@ -19,24 +19,24 @@
       "t0_hit": 149
     },
     "gate3_rate_verified_coverage_t01": {
-      "value": 25.3,
+      "value": 25.9,
       "unit": "%",
       "target": ">= 60%",
       "status": "warn",
-      "numerator": 253,
+      "numerator": 259,
       "denominator": 1000,
-      "t0_pct": 17.33,
-      "t0_hit": 26
+      "t0_pct": 18.0,
+      "t0_hit": 27
     },
     "gate6_topup_known_coverage_t01": {
-      "value": 3.9,
+      "value": 3.8,
       "unit": "%",
       "target": ">= 40%",
       "status": "breach",
-      "numerator": 39,
+      "numerator": 38,
       "denominator": 1000,
-      "t0_pct": 1.33,
-      "t0_hit": 2
+      "t0_pct": 2.0,
+      "t0_hit": 3
     },
     "freshness_stale_pct": {
       "value": 100.0,
@@ -57,18 +57,18 @@
       "denominator": 1000
     },
     "verified_pool_count": {
-      "value": 350,
+      "value": 354,
       "unit": "stations",
       "target": ">= 300",
       "status": "pass",
       "snapshot_l2_l4_count": 0
     },
     "shots_coverage_t01": {
-      "value": 0.2,
+      "value": 0.3,
       "unit": "%",
       "target": ">= 15%",
       "status": "breach",
-      "numerator": 2,
+      "numerator": 3,
       "denominator": 1000,
       "t0_pct": 0.0,
       "t0_hit": 0,
@@ -89,8 +89,8 @@
     "t1": {
       "DISCOVERED": 0,
       "ACTIVE_LIGHT": 0,
-      "ACTIVE_ENRICHED": 829,
-      "ACTIVE_VERIFIED": 21,
+      "ACTIVE_ENRICHED": 828,
+      "ACTIVE_VERIFIED": 22,
       "DEGRADED": 0,
       "ISOLATED": 0,
       "ARCHIVED": 0,
@@ -99,8 +99,8 @@
     "t01": {
       "DISCOVERED": 0,
       "ACTIVE_LIGHT": 0,
-      "ACTIVE_ENRICHED": 974,
-      "ACTIVE_VERIFIED": 26,
+      "ACTIVE_ENRICHED": 973,
+      "ACTIVE_VERIFIED": 27,
       "DEGRADED": 0,
       "ISOLATED": 0,
       "ARCHIVED": 0,
@@ -109,12 +109,12 @@
     "full_corpus": {
       "DISCOVERED": 226,
       "ACTIVE_LIGHT": 13,
-      "ACTIVE_ENRICHED": 10162,
-      "ACTIVE_VERIFIED": 350,
-      "DEGRADED": 26657,
+      "ACTIVE_ENRICHED": 10079,
+      "ACTIVE_VERIFIED": 354,
+      "DEGRADED": 26750,
       "ISOLATED": 0,
       "ARCHIVED": 0,
-      "FLAGGED": 230
+      "FLAGGED": 223
     }
   },
   "circuit_breaker": {
