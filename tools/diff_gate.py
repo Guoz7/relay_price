@@ -117,7 +117,7 @@ def is_active_stage1(st: Any) -> bool:
 
 
 def _top_baseline_domains(base_state: dict[str, Any], limit: int = 50) -> list[str]:
-    """Select Top-N reliable/richest public baseline Stage-1 stations for collapse monitoring."""
+    """Select Top-N reliable/richest public baseline Stage-1 stations (1 per operator root-model cluster)."""
     active: list[tuple[tuple[int, int, int], str, str]] = []
     for dom, st in base_state.items():
         if not is_active_stage1(st):
@@ -133,7 +133,31 @@ def _top_baseline_domains(base_state: dict[str, Any], limit: int = 50) -> list[s
     active.sort(key=lambda x: x[2])
     active.sort(key=lambda x: x[1], reverse=True)
     active.sort(key=lambda x: x[0])
-    return [dom for _, _, dom in active[:limit]]
+
+    def _base_key(d: str) -> str:
+        d = d.lower().strip(".")
+        parts = d.split(".")
+        if len(parts) >= 3:
+            if parts[0] in (
+                "api", "www", "cn", "us", "hk", "jp", "sg", "eu", "cf", "vip", "pro",
+                "ultra", "coultra", "direct", "node", "cdn", "fast", "beta", "new",
+                "main", "sub", "sub2", "app", "proxy", "edge", "go", "model", "models",
+                "codex", "codex-origin", "claude", "openai", "one-api", "new-api",
+            ):
+                return ".".join(parts[1:])
+        return d
+
+    chosen: list[str] = []
+    seen_bases: set[str] = set()
+    for _rank, _ts, dom in active:
+        bk = _base_key(dom)
+        if bk in seen_bases:
+            continue
+        seen_bases.add(bk)
+        chosen.append(dom)
+        if len(chosen) >= limit:
+            break
+    return chosen
 
 
 def _extract_change_price(val: Any) -> float | None:
