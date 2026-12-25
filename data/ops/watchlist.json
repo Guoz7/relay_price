@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-25T12:34:12+00:00",
+  "generated_at": "2026-12-25T14:41:31+00:00",
   "passed": true,
   "resnap_domains": [
     "1.19848845.xyz",
@@ -556,6 +556,12 @@
       "summary": "Ai速测综合 41.3 分（最快首字 0.70s，均延迟 14.37s）"
     },
     {
+      "domain": "api.site",
+      "verdict": "downgraded",
+      "source": "relaypulse",
+      "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 37.6%（24 时段），延迟 2597ms"
+    },
+    {
       "domain": "api.sld.lol",
       "verdict": "downgraded",
       "source": "aisuce",
@@ -763,7 +769,7 @@
       "domain": "ciyuan1688.ai",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：检出计费/虚报Token异常（24h 异常 3 次） · 24h 可用率 100.0% · 首字 2.2s · 211 tok/s · 7d 智商 2/7 · 真缓存命中 94%"
+      "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 100.0% · 首字 5.5s · 360 tok/s · 7d 智商 3/7 · 真缓存命中 96%"
     },
     {
       "domain": "claudecn.top",
@@ -907,7 +913,7 @@
       "domain": "dunduntoken.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（claude-sonnet-5-5）：检出计费/虚报Token异常（24h 异常 4 次） · 24h 可用率 90.0% · 7d 智商 0/2 · 真缓存命中 98%"
+      "summary": "AIAPIPK 盲测（gemini-4-neon）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 100.0% · 首字 7.6s · 72 tok/s · 7d 智商 3/5 · 真缓存命中 0%"
     },
     {
       "domain": "eazyai.shop",
@@ -1244,12 +1250,6 @@
       "verdict": "downgraded",
       "source": "aisuce",
       "summary": "Ai速测综合 48.5 分（最快首字 2.80s，均延迟 20.56s）"
-    },
-    {
-      "domain": "milorouter.com",
-      "verdict": "fake",
-      "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 66.7% · 首字 49.8s · 97 tok/s · 7d 智商 5/7 · 真缓存命中 88%"
     },
     {
       "domain": "modelflare.dev",
@@ -1627,7 +1627,7 @@
       "domain": "tokendos.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（claude-opus-5-5）：检出计费/虚报Token异常（24h 异常 3 次） · 24h 可用率 60.0% · 首字 270.9s · 187 tok/s · 7d 智商 1/4 · 真缓存命中 79%"
+      "summary": "AIAPIPK 盲测（claude-opus-5-5）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 60.0% · 首字 40.3s · 116 tok/s · 7d 智商 1/5 · 真缓存命中 51%"
     },
     {
       "domain": "tokenme.space",
