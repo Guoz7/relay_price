@@ -228,6 +228,97 @@ interface StationRow {
   ds_out?: number | null;
 }
 
+function parseFreshnessMs(ts: unknown): number {
+  if (typeof ts !== "string") return Number.NaN;
+  const trimmed = ts.trim();
+  if (!trimmed) return Number.NaN;
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(trimmed)
+    ? `${trimmed.replace(" ", "T")}Z`
+    : trimmed;
+  return Date.parse(normalized);
+}
+
+async function finalizeSnapshotSiteDetail(
+  c: Context<{ Bindings: Env }>,
+  dom: string,
+  snapDetail: Record<string, unknown>,
+  db: D1Database | null | undefined,
+): Promise<Record<string, unknown>> {
+  if (c.env.AUTH_KV) {
+    const evStations = await loadEvidenceStations(c.env).catch(() => null);
+    const evSt = evStations?.byDomain.get(dom.trim().toLowerCase()) ?? null;
+    schedulePassiveDemandEnrich(c, dom, evSt);
+  }
+  const [observations, verificationLayers, partnerMap, liveHealth, liveReviews] = await Promise.all([
+    loadSiteObservations(c.env, dom),
+    loadPublicVerificationLayers(c.env, dom).catch(() => null),
+    loadPartnerRegistry(c.env),
+    db
+      ? db
+          .prepare(
+            `SELECT day_utc, checks_ok, checks_total, p50_ms, p90_ms
+             FROM station_daily_health
+             WHERE station_domain = ?
+             ORDER BY day_utc DESC LIMIT 30`,
+          )
+          .bind(dom)
+          .all<{
+            day_utc: string;
+            checks_ok: number;
+            checks_total: number;
+            p50_ms: number | null;
+            p90_ms: number | null;
+          }>()
+          .catch(() => null)
+      : Promise.resolve(null),
+    db
+      ? db
+          .prepare(`SELECT COUNT(*) AS cnt, AVG(rating) AS avg_rating FROM reviews WHERE station_domain = ?`)
+          .bind(dom)
+          .first<{ cnt: number; avg_rating: number | null }>()
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const snapSelfGov = resolveStationGovernanceMeta(dom, partnerMap);
+  const snapSupplyPool = snapSelfGov.isSelfOperated
+    ? await getSelfApiSupplyPoolSummary(c.env).catch(() => undefined)
+    : undefined;
+  const recentHealthDays =
+    liveHealth?.results && liveHealth.results.length > 0
+      ? liveHealth.results
+          .map((d) => ({
+            dayUtc: d.day_utc,
+            checksOk: d.checks_ok,
+            checksTotal: d.checks_total,
+            p50Ms: d.p50_ms,
+            p90Ms: d.p90_ms,
+          }))
+          .reverse()
+      : snapDetail.recentHealthDays;
+  const reviewSummary =
+    liveReviews && typeof liveReviews.cnt === "number" && liveReviews.cnt > 0
+      ? {
+          count: liveReviews.cnt,
+          avg: liveReviews.avg_rating != null ? Math.round(liveReviews.avg_rating * 10) / 10 : null,
+        }
+      : snapDetail.reviewSummary;
+  return {
+    ...snapDetail,
+    recentHealthDays,
+    reviewSummary,
+    observations,
+    ...(verificationLayers ? { verificationLayers } : {}),
+    ...(snapSupplyPool
+      ? {
+          supplyPool: {
+            ...snapSupplyPool,
+            qualificationSource: snapSupplyPool.qualificationSource,
+          },
+        }
+      : {}),
+  };
+}
+
 siteRoutes.get("/sites/:domain", async (c) => {
   const dom = await resolveDomainParam(c.req.param("domain"), c.env);
   if (!dom) {
@@ -242,39 +333,15 @@ siteRoutes.get("/sites/:domain", async (c) => {
   }
   const revealed = Boolean(shieldCtx.username);
   return cachedOrDirectJson(c, false, 300, 3600, async () => {
-    try {
-      const db = c.env.DB;
-      if (!db) {
-        const snapDetail = await querySiteDetailFromSnapshot(c.env, dom, shieldCtx, revealed);
-        if (snapDetail) {
-          if (snapDetail.ok) {
-            const [observations, verificationLayers, partnerMap] = await Promise.all([
-              loadSiteObservations(c.env, dom),
-              loadPublicVerificationLayers(c.env, dom).catch(() => null),
-              loadPartnerRegistry(c.env),
-            ]);
-            const snapSelfGov = resolveStationGovernanceMeta(dom, partnerMap);
-            const snapSupplyPool = snapSelfGov.isSelfOperated
-              ? await getSelfApiSupplyPoolSummary(c.env).catch(() => undefined)
-              : undefined;
-            return {
-              ...snapDetail,
-              observations,
-              ...(verificationLayers ? { verificationLayers } : {}),
-              ...(snapSupplyPool
-                ? {
-                    supplyPool: {
-                      ...snapSupplyPool,
-                      qualificationSource: snapSupplyPool.qualificationSource,
-                    },
-                  }
-                : {}),
-            };
-          }
-          return snapDetail;
-        }
-        return { ok: false, error: "station_not_found", domain: maskDomain(dom) };
+    const db = c.env.DB;
+    const snapDetail = await querySiteDetailFromSnapshot(c.env, dom, shieldCtx, revealed);
+    if (!db) {
+      if (snapDetail) {
+        return snapDetail.ok ? finalizeSnapshotSiteDetail(c, dom, snapDetail, null) : snapDetail;
       }
+      return { ok: false, error: "station_not_found", domain: maskDomain(dom) };
+    }
+    try {
       const st = await db
         .prepare(
           `SELECT s.*, d.topup_note, d.endpoints_json, d.tags_json, d.groups_json, d.dims_json, d.contacts_json, d.server_address, d.docs_url
@@ -285,19 +352,21 @@ siteRoutes.get("/sites/:domain", async (c) => {
         .bind(dom)
         .first<StationRow>();
       if (!st) {
-        const snapshot = await querySiteDetailFromSnapshot(c.env, dom, shieldCtx, revealed);
-        if (snapshot?.ok) {
-          const [observations, verificationLayers] = await Promise.all([
-            loadSiteObservations(c.env, dom),
-            loadPublicVerificationLayers(c.env, dom).catch(() => null),
-          ]);
-          return {
-            ...snapshot,
-            observations,
-            ...(verificationLayers ? { verificationLayers } : {}),
-          };
+        if (snapDetail?.ok) {
+          return finalizeSnapshotSiteDetail(c, dom, snapDetail, db);
         }
         return { ok: false, error: "station_not_found", domain: maskDomain(dom) };
+      }
+      if (snapDetail?.ok) {
+        const snapFetchedMs = parseFreshnessMs(
+          (snapDetail.station as { fetchedAt?: unknown } | undefined)?.fetchedAt,
+        );
+        const dbFetchedMs = parseFreshnessMs(st.fetched_at);
+        const snapStrictlyNewer =
+          Number.isFinite(snapFetchedMs) && (!Number.isFinite(dbFetchedMs) || snapFetchedMs > dbFetchedMs);
+        if (snapStrictlyNewer) {
+          return finalizeSnapshotSiteDetail(c, dom, snapDetail, db);
+        }
       }
 
     const [
@@ -655,38 +724,9 @@ siteRoutes.get("/sites/:domain", async (c) => {
     };
     } catch (err) {
       if (isD1QuotaError(err)) {
-        const snapDetail = await querySiteDetailFromSnapshot(c.env, dom, shieldCtx, revealed);
-        if (snapDetail) {
-          if ((snapDetail as { ok?: boolean }).ok === true && c.env.AUTH_KV) {
-            const evStations = await loadEvidenceStations(c.env);
-            const evSt = evStations.byDomain.get(dom.trim().toLowerCase()) ?? null;
-            schedulePassiveDemandEnrich(c, dom, evSt);
-          }
-          if (snapDetail.ok) {
-            const [observations, verificationLayers, partnerMap] = await Promise.all([
-              loadSiteObservations(c.env, dom),
-              loadPublicVerificationLayers(c.env, dom).catch(() => null),
-              loadPartnerRegistry(c.env),
-            ]);
-            const snapSelfGov = resolveStationGovernanceMeta(dom, partnerMap);
-            const snapSupplyPool = snapSelfGov.isSelfOperated
-              ? await getSelfApiSupplyPoolSummary(c.env).catch(() => undefined)
-              : undefined;
-            return {
-              ...snapDetail,
-              observations,
-              ...(verificationLayers ? { verificationLayers } : {}),
-              ...(snapSupplyPool
-                ? {
-                    supplyPool: {
-                      ...snapSupplyPool,
-                      qualificationSource: snapSupplyPool.qualificationSource,
-                    },
-                  }
-                : {}),
-            };
-          }
-          return snapDetail;
+        const fallbackSnap = snapDetail ?? (await querySiteDetailFromSnapshot(c.env, dom, shieldCtx, revealed));
+        if (fallbackSnap) {
+          return fallbackSnap.ok ? finalizeSnapshotSiteDetail(c, dom, fallbackSnap, null) : fallbackSnap;
         }
       }
       throw err;

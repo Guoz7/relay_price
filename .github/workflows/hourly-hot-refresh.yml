@@ -15,7 +15,7 @@ concurrency:
 jobs:
   hot-refresh-deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -76,12 +76,6 @@ jobs:
           RELAY_AUTH_TARGETS_JSON: ${{ secrets.RELAY_AUTH_TARGETS_JSON }}
         run: python tools/refresh.py fetch --top 150 --workers 32 --timeout 8 --deadline 240
 
-      - name: Build static site
-        run: python tools/build.py
-
-      - name: Verify generated dist/
-        run: python tools/verify_dist.py
-
       - name: Run Gate 8 cross-run diff circuit breaker & watchlist
         env:
           ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
@@ -107,9 +101,13 @@ jobs:
             --ad-slots data/ad_slots.json \
             --out-dir v2/apps/web/public/_internal_snap \
             --skip-procurement
+          python tools/build_model_traffic.py --skip-raw-scan
+          python tools/build_station_intel_dimensions.py
           python v2/scripts/build_model_evidence.py
           python tools/build_procurement_catalog.py --compile-only
           test -s v2/apps/web/public/_internal_snap/evidence-stations.json
+          test -s v2/apps/web/public/_internal_snap/model-traffic.json
+          test -s v2/apps/web/public/_internal_snap/station-dossier-extra.json
           test -s v2/apps/web/public/_internal_snap/procurement-catalog.json
 
       - name: Build V2 web bundle & Worker _worker.js
@@ -139,8 +137,8 @@ jobs:
           fi
           PRICED_STATIONS=$(python3 -c 'import json; d=json.load(open("apps/web/dist/_internal_snap/core.json")); print(int((d.get("corpus") or {}).get("pricedStations") or 0))' 2>/dev/null || echo 0)
           echo "Snapshot pricedStations=${PRICED_STATIONS}"
-          if [ "${PRICED_STATIONS:-0}" -lt 6500 ]; then
-            echo "::warning::Snapshot pricedStations (${PRICED_STATIONS}) < 6500 regression floor; skipping Cloudflare Pages deploy to protect production."
+          if [ "${PRICED_STATIONS:-0}" -lt 9000 ]; then
+            echo "::warning::Snapshot pricedStations (${PRICED_STATIONS}) < 9000 regression floor; skipping Cloudflare Pages deploy to protect production."
             exit 0
           fi
           cp wrangler.pages.jsonc wrangler.jsonc
