@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-25T06:17:46+00:00",
+  "generated_at": "2026-12-25T12:34:12+00:00",
   "passed": true,
   "resnap_domains": [
     "1.19848845.xyz",
@@ -217,7 +217,7 @@
       "domain": "aixim.cc",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.3-astra）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 50.0% · 首字 100.9s · 69 tok/s · 7d 智商 2/3 · 真缓存命中 69%"
+      "summary": "AIAPIPK 盲测（gpt-6.3-astra）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 0.0% · 首字 100.9s · 69 tok/s · 7d 智商 2/3 · 真缓存命中 69%"
     },
     {
       "domain": "anmory.com",
@@ -421,7 +421,7 @@
       "domain": "api.ikuncode.cc",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 893ms"
+      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 908ms"
     },
     {
       "domain": "api.inferera.com",
@@ -439,7 +439,7 @@
       "domain": "api.linkapi.ai",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 582ms"
+      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 580ms"
     },
     {
       "domain": "api.linkapi.org",
@@ -517,7 +517,7 @@
       "domain": "api.owlai.tech",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 0.0%（24 时段），延迟 512ms"
+      "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 0.0%（24 时段），延迟 518ms"
     },
     {
       "domain": "api.pateway.ai",
@@ -757,7 +757,7 @@
       "domain": "chaselux.com",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（deepseek-v4-pro）：24h 可用率 0.0%（20 时段），延迟 1536ms"
+      "summary": "RelayPulse 真Token拨测（deepseek-v4-pro）：24h 可用率 0.0%（14 时段），延迟 1543ms"
     },
     {
       "domain": "ciyuan1688.ai",
@@ -775,7 +775,7 @@
       "domain": "cloud.yiyongai.cn",
       "verdict": "fake",
       "source": "agentied",
-      "summary": "本站探针实测（5 样本）：成功率 100% · 真伪 0% · 接受篡改签名 1 次 · 近 24h 篡改签名被接受 1 次；近 24h 真伪通过率 0%（低于 85%）"
+      "summary": "本站探针实测（7 样本）：成功率 100% · 真伪 0% · 接受篡改签名 1 次 · 近 24h 篡改签名被接受 1 次"
     },
     {
       "domain": "cn.jixiangai.xyz",
@@ -829,7 +829,7 @@
       "domain": "codekey.ai",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 0.0%（24 时段），延迟 1474ms"
+      "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 0.0%（24 时段），延迟 1458ms"
     },
     {
       "domain": "codex.ximuai.com",
@@ -1271,9 +1271,9 @@
     },
     {
       "domain": "myapi-ai.com",
-      "verdict": "fake",
+      "verdict": "downgraded",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 100.0% · 首字 5.9s · 87 tok/s · 7d 智商 3/7 · 真缓存命中 52%"
+      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：疑似降智/缩水 · 24h 可用率 80.0% · 首字 81.9s · 65 tok/s · 7d 智商 1/3 · 真缓存命中 0%"
     },
     {
       "domain": "nan.meta-api.vip",
@@ -1418,6 +1418,12 @@
       "verdict": "downgraded",
       "source": "aisuce",
       "summary": "Ai速测综合 25.8 分（最快首字 5.55s，均延迟 19.78s）"
+    },
+    {
+      "domain": "passthrough.bytecatcode.org",
+      "verdict": "downgraded",
+      "source": "relaypulse",
+      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 35.8%（24 时段），延迟 3342ms"
     },
     {
       "domain": "pianyigpt.pro",
@@ -1621,7 +1627,7 @@
       "domain": "tokendos.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（claude-opus-5-5）：检出计费/虚报Token异常（24h 异常 4 次） · 24h 可用率 33.3% · 首字 52.2s · 180 tok/s · 7d 智商 1/4 · 真缓存命中 79%"
+      "summary": "AIAPIPK 盲测（claude-opus-5-5）：检出计费/虚报Token异常（24h 异常 3 次） · 24h 可用率 60.0% · 首字 270.9s · 187 tok/s · 7d 智商 1/4 · 真缓存命中 79%"
     },
     {
       "domain": "tokenme.space",
@@ -1814,6 +1820,18 @@
       "verdict": "downgraded",
       "source": "aisuce",
       "summary": "Ai速测综合 27.6 分（最快首字 2.82s，均延迟 19.50s）"
+    },
+    {
+      "domain": "token.nbaky.cn",
+      "verdict": "downgraded",
+      "source": "self_probe",
+      "summary": "probe downgrade_alert"
+    },
+    {
+      "domain": "vigocode.cn",
+      "verdict": "downgraded",
+      "source": "self_probe",
+      "summary": "probe downgrade_alert"
     }
   ],
   "low_balance_alerts": [
@@ -1855,6 +1873,18 @@
     },
     {
       "domain": "hxzdq.aiflow321.cn",
+      "balance_cny": null,
+      "balance_usd": null,
+      "note": "sentinel balance below threshold"
+    },
+    {
+      "domain": "jiugx.com",
+      "balance_cny": null,
+      "balance_usd": null,
+      "note": "sentinel balance below threshold"
+    },
+    {
+      "domain": "n.codexapi.cc",
       "balance_cny": null,
       "balance_usd": null,
       "note": "sentinel balance below threshold"
