@@ -34,6 +34,7 @@ import {
   hashClientIp,
   isAllowedOrigin,
 } from "../lib/shield.js";
+import { clearGatewayInvalidKeyCache } from "./gateway-proxy.js";
 
 export const gatewayAccountRoutes = new Hono<{ Bindings: Env }>();
 
@@ -378,6 +379,9 @@ gatewayAccountRoutes.patch("/keys/:id", async (c) => {
   const res = await updateUserApiKey(c.env.DB, auth.username, keyId, body);
   if (!res.ok) {
     return c.json({ ok: false, error: res.error, message: res.message }, res.status);
+  }
+  if (body.status === "active" && res.key.status === "active") {
+    clearGatewayInvalidKeyCache();
   }
 
   return c.json({

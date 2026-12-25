@@ -3,10 +3,13 @@ import { cors } from "hono/cors";
 import type { Env } from "../env.js";
 import {
   authenticateApiKey,
+  authenticateApiKeyWithStatus,
   calculatePurchaseCostMicro,
   calculateTokenCostMicro,
+  cnyToMicro,
   decryptUpstreamApiKey,
   ensureWallet,
+  estimatePromptTokensFromBody,
   estimateRequestHoldMicro,
   getActiveFreeCampaignForModel,
   getModelById,
@@ -22,10 +25,11 @@ import {
   selectOrderedUpstreamChannels,
   settleUsageAtomically,
   sha256Hex,
+  type ApiModel,
   type TokenUsageCounts,
   type UpstreamChannelRuntime,
 } from "../lib/gateway-store.js";
-import { getClientIpPrefix, getShieldSecret } from "../lib/shield.js";
+import { getClientIpPrefix, getShieldSecret, hashClientIp } from "../lib/shield.js";
 
 export const gatewayProxyRoutes = new Hono<{ Bindings: Env }>();
 
@@ -33,7 +37,253 @@ const MAX_FAILOVER_ATTEMPTS = 3;
 const RETRYABLE_UPSTREAM_STATUSES = new Set([429, 500, 502, 503, 504]);
 const UPSTREAM_FAILOVER_AUTH_STATUSES = new Set([401, 402, 403]);
 const MAX_SSE_LINE_CHARS = 262_144;
+export const MAX_GATEWAY_BODY_BYTES = 4 * 1024 * 1024; // 4 MiB hard cap before JSON.parse
+const FREE_TRIAL_MAX_OUTPUT_TOKENS = 8_192;
+const DEFAULT_UNSPECIFIED_OUTPUT_TOKENS = 16_384;
+const MAX_FORWARD_OUTPUT_TOKENS = 131_072;
+const ANTHROPIC_MIN_THINKING_BUDGET = 1_024;
+const INVALID_KEY_CACHE_TTL_MS = 30_000;
+const INVALID_KEY_AUTH_FAIL_MAX_PER_MIN = 20;
+const PROXY_MODELS_MAX_PER_MIN = 60;
+const PROXY_POST_IP_MAX_PER_MIN = 120;
+const PROXY_POST_KEY_MAX_PER_MIN = 60;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+
+const invalidKeyCache = new Map<string, number>();
+const proxyRateBuckets = new Map<string, number[]>();
+
+export function resetGatewayProxyRateLimitsForTests(): void {
+  invalidKeyCache.clear();
+  proxyRateBuckets.clear();
+}
+
+export function clearGatewayInvalidKeyCache(): void {
+  invalidKeyCache.clear();
+}
+
+function checkProxyWindowLimit(
+  bucketKey: string,
+  maxPerMin: number,
+  nowMs = Date.now(),
+): { allowed: boolean; retryAfterSec: number } {
+  const windowStart = nowMs - 60_000;
+  const recent = (proxyRateBuckets.get(bucketKey) ?? []).filter((ts) => ts >= windowStart);
+  if (recent.length >= maxPerMin) {
+    proxyRateBuckets.set(bucketKey, recent);
+    const oldest = recent[0] ?? nowMs;
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(5, Math.ceil((oldest + 60_000 - nowMs) / 1000)),
+    };
+  }
+  recent.push(nowMs);
+  if (proxyRateBuckets.size > 6000) {
+    proxyRateBuckets.clear();
+  }
+  proxyRateBuckets.set(bucketKey, recent);
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function isKeyNegativelyCached(keyHash: string, nowMs = Date.now()): boolean {
+  const exp = invalidKeyCache.get(keyHash);
+  if (exp === undefined) return false;
+  if (exp <= nowMs) {
+    invalidKeyCache.delete(keyHash);
+    return false;
+  }
+  return true;
+}
+
+function markKeyInvalidInCache(keyHash: string, nowMs = Date.now()): void {
+  if (invalidKeyCache.size > 4000) {
+    invalidKeyCache.clear();
+  }
+  invalidKeyCache.set(keyHash, nowMs + INVALID_KEY_CACHE_TTL_MS);
+}
+
+async function readLimitedGatewayJson(
+  req: Request,
+  maxBytes = MAX_GATEWAY_BODY_BYTES,
+): Promise<{ ok: true; data: unknown } | { ok: false; status: 400 | 413 }> {
+  const clRaw = req.headers.get("content-length");
+  if (clRaw !== null) {
+    const cl = Number(clRaw.trim());
+    if (Number.isFinite(cl) && cl > maxBytes) {
+      return { ok: false, status: 413 };
+    }
+  }
+  const body = req.body;
+  if (!body) {
+    return { ok: false, status: 400 };
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => undefined);
+          return { ok: false, status: 413 };
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const ch of chunks) {
+    merged.set(ch, offset);
+    offset += ch.byteLength;
+  }
+  try {
+    const text = new TextDecoder("utf-8").decode(merged);
+    return { ok: true, data: JSON.parse(text) };
+  } catch {
+    return { ok: false, status: 400 };
+  }
+}
+
+function parsePositiveIntField(val: unknown): number | null {
+  if (typeof val === "number" && Number.isFinite(val) && val > 0) {
+    return Math.floor(val);
+  }
+  if (typeof val === "string" && /^\d+$/.test(val.trim())) {
+    const n = Number(val.trim());
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
+  }
+  return null;
+}
+
+type ForwardBudgetPlan =
+  | {
+      ok: true;
+      maxOutputTokens: number | null;
+      adjustedThinkingBudget: number | null;
+    }
+  | {
+      ok: false;
+      errorCode: "insufficient_quota";
+      message: string;
+    };
+
+/**
+ * Computes an affordable upper bound on output tokens STRICTLY from this order's exclusively
+ * reserved budget (`allocatedBudgetMicro`), never reusing stale pre-hold wallet balances and
+ * never lifting output tokens above what the locked budget can cover.
+ */
+function computeForwardOutputBudget(
+  parsedBody: Record<string, unknown>,
+  subPath: ProxyEndpoint,
+  model: Pick<ApiModel, "inputCnyPerM" | "outputCnyPerM" | "cacheReadCnyPerM" | "cacheWriteCnyPerM">,
+  opts: {
+    isFreeTrial: boolean;
+    allocatedBudgetMicro: number;
+    estPromptTokens: number;
+    thinkingEnabled: boolean;
+    thinkingBudgetTokens: number | null;
+  },
+): ForwardBudgetPlan {
+  const rawRequestedOut =
+    subPath === "/responses"
+      ? parsePositiveIntField(parsedBody.max_output_tokens)
+      : subPath === "/messages"
+        ? parsePositiveIntField(parsedBody.max_tokens)
+        : (parsePositiveIntField(parsedBody.max_completion_tokens) ??
+          parsePositiveIntField(parsedBody.max_tokens));
+
+  let maxAllowedOutput: number | null = null;
+  if (opts.isFreeTrial) {
+    maxAllowedOutput = FREE_TRIAL_MAX_OUTPUT_TOKENS;
+  } else if (model.outputCnyPerM > 0) {
+    const estInputMicro = calculateTokenCostMicro(model, {
+      promptTokens: opts.estPromptTokens,
+      completionTokens: 0,
+    });
+    const remainingForOutputMicro = Math.max(0, opts.allocatedBudgetMicro - estInputMicro);
+    const outputMicroPerM = cnyToMicro(model.outputCnyPerM);
+    if (outputMicroPerM > 0) {
+      const affordable = Math.floor(
+        Number((BigInt(remainingForOutputMicro) * 1_000_000n) / BigInt(outputMicroPerM)),
+      );
+      if (affordable < 1) {
+        return {
+          ok: false,
+          errorCode: "insufficient_quota",
+          message: "当前可用预算不足以覆盖输出 token，请充值或精简输入后重试",
+        };
+      }
+      maxAllowedOutput = Math.min(affordable, MAX_FORWARD_OUTPUT_TOKENS);
+    }
+  }
+
+  if (maxAllowedOutput === null) {
+    return {
+      ok: true,
+      maxOutputTokens: rawRequestedOut,
+      adjustedThinkingBudget: opts.thinkingBudgetTokens,
+    };
+  }
+
+  const finalMax =
+    rawRequestedOut === null ? maxAllowedOutput : Math.min(rawRequestedOut, maxAllowedOutput);
+
+  if (subPath === "/messages" && opts.thinkingEnabled && opts.thinkingBudgetTokens !== null) {
+    // Never silently strip user's requested `thinking`: require strictly > 1024 output tokens
+    // so `budget_tokens` stays valid (>= 1024 and < max_tokens).
+    if (finalMax <= ANTHROPIC_MIN_THINKING_BUDGET) {
+      return {
+        ok: false,
+        errorCode: "insufficient_quota",
+        message: "当前可用预算不足以维持思考模式（至少需要 1025 输出 token 预算），请充值或关闭 thinking 后重试",
+      };
+    }
+    const adjustedThinkingBudget = Math.min(opts.thinkingBudgetTokens, finalMax - 1);
+    return {
+      ok: true,
+      maxOutputTokens: finalMax,
+      adjustedThinkingBudget,
+    };
+  }
+
+  return {
+    ok: true,
+    maxOutputTokens: finalMax,
+    adjustedThinkingBudget: null,
+  };
+}
+
+function applyForwardOutputBudget(
+  forwardBody: Record<string, unknown>,
+  subPath: ProxyEndpoint,
+  plan: Extract<ForwardBudgetPlan, { ok: true }>,
+): void {
+  if (plan.maxOutputTokens === null) return;
+  if (subPath === "/responses") {
+    forwardBody.max_output_tokens = plan.maxOutputTokens;
+    return;
+  }
+  if (subPath === "/messages") {
+    forwardBody.max_tokens = plan.maxOutputTokens;
+    if (plan.adjustedThinkingBudget !== null && isPlainObject(forwardBody.thinking)) {
+      forwardBody.thinking = {
+        ...forwardBody.thinking,
+        budget_tokens: plan.adjustedThinkingBudget,
+      };
+    }
+    return;
+  }
+  if (forwardBody.max_completion_tokens !== undefined) {
+    forwardBody.max_completion_tokens = plan.maxOutputTokens;
+  } else {
+    forwardBody.max_tokens = plan.maxOutputTokens;
+  }
+}
 
 gatewayProxyRoutes.use(
   "*",
@@ -169,8 +419,17 @@ function nonNegInt(v: unknown): number {
  * - Anthropic Messages (`/messages`): `input_tokens` is uncached input and `cache_read_input_tokens`
  *   is cached input, so total `promptTokens = input_tokens + cache_creation_input_tokens + cache_read_input_tokens`.
  */
+function hasNonNegNumericField(obj: Record<string, unknown>, key: string): boolean {
+  if (!(key in obj)) return false;
+  const raw = obj[key];
+  if (raw === null || raw === undefined || raw === "") return false;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0;
+}
+
 class UsageAccumulator {
   private readonly protocol: ProtocolKind;
+  // Partial / observed usage (e.g. Anthropic `message_start` or intermediate frames)
   private promptTokens = 0;
   private completionTokens = 0;
   private cachedTokens = 0;
@@ -179,32 +438,117 @@ class UsageAccumulator {
   private anthropicCacheWrite = 0;
   private anthropicCacheRead = 0;
   private anthropicOutput = 0;
+  // Final confirmed usage fields (explicitly override partial values, including explicit `0` or downward corrections)
+  private finalPromptTokens: number | null = null;
+  private finalCompletionTokens: number | null = null;
+  private finalCachedTokens: number | null = null;
+  private finalCacheWriteTokens: number | null = null;
+  private finalAnthropicUncached: number | null = null;
+  private finalAnthropicCacheWrite: number | null = null;
+  private finalAnthropicCacheRead: number | null = null;
+  private finalAnthropicOutput: number | null = null;
   private sawAnthropicNative = false;
+  private hasFinalOutputUsage = false;
+  private emittedOutputChars = 0;
 
   constructor(protocol: ProtocolKind) {
     this.protocol = protocol;
   }
 
-  ingestPayload(payload: unknown): void {
+  ingestOutputDelta(payload: unknown): void {
     if (!isPlainObject(payload)) return;
 
-    // OpenAI Responses API: { type: "response.completed", response: { usage: {...} } }
-    if (isPlainObject(payload.response) && isPlainObject(payload.response.usage)) {
-      this.ingestUsageObject(payload.response.usage);
+    // OpenAI Chat streaming choices[].delta.{content, reasoning_content, refusal, tool_calls}
+    if (Array.isArray(payload.choices)) {
+      for (const ch of payload.choices) {
+        if (!isPlainObject(ch)) continue;
+        const delta = isPlainObject(ch.delta) ? ch.delta : isPlainObject(ch.message) ? ch.message : null;
+        if (!delta) continue;
+        if (typeof delta.content === "string") this.emittedOutputChars += delta.content.length;
+        if (typeof delta.reasoning_content === "string") this.emittedOutputChars += delta.reasoning_content.length;
+        if (typeof delta.reasoning === "string") this.emittedOutputChars += delta.reasoning.length;
+        if (typeof delta.refusal === "string") this.emittedOutputChars += delta.refusal.length;
+        if (Array.isArray(delta.tool_calls)) {
+          for (const tc of delta.tool_calls) {
+            if (!isPlainObject(tc) || !isPlainObject(tc.function)) continue;
+            if (typeof tc.function.name === "string") this.emittedOutputChars += tc.function.name.length;
+            if (typeof tc.function.arguments === "string") this.emittedOutputChars += tc.function.arguments.length;
+          }
+        }
+      }
     }
 
-    // Anthropic Messages streaming `message_start`: { type: "message_start", message: { usage: {...} } }
-    if (isPlainObject(payload.message) && isPlainObject(payload.message.usage)) {
-      this.ingestUsageObject(payload.message.usage);
+    // Anthropic Messages streaming content_block_start (text / thinking / tool_use name & initial input)
+    if (payload.type === "content_block_start" && isPlainObject(payload.content_block)) {
+      const cb = payload.content_block;
+      if (cb.type === "text" && typeof cb.text === "string") {
+        this.emittedOutputChars += cb.text.length;
+      } else if (cb.type === "thinking" && typeof cb.thinking === "string") {
+        this.emittedOutputChars += cb.thinking.length;
+      } else if (cb.type === "tool_use") {
+        if (typeof cb.name === "string") this.emittedOutputChars += cb.name.length;
+        if (isPlainObject(cb.input) && Object.keys(cb.input).length > 0) {
+          this.emittedOutputChars += JSON.stringify(cb.input).length;
+        }
+      }
     }
 
-    // Standard top-level `usage` (OpenAI Chat, non-streaming Responses, non-streaming Anthropic, Anthropic `message_delta`)
-    if (isPlainObject(payload.usage)) {
-      this.ingestUsageObject(payload.usage);
+    // Anthropic Messages streaming content_block_delta
+    if (payload.type === "content_block_delta" && isPlainObject(payload.delta)) {
+      const d = payload.delta;
+      if (typeof d.text === "string") this.emittedOutputChars += d.text.length;
+      if (typeof d.thinking === "string") this.emittedOutputChars += d.thinking.length;
+      if (typeof d.partial_json === "string") this.emittedOutputChars += d.partial_json.length;
+    }
+
+    // OpenAI Responses streaming text / reasoning / function_call deltas & tool item starts
+    if (typeof payload.delta === "string" && typeof payload.type === "string" && payload.type.endsWith(".delta")) {
+      this.emittedOutputChars += payload.delta.length;
+    }
+    if (
+      payload.type === "response.output_item.added" &&
+      isPlainObject(payload.item) &&
+      payload.item.type === "function_call" &&
+      typeof payload.item.name === "string"
+    ) {
+      this.emittedOutputChars += payload.item.name.length;
     }
   }
 
-  private ingestUsageObject(u: Record<string, unknown>): void {
+  getEmittedOutputChars(): number {
+    return this.emittedOutputChars;
+  }
+
+  hasFinalUsage(): boolean {
+    return this.hasFinalOutputUsage;
+  }
+
+  ingestPayload(payload: unknown, opts?: { isStreaming?: boolean }): void {
+    if (!isPlainObject(payload)) return;
+    const isStreaming = opts?.isStreaming === true;
+
+    // OpenAI Responses API: { type: "response.completed" | "response.incomplete", response: { usage: {...} } }
+    if (isPlainObject(payload.response) && isPlainObject(payload.response.usage)) {
+      const isFinal =
+        !isStreaming || payload.type === "response.completed" || payload.type === "response.incomplete";
+      this.ingestUsageObject(payload.response.usage, isFinal);
+    }
+
+    // Anthropic Messages streaming `message_start`: { type: "message_start", message: { usage: {...} } }
+    // `message_start` only carries initial input/cache + placeholder output_tokens (0 or 1), NOT final usage.
+    if (isPlainObject(payload.message) && isPlainObject(payload.message.usage)) {
+      const isFinal = !isStreaming && payload.type !== "message_start";
+      this.ingestUsageObject(payload.message.usage, isFinal);
+    }
+
+    // Standard top-level `usage` (OpenAI Chat final usage chunk, non-streaming Responses/Messages, Anthropic `message_delta`)
+    if (isPlainObject(payload.usage)) {
+      const isFinal = payload.type !== "message_start";
+      this.ingestUsageObject(payload.usage, isFinal);
+    }
+  }
+
+  private ingestUsageObject(u: Record<string, unknown>, isFinalEvent: boolean): void {
     if (
       this.protocol === "anthropic" &&
       ("input_tokens" in u ||
@@ -213,59 +557,92 @@ class UsageAccumulator {
         "cache_creation_input_tokens" in u)
     ) {
       this.sawAnthropicNative = true;
-      const inTok = nonNegInt(u.input_tokens);
-      const cacheCreate = nonNegInt(u.cache_creation_input_tokens);
-      const cacheRead = nonNegInt(u.cache_read_input_tokens);
-      const outTok = nonNegInt(u.output_tokens);
+      const hasIn = hasNonNegNumericField(u, "input_tokens");
+      const hasCacheCreate = hasNonNegNumericField(u, "cache_creation_input_tokens");
+      const hasCacheRead = hasNonNegNumericField(u, "cache_read_input_tokens");
+      const hasOut = hasNonNegNumericField(u, "output_tokens");
 
-      if (inTok > 0) {
-        this.anthropicUncached = Math.max(this.anthropicUncached, inTok);
-      }
-      if (cacheCreate > 0) {
-        this.anthropicCacheWrite = Math.max(this.anthropicCacheWrite, cacheCreate);
-      }
-      if (cacheRead > 0) {
-        this.anthropicCacheRead = Math.max(this.anthropicCacheRead, cacheRead);
-      }
-      if (outTok > 0) {
-        this.anthropicOutput = Math.max(this.anthropicOutput, outTok);
+      if (isFinalEvent) {
+        if (hasIn) this.finalAnthropicUncached = nonNegInt(u.input_tokens);
+        if (hasCacheCreate) this.finalAnthropicCacheWrite = nonNegInt(u.cache_creation_input_tokens);
+        if (hasCacheRead) this.finalAnthropicCacheRead = nonNegInt(u.cache_read_input_tokens);
+        if (hasOut) {
+          this.finalAnthropicOutput = nonNegInt(u.output_tokens);
+          this.hasFinalOutputUsage = true;
+        }
+      } else {
+        if (hasIn) this.anthropicUncached = Math.max(this.anthropicUncached, nonNegInt(u.input_tokens));
+        if (hasCacheCreate) {
+          this.anthropicCacheWrite = Math.max(this.anthropicCacheWrite, nonNegInt(u.cache_creation_input_tokens));
+        }
+        if (hasCacheRead) {
+          this.anthropicCacheRead = Math.max(this.anthropicCacheRead, nonNegInt(u.cache_read_input_tokens));
+        }
+        if (hasOut) this.anthropicOutput = Math.max(this.anthropicOutput, nonNegInt(u.output_tokens));
       }
       return;
     }
 
-    const prompt = nonNegInt(u.prompt_tokens ?? u.input_tokens);
-    const completion = nonNegInt(u.completion_tokens ?? u.output_tokens);
+    const hasPrompt = hasNonNegNumericField(u, "prompt_tokens") || hasNonNegNumericField(u, "input_tokens");
+    const hasCompletion = hasNonNegNumericField(u, "completion_tokens") || hasNonNegNumericField(u, "output_tokens");
+    const prompt = hasPrompt ? nonNegInt(u.prompt_tokens ?? u.input_tokens) : 0;
+    const completion = hasCompletion ? nonNegInt(u.completion_tokens ?? u.output_tokens) : 0;
 
+    let hasCached = false;
     let cached = 0;
-    if (isPlainObject(u.prompt_tokens_details)) {
+    if (isPlainObject(u.prompt_tokens_details) && hasNonNegNumericField(u.prompt_tokens_details, "cached_tokens")) {
+      hasCached = true;
       cached = Math.max(cached, nonNegInt(u.prompt_tokens_details.cached_tokens));
     }
-    if (isPlainObject(u.input_tokens_details)) {
+    if (isPlainObject(u.input_tokens_details) && hasNonNegNumericField(u.input_tokens_details, "cached_tokens")) {
+      hasCached = true;
       cached = Math.max(cached, nonNegInt(u.input_tokens_details.cached_tokens));
     }
-    cached = Math.max(cached, nonNegInt(u.cache_read_input_tokens));
-    const cacheWrite = nonNegInt(u.cache_creation_input_tokens);
+    if (hasNonNegNumericField(u, "cache_read_input_tokens")) {
+      hasCached = true;
+      cached = Math.max(cached, nonNegInt(u.cache_read_input_tokens));
+    }
+    const hasCacheWrite = hasNonNegNumericField(u, "cache_creation_input_tokens");
+    const cacheWrite = hasCacheWrite ? nonNegInt(u.cache_creation_input_tokens) : 0;
 
-    if (prompt > 0) this.promptTokens = Math.max(this.promptTokens, prompt);
-    if (completion > 0) this.completionTokens = Math.max(this.completionTokens, completion);
-    if (cached > 0) this.cachedTokens = Math.max(this.cachedTokens, cached);
-    if (cacheWrite > 0) this.cacheWriteTokens = Math.max(this.cacheWriteTokens, cacheWrite);
+    if (isFinalEvent) {
+      if (hasPrompt) this.finalPromptTokens = prompt;
+      if (hasCompletion) {
+        this.finalCompletionTokens = completion;
+        this.hasFinalOutputUsage = true;
+      }
+      if (hasCached) this.finalCachedTokens = cached;
+      if (hasCacheWrite) this.finalCacheWriteTokens = cacheWrite;
+    } else {
+      if (hasPrompt) this.promptTokens = Math.max(this.promptTokens, prompt);
+      if (hasCompletion) this.completionTokens = Math.max(this.completionTokens, completion);
+      if (hasCached) this.cachedTokens = Math.max(this.cachedTokens, cached);
+      if (hasCacheWrite) this.cacheWriteTokens = Math.max(this.cacheWriteTokens, cacheWrite);
+    }
   }
 
   getUsage(): Required<TokenUsageCounts> {
     if (this.sawAnthropicNative) {
+      const uncached = this.finalAnthropicUncached ?? this.anthropicUncached;
+      const cacheWrite = this.finalAnthropicCacheWrite ?? this.anthropicCacheWrite;
+      const cacheRead = this.finalAnthropicCacheRead ?? this.anthropicCacheRead;
+      const output = this.finalAnthropicOutput ?? this.anthropicOutput;
       return {
-        promptTokens: this.anthropicUncached + this.anthropicCacheWrite + this.anthropicCacheRead,
-        completionTokens: this.anthropicOutput,
-        cachedTokens: this.anthropicCacheRead,
-        cacheWriteTokens: this.anthropicCacheWrite,
+        promptTokens: uncached + cacheWrite + cacheRead,
+        completionTokens: output,
+        cachedTokens: cacheRead,
+        cacheWriteTokens: cacheWrite,
       };
     }
-    const cappedCached = Math.min(this.promptTokens, this.cachedTokens);
-    const cappedWrite = Math.min(Math.max(0, this.promptTokens - cappedCached), this.cacheWriteTokens);
+    const prompt = this.finalPromptTokens ?? this.promptTokens;
+    const completion = this.finalCompletionTokens ?? this.completionTokens;
+    const cached = this.finalCachedTokens ?? this.cachedTokens;
+    const cacheWrite = this.finalCacheWriteTokens ?? this.cacheWriteTokens;
+    const cappedCached = Math.min(prompt, cached);
+    const cappedWrite = Math.min(Math.max(0, prompt - cappedCached), cacheWrite);
     return {
-      promptTokens: this.promptTokens,
-      completionTokens: this.completionTokens,
+      promptTokens: prompt,
+      completionTokens: completion,
       cachedTokens: cappedCached,
       cacheWriteTokens: cappedWrite,
     };
@@ -283,6 +660,21 @@ function scheduleBackground(c: Context<{ Bindings: Env }>, promise: Promise<unkn
 
 gatewayProxyRoutes.get("/models", async (c) => {
   const requestId = `req_rp_${randomHex(12)}`;
+  const ipHash = await hashClientIp(c, c.env);
+  const ipRl = checkProxyWindowLimit(`models:ip:${ipHash}`, PROXY_MODELS_MAX_PER_MIN);
+  if (!ipRl.allowed) {
+    c.header("Retry-After", String(ipRl.retryAfterSec));
+    return gatewayErrorResponse(
+      c,
+      "openai",
+      429,
+      "rate_limit_error",
+      "rate_limited",
+      "请求过于频繁，请稍后再试",
+      requestId,
+    );
+  }
+
   const rawKey = extractGatewayApiKey(c);
   if (!rawKey) {
     return gatewayErrorResponse(
@@ -296,8 +688,21 @@ gatewayProxyRoutes.get("/models", async (c) => {
     );
   }
 
-  const keyRecord = await authenticateApiKey(c.env.DB, rawKey);
-  if (!keyRecord) {
+  const rawKeyHash = await sha256Hex(rawKey);
+  if (isKeyNegativelyCached(rawKeyHash)) {
+    const authFailRl = checkProxyWindowLimit(`authfail:ip:${ipHash}`, INVALID_KEY_AUTH_FAIL_MAX_PER_MIN);
+    if (!authFailRl.allowed) {
+      c.header("Retry-After", String(authFailRl.retryAfterSec));
+      return gatewayErrorResponse(
+        c,
+        "openai",
+        429,
+        "rate_limit_error",
+        "rate_limited",
+        "无效密钥尝试过于频繁，请稍后再试",
+        requestId,
+      );
+    }
     return gatewayErrorResponse(
       c,
       "openai",
@@ -308,6 +713,37 @@ gatewayProxyRoutes.get("/models", async (c) => {
       requestId,
     );
   }
+
+  const keyAuth = await authenticateApiKeyWithStatus(c.env.DB, rawKey);
+  if (keyAuth.status !== "active") {
+    // Only negative-cache truly unknown keys so temporarily disabled keys recover immediately across all PoPs when re-enabled.
+    if (keyAuth.status === "not_found") {
+      markKeyInvalidInCache(rawKeyHash);
+    }
+    const authFailRl = checkProxyWindowLimit(`authfail:ip:${ipHash}`, INVALID_KEY_AUTH_FAIL_MAX_PER_MIN);
+    if (!authFailRl.allowed) {
+      c.header("Retry-After", String(authFailRl.retryAfterSec));
+      return gatewayErrorResponse(
+        c,
+        "openai",
+        429,
+        "rate_limit_error",
+        "rate_limited",
+        "无效密钥尝试过于频繁，请稍后再试",
+        requestId,
+      );
+    }
+    return gatewayErrorResponse(
+      c,
+      "openai",
+      401,
+      "authentication_error",
+      "invalid_api_key",
+      "API Key 无效或已停用",
+      requestId,
+    );
+  }
+  const keyRecord = keyAuth.key;
 
   const models = await listModels(c.env.DB, { includeDisabled: false });
   const visible = keyRecord.allowedModels
@@ -335,7 +771,23 @@ async function handleProxyPost(
   const requestId = `req_rp_${randomHex(12)}`;
   const startedAt = Date.now();
 
-  // 1. Authenticate sk-rp-... key
+  // 0. Per-IP edge rate limit before touching D1
+  const ipHash = await hashClientIp(c, c.env);
+  const ipRl = checkProxyWindowLimit(`post:ip:${ipHash}`, PROXY_POST_IP_MAX_PER_MIN);
+  if (!ipRl.allowed) {
+    c.header("Retry-After", String(ipRl.retryAfterSec));
+    return gatewayErrorResponse(
+      c,
+      protocol,
+      429,
+      "rate_limit_error",
+      "rate_limited",
+      "请求过于频繁，请稍后再试",
+      requestId,
+    );
+  }
+
+  // 1. Authenticate sk-rp-... key (with short negative cache + invalid-key IP flood throttle)
   const rawKey = extractGatewayApiKey(c);
   if (!rawKey) {
     return gatewayErrorResponse(
@@ -349,8 +801,21 @@ async function handleProxyPost(
     );
   }
 
-  const keyRecord = await authenticateApiKey(c.env.DB, rawKey);
-  if (!keyRecord) {
+  const rawKeyHash = await sha256Hex(rawKey);
+  if (isKeyNegativelyCached(rawKeyHash)) {
+    const authFailRl = checkProxyWindowLimit(`authfail:ip:${ipHash}`, INVALID_KEY_AUTH_FAIL_MAX_PER_MIN);
+    if (!authFailRl.allowed) {
+      c.header("Retry-After", String(authFailRl.retryAfterSec));
+      return gatewayErrorResponse(
+        c,
+        protocol,
+        429,
+        "rate_limit_error",
+        "rate_limited",
+        "无效密钥尝试过于频繁，请稍后再试",
+        requestId,
+      );
+    }
     return gatewayErrorResponse(
       c,
       protocol,
@@ -358,6 +823,51 @@ async function handleProxyPost(
       "authentication_error",
       "invalid_api_key",
       "API Key 无效或已停用",
+      requestId,
+    );
+  }
+
+  const keyAuth = await authenticateApiKeyWithStatus(c.env.DB, rawKey);
+  if (keyAuth.status !== "active") {
+    // Only negative-cache truly unknown keys so temporarily disabled keys recover immediately across all PoPs when re-enabled.
+    if (keyAuth.status === "not_found") {
+      markKeyInvalidInCache(rawKeyHash);
+    }
+    const authFailRl = checkProxyWindowLimit(`authfail:ip:${ipHash}`, INVALID_KEY_AUTH_FAIL_MAX_PER_MIN);
+    if (!authFailRl.allowed) {
+      c.header("Retry-After", String(authFailRl.retryAfterSec));
+      return gatewayErrorResponse(
+        c,
+        protocol,
+        429,
+        "rate_limit_error",
+        "rate_limited",
+        "无效密钥尝试过于频繁，请稍后再试",
+        requestId,
+      );
+    }
+    return gatewayErrorResponse(
+      c,
+      protocol,
+      401,
+      "authentication_error",
+      "invalid_api_key",
+      "API Key 无效或已停用",
+      requestId,
+    );
+  }
+  const keyRecord = keyAuth.key;
+
+  const keyRl = checkProxyWindowLimit(`post:key:${keyRecord.id}`, PROXY_POST_KEY_MAX_PER_MIN);
+  if (!keyRl.allowed) {
+    c.header("Retry-After", String(keyRl.retryAfterSec));
+    return gatewayErrorResponse(
+      c,
+      protocol,
+      429,
+      "rate_limit_error",
+      "rate_limited",
+      "当前密钥调用频率过高，请稍后再试",
       requestId,
     );
   }
@@ -376,11 +886,20 @@ async function handleProxyPost(
     );
   }
 
-  // 3. Parse JSON request body
-  let parsedBody: unknown;
-  try {
-    parsedBody = await c.req.json();
-  } catch {
+  // 3. Parse JSON request body with strict 4 MiB byte cap
+  const bodyRead = await readLimitedGatewayJson(c.req.raw, MAX_GATEWAY_BODY_BYTES);
+  if (!bodyRead.ok) {
+    if (bodyRead.status === 413) {
+      return gatewayErrorResponse(
+        c,
+        protocol,
+        413,
+        "invalid_request_error",
+        "payload_too_large",
+        "请求体过大（上限 4MB），请精简上下文后重试",
+        requestId,
+      );
+    }
     return gatewayErrorResponse(
       c,
       protocol,
@@ -391,6 +910,7 @@ async function handleProxyPost(
       requestId,
     );
   }
+  const parsedBody = bodyRead.data;
   if (!isPlainObject(parsedBody)) {
     return gatewayErrorResponse(
       c,
@@ -452,8 +972,106 @@ async function handleProxyPost(
     }
   }
 
-  // 6. Compute dynamic bounded entry hold & check active Free Trial campaign
-  const estimatedHoldMicro = estimateRequestHoldMicro(model, parsedBody);
+  // 5b. Validate Anthropic `thinking` budget contract BEFORE reserving balance
+  const rawRequestedOut =
+    subPath === "/responses"
+      ? parsePositiveIntField(parsedBody.max_output_tokens)
+      : subPath === "/messages"
+        ? parsePositiveIntField(parsedBody.max_tokens)
+        : (parsePositiveIntField(parsedBody.max_completion_tokens) ??
+          parsePositiveIntField(parsedBody.max_tokens));
+
+  let thinkingEnabled = false;
+  let thinkingBudgetTokens: number | null = null;
+  if (subPath === "/messages" && parsedBody.thinking !== undefined && parsedBody.thinking !== null) {
+    if (!isPlainObject(parsedBody.thinking)) {
+      return gatewayErrorResponse(
+        c,
+        protocol,
+        400,
+        "invalid_request_error",
+        "invalid_thinking",
+        "thinking 字段必须为合法对象",
+        requestId,
+      );
+    }
+    if (parsedBody.thinking.type === "enabled") {
+      thinkingEnabled = true;
+      const rawBudget = parsedBody.thinking.budget_tokens;
+      const parsedBudget =
+        typeof rawBudget === "number" &&
+        Number.isInteger(rawBudget) &&
+        rawBudget >= ANTHROPIC_MIN_THINKING_BUDGET
+          ? rawBudget
+          : null;
+      if (parsedBudget === null) {
+        return gatewayErrorResponse(
+          c,
+          protocol,
+          400,
+          "invalid_request_error",
+          "invalid_thinking_budget",
+          "开启 thinking 模式时 budget_tokens 必须为不小于 1024 的整数",
+          requestId,
+        );
+      }
+      if (parsedBody.max_tokens !== undefined && parsedBody.max_tokens !== null && rawRequestedOut === null) {
+        return gatewayErrorResponse(
+          c,
+          protocol,
+          400,
+          "invalid_request_error",
+          "invalid_max_tokens",
+          "开启 thinking 模式时 max_tokens 必须为正整数",
+          requestId,
+        );
+      }
+      if (rawRequestedOut !== null && rawRequestedOut <= parsedBudget) {
+        return gatewayErrorResponse(
+          c,
+          protocol,
+          400,
+          "invalid_request_error",
+          "invalid_thinking_budget",
+          "开启 thinking 模式时 max_tokens 必须大于 thinking.budget_tokens",
+          requestId,
+        );
+      }
+      thinkingBudgetTokens = parsedBudget;
+    }
+  }
+
+  // 6. Compute minimum admission hold & exclusive desired output budget, then check active Free Trial campaign
+  const estPromptTokens = estimatePromptTokensFromBody(parsedBody);
+  const estInputMicro = calculateTokenCostMicro(model, {
+    promptTokens: estPromptTokens,
+    completionTokens: 0,
+  });
+  let estimatedHoldMicro = estimateRequestHoldMicro(model, parsedBody);
+  if (thinkingEnabled) {
+    const minThinkingTotalMicro =
+      estInputMicro +
+      calculateTokenCostMicro(model, {
+        promptTokens: 0,
+        completionTokens: ANTHROPIC_MIN_THINKING_BUDGET + 1,
+      });
+    estimatedHoldMicro = Math.max(estimatedHoldMicro, minThinkingTotalMicro);
+  }
+  const desiredOutputTokens = Math.min(
+    Math.max(
+      rawRequestedOut ?? DEFAULT_UNSPECIFIED_OUTPUT_TOKENS,
+      thinkingEnabled && thinkingBudgetTokens !== null ? thinkingBudgetTokens + 1 : 0,
+    ),
+    MAX_FORWARD_OUTPUT_TOKENS,
+  );
+  const desiredHoldMicro = Math.max(
+    estimatedHoldMicro,
+    estInputMicro +
+      calculateTokenCostMicro(model, {
+        promptTokens: 0,
+        completionTokens: desiredOutputTokens,
+      }),
+  );
   const activeFreeCampaign = await getActiveFreeCampaignForModel(c.env.DB, model.id);
 
   let isFreeTrial = false;
@@ -587,7 +1205,7 @@ async function handleProxyPost(
       }
     }
 
-    // Atomically hold dynamic entry balance + per-key quota + gw_orders in ONE transaction
+    // Atomically hold exclusive budget [estimatedHoldMicro .. desiredHoldMicro] + per-key quota + gw_orders in ONE transaction
     let holdRes = await holdBalanceAndKeyQuotaAtomically(
       c.env.DB,
       currentKeyRecord.username,
@@ -598,6 +1216,7 @@ async function handleProxyPost(
         modelId: model.id,
         endpoint: subPath,
         routingProfile: currentKeyRecord.routingProfile,
+        desiredHoldMicro,
       },
     );
     if (
@@ -616,6 +1235,7 @@ async function handleProxyPost(
             modelId: model.id,
             endpoint: subPath,
             routingProfile: currentKeyRecord.routingProfile,
+            desiredHoldMicro,
           },
         );
       }
@@ -643,6 +1263,18 @@ async function handleProxyPost(
           requestId,
         );
       }
+      if (holdRes.reason === "too_many_concurrent") {
+        c.header("Retry-After", "5");
+        return gatewayErrorResponse(
+          c,
+          protocol,
+          429,
+          "rate_limit_error",
+          "too_many_concurrent",
+          "当前账号并发请求过多，请等待进行中的请求完成后再试",
+          requestId,
+        );
+      }
       if (freeQuotaExhausted) {
         return gatewayErrorResponse(
           c,
@@ -664,8 +1296,52 @@ async function handleProxyPost(
         requestId,
       );
     }
-    activeHoldMicro = estimatedHoldMicro;
+    activeHoldMicro = holdRes.reservedMicro;
   }
+
+  // Derive the exact forward output budget STRICTLY from this order's exclusively locked `activeHoldMicro`
+  // BEFORE selecting channels / claiming any half_open probe lease.
+  const forwardBudgetPlan = computeForwardOutputBudget(parsedBody, subPath, model, {
+    isFreeTrial,
+    allocatedBudgetMicro: activeHoldMicro,
+    estPromptTokens,
+    thinkingEnabled,
+    thinkingBudgetTokens,
+  });
+  if (!forwardBudgetPlan.ok) {
+    await settleUsageAtomically(c.env.DB, {
+      requestId,
+      username: currentKeyRecord.username,
+      keyId: currentKeyRecord.id,
+      modelId: model.id,
+      endpoint: subPath,
+      channelId: null,
+      holdMicro: activeHoldMicro,
+      costMicro: 0,
+      purchaseMicro: null,
+      promptTokens: 0,
+      completionTokens: 0,
+      cachedTokens: 0,
+      cacheWriteTokens: 0,
+      isFreeTrial,
+      freeCampaignId,
+      bjDay: freeBjDay,
+      routingProfile: currentKeyRecord.routingProfile,
+      latencyMs: Date.now() - startedAt,
+      httpStatus: 402,
+      errorCode: forwardBudgetPlan.errorCode,
+    });
+    return gatewayErrorResponse(
+      c,
+      protocol,
+      402,
+      "insufficient_quota",
+      forwardBudgetPlan.errorCode,
+      forwardBudgetPlan.message,
+      requestId,
+    );
+  }
+  const forwardedMaxOutputTokens = forwardBudgetPlan.maxOutputTokens;
 
   // Compute privacy-preserving IP cluster (/24 IPv4 or /64 IPv6 HMAC/SHA-256 prefix) for anti-poison-pill CB
   const ipCluster = (
@@ -784,6 +1460,9 @@ async function handleProxyPost(
         ...parsedBody,
         model: upstreamModel,
       };
+
+      // Apply strictly budget-backed output cap computed from this order's exclusive `activeHoldMicro`
+      applyForwardOutputBudget(forwardBody, subPath, forwardBudgetPlan);
 
       if (subPath === "/chat/completions" && parsedBody.stream === true) {
         const existingStreamOpts = isPlainObject(parsedBody.stream_options)
@@ -1079,11 +1758,22 @@ async function handleProxyPost(
           if (!dataStr || dataStr === "[DONE]") return rawLine;
           const hasUsage = dataStr.includes("usage");
           const hasError = dataStr.includes('"error"') || dataStr.includes("response.failed");
-          if (!hasUsage && !hasError) return rawLine;
+          const hasDeltaContent =
+            dataStr.includes('"delta"') ||
+            dataStr.includes('"content"') ||
+            dataStr.includes('"text"') ||
+            dataStr.includes('"thinking"') ||
+            dataStr.includes('"arguments"') ||
+            dataStr.includes('"content_block_start"') ||
+            dataStr.includes('"response.output_item.added"');
+          if (!hasUsage && !hasError && !hasDeltaContent) return rawLine;
           try {
             const obj = JSON.parse(dataStr) as unknown;
+            if (hasDeltaContent) {
+              accumulator.ingestOutputDelta(obj);
+            }
             if (hasUsage) {
-              accumulator.ingestPayload(obj);
+              accumulator.ingestPayload(obj, { isStreaming: true });
             }
             if (hasError && isPlainObject(obj)) {
               if (
@@ -1162,15 +1852,52 @@ async function handleProxyPost(
             const totalLatencyMs = Date.now() - startedAt;
             const attemptLatencyMs = Date.now() - attemptStartedAt;
             const ttftMs = firstByteTtftMs ?? headersArrivedMs;
-            const usage = accumulator.getUsage();
+            let usage = accumulator.getUsage();
+            const hasFinalUsage = accumulator.hasFinalUsage();
+            const emittedOutputChars = accumulator.getEmittedOutputChars();
             const effectiveErrorCode =
               settleErrorCode ?? (sawMidStreamError ? midStreamErrorCode : null);
-            const isZeroTokenClientCancel =
-              effectiveErrorCode === "client_cancelled" &&
-              usage.promptTokens + usage.completionTokens === 0;
+
+            // Distinguish final upstream usage vs partial start usage (e.g. Anthropic `message_start`)
+            // vs forwarded output deltas on mid-stream client cancellation:
+            // 1. Final usage already arrived -> bill exact upstream usage verbatim.
+            // 2. Partial/no usage + actual output content forwarded -> preserve real prompt/cache counts
+            //    (fallback to estPromptTokens only when promptTokens === 0) and estimate bounded completion tokens.
+            // 3. No final usage + zero forwarded output content:
+            //    - If upstream already confirmed completionTokens > 0, bill confirmed usage (`200 client_cancelled`).
+            //    - Otherwise (role-only frame, empty stream, or Anthropic `message_start` with output_tokens=0),
+            //      treat as zero-output cancel (`499 released`, ¥0 charge).
+            let isZeroOutputClientCancel = false;
+            if (effectiveErrorCode === "client_cancelled" && !sawMidStreamError) {
+              if (hasFinalUsage) {
+                isZeroOutputClientCancel = usage.promptTokens + usage.completionTokens === 0;
+              } else if (emittedOutputChars > 0) {
+                const rawEstCompletion = Math.max(1, Math.ceil(emittedOutputChars / 3));
+                const mergedCompletion = Math.max(usage.completionTokens, rawEstCompletion);
+                const boundedCompletion =
+                  forwardedMaxOutputTokens !== null
+                    ? Math.min(mergedCompletion, forwardedMaxOutputTokens)
+                    : mergedCompletion;
+                usage = {
+                  promptTokens: usage.promptTokens > 0 ? usage.promptTokens : estPromptTokens,
+                  completionTokens: boundedCompletion,
+                  cachedTokens: usage.promptTokens > 0 ? usage.cachedTokens : 0,
+                  cacheWriteTokens: usage.promptTokens > 0 ? usage.cacheWriteTokens : 0,
+                };
+              } else if (usage.completionTokens === 0) {
+                usage = {
+                  promptTokens: 0,
+                  completionTokens: 0,
+                  cachedTokens: 0,
+                  cacheWriteTokens: 0,
+                };
+                isZeroOutputClientCancel = true;
+              }
+            }
+
             let effectiveStatus =
               sawMidStreamError && settleStatus < 400 ? 502 : settleStatus;
-            if (isZeroTokenClientCancel && effectiveStatus < 400) {
+            if (isZeroOutputClientCancel && effectiveStatus < 400) {
               effectiveStatus = 499;
             }
             const isErrorSettle = effectiveStatus >= 400;
@@ -1288,17 +2015,25 @@ async function handleProxyPost(
                 latencyMs: totalLatencyMs,
                 httpStatus: effectiveStatus,
                 errorCode: effectiveErrorCode,
+              }).catch((err) => {
+                console.error(
+                  JSON.stringify({
+                    event: "gateway_stream_settle_error",
+                    requestId,
+                    message: err instanceof Error ? err.message : String(err),
+                  }),
+                );
               }),
-              healthAndAttemptPromise,
-            ]).catch((err) => {
-              console.error(
-                JSON.stringify({
-                  event: "gateway_stream_settle_error",
-                  requestId,
-                  message: err instanceof Error ? err.message : String(err),
-                }),
-              );
-            });
+              healthAndAttemptPromise.catch((err) => {
+                console.error(
+                  JSON.stringify({
+                    event: "gateway_stream_health_error",
+                    requestId,
+                    message: err instanceof Error ? err.message : String(err),
+                  }),
+                );
+              }),
+            ]);
 
             if (!scheduleBackground(c, settlePromise)) {
               await settlePromise;

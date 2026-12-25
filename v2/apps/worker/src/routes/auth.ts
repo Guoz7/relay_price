@@ -30,6 +30,95 @@ const MAX_VAULT_CIPHER_CHARS = 480_000;
 
 const KV_USER_PREFIX = "u:";
 const KV_SESSION_PREFIX = "s:";
+const LOGIN_FAIL_WINDOW_SEC = 15 * 60;
+const LOGIN_FAIL_IP_LIMIT = 15;
+const LOGIN_FAIL_USER_LIMIT = 8;
+const isolateLoginFailures = new Map<string, { count: number; expiresAtMs: number }>();
+
+export function resetAuthLoginRateLimitForTests(): void {
+  isolateLoginFailures.clear();
+}
+
+async function getLoginFailureState(
+  env: Env,
+  key: string,
+  nowMs = Date.now(),
+): Promise<{ count: number; expiresAtMs: number }> {
+  let localCount = 0;
+  let localExp = 0;
+  const local = isolateLoginFailures.get(key);
+  if (local) {
+    if (local.expiresAtMs > nowMs) {
+      localCount = local.count;
+      localExp = local.expiresAtMs;
+    } else {
+      isolateLoginFailures.delete(key);
+    }
+  }
+  if (env.AUTH_KV) {
+    try {
+      const raw = await env.AUTH_KV.get(key);
+      if (raw) {
+        let kvCount = 0;
+        let kvExp = nowMs + LOGIN_FAIL_WINDOW_SEC * 1000;
+        if (raw.startsWith("{")) {
+          const parsed = JSON.parse(raw) as { count?: number; expiresAtMs?: number };
+          kvCount = Math.max(0, Math.trunc(Number(parsed.count) || 0));
+          kvExp = Math.trunc(Number(parsed.expiresAtMs) || 0);
+          if (kvExp <= nowMs) {
+            kvCount = 0;
+            kvExp = 0;
+          }
+        } else {
+          kvCount = Math.max(0, Number.parseInt(raw, 10) || 0);
+        }
+        if (kvCount > localCount) {
+          return { count: kvCount, expiresAtMs: kvExp || localExp || nowMs + LOGIN_FAIL_WINDOW_SEC * 1000 };
+        }
+        if (kvCount === localCount && kvExp > localExp) {
+          return { count: localCount, expiresAtMs: kvExp };
+        }
+      }
+    } catch {
+      return { count: localCount, expiresAtMs: localExp };
+    }
+  }
+  return { count: localCount, expiresAtMs: localExp };
+}
+
+async function recordLoginFailure(
+  env: Env,
+  key: string,
+  prevState: { count: number; expiresAtMs: number },
+  nowMs = Date.now(),
+): Promise<void> {
+  const next = prevState.count + 1;
+  const expiresAtMs = nowMs + LOGIN_FAIL_WINDOW_SEC * 1000;
+  if (isolateLoginFailures.size > 4000) {
+    isolateLoginFailures.clear();
+  }
+  isolateLoginFailures.set(key, { count: next, expiresAtMs });
+  if (env.AUTH_KV) {
+    try {
+      await env.AUTH_KV.put(key, JSON.stringify({ count: next, expiresAtMs }), {
+        expirationTtl: LOGIN_FAIL_WINDOW_SEC,
+      });
+    } catch {
+      // non-fatal KV write error
+    }
+  }
+}
+
+async function clearLoginFailure(env: Env, key: string): Promise<void> {
+  isolateLoginFailures.delete(key);
+  if (env.AUTH_KV) {
+    try {
+      await env.AUTH_KV.delete(key);
+    } catch {
+      // non-fatal
+    }
+  }
+}
 
 function toHex(bytes: Uint8Array): string {
   let out = "";
@@ -525,9 +614,45 @@ authRoutes.post("/auth/login", async (c) => {
     return c.json({ ok: false, error: "请输入账号与密码" }, 400);
   }
 
+  const ipHash = await hashClientIp(c, c.env);
+  const ipFailKey = `lfail:ip:${ipHash}`;
+  const userFailKey = `lfail:u:${await sha256Hex(username)}`;
+  const nowMs = Date.now();
+  const [ipFailState, userFailState] = await Promise.all([
+    getLoginFailureState(c.env, ipFailKey, nowMs),
+    getLoginFailureState(c.env, userFailKey, nowMs),
+  ]);
+  const ipBlocked = ipFailState.count >= LOGIN_FAIL_IP_LIMIT;
+  const userBlocked = userFailState.count >= LOGIN_FAIL_USER_LIMIT;
+  if (ipBlocked || userBlocked) {
+    const blockingExpMs = Math.max(
+      ipBlocked ? ipFailState.expiresAtMs : 0,
+      userBlocked ? userFailState.expiresAtMs : 0,
+    );
+    const retryAfterSec = Math.max(
+      1,
+      Math.min(LOGIN_FAIL_WINDOW_SEC, Math.ceil((blockingExpMs - nowMs) / 1000)),
+    );
+    c.header("Retry-After", String(retryAfterSec));
+    return c.json(
+      {
+        ok: false,
+        code: "login_rate_limited",
+        error: userBlocked
+          ? "该账号登录失败次数过多，请稍后再试"
+          : "当前网络登录失败次数过多，请稍后再试",
+      },
+      429,
+    );
+  }
+
   try {
     const found = await findUser(c.env, username);
     if (!found) {
+      await Promise.all([
+        recordLoginFailure(c.env, ipFailKey, ipFailState, nowMs),
+        recordLoginFailure(c.env, userFailKey, userFailState, nowMs),
+      ]);
       return c.json({ ok: false, error: "账号或密码不正确" }, 401);
     }
     const { user, fromD1 } = found;
@@ -535,7 +660,15 @@ authRoutes.post("/auth/login", async (c) => {
     const candidate = await hashAuthProof(authProof, user.auth_salt);
     const ok = await timingSafeEqual(candidate, user.auth_hash);
     if (!ok) {
+      await Promise.all([
+        recordLoginFailure(c.env, ipFailKey, ipFailState, nowMs),
+        recordLoginFailure(c.env, userFailKey, userFailState, nowMs),
+      ]);
       return c.json({ ok: false, error: "账号或密码不正确" }, 401);
+    }
+
+    if (userFailState.count > 0) {
+      await clearLoginFailure(c.env, userFailKey);
     }
 
     if (c.env.AUTH_KV) {
@@ -742,9 +875,35 @@ authRoutes.delete("/auth/account", async (c) => {
 
   try {
     const { username, id } = authed.user;
-    // Clean D1 atomically first so a failed batch leaves the KV login available for retry.
+    // Pre-inspect gateway schema BEFORE deleting anything so we commit ALL D1 cleanup
+    // (vault + gateway key revocation + wallet freeze + sessions + account) in ONE atomic db.batch().
+    // A broken partial migration (only one of api_keys / api_wallets present) fails closed cleanly.
     await ensureVaultSiteItemsTable(c.env);
-    const cleanup = [c.env.DB.prepare("DELETE FROM vault_site_items WHERE owner_key = ?").bind(`u:${username}`)];
+    const gwTablesCheck = await c.env.DB.prepare(
+      `SELECT
+         EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'api_keys') AS has_keys,
+         EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'api_wallets') AS has_wallets`,
+    ).first<{ has_keys?: number; has_wallets?: number }>();
+    const hasApiKeys = Number(gwTablesCheck?.has_keys ?? 0) === 1;
+    const hasApiWallets = Number(gwTablesCheck?.has_wallets ?? 0) === 1;
+    if (hasApiKeys !== hasApiWallets) {
+      console.error("auth_account_del_partial_schema:", { hasApiKeys, hasApiWallets });
+      return c.json({ ok: false, error: "账户网关存储迁移不完整，已中止注销，请联系管理员" }, 503);
+    }
+
+    const cleanup: D1PreparedStatement[] = [
+      c.env.DB.prepare("DELETE FROM vault_site_items WHERE owner_key = ?").bind(`u:${username}`),
+    ];
+    if (hasApiKeys && hasApiWallets) {
+      cleanup.push(
+        c.env.DB.prepare(
+          "UPDATE api_keys SET status = 'revoked', updated_at = datetime('now') WHERE username = ? AND status != 'revoked'",
+        ).bind(username),
+        c.env.DB.prepare(
+          "UPDATE api_wallets SET status = 'frozen', updated_at = datetime('now') WHERE username = ? AND status != 'frozen'",
+        ).bind(username),
+      );
+    }
     if (id) {
       cleanup.push(
         c.env.DB.prepare("DELETE FROM user_sessions WHERE user_id = ?").bind(id),
@@ -754,15 +913,27 @@ authRoutes.delete("/auth/account", async (c) => {
     const results = await c.env.DB.batch(cleanup);
     if (results.some((result) => !result.success)) throw new Error("D1 account cleanup failed");
 
+    // Cross-store KV cleanup: all D1 statements above are idempotent, so delete canonical alias first,
+    // then user record (which immediately invalidates all sessions on read), and finally the current session token.
+    // If alias or user deletion fails transiently, the caller can safely retry DELETE /auth/account with the same token.
     const kv = c.env.AUTH_KV;
     if (kv) {
       const emailCheck = validateRegistrationEmail(username);
       if (emailCheck.ok) {
         const aliasKey = `${KV_CANONICAL_PREFIX}${emailCheck.canonicalEmail}`;
-        if (await kv.get(aliasKey) === username) await kv.delete(aliasKey);
+        if ((await kv.get(aliasKey)) === username) await kv.delete(aliasKey);
       }
-      await kv.delete(`${KV_SESSION_PREFIX}${authed.tokenHash}`);
       await kv.delete(`${KV_USER_PREFIX}${username}`);
+      // Once `u:${username}` is deleted, authentication already rejects all sessions for this user;
+      // a transient failure deleting the redundant session key must not misreport account deletion as 500.
+      try {
+        await kv.delete(`${KV_SESSION_PREFIX}${authed.tokenHash}`);
+      } catch (sessErr) {
+        console.error(
+          "auth_account_del_kv_session_cleanup_warn:",
+          sessErr instanceof Error ? sessErr.message : String(sessErr),
+        );
+      }
     }
     return c.json({ ok: true });
   } catch (err) {

@@ -22,6 +22,7 @@ import {
   resetGatewayPayRateLimitForTests,
   resetGatewayRedeemRateLimitForTests,
 } from "../routes/gateway-account.js";
+import { resetGatewayProxyRateLimitsForTests } from "../routes/gateway-proxy.js";
 
 const MIGRATION_0016_SQL = readFileSync(
   new URL("../../migrations/0016_unified_gateway.sql", import.meta.url),
@@ -270,6 +271,7 @@ describe("Phase 1 Gateway Economics, Resilience & Free Trial Quota", () => {
     resetApiRateLimitForTests();
     resetGatewayRedeemRateLimitForTests();
     resetGatewayPayRateLimitForTests();
+    resetGatewayProxyRateLimitsForTests();
     dbCtx = createPhase1SqliteDb();
     kvCtx = createMemoryKv();
     env = makeEnv(dbCtx.db, kvCtx.kv);
@@ -1690,7 +1692,7 @@ describe("Phase 1 Gateway Economics, Resilience & Free Trial Quota", () => {
     expect(badReqBody).toContain("[upstream]");
   });
 
-  it("P1 #12: client_cancelled with 0 tokens settles as 499 released with zero charge and does not burn free-trial successes", async () => {
+  it("P1 #12: client_cancelled before any generated output arrives settles as 499 released with zero charge and does not burn free-trial successes", async () => {
     const aliceToken = await seedSession(kvCtx.kv, "alice");
     await adminCredit(env, "alice", 500_000);
     const { apiKey, key } = await userCreateKey(env, aliceToken, {
@@ -1707,15 +1709,16 @@ describe("Phase 1 Gateway Economics, Resilience & Free Trial Quota", () => {
       models: ["*"],
     });
 
+    // Role-only frame (zero actual output text/reasoning/tool-call emitted before client aborts)
     const makeSlowStream = () =>
       new ReadableStream<Uint8Array>({
         start(controller) {
           controller.enqueue(
             new TextEncoder().encode(
-              'data: {"id":"c_cancel","choices":[{"delta":{"content":"hi"}}]}\n\n',
+              'data: {"id":"c_cancel","choices":[{"delta":{"role":"assistant"}}]}\n\n',
             ),
           );
-          // Stay open without usage chunk until client cancels
+          // Stay open with no content and no usage until client cancels
         },
       });
 

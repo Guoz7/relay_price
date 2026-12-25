@@ -408,7 +408,8 @@ app.get("*", async (c) => {
 
 app.onError((err, c) => {
   console.error(JSON.stringify({ event: "unhandled_error", path: c.req.path, message: err.message }));
-  return c.json({ ok: false, error: "internal_error", message: err.message }, 500);
+  c.header("Cache-Control", "no-store");
+  return c.json({ ok: false, error: "internal_error", message: "服务内部繁忙，请稍后重试" }, 500);
 });
 
 export default app;

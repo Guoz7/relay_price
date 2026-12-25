@@ -1504,7 +1504,10 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
   const headers = new Headers({
     "Content-Type": "text/html; charset=utf-8",
     "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "SAMEORIGIN",
     "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
   });
   if (seo.noindex) {
     headers.set("X-Robots-Tag", "noindex, nofollow");

@@ -17,6 +17,7 @@ import {
 } from "../lib/gateway-store.js";
 import { resetApiRateLimitForTests } from "../lib/shield.js";
 import { resetGatewayRedeemRateLimitForTests } from "../routes/gateway-account.js";
+import { resetGatewayProxyRateLimitsForTests } from "../routes/gateway-proxy.js";
 
 const MIGRATION_0016_SQL = readFileSync(
   new URL("../../migrations/0016_unified_gateway.sql", import.meta.url),
@@ -192,6 +193,7 @@ describe("Unified Self-Operated API Gateway & Multi-Supplier Routing", () => {
   beforeEach(() => {
     resetApiRateLimitForTests();
     resetGatewayRedeemRateLimitForTests();
+    resetGatewayProxyRateLimitsForTests();
     dbCtx = createSqliteGatewayDb();
     kvCtx = createMemoryKv();
     env = makeEnv(dbCtx.db, kvCtx.kv);

@@ -4,6 +4,7 @@ import { isSafePublicHttpsOrigin } from "./direct-providers.js";
 export const MICRO_PER_CNY = 1_000_000;
 export const MIN_HOLD_MICRO = 1_000; // ¥0.001 minimum entry hold
 export const MAX_OUTPUT_BOUNDED_HOLD_MICRO = 500_000; // ¥0.50 cap on output-driven hold
+export const MAX_CONCURRENT_PAID_HELD_ORDERS = 5; // Prevent single-user low-balance concurrent overdraft & upstream flooding
 export const MAX_ACTIVE_KEYS_PER_USER = 20;
 export const MIN_KEY_QUOTA_MICRO = 10_000; // ¥0.01
 export const MAX_KEY_QUOTA_MICRO = 1_000_000_000_000; // ¥1,000,000
@@ -242,6 +243,8 @@ export interface HoldOrderContext {
   modelId: string;
   endpoint: string;
   routingProfile?: RoutingProfile;
+  /** Optional upper target budget (micro CNY) to exclusively reserve up to available wallet/key funds. */
+  desiredHoldMicro?: number;
 }
 
 export interface SettleUsageInput {
@@ -948,19 +951,7 @@ function estimateSerializedCharLen(val: unknown, depth = 0, cap = 50_000_000): n
   return 0;
 }
 
-/**
- * Dynamic bounded entry hold using exact BigInt math.
- * - Estimates prompt tokens from serialized input (`Math.ceil(promptCharLen / 3)`)
- * - Bounds output tokens to `Math.min(requestedMaxTokens || 256, 8192)`
- * - Floors at `MIN_HOLD_MICRO` (¥0.001) and caps output-driven hold at `MAX_OUTPUT_BOUNDED_HOLD_MICRO` (¥0.50),
- *   while allowing very large prompts to reserve up to their estimated input cost.
- */
-export function estimateRequestHoldMicro(
-  model: Pick<ApiModel, "inputCnyPerM" | "outputCnyPerM" | "cacheReadCnyPerM"> & {
-    cacheWriteCnyPerM?: number | null;
-  },
-  body: Record<string, unknown>,
-): number {
+export function estimatePromptTokensFromBody(body: Record<string, unknown>): number {
   let promptCharLen = 0;
   let sawPromptField = false;
   for (const field of ["messages", "input", "system", "instructions", "tools", "prompt"] as const) {
@@ -972,7 +963,24 @@ export function estimateRequestHoldMicro(
   if (!sawPromptField) {
     promptCharLen = estimateSerializedCharLen(body);
   }
-  const estPromptTokens = Math.ceil(promptCharLen / 3);
+  return Math.max(1, Math.ceil(promptCharLen / 3));
+}
+
+/**
+ * Dynamic bounded entry hold using exact BigInt math.
+ * - Estimates prompt tokens from serialized input (`Math.ceil(promptCharLen / 3)`)
+ * - Accounts for `max_tokens` / `max_completion_tokens` / `max_output_tokens` AND Anthropic `thinking.budget_tokens`
+ * - Bounds output tokens to `Math.min(requestedMaxTokens || 256, 8192)`
+ * - Floors at `MIN_HOLD_MICRO` (¥0.001) and caps output-driven hold at `MAX_OUTPUT_BOUNDED_HOLD_MICRO` (¥0.50),
+ *   while allowing very large prompts to reserve up to their estimated input cost.
+ */
+export function estimateRequestHoldMicro(
+  model: Pick<ApiModel, "inputCnyPerM" | "outputCnyPerM" | "cacheReadCnyPerM"> & {
+    cacheWriteCnyPerM?: number | null;
+  },
+  body: Record<string, unknown>,
+): number {
+  const estPromptTokens = estimatePromptTokensFromBody(body);
 
   const rawMaxOut =
     body.max_tokens ?? body.max_completion_tokens ?? body.max_output_tokens;
@@ -982,6 +990,17 @@ export function estimateRequestHoldMicro(
   } else if (typeof rawMaxOut === "string" && /^\d+$/.test(rawMaxOut.trim())) {
     requestedMaxTokens = Number(rawMaxOut.trim());
   }
+
+  // Include Anthropic extended thinking budget_tokens so thinking output cannot bypass entry hold
+  if (body.thinking && typeof body.thinking === "object" && !Array.isArray(body.thinking)) {
+    const rawBudget = (body.thinking as Record<string, unknown>).budget_tokens;
+    if (typeof rawBudget === "number" && Number.isFinite(rawBudget) && rawBudget > 0) {
+      requestedMaxTokens = Math.max(requestedMaxTokens, Math.floor(rawBudget));
+    } else if (typeof rawBudget === "string" && /^\d+$/.test(rawBudget.trim())) {
+      requestedMaxTokens = Math.max(requestedMaxTokens, Number(rawBudget.trim()));
+    }
+  }
+
   const boundedOutTokens = Math.min(requestedMaxTokens > 0 ? requestedMaxTokens : 256, 8192);
 
   const estInputMicro = calculateTokenCostMicro(model, {
@@ -1326,9 +1345,12 @@ export async function redeemCodeAtomically(
       status: 400,
     };
   }
+  const redeemNowMs = Date.now();
+  const redeemNowSql = new Date(redeemNowMs).toISOString().slice(0, 19).replace("T", " ");
+
   if (preRow.expires_at) {
     const expMs = parseSqliteUtcMs(preRow.expires_at);
-    if (expMs <= 0 || expMs <= Date.now()) {
+    if (expMs <= 0 || expMs <= parseSqliteUtcMs(redeemNowSql)) {
       return {
         ok: false,
         error: "code_invalid_or_used",
@@ -1348,21 +1370,73 @@ export async function redeemCodeAtomically(
   }
   const codeHint = preRow.code_hint || "RP-****";
 
-  // Atomic conditional UPDATE prevents double-redemption under concurrency
-  const claimRes = await db
-    .prepare(
-      `UPDATE api_redemption_codes
-       SET status = 'redeemed',
-           redeemed_by = ?,
-           redeemed_at = datetime('now')
-       WHERE code_hash = ?
-         AND status = 'active'
-         AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))`,
-    )
-    .bind(uname, codeHash)
-    .run();
+  // Single-transaction atomic redemption using ONE consistent trusted UTC timestamp (`redeemNowSql`)
+  // across wallet credit, ledger insert, and code redemption so an expiry second boundary cannot split statements.
+  const batchResults = await db.batch([
+    db.prepare("INSERT OR IGNORE INTO api_wallets (username) VALUES (?)").bind(uname),
+    db
+      .prepare(
+        `UPDATE api_wallets
+         SET balance_micro = balance_micro + ?,
+             total_recharged_micro = total_recharged_micro + ?,
+             updated_at = ?
+         WHERE username = ?
+           AND status = 'active'
+           AND EXISTS (
+             SELECT 1 FROM api_redemption_codes
+             WHERE code_hash = ?
+               AND status = 'active'
+               AND (expires_at IS NULL OR datetime(expires_at) > datetime(?))
+           )`,
+      )
+      .bind(amountMicro, amountMicro, redeemNowSql, uname, codeHash, redeemNowSql),
+    db
+      .prepare(
+        `INSERT INTO api_wallet_ledger (username, kind, delta_micro, balance_after_micro, ref_id, note)
+         SELECT ?, 'redeem', ?, balance_micro, ?, ?
+         FROM api_wallets
+         WHERE username = ?
+           AND status = 'active'
+           AND EXISTS (
+             SELECT 1 FROM api_redemption_codes
+             WHERE code_hash = ?
+               AND status = 'active'
+               AND (expires_at IS NULL OR datetime(expires_at) > datetime(?))
+           )`,
+      )
+      .bind(uname, amountMicro, codeHint, "充值码兑换", uname, codeHash, redeemNowSql),
+    db
+      .prepare(
+        `UPDATE api_redemption_codes
+         SET status = 'redeemed',
+             redeemed_by = ?,
+             redeemed_at = ?
+         WHERE code_hash = ?
+           AND status = 'active'
+           AND (expires_at IS NULL OR datetime(expires_at) > datetime(?))
+           AND EXISTS (
+             SELECT 1 FROM api_wallets
+             WHERE username = ? AND status = 'active'
+           )`,
+      )
+      .bind(uname, redeemNowSql, codeHash, redeemNowSql, uname),
+    db.prepare("SELECT balance_micro, status FROM api_wallets WHERE username = ? LIMIT 1").bind(uname),
+  ]);
 
-  if (Number(claimRes.meta?.changes ?? 0) !== 1) {
+  const walletUpdated = Number(batchResults[1]?.meta?.changes ?? 0);
+  const ledgerInserted = Number(batchResults[2]?.meta?.changes ?? 0);
+  const codeClaimed = Number(batchResults[3]?.meta?.changes ?? 0);
+  const walletRow = batchResults[4]?.results?.[0] as { balance_micro?: number; status?: string } | undefined;
+
+  if (codeClaimed !== 1 || walletUpdated !== 1 || ledgerInserted !== 1) {
+    if (walletRow && walletRow.status !== "active") {
+      return {
+        ok: false,
+        error: "wallet_frozen",
+        message: "账号钱包已被冻结，暂无法兑换充值码",
+        status: 403,
+      };
+    }
     return {
       ok: false,
       error: "code_invalid_or_used",
@@ -1371,68 +1445,7 @@ export async function redeemCodeAtomically(
     };
   }
 
-  const revertClaimToActive = async () => {
-    try {
-      await db
-        .prepare(
-          `UPDATE api_redemption_codes
-           SET status = 'active',
-               redeemed_by = NULL,
-               redeemed_at = NULL
-           WHERE code_hash = ?
-             AND status = 'redeemed'
-             AND redeemed_by = ?`,
-        )
-        .bind(codeHash, uname)
-        .run();
-    } catch {
-      // Best-effort compensating revert
-    }
-  };
-
-  let balanceAfter = 0;
-  try {
-    // Atomic wallet credit + ledger insert in a single D1 transaction batch.
-    // If anything fails here, catch reverts the redemption code back to 'active' so a paid code is never burned.
-    const batchResults = await db.batch([
-      db.prepare("INSERT OR IGNORE INTO api_wallets (username) VALUES (?)").bind(uname),
-      db
-        .prepare(
-          `UPDATE api_wallets
-           SET balance_micro = balance_micro + ?,
-               total_recharged_micro = total_recharged_micro + ?,
-               updated_at = datetime('now')
-           WHERE username = ? AND status = 'active'`,
-        )
-        .bind(amountMicro, amountMicro, uname),
-      db
-        .prepare(
-          `INSERT INTO api_wallet_ledger (username, kind, delta_micro, balance_after_micro, ref_id, note)
-           SELECT ?, 'redeem', ?, balance_micro, ?, ?
-           FROM api_wallets
-           WHERE username = ? AND status = 'active'`,
-        )
-        .bind(uname, amountMicro, codeHint, "充值码兑换", uname),
-      db.prepare("SELECT balance_micro FROM api_wallets WHERE username = ? LIMIT 1").bind(uname),
-    ]);
-
-    const walletUpdated = Number(batchResults[1]?.meta?.changes ?? 0);
-    if (walletUpdated !== 1) {
-      await revertClaimToActive();
-      return {
-        ok: false,
-        error: "wallet_frozen",
-        message: "账号钱包已被冻结，暂无法兑换充值码",
-        status: 403,
-      };
-    }
-
-    const row = batchResults[3]?.results?.[0] as { balance_micro?: number } | undefined;
-    balanceAfter = Math.max(0, Math.trunc(Number(row?.balance_micro) || 0));
-  } catch (err) {
-    await revertClaimToActive();
-    throw err;
-  }
+  const balanceAfter = Math.max(0, Math.trunc(Number(walletRow?.balance_micro) || 0));
 
   return {
     ok: true,
@@ -1472,15 +1485,27 @@ export async function holdBalanceAndKeyQuotaAtomically(
   holdMicro = MIN_HOLD_MICRO,
   orderCtx?: HoldOrderContext,
 ): Promise<
-  | { ok: true }
-  | { ok: false; reason: "key_quota_exceeded" | "key_inactive" | "insufficient_balance" }
+  | { ok: true; reservedMicro: number }
+  | {
+      ok: false;
+      reason:
+        | "key_quota_exceeded"
+        | "key_inactive"
+        | "insufficient_balance"
+        | "too_many_concurrent";
+    }
 > {
   const uname = normalizeUsername(username);
   const hold = Math.max(1, Math.trunc(holdMicro));
+  const desiredHold = Math.max(hold, Math.trunc(orderCtx?.desiredHoldMicro ?? hold));
 
-  // Preferred Phase 1 single-transaction atomic hold: Wallet + Key Quota + gw_orders in ONE db.batch().
+  // Preferred Phase 1 single-transaction atomic hold:
+  // Atomically locks `MIN(desiredHold, wallet.balance_micro, keyRemaining)` (requiring >= min `hold`)
+  // across Wallet + Key Quota + Concurrency Cap + gw_orders in ONE db.batch(), returning the exact
+  // exclusively reserved budget so concurrent requests can never double-allocate the same balance.
   if (orderCtx) {
     const routingProfile: RoutingProfile = orderCtx.routingProfile ?? "balanced";
+    const holdNowSql = new Date().toISOString().slice(0, 19).replace("T", " ");
     try {
       const batchRes = await db.batch([
         db
@@ -1489,16 +1514,30 @@ export async function holdBalanceAndKeyQuotaAtomically(
                request_id, username, key_id, model_id, endpoint, routing_profile,
                is_free_trial, hold_micro, state, expires_at
              )
-             SELECT ?, ?, ?, ?, ?, ?, 0, ?, 'held', datetime('now', '+15 minutes')
-             WHERE EXISTS (
-               SELECT 1 FROM api_wallets
-               WHERE username = ? AND status = 'active' AND balance_micro >= ?
-             )
-             AND EXISTS (
-               SELECT 1 FROM api_keys
-               WHERE id = ? AND username = ? AND status = 'active'
-                 AND (unlimited_quota = 1 OR used_micro + ? <= quota_limit_micro)
-             )`,
+             SELECT
+               ?, ?, ?, ?, ?, ?, 0,
+               MIN(
+                 ?,
+                 w.balance_micro,
+                 CASE
+                   WHEN k.unlimited_quota = 1 THEN ?
+                   ELSE MAX(0, k.quota_limit_micro - k.used_micro)
+                 END
+               ),
+               'held',
+               datetime(?, '+15 minutes')
+             FROM api_wallets w
+             JOIN api_keys k ON k.id = ? AND k.username = w.username
+             WHERE w.username = ?
+               AND w.status = 'active'
+               AND k.status = 'active'
+               AND w.balance_micro >= ?
+               AND (k.unlimited_quota = 1 OR k.used_micro + ? <= k.quota_limit_micro)
+               AND (
+                 SELECT COUNT(*) FROM gw_orders
+                 WHERE username = ? AND state = 'held' AND is_free_trial = 0
+                   AND datetime(expires_at) > datetime(?)
+               ) < ?`,
           )
           .bind(
             orderCtx.requestId,
@@ -1507,39 +1546,52 @@ export async function holdBalanceAndKeyQuotaAtomically(
             orderCtx.modelId,
             orderCtx.endpoint,
             routingProfile,
-            hold,
-            uname,
-            hold,
+            desiredHold,
+            desiredHold,
+            holdNowSql,
             keyId,
             uname,
             hold,
+            hold,
+            uname,
+            holdNowSql,
+            MAX_CONCURRENT_PAID_HELD_ORDERS,
           ),
         db
           .prepare(
             `UPDATE api_wallets
-             SET balance_micro = balance_micro - ?,
-                 updated_at = datetime('now')
+             SET balance_micro = balance_micro - COALESCE((SELECT hold_micro FROM gw_orders WHERE request_id = ? AND state = 'held'), 0),
+                 updated_at = ?
              WHERE username = ?
                AND EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held')`,
           )
-          .bind(hold, uname, orderCtx.requestId),
+          .bind(orderCtx.requestId, holdNowSql, uname, orderCtx.requestId),
         db
           .prepare(
             `UPDATE api_keys
-             SET used_micro = used_micro + ?,
-                 updated_at = datetime('now')
+             SET used_micro = used_micro + COALESCE((SELECT hold_micro FROM gw_orders WHERE request_id = ? AND state = 'held'), 0),
+                 updated_at = ?
              WHERE id = ? AND username = ?
                AND EXISTS (SELECT 1 FROM gw_orders WHERE request_id = ? AND state = 'held')`,
           )
-          .bind(hold, keyId, uname, orderCtx.requestId),
+          .bind(orderCtx.requestId, holdNowSql, keyId, uname, orderCtx.requestId),
+        db
+          .prepare("SELECT hold_micro FROM gw_orders WHERE request_id = ? AND state = 'held' LIMIT 1")
+          .bind(orderCtx.requestId),
       ]);
 
-      if (Number(batchRes[0]?.meta?.changes ?? 0) === 1) {
-        return { ok: true };
+      if (
+        Number(batchRes[0]?.meta?.changes ?? 0) === 1 &&
+        Number(batchRes[1]?.meta?.changes ?? 0) === 1 &&
+        Number(batchRes[2]?.meta?.changes ?? 0) === 1
+      ) {
+        const orderRow = batchRes[3]?.results?.[0] as { hold_micro?: number } | undefined;
+        const reservedMicro = Math.max(hold, Math.trunc(Number(orderRow?.hold_micro) || hold));
+        return { ok: true, reservedMicro };
       }
 
       // Diagnose exact denial reason without any partial writes having occurred
-      const [keyRow, walletRow] = await Promise.all([
+      const [keyRow, walletRow, inflightRow] = await Promise.all([
         db
           .prepare(
             "SELECT status, unlimited_quota, quota_limit_micro, used_micro FROM api_keys WHERE id = ? AND username = ? LIMIT 1",
@@ -1555,6 +1607,14 @@ export async function holdBalanceAndKeyQuotaAtomically(
           .prepare("SELECT status, balance_micro FROM api_wallets WHERE username = ? LIMIT 1")
           .bind(uname)
           .first<{ status: string; balance_micro: number }>(),
+        db
+          .prepare(
+            `SELECT COUNT(*) AS cnt FROM gw_orders
+             WHERE username = ? AND state = 'held' AND is_free_trial = 0
+               AND datetime(expires_at) > datetime(?)`,
+          )
+          .bind(uname, holdNowSql)
+          .first<{ cnt: number }>(),
       ]);
       if (!keyRow || keyRow.status !== "active") {
         return { ok: false, reason: "key_inactive" };
@@ -1567,6 +1627,9 @@ export async function holdBalanceAndKeyQuotaAtomically(
       }
       if (!walletRow || walletRow.status !== "active" || Math.trunc(Number(walletRow.balance_micro) || 0) < hold) {
         return { ok: false, reason: "insufficient_balance" };
+      }
+      if (Number(inflightRow?.cnt ?? 0) >= MAX_CONCURRENT_PAID_HELD_ORDERS) {
+        return { ok: false, reason: "too_many_concurrent" };
       }
       return { ok: false, reason: "insufficient_balance" };
     } catch (err) {
@@ -1624,7 +1687,7 @@ export async function holdBalanceAndKeyQuotaAtomically(
       await revertKeyHold();
       return { ok: false, reason: "insufficient_balance" };
     }
-    return { ok: true };
+    return { ok: true, reservedMicro: hold };
   } catch (err) {
     await revertKeyHold();
     throw err;
@@ -2654,21 +2717,37 @@ export async function mintUserApiKey(
   return { ok: true, key: mapApiKeyRow(created), apiKey };
 }
 
+export type ApiKeyAuthResult =
+  | { status: "active"; key: ApiKeySummary }
+  | { status: "inactive" }
+  | { status: "not_found" };
+
+export async function authenticateApiKeyWithStatus(
+  db: D1Database,
+  rawKey: string,
+): Promise<ApiKeyAuthResult> {
+  if (typeof rawKey !== "string") return { status: "not_found" };
+  const trimmed = rawKey.trim();
+  if (!trimmed.startsWith("sk-rp-") || trimmed.length < 20 || trimmed.length > 128) {
+    return { status: "not_found" };
+  }
+  const keyHash = await sha256Hex(trimmed);
+  const row = await fetchApiKeyRowByWhere(db, "k.key_hash = ?", [keyHash]);
+  if (!row) {
+    return { status: "not_found" };
+  }
+  if (row.status !== "active") {
+    return { status: "inactive" };
+  }
+  return { status: "active", key: mapApiKeyRow(row) };
+}
+
 export async function authenticateApiKey(
   db: D1Database,
   rawKey: string,
 ): Promise<ApiKeySummary | null> {
-  if (typeof rawKey !== "string") return null;
-  const trimmed = rawKey.trim();
-  if (!trimmed.startsWith("sk-rp-") || trimmed.length < 20 || trimmed.length > 128) {
-    return null;
-  }
-  const keyHash = await sha256Hex(trimmed);
-  const row = await fetchApiKeyRowByWhere(db, "k.key_hash = ?", [keyHash]);
-  if (!row || row.status !== "active") {
-    return null;
-  }
-  return mapApiKeyRow(row);
+  const res = await authenticateApiKeyWithStatus(db, rawKey);
+  return res.status === "active" ? res.key : null;
 }
 
 export async function listUserApiKeys(db: D1Database, username: string): Promise<ApiKeySummary[]> {

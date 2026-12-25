@@ -64,12 +64,14 @@ export function MerchantPage() {
     code: string;
     marker: string;
     instructions: string;
+    manageToken: string | null;
   } | null>(null);
   const [claimResult, setClaimResult] = useState<{
     domain: string;
     manageToken: string | null;
     cli: string;
     kvSaved: boolean;
+    superseded: boolean;
   } | null>(null);
 
   // Notice form state
@@ -125,6 +127,7 @@ export function MerchantPage() {
         code?: string;
         marker?: string;
         instructions?: string;
+        manage_token?: string | null;
       };
       if (!r.ok || !d.ok || !d.code || !d.marker) {
         setClaimErr(d.error || `生成挑战码失败（HTTP ${r.status}）`);
@@ -136,6 +139,7 @@ export function MerchantPage() {
         code: d.code,
         marker: d.marker,
         instructions: d.instructions || "",
+        manageToken: d.manage_token || null,
       });
     } catch {
       setClaimErr("网络请求失败，请稍后重试");
@@ -184,6 +188,8 @@ export function MerchantPage() {
         ok?: boolean;
         error?: string;
         domain?: string;
+        verified?: boolean;
+        superseded?: boolean;
         manage_token?: string | null;
         cli_archive_cmd?: string;
         kv_saved?: boolean;
@@ -193,14 +199,24 @@ export function MerchantPage() {
         return;
       }
       const dom = d.domain || claimDomain.trim();
+      const isSuperseded = Boolean(d.superseded);
+      const resolvedToken =
+        !isSuperseded && d.verified !== false
+          ? d.manage_token ||
+            (challengeInfo && challengeInfo.code === code.trim() ? challengeInfo.manageToken : null) ||
+            null
+          : null;
       setClaimResult({
         domain: dom,
-        manageToken: d.manage_token || null,
+        manageToken: resolvedToken,
         cli: d.cli_archive_cmd || "",
         kvSaved: Boolean(d.kv_saved),
+        superseded: isSuperseded,
       });
-      setNoticeDomain(dom);
-      if (d.manage_token) setManageToken(d.manage_token);
+      if (!isSuperseded) {
+        setNoticeDomain(dom);
+        if (resolvedToken) setManageToken(resolvedToken);
+      }
       void refetchRegistry();
     } catch {
       setClaimErr("核验请求失败，请检查网络连接");
@@ -372,6 +388,21 @@ export function MerchantPage() {
                       {copiedId === "marker" ? "已复制" : "复制标记"}
                     </button>
                   </div>
+                  {challengeInfo.manageToken && (
+                    <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-amber-950/90 px-2.5 py-1.5 font-mono text-[11px] text-amber-200">
+                      <span className="truncate">
+                        一次性管理令牌（核验通过后生效，请立即备份）：{challengeInfo.manageToken}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copyText("init_token", challengeInfo.manageToken!)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-800 px-2 py-0.5 font-sans text-[11px] font-semibold text-white hover:bg-amber-700"
+                      >
+                        {copiedId === "init_token" ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
+                        {copiedId === "init_token" ? "已复制" : "复制令牌"}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -479,25 +510,35 @@ export function MerchantPage() {
                 <div className="space-y-2.5 p-4 text-xs min-w-0 border-b border-slate-100 dark:border-slate-800">
                   <div className="flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-300">
                     <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    <span>{claimResult.domain} 域名所有权核验通过！</span>
+                    <span>
+                      {claimResult.superseded
+                        ? `${claimResult.domain} 本次旧申请已核验，但该域名已有更新的认领版本生效`
+                        : `${claimResult.domain} 域名所有权核验通过！`}
+                    </span>
                   </div>
-                  {claimResult.manageToken && (
-                    <div className="space-y-1">
-                      <div className="font-semibold text-amber-800 dark:text-amber-300">
-                        请妥善保存下方商家管理令牌（仅展示一次，用于发布活动公告）：
-                      </div>
-                      <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-950 px-3 py-2 font-mono text-[11px] text-amber-300">
-                        <span className="truncate">{claimResult.manageToken}</span>
-                        <button
-                          type="button"
-                          onClick={() => copyText("tok", claimResult.manageToken || "")}
-                          className="inline-flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 font-sans text-[11px] font-semibold text-white"
-                        >
-                          {copiedId === "tok" ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                          {copiedId === "tok" ? "已复制" : "复制令牌"}
-                        </button>
-                      </div>
+                  {claimResult.superseded ? (
+                    <div className="rounded-lg bg-amber-950/60 px-3 py-2 text-[11px] text-amber-200">
+                      本次旧申请的令牌已失效，请使用最新认领版本对应的管理令牌发布活动。
                     </div>
+                  ) : (
+                    claimResult.manageToken && (
+                      <div className="space-y-1">
+                        <div className="font-semibold text-amber-800 dark:text-amber-300">
+                          请妥善保存下方商家管理令牌（仅展示一次，用于发布活动公告）：
+                        </div>
+                        <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-950 px-3 py-2 font-mono text-[11px] text-amber-300">
+                          <span className="truncate">{claimResult.manageToken}</span>
+                          <button
+                            type="button"
+                            onClick={() => copyText("tok", claimResult.manageToken || "")}
+                            className="inline-flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 font-sans text-[11px] font-semibold text-white"
+                          >
+                            {copiedId === "tok" ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                            {copiedId === "tok" ? "已复制" : "复制令牌"}
+                          </button>
+                        </div>
+                      </div>
+                    )
                   )}
                 </div>
               )}

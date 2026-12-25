@@ -5,6 +5,135 @@ import { getAuthenticatedUsername, hashClientIp } from "../lib/shield.js";
 
 export const merchantRoutes = new Hono<{ Bindings: Env }>();
 
+const SUBMIT_HOURLY_IP_LIMIT = 10;
+const MERCHANT_INIT_CLAIM_HOURLY_IP_LIMIT = 5;
+const MERCHANT_VERIFY_CLAIM_HOURLY_IP_LIMIT = 10;
+const MERCHANT_NOTICE_HOURLY_IP_LIMIT = 10;
+const MERCHANT_CLAIM_PROCESSING_STALE_MS = 30_000;
+const isolateHourlyRateCounts = new Map<string, number>();
+
+export function resetMerchantRateLimitsForTests(): void {
+  isolateHourlyRateCounts.clear();
+}
+
+async function ensureMerchantClaimChallengesTable(db: D1Database): Promise<void> {
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS merchant_claim_challenges (
+         claim_id TEXT PRIMARY KEY,
+         domain TEXT NOT NULL,
+         claim_version INTEGER NOT NULL DEFAULT 1,
+         method TEXT NOT NULL,
+         code TEXT NOT NULL,
+         status TEXT NOT NULL DEFAULT 'pending',
+         lock_token TEXT,
+         manage_token_sha256 TEXT,
+         staged_merchant_json TEXT,
+         expires_at_ms INTEGER NOT NULL,
+         result_json TEXT,
+         created_at_ms INTEGER NOT NULL,
+         updated_at_ms INTEGER NOT NULL
+       )`,
+    ),
+    db.prepare(
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_merchant_claim_domain_code
+       ON merchant_claim_challenges(domain, code)`,
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS merchant_active_claims (
+         domain TEXT PRIMARY KEY,
+         active_claim_id TEXT NOT NULL,
+         active_version INTEGER NOT NULL,
+         kv_key TEXT NOT NULL,
+         updated_at_ms INTEGER NOT NULL
+       )`,
+    ),
+  ]);
+  for (const colSql of [
+    "ALTER TABLE merchant_claim_challenges ADD COLUMN claim_version INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE merchant_claim_challenges ADD COLUMN lock_token TEXT",
+    "ALTER TABLE merchant_claim_challenges ADD COLUMN manage_token_sha256 TEXT",
+    "ALTER TABLE merchant_claim_challenges ADD COLUMN staged_merchant_json TEXT",
+  ]) {
+    try {
+      await db.prepare(colSql).run();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? "");
+      if (!/duplicate column/i.test(msg)) throw err;
+    }
+  }
+}
+
+interface MerchantClaimChallengeRow {
+  claim_id: string;
+  domain: string;
+  claim_version: number;
+  method: string;
+  code: string;
+  status: string;
+  lock_token: string | null;
+  manage_token_sha256: string | null;
+  staged_merchant_json: string | null;
+  expires_at_ms: number;
+  result_json: string | null;
+  created_at_ms: number;
+  updated_at_ms: number;
+}
+
+interface MerchantActiveClaimRow {
+  domain: string;
+  active_claim_id: string;
+  active_version: number;
+  kv_key: string;
+  updated_at_ms: number;
+}
+
+interface SavedClaimReceipt {
+  status: "verified" | "pending_review";
+  kv_saved: boolean;
+  claim: ReturnType<typeof sanitizeMerchantPublic>;
+  cli_archive_cmd: string;
+}
+
+async function consumeHourlyIpQuota(
+  env: Env,
+  scope: string,
+  ipHash: string,
+  limit: number,
+  nowMs = Date.now(),
+): Promise<{ allowed: boolean; used: number; retryAfterSec: number }> {
+  const hourStartMs = Math.floor(nowMs / 3_600_000) * 3_600_000;
+  const retryAfterSec = Math.max(1, Math.ceil((hourStartMs + 3_600_000 - nowMs) / 1000));
+  const hourBucket = new Date(hourStartMs).toISOString().slice(0, 13);
+  const key = `rl:${scope}:${ipHash || "anon"}:${hourBucket}`;
+  let used = isolateHourlyRateCounts.get(key) ?? 0;
+  if (env.AUTH_KV) {
+    try {
+      const raw = await env.AUTH_KV.get(key);
+      const kvUsed = raw ? Math.max(0, Number.parseInt(raw, 10) || 0) : 0;
+      used = Math.max(used, kvUsed);
+    } catch {
+      // fall back to isolate counter
+    }
+  }
+  if (used >= limit) {
+    return { allowed: false, used, retryAfterSec };
+  }
+  const next = used + 1;
+  if (isolateHourlyRateCounts.size > 4000) {
+    isolateHourlyRateCounts.clear();
+  }
+  isolateHourlyRateCounts.set(key, next);
+  if (env.AUTH_KV) {
+    try {
+      await env.AUTH_KV.put(key, String(next), { expirationTtl: 7200 });
+    } catch {
+      // non-fatal KV write error
+    }
+  }
+  return { allowed: true, used: next, retryAfterSec };
+}
+
 const PROOF_METHODS = ["well_known_txt", "dns_txt", "status_notice"] as const;
 type ProofMethod = (typeof PROOF_METHODS)[number];
 
@@ -346,17 +475,177 @@ async function isDomainSuspended(env: Env, domain: string): Promise<boolean> {
   return false;
 }
 
-async function listKvMerchants(kv: KVNamespace | undefined): Promise<MerchantRecord[]> {
-  if (!kv) return [];
-  try {
-    const list = await kv.list({ prefix: "merchant:", limit: 100 });
-    const items = await Promise.all(
-      list.keys.map((k) => kv.get<MerchantRecord>(k.name, "json").catch(() => null)),
-    );
-    return items.filter((m): m is MerchantRecord => Boolean(m && m.domain));
-  } catch {
-    return [];
+type ActiveMerchantReadResult =
+  | { ok: true; record: MerchantRecord | null }
+  | { ok: false; error: string };
+
+type ActiveMerchantListResult =
+  | { ok: true; records: MerchantRecord[] }
+  | { ok: false; error: string };
+
+/**
+ * Reads the authoritative active merchant record for `domain`:
+ * - When `env.DB` is bound, D1 `merchant_active_claims` is the source of truth.
+ * - If D1 pointer lookup fails (non-missing-table error) or KV snapshot read fails,
+ *   fail closed (`ok: false` -> HTTP 503) instead of falling back to legacy `merchant:<domain>`.
+ * - Only fall back to legacy `merchant:<domain>` when D1 CONFIRMS no pointer row exists (or table absent).
+ */
+async function readActiveMerchantRecord(env: Env, domain: string): Promise<ActiveMerchantReadResult> {
+  const kv = env.AUTH_KV;
+  if (!kv) return { ok: true, record: null };
+
+  if (env.DB) {
+    let ptr: { kv_key: string } | null = null;
+    try {
+      ptr = await env.DB.prepare(
+        "SELECT kv_key FROM merchant_active_claims WHERE domain = ? LIMIT 1",
+      )
+        .bind(domain)
+        .first<{ kv_key: string }>();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? "");
+      if (!/no such table/i.test(msg)) {
+        console.error("merchant_active_ptr_read_error:", msg);
+        return { ok: false, error: "认领生效状态查询暂时不可用，请稍后重试" };
+      }
+      // Legacy schema without `merchant_active_claims` table: fall through to legacy key below.
+    }
+
+    if (ptr?.kv_key) {
+      try {
+        const snap = await kv.get<MerchantRecord>(ptr.kv_key, "json");
+        // Known active pointer exists: even if snapshot is temporarily absent (null), NEVER fall back to legacy!
+        return { ok: true, record: snap ?? null };
+      } catch (err) {
+        console.error("merchant_active_snap_read_error:", err instanceof Error ? err.message : String(err));
+        return { ok: false, error: "商户认领档案读取暂时不可用，请稍后重试" };
+      }
+    }
   }
+
+  try {
+    const legacy = await kv.get<MerchantRecord>(`merchant:${domain}`, "json");
+    return { ok: true, record: legacy ?? null };
+  } catch (err) {
+    console.error("merchant_legacy_read_error:", err instanceof Error ? err.message : String(err));
+    return { ok: false, error: "商户档案读取暂时不可用，请稍后重试" };
+  }
+}
+
+async function listActiveMerchants(
+  env: Env,
+  opts?: { limit?: number; offset?: number },
+): Promise<ActiveMerchantListResult> {
+  const kv = env.AUTH_KV;
+  if (!kv) return { ok: true, records: [] };
+
+  const pageLimit = Math.max(1, Math.min(200, Math.trunc(opts?.limit ?? 200)));
+  const pageOffset = Math.max(0, Math.trunc(opts?.offset ?? 0));
+  const byDomain = new Map<string, MerchantRecord>();
+  const pointerManagedDomains = new Set<string>();
+  let hasActiveClaimsTable = false;
+
+  if (env.DB) {
+    let ptrRows: Array<{ domain: string; kv_key: string }> = [];
+    try {
+      const ptrRes = await env.DB.prepare(
+        "SELECT domain, kv_key FROM merchant_active_claims ORDER BY updated_at_ms DESC LIMIT ? OFFSET ?",
+      )
+        .bind(pageLimit, pageOffset)
+        .all<{ domain: string; kv_key: string }>();
+      ptrRows = ptrRes.results ?? [];
+      hasActiveClaimsTable = true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? "");
+      if (!/no such table/i.test(msg)) {
+        console.error("merchant_active_list_error:", msg);
+        return { ok: false, error: "商户目录读取暂时不可用，请稍后重试" };
+      }
+    }
+
+    if (hasActiveClaimsTable && ptrRows.length > 0) {
+      for (const p of ptrRows) {
+        pointerManagedDomains.add(p.domain);
+      }
+      let activeItems: Array<MerchantRecord | null>;
+      try {
+        activeItems = await Promise.all(
+          ptrRows.map((p) => kv.get<MerchantRecord>(p.kv_key, "json")),
+        );
+      } catch (err) {
+        console.error("merchant_active_list_kv_error:", err instanceof Error ? err.message : String(err));
+        return { ok: false, error: "商户目录快照读取暂时不可用，请稍后重试" };
+      }
+      for (let i = 0; i < ptrRows.length; i++) {
+        const rec = activeItems[i];
+        const dom = ptrRows[i]!.domain;
+        // If snapshot is missing (null) while pointer exists, omit it; NEVER substitute legacy data!
+        if (rec && rec.domain) {
+          byDomain.set(dom, rec);
+        }
+      }
+    }
+  }
+
+  // Only include legacy `merchant:<domain>` records on page 0 for domains CONFIRMED to have NO pointer in D1.
+  if (pageOffset === 0) {
+    let legacyKeys: Array<{ name: string }> = [];
+    try {
+      const list = await kv.list({ prefix: "merchant:", limit: 100 });
+      legacyKeys = list.keys;
+    } catch (err) {
+      console.error("merchant_legacy_list_error:", err instanceof Error ? err.message : String(err));
+      return { ok: false, error: "商户目录读取暂时不可用，请稍后重试" };
+    }
+
+    const candidateDomains: string[] = [];
+    for (const k of legacyKeys) {
+      const dom = k.name.slice("merchant:".length);
+      if (dom && !pointerManagedDomains.has(dom)) {
+        candidateDomains.push(dom);
+      }
+    }
+
+    // Batch-confirm against D1 that candidate legacy domains do NOT have a pointer anywhere (even past pageLimit!)
+    if (hasActiveClaimsTable && env.DB && candidateDomains.length > 0) {
+      try {
+        for (let i = 0; i < candidateDomains.length; i += 50) {
+          const chunk = candidateDomains.slice(i, i + 50);
+          const placeholders = chunk.map(() => "?").join(", ");
+          const existingPtrs = await env.DB.prepare(
+            `SELECT domain FROM merchant_active_claims WHERE domain IN (${placeholders})`,
+          )
+            .bind(...chunk)
+            .all<{ domain: string }>();
+          for (const row of existingPtrs.results ?? []) {
+            pointerManagedDomains.add(row.domain);
+          }
+        }
+      } catch (err) {
+        console.error("merchant_legacy_ptr_check_error:", err instanceof Error ? err.message : String(err));
+        return { ok: false, error: "商户目录状态校验暂时不可用，请稍后重试" };
+      }
+    }
+
+    const allowedLegacyDomains = candidateDomains.filter((d) => !pointerManagedDomains.has(d));
+    if (allowedLegacyDomains.length > 0) {
+      try {
+        const legacyItems = await Promise.all(
+          allowedLegacyDomains.map((d) => kv.get<MerchantRecord>(`merchant:${d}`, "json")),
+        );
+        for (const m of legacyItems) {
+          if (m && m.domain && !pointerManagedDomains.has(m.domain)) {
+            byDomain.set(m.domain, m);
+          }
+        }
+      } catch (err) {
+        console.error("merchant_legacy_items_read_error:", err instanceof Error ? err.message : String(err));
+        return { ok: false, error: "商户目录读取暂时不可用，请稍后重试" };
+      }
+    }
+  }
+
+  return { ok: true, records: Array.from(byDomain.values()) };
 }
 
 async function listKvNotices(kv: KVNamespace | undefined, domain?: string): Promise<MerchantNoticeRecord[]> {
@@ -421,6 +710,64 @@ merchantRoutes.post("/submit", async (c) => {
     hashClientIp(c, c.env).catch(() => ""),
   ]);
 
+  // Enforce hourly per-IP soft quota directly from D1 `intake_items` (0 KV writes; globally consistent across PoPs).
+  // Allow idempotent retries for an already-recorded ticket from the same submitter before applying the new-ticket cap.
+  if (ipHash && c.env.DB) {
+    let isExistingIdempotentRetry = false;
+    if (idempotencyKey) {
+      const cleanIdem = idempotencyKey.replace(/[^\w.:-]/g, "").slice(0, 80);
+      if (cleanIdem) {
+        try {
+          const dupRow = await c.env.DB.prepare(
+            "SELECT id FROM intake_items WHERE source = 'submit' AND idempotency_key = ? AND ip_hash = ? LIMIT 1",
+          )
+            .bind(cleanIdem, ipHash)
+            .first<{ id: string }>();
+          isExistingIdempotentRetry = Boolean(dupRow?.id);
+        } catch {
+          // Let submitStationTicket handle storage errors
+        }
+      }
+    }
+
+    if (!isExistingIdempotentRetry) {
+      let recentSubmits = 0;
+      let retryAfterSec = 3600;
+      try {
+        const nowMs = Date.now();
+        const oneHourAgoIso = new Date(nowMs - 3_600_000).toISOString();
+        const cntRow = await c.env.DB.prepare(
+          "SELECT COUNT(*) AS cnt, MIN(created_at) AS oldest_at FROM intake_items WHERE source = 'submit' AND ip_hash = ? AND created_at >= ?",
+        )
+          .bind(ipHash, oneHourAgoIso)
+          .first<{ cnt: number; oldest_at: string | null }>();
+        recentSubmits = Number(cntRow?.cnt ?? 0);
+        if (cntRow?.oldest_at) {
+          const oldestMs = Date.parse(cntRow.oldest_at);
+          if (Number.isFinite(oldestMs)) {
+            retryAfterSec = Math.max(1, Math.min(3600, Math.ceil((oldestMs + 3_600_000 - nowMs) / 1000)));
+          }
+        }
+      } catch {
+        // If D1 is unavailable or table not yet created, let submitStationTicket handle fail-closed storage errors
+      }
+      if (recentSubmits >= SUBMIT_HOURLY_IP_LIMIT) {
+        c.header("Retry-After", String(retryAfterSec));
+        return c.json(
+          {
+            ok: false as const,
+            accepted: false as const,
+            receiptState: "rejected" as const,
+            storedInKv: false as const,
+            code: "rate_limited",
+            error: "提交过于频繁，请稍后再试",
+          },
+          429,
+        );
+      }
+    }
+  }
+
   const res = await submitStationTicket(c.env, {
     kind: body.kind,
     domain: body.domain,
@@ -484,7 +831,11 @@ async function handleMerchantGet(c: Context<{ Bindings: Env }>) {
   if (rawDom) {
     const dom = normalizeClaimDomain(rawDom);
     if (!dom) return c.json({ ok: false, error: "无效或受限域名" }, 400);
-    const m = kv ? await kv.get<MerchantRecord>(`merchant:${dom}`, "json").catch(() => null) : null;
+    const activeRead = await readActiveMerchantRecord(c.env, dom);
+    if (!activeRead.ok) {
+      return c.json({ ok: false, error: activeRead.error }, 503);
+    }
+    const m = activeRead.record;
     const domNotices = await listKvNotices(kv, dom);
     return c.json({
       ok: true as const,
@@ -496,8 +847,19 @@ async function handleMerchantGet(c: Context<{ Bindings: Env }>) {
     });
   }
 
-  const [merchants, notices] = await Promise.all([listKvMerchants(kv), listKvNotices(kv)]);
-  const verified = merchants.filter((m) => m.status === "verified").map(sanitizeMerchantPublic);
+  const rawLimit = Number(c.req.query("limit") || 200);
+  const rawOffset = Number(c.req.query("offset") || 0);
+  const [merchantsRes, notices] = await Promise.all([
+    listActiveMerchants(c.env, {
+      limit: Number.isFinite(rawLimit) ? rawLimit : 200,
+      offset: Number.isFinite(rawOffset) ? rawOffset : 0,
+    }),
+    listKvNotices(kv),
+  ]);
+  if (!merchantsRes.ok) {
+    return c.json({ ok: false, error: merchantsRes.error }, 503);
+  }
+  const verified = merchantsRes.records.filter((m) => m.status === "verified").map(sanitizeMerchantPublic);
   const suspended = Array.from(STATIC_SUSPENDED_DOMAINS).sort();
 
   return c.json({
@@ -540,18 +902,73 @@ async function handleMerchantPost(c: Context<{ Bindings: Env }>) {
   }
 
   const kv = c.env.AUTH_KV;
+  const ipHash = await hashClientIp(c, c.env).catch(() => "");
 
   if (action === "init_claim") {
+    const quota = await consumeHourlyIpQuota(
+      c.env,
+      "mclaim_init",
+      ipHash,
+      MERCHANT_INIT_CLAIM_HOURLY_IP_LIMIT,
+    );
+    if (!quota.allowed) {
+      c.header("Retry-After", String(quota.retryAfterSec));
+      return c.json({ ok: false, error: "认领初始化过于频繁，请稍后再试" }, 429);
+    }
     const rawMethod = String(body.method || "well_known_txt");
     const method: ProofMethod = (PROOF_METHODS as readonly string[]).includes(rawMethod)
       ? (rawMethod as ProofMethod)
       : "well_known_txt";
+    const claimId = `mcl_${randomCode(12)}`;
     const code = randomCode(12);
     const marker = expectedMarker(dom, code);
-    if (kv) {
-      await kv.put(`challenge:${dom}:${code}`, JSON.stringify({ domain: dom, method, created_at: Date.now() }), {
-        expirationTtl: 1800,
-      });
+    const nowMs = Date.now();
+    const expiresAtMs = nowMs + 1_800_000;
+    // Mint the one-time management token upfront at init_claim and bind ONLY its SHA-256 digest to this claim.
+    // The token stays inactive until ownership verification succeeds and activates this claim; delivering it once
+    // at init_claim ensures retries after a 503 storage hiccup never leave the verified owner without their token.
+    const issuedManageToken = kv ? `agm_${randomCode(16)}` : null;
+    const manageTokenSha256 = issuedManageToken ? await sha256Hex(issuedManageToken) : null;
+    let claimVersion = 1;
+
+    if (c.env.DB) {
+      try {
+        await ensureMerchantClaimChallengesTable(c.env.DB);
+        const initBatch = await c.env.DB.batch([
+          c.env.DB.prepare(
+            `INSERT INTO merchant_claim_challenges (
+               claim_id, domain, claim_version, method, code, status, manage_token_sha256,
+               expires_at_ms, created_at_ms, updated_at_ms
+             ) VALUES (
+               ?, ?,
+               COALESCE((SELECT MAX(claim_version) FROM merchant_claim_challenges WHERE domain = ?), 0) + 1,
+               ?, ?, 'pending', ?, ?, ?, ?
+             )`,
+          ).bind(claimId, dom, dom, method, code, manageTokenSha256, expiresAtMs, nowMs, nowMs),
+          c.env.DB.prepare("SELECT claim_version FROM merchant_claim_challenges WHERE claim_id = ? LIMIT 1").bind(
+            claimId,
+          ),
+        ]);
+        const vRow = initBatch[1]?.results?.[0] as { claim_version?: number } | undefined;
+        claimVersion = Math.max(1, Math.trunc(Number(vRow?.claim_version) || 1));
+      } catch (err) {
+        console.error("merchant_init_claim_db_error:", err instanceof Error ? err.message : String(err));
+        return c.json({ ok: false, error: "认领挑战初始化失败，请稍后重试" }, 503);
+      }
+    } else if (kv) {
+      await kv.put(
+        `challenge:${dom}:${code}`,
+        JSON.stringify({
+          claim_id: claimId,
+          claim_version: claimVersion,
+          domain: dom,
+          method,
+          manage_token_sha256: manageTokenSha256,
+          created_at: nowMs,
+          expires_at_ms: expiresAtMs,
+        }),
+        { expirationTtl: 1800 },
+      );
     }
     const instructionsMap: Record<ProofMethod, string> = {
       well_known_txt: `在 https://${dom}/.well-known/agentied-verify.txt 放置纯文本：${marker}`,
@@ -562,10 +979,13 @@ async function handleMerchantPost(c: Context<{ Bindings: Env }>) {
     return c.json({
       ok: true as const,
       action,
+      claim_id: claimId,
+      claim_version: claimVersion,
       domain: dom,
       method,
       code,
       marker,
+      manage_token: issuedManageToken,
       kv_enabled: Boolean(kv),
       instructions: instructionsMap[method],
       cli_preview: cli,
@@ -573,6 +993,16 @@ async function handleMerchantPost(c: Context<{ Bindings: Env }>) {
   }
 
   if (action === "verify_claim") {
+    const quota = await consumeHourlyIpQuota(
+      c.env,
+      "mclaim_verify",
+      ipHash,
+      MERCHANT_VERIFY_CLAIM_HOURLY_IP_LIMIT,
+    );
+    if (!quota.allowed) {
+      c.header("Retry-After", String(quota.retryAfterSec));
+      return c.json({ ok: false, error: "核验尝试过于频繁，请稍后再试" }, 429);
+    }
     const rawMethod = String(body.method || "well_known_txt");
     const method: ProofMethod = (PROOF_METHODS as readonly string[]).includes(rawMethod)
       ? (rawMethod as ProofMethod)
@@ -581,69 +1011,729 @@ async function handleMerchantPost(c: Context<{ Bindings: Env }>) {
     if (!body.no_tamper_pledge) {
       return c.json({ ok: false, error: "必须勾选承诺不造假、不混池且接受客观独立打分" }, 400);
     }
-    const res = await verifyOwnershipProof(dom, method, code);
-    if (!res.ok) {
-      return c.json(
-        {
-          ok: false,
-          action,
-          domain: dom,
-          verified: false,
-          proof: res.proof,
-          error: `所有权核验未通过：${res.proof.reason}`,
-        },
-        422,
-      );
-    }
 
-    const brand = cleanText(body.brand_name || dom, 40) || dom;
-    const qq = cleanText(body.qq_group || "", 32);
-    const tg = cleanText(body.telegram || "", 60);
-    const usageTier = USAGE_TIERS.has(String(body.daily_usage_tier || "")) ? String(body.daily_usage_tier) : "";
-    const rawStatusUrl = String(body.public_status_url || "").trim();
-    const safeStatusUrl = rawStatusUrl ? isSafeNoticeCta(rawStatusUrl, dom) : "";
-    const pubStatusUrl = safeStatusUrl && safeStatusUrl.startsWith("https://") ? safeStatusUrl : "";
-
-    const claimRec: MerchantRecord = {
-      domain: dom,
-      brand_name: brand,
-      status: kv ? "verified" : "pending_review",
-      tier: "claimed",
-      official_url: `https://${dom}/`,
-      daily_usage_tier: usageTier,
-      public_status_url: pubStatusUrl,
-      public_contact: { ...(qq ? { qq_group: qq } : {}), ...(tg ? { telegram: tg } : {}) },
-      ownership_proof: res.proof,
-      sla: {
-        no_tamper_pledge: true,
-        open_readonly_pricing: Boolean(body.open_pricing),
-        probe_key_submitted: Boolean(body.probe_key),
-        pledge_accepted_at: res.proof.verified_at,
-      },
+    const db = c.env.DB;
+    const challengeKey = `challenge:${dom}:${code}`;
+    const formatCompletedReceipt = async (
+      claimId: string | null,
+      claimVersion: number | null,
+      saved: SavedClaimReceipt,
+    ) => {
+      let activeClaimId: string | null = null;
+      if (db && saved.kv_saved) {
+        try {
+          const ptr = await db
+            .prepare("SELECT active_claim_id FROM merchant_active_claims WHERE domain = ? LIMIT 1")
+            .bind(dom)
+            .first<{ active_claim_id: string }>();
+          activeClaimId = ptr?.active_claim_id ?? null;
+        } catch (err) {
+          console.error("merchant_completed_ptr_read_error:", err instanceof Error ? err.message : String(err));
+          return c.json(
+            {
+              ok: false,
+              action,
+              claim_id: claimId,
+              domain: dom,
+              verified: false,
+              error: "认领生效版本确认暂时不可用，请稍后重试",
+            },
+            503,
+          );
+        }
+      } else if (kv && saved.kv_saved) {
+        activeClaimId = claimId;
+      }
+      return c.json({
+        ok: true as const,
+        action,
+        claim_id: claimId,
+        claim_version: claimVersion,
+        domain: dom,
+        verified: saved.status === "verified",
+        status: saved.status,
+        proof_verified: true,
+        already_completed: true,
+        superseded: Boolean(saved.kv_saved && claimId && activeClaimId && activeClaimId !== claimId),
+        active_claim_id: activeClaimId,
+        kv_saved: saved.kv_saved,
+        manage_token: null,
+        claim: saved.claim,
+        cli_archive_cmd: saved.cli_archive_cmd,
+      });
     };
 
-    let issuedToken = "";
-    if (kv) {
-      issuedToken = `agm_${randomCode(16)}`;
-      claimRec.manage_token_sha256 = await sha256Hex(issuedToken);
-      await kv.put(`merchant:${dom}`, JSON.stringify(claimRec));
+    const finalizePersistingClaim = async (
+      claimDb: D1Database,
+      claimId: string,
+      claimVersion: number,
+      lockToken: string,
+      stagedMerchantJson: string | null,
+      saved: SavedClaimReceipt,
+      isRetryResume: boolean,
+    ): Promise<Response> => {
+      const claimKvKey = `merchant_claim:${dom}:${claimId}`;
+      const releasePersistingLock = async () => {
+        await claimDb
+          .prepare(
+            "UPDATE merchant_claim_challenges SET lock_token = NULL, updated_at_ms = ? WHERE claim_id = ? AND status = 'persisting' AND lock_token = ?",
+          )
+          .bind(Date.now(), claimId, lockToken)
+          .run()
+          .catch(() => undefined);
+      };
+
+      // Fail closed if this staged claim requires KV persistence (`saved.kv_saved`) but KV binding or staged snapshot is missing:
+      // NEVER complete the claim or advance `merchant_active_claims` to an unwritten KV key!
+      if (saved.kv_saved && (!kv || !stagedMerchantJson)) {
+        await releasePersistingLock();
+        return c.json(
+          {
+            ok: false,
+            action,
+            claim_id: claimId,
+            domain: dom,
+            verified: false,
+            error: "认领快照存储暂不可用，原待同步状态已保留，请稍后重试",
+          },
+          503,
+        );
+      }
+
+      // Write immutable per-claim KV snapshot (`merchant_claim:<domain>:<claimId>`) so older claims
+      // can NEVER overwrite a newer claim's snapshot for the same domain.
+      if (kv && stagedMerchantJson) {
+        try {
+          await kv.put(claimKvKey, stagedMerchantJson);
+        } catch (err) {
+          await releasePersistingLock();
+          console.error("merchant_verify_claim_kv_write_error:", err instanceof Error ? err.message : String(err));
+          return c.json(
+            {
+              ok: false,
+              action,
+              claim_id: claimId,
+              domain: dom,
+              verified: false,
+              error: "认领结果保存失败，原申请状态已保留，请稍后重试完成同步",
+            },
+            503,
+          );
+        }
+      }
+
+      // Single D1 transaction: mark claim completed AND advance domain active pointer ONLY if claim_version is strictly newer!
+      let completedChanges = 0;
+      let activePtr: MerchantActiveClaimRow | undefined;
+      let completeErr: unknown = null;
+      const doneNowMs = Date.now();
+      try {
+        const batchRes = await claimDb.batch([
+          claimDb
+            .prepare(
+              `UPDATE merchant_claim_challenges
+               SET status = 'completed',
+                   staged_merchant_json = NULL,
+                   lock_token = NULL,
+                   updated_at_ms = ?
+               WHERE claim_id = ?
+                 AND status = 'persisting'
+                 AND lock_token = ?`,
+            )
+            .bind(doneNowMs, claimId, lockToken),
+          claimDb
+            .prepare(
+              `INSERT OR IGNORE INTO merchant_active_claims (
+                 domain, active_claim_id, active_version, kv_key, updated_at_ms
+               )
+               SELECT ?, ?, ?, ?, ?
+               WHERE EXISTS (
+                 SELECT 1 FROM merchant_claim_challenges WHERE claim_id = ? AND status = 'completed'
+               )`,
+            )
+            .bind(dom, claimId, claimVersion, claimKvKey, doneNowMs, claimId),
+          claimDb
+            .prepare(
+              `UPDATE merchant_active_claims
+               SET active_claim_id = ?,
+                   active_version = ?,
+                   kv_key = ?,
+                   updated_at_ms = ?
+               WHERE domain = ?
+                 AND active_version < ?
+                 AND EXISTS (
+                   SELECT 1 FROM merchant_claim_challenges WHERE claim_id = ? AND status = 'completed'
+                 )`,
+            )
+            .bind(claimId, claimVersion, claimKvKey, doneNowMs, dom, claimVersion, claimId),
+          claimDb
+            .prepare(
+              "SELECT domain, active_claim_id, active_version, kv_key, updated_at_ms FROM merchant_active_claims WHERE domain = ? LIMIT 1",
+            )
+            .bind(dom),
+        ]);
+        completedChanges = Number(batchRes[0]?.meta?.changes ?? 0);
+        activePtr = batchRes[3]?.results?.[0] as MerchantActiveClaimRow | undefined;
+      } catch (err) {
+        completeErr = err;
+      }
+
+      if (completeErr || completedChanges !== 1) {
+        if (completeErr) {
+          console.error(
+            "merchant_verify_claim_complete_d1_error:",
+            completeErr instanceof Error ? completeErr.message : String(completeErr),
+          );
+        }
+        try {
+          const confirmed = await claimDb
+            .prepare("SELECT status, result_json FROM merchant_claim_challenges WHERE claim_id = ? LIMIT 1")
+            .bind(claimId)
+            .first<{ status: string; result_json: string | null }>();
+          if (confirmed?.status === "completed" && confirmed.result_json) {
+            const parsedSaved = JSON.parse(confirmed.result_json) as SavedClaimReceipt;
+            return formatCompletedReceipt(claimId, claimVersion, parsedSaved);
+          }
+        } catch {
+          // Unable to confirm D1 completion — fall through to retryable 503
+        }
+        await releasePersistingLock();
+        return c.json(
+          {
+            ok: false,
+            action,
+            claim_id: claimId,
+            domain: dom,
+            verified: false,
+            error: "认领完成状态尚未确认持久化，请稍后重试同步",
+          },
+          503,
+        );
+      }
+
+      if (kv) {
+        await kv.delete(challengeKey).catch(() => undefined);
+      }
+
+      const activeClaimId = activePtr?.active_claim_id ?? (kv ? claimId : null);
+      return c.json({
+        ok: true as const,
+        action,
+        claim_id: claimId,
+        claim_version: claimVersion,
+        domain: dom,
+        verified: saved.status === "verified",
+        status: saved.status,
+        proof_verified: true,
+        already_completed: isRetryResume,
+        superseded: Boolean(kv && activeClaimId && activeClaimId !== claimId),
+        active_claim_id: activeClaimId,
+        kv_saved: saved.kv_saved,
+        manage_token: null,
+        claim: saved.claim,
+        cli_archive_cmd: saved.cli_archive_cmd,
+      });
+    };
+
+    let lockedClaimId: string | null = null;
+    let lockedClaimVersion = 1;
+    let lockedToken: string | null = null;
+    let boundManageTokenSha256: string | null = null;
+
+    if (db) {
+      const nowMs = Date.now();
+      let row: MerchantClaimChallengeRow | null = null;
+      try {
+        await ensureMerchantClaimChallengesTable(db);
+        row = await db
+          .prepare("SELECT * FROM merchant_claim_challenges WHERE domain = ? AND code = ? LIMIT 1")
+          .bind(dom, code)
+          .first<MerchantClaimChallengeRow>();
+      } catch (err) {
+        console.error("merchant_verify_claim_db_read_error:", err instanceof Error ? err.message : String(err));
+        return c.json(
+          { ok: false, action, domain: dom, verified: false, error: "认领存储暂时不可用，请稍后重试" },
+          503,
+        );
+      }
+
+      if (!row) {
+        return c.json(
+          {
+            ok: false,
+            action,
+            domain: dom,
+            verified: false,
+            error: "核验挑战码不存在或已过期，请先重新生成挑战码",
+          },
+          422,
+        );
+      }
+      if (row.method !== method) {
+        return c.json(
+          {
+            ok: false,
+            action,
+            domain: dom,
+            verified: false,
+            error: "核验方式与初始化挑战码不一致，请使用原核验方式或重新生成挑战码",
+          },
+          422,
+        );
+      }
+      const rowVersion = Math.max(1, Math.trunc(Number(row.claim_version) || 1));
+      if (row.status === "completed" && row.result_json) {
+        try {
+          const saved = JSON.parse(row.result_json) as SavedClaimReceipt;
+          return formatCompletedReceipt(row.claim_id, rowVersion, saved);
+        } catch {
+          return c.json(
+            { ok: false, action, domain: dom, verified: false, error: "该挑战码已完成认领，请重新初始化" },
+            409,
+          );
+        }
+      }
+
+      if (kv && !row.manage_token_sha256) {
+        return c.json(
+          {
+            ok: false,
+            action,
+            claim_id: row.claim_id,
+            domain: dom,
+            verified: false,
+            error: "该历史认领申请未绑定初始管理凭据，请重新初始化挑战码并保存凭据后再核验",
+          },
+          422,
+        );
+      }
+
+      const staleBeforeMs = nowMs - MERCHANT_CLAIM_PROCESSING_STALE_MS;
+
+      // Resume previously staged `persisting` claim idempotently WITHOUT regenerating manage_token or altering newer active domain records!
+      if (row.status === "persisting" && row.result_json) {
+        let saved: SavedClaimReceipt;
+        try {
+          saved = JSON.parse(row.result_json) as SavedClaimReceipt;
+        } catch {
+          return c.json(
+            { ok: false, action, domain: dom, verified: false, error: "认领待同步数据损坏，请重新初始化" },
+            503,
+          );
+        }
+        const resumeLockToken = randomCode(16);
+        const resumeLockRes = await db
+          .prepare(
+            `UPDATE merchant_claim_challenges
+             SET lock_token = ?, updated_at_ms = ?
+             WHERE claim_id = ?
+               AND status = 'persisting'
+               AND (lock_token IS NULL OR updated_at_ms <= ?)`,
+          )
+          .bind(resumeLockToken, nowMs, row.claim_id, staleBeforeMs)
+          .run();
+        if (Number(resumeLockRes.meta?.changes ?? 0) !== 1) {
+          const latest = await db
+            .prepare("SELECT status, result_json FROM merchant_claim_challenges WHERE claim_id = ? LIMIT 1")
+            .bind(row.claim_id)
+            .first<{ status: string; result_json: string | null }>();
+          if (latest?.status === "completed" && latest.result_json) {
+            return formatCompletedReceipt(row.claim_id, rowVersion, JSON.parse(latest.result_json) as SavedClaimReceipt);
+          }
+          return c.json(
+            {
+              ok: false,
+              action,
+              domain: dom,
+              verified: false,
+              error: "该认领结果正在同步保存中，请稍候刷新查看结果",
+            },
+            409,
+          );
+        }
+        return finalizePersistingClaim(
+          db,
+          row.claim_id,
+          rowVersion,
+          resumeLockToken,
+          row.staged_merchant_json,
+          saved,
+          true,
+        );
+      }
+
+      if (Number(row.expires_at_ms) <= nowMs) {
+        return c.json(
+          {
+            ok: false,
+            action,
+            domain: dom,
+            verified: false,
+            error: "核验挑战码已过期，请重新生成挑战码",
+          },
+          422,
+        );
+      }
+
+      // Fenced CAS lock: assign a unique `lock_token` per processing attempt so stale workers can NEVER interfere with a newer takeover.
+      const attemptLockToken = randomCode(16);
+      const lockRes = await db
+        .prepare(
+          `UPDATE merchant_claim_challenges
+           SET status = 'processing', lock_token = ?, updated_at_ms = ?
+           WHERE claim_id = ?
+             AND expires_at_ms > ?
+             AND (status = 'pending' OR (status = 'processing' AND updated_at_ms <= ?))`,
+        )
+        .bind(attemptLockToken, nowMs, row.claim_id, nowMs, staleBeforeMs)
+        .run();
+
+      if (Number(lockRes.meta?.changes ?? 0) !== 1) {
+        const latest = await db
+          .prepare("SELECT status, result_json, expires_at_ms FROM merchant_claim_challenges WHERE claim_id = ? LIMIT 1")
+          .bind(row.claim_id)
+          .first<{ status: string; result_json: string | null; expires_at_ms: number }>();
+        if (latest?.status === "completed" && latest.result_json) {
+          const saved = JSON.parse(latest.result_json) as SavedClaimReceipt;
+          return formatCompletedReceipt(row.claim_id, rowVersion, saved);
+        }
+        if (latest?.status === "processing" || latest?.status === "persisting") {
+          return c.json(
+            {
+              ok: false,
+              action,
+              domain: dom,
+              verified: false,
+              error: "该认领核验正在处理中，请稍候刷新查看结果",
+            },
+            409,
+          );
+        }
+        return c.json(
+          {
+            ok: false,
+            action,
+            domain: dom,
+            verified: false,
+            error: "核验挑战码已过期，请重新生成挑战码",
+          },
+          422,
+        );
+      }
+      lockedClaimId = row.claim_id;
+      lockedClaimVersion = rowVersion;
+      lockedToken = attemptLockToken;
+      boundManageTokenSha256 = row.manage_token_sha256;
+    } else if (kv) {
+      let existingChallenge: string | null = null;
+      try {
+        existingChallenge = await kv.get(challengeKey);
+      } catch (err) {
+        console.error("merchant_verify_claim_kv_read_error:", err instanceof Error ? err.message : String(err));
+        return c.json(
+          { ok: false, action, domain: dom, verified: false, error: "认领存储暂时不可用，请稍后重试" },
+          503,
+        );
+      }
+      if (!existingChallenge) {
+        return c.json(
+          {
+            ok: false,
+            action,
+            domain: dom,
+            verified: false,
+            error: "核验挑战码不存在或已过期，请先重新生成挑战码",
+          },
+          422,
+        );
+      }
+      try {
+        const parsed = JSON.parse(existingChallenge) as {
+          domain?: string;
+          method?: string;
+          manage_token_sha256?: string;
+        };
+        if (parsed.domain !== dom || parsed.method !== method) {
+          return c.json(
+            {
+              ok: false,
+              action,
+              domain: dom,
+              verified: false,
+              error: "核验方式或域名与初始化挑战码不一致，请重新核对",
+            },
+            422,
+          );
+        }
+        if (!parsed.manage_token_sha256) {
+          return c.json(
+            {
+              ok: false,
+              action,
+              domain: dom,
+              verified: false,
+              error: "该历史认领申请未绑定初始管理凭据，请重新生成挑战码后再核验",
+            },
+            422,
+          );
+        }
+        boundManageTokenSha256 = parsed.manage_token_sha256;
+      } catch {
+        return c.json(
+          { ok: false, action, domain: dom, verified: false, error: "核验挑战码状态异常，请重新生成" },
+          422,
+        );
+      }
     }
 
-    const cli = `python tools/merchants.py verify-claim --domain ${dom} --method ${method} --code ${code} --brand "${brand}" --no-tamper-pledge --approve`;
-    return c.json({
-      ok: true as const,
-      action,
-      domain: dom,
-      verified: true,
-      kv_saved: Boolean(kv),
-      manage_token: issuedToken || null,
-      claim: sanitizeMerchantPublic(claimRec),
-      cli_archive_cmd: cli,
-    });
+    const releaseProcessingLock = async () => {
+      if (db && lockedClaimId && lockedToken) {
+        await db
+          .prepare(
+            "UPDATE merchant_claim_challenges SET status = 'pending', lock_token = NULL, updated_at_ms = ? WHERE claim_id = ? AND status = 'processing' AND lock_token = ?",
+          )
+          .bind(Date.now(), lockedClaimId, lockedToken)
+          .run()
+          .catch(() => undefined);
+      }
+    };
+
+    let stageCommitted = false;
+    try {
+      const res = await verifyOwnershipProof(dom, method, code);
+      if (!res.ok) {
+        return c.json(
+          {
+            ok: false,
+            action,
+            domain: dom,
+            verified: false,
+            proof: res.proof,
+            error: `所有权核验未通过：${res.proof.reason}`,
+          },
+          422,
+        );
+      }
+
+      const brand = cleanText(body.brand_name || dom, 40) || dom;
+      const qq = cleanText(body.qq_group || "", 32);
+      const tg = cleanText(body.telegram || "", 60);
+      const usageTier = USAGE_TIERS.has(String(body.daily_usage_tier || "")) ? String(body.daily_usage_tier) : "";
+      const rawStatusUrl = String(body.public_status_url || "").trim();
+      const safeStatusUrl = rawStatusUrl ? isSafeNoticeCta(rawStatusUrl, dom) : "";
+      const pubStatusUrl = safeStatusUrl && safeStatusUrl.startsWith("https://") ? safeStatusUrl : "";
+
+      const claimStatus: "verified" | "pending_review" = kv ? "verified" : "pending_review";
+      const claimRec: MerchantRecord = {
+        domain: dom,
+        brand_name: brand,
+        status: claimStatus,
+        tier: "claimed",
+        official_url: `https://${dom}/`,
+        daily_usage_tier: usageTier,
+        public_status_url: pubStatusUrl,
+        public_contact: { ...(qq ? { qq_group: qq } : {}), ...(tg ? { telegram: tg } : {}) },
+        ownership_proof: res.proof,
+        sla: {
+          no_tamper_pledge: true,
+          open_readonly_pricing: Boolean(body.open_pricing),
+          probe_key_submitted: Boolean(body.probe_key),
+          pledge_accepted_at: res.proof.verified_at,
+        },
+      };
+
+      const cli = `python tools/merchants.py verify-claim --domain ${dom} --method ${method} --code ${code} --brand "${brand}" --no-tamper-pledge --approve`;
+      const publicClaim = sanitizeMerchantPublic(claimRec);
+      const savedReceipt: SavedClaimReceipt = {
+        status: claimStatus,
+        kv_saved: Boolean(kv),
+        claim: publicClaim,
+        cli_archive_cmd: cli,
+      };
+
+      if (kv && boundManageTokenSha256) {
+        claimRec.manage_token_sha256 = boundManageTokenSha256;
+      }
+      const stagedMerchantJson = kv ? JSON.stringify(claimRec) : null;
+
+      if (db && lockedClaimId && lockedToken) {
+        if (kv) {
+          // Freeze the unique merchant payload (using the digest bound at init_claim) + public receipt in D1
+          // BEFORE touching KV, fenced by `lock_token` so stale displaced workers can NEVER write KV or alter state.
+          const stageRes = await db
+            .prepare(
+              `UPDATE merchant_claim_challenges
+               SET status = 'persisting',
+                   staged_merchant_json = ?,
+                   result_json = ?,
+                   updated_at_ms = ?
+               WHERE claim_id = ?
+                 AND status = 'processing'
+                 AND lock_token = ?`,
+            )
+            .bind(stagedMerchantJson, JSON.stringify(savedReceipt), Date.now(), lockedClaimId, lockedToken)
+            .run();
+
+          if (Number(stageRes.meta?.changes ?? 0) !== 1) {
+            stageCommitted = true;
+            const latest = await db
+              .prepare("SELECT status, result_json FROM merchant_claim_challenges WHERE claim_id = ? LIMIT 1")
+              .bind(lockedClaimId)
+              .first<{ status: string; result_json: string | null }>()
+              .catch(() => null);
+            if (latest?.status === "completed" && latest.result_json) {
+              return formatCompletedReceipt(
+                lockedClaimId,
+                lockedClaimVersion,
+                JSON.parse(latest.result_json) as SavedClaimReceipt,
+              );
+            }
+            return c.json(
+              {
+                ok: false,
+                action,
+                claim_id: lockedClaimId,
+                domain: dom,
+                verified: false,
+                error: "该认领核验已被更新请求接手，请刷新查看最新状态",
+              },
+              409,
+            );
+          }
+
+          stageCommitted = true;
+          return finalizePersistingClaim(
+            db,
+            lockedClaimId,
+            lockedClaimVersion,
+            lockedToken,
+            stagedMerchantJson,
+            savedReceipt,
+            false,
+          );
+        }
+
+        // No-KV deployment: transition `processing` -> `completed` atomically with strict lock_token + changes === 1 check
+        let noKvChanges = 0;
+        let noKvErr: unknown = null;
+        try {
+          const doneRes = await db
+            .prepare(
+              `UPDATE merchant_claim_challenges
+               SET status = 'completed',
+                   result_json = ?,
+                   lock_token = NULL,
+                   updated_at_ms = ?
+               WHERE claim_id = ?
+                 AND status = 'processing'
+                 AND lock_token = ?`,
+            )
+            .bind(JSON.stringify(savedReceipt), Date.now(), lockedClaimId, lockedToken)
+            .run();
+          noKvChanges = Number(doneRes.meta?.changes ?? 0);
+        } catch (err) {
+          noKvErr = err;
+        }
+        if (noKvErr || noKvChanges !== 1) {
+          const latest = await db
+            .prepare("SELECT status, result_json FROM merchant_claim_challenges WHERE claim_id = ? LIMIT 1")
+            .bind(lockedClaimId)
+            .first<{ status: string; result_json: string | null }>()
+            .catch(() => null);
+          if (latest?.status === "completed" && latest.result_json) {
+            stageCommitted = true;
+            return formatCompletedReceipt(
+              lockedClaimId,
+              lockedClaimVersion,
+              JSON.parse(latest.result_json) as SavedClaimReceipt,
+            );
+          }
+          return c.json(
+            {
+              ok: false,
+              action,
+              claim_id: lockedClaimId,
+              domain: dom,
+              verified: false,
+              error: noKvErr ? "认领结果持久化失败，请稍后重试" : "该认领核验已被更新请求接手，请刷新查看状态",
+            },
+            noKvErr ? 503 : 409,
+          );
+        }
+        stageCommitted = true;
+        return c.json({
+          ok: true as const,
+          action,
+          claim_id: lockedClaimId,
+          claim_version: lockedClaimVersion,
+          domain: dom,
+          verified: false,
+          status: "pending_review" as const,
+          proof_verified: true,
+          kv_saved: false,
+          manage_token: null,
+          claim: publicClaim,
+          cli_archive_cmd: cli,
+        });
+      }
+
+      // KV-only fallback (no D1 binding)
+      if (kv && stagedMerchantJson) {
+        try {
+          await kv.put(`merchant:${dom}`, stagedMerchantJson);
+        } catch (err) {
+          console.error("merchant_verify_claim_kv_write_error:", err instanceof Error ? err.message : String(err));
+          return c.json(
+            {
+              ok: false,
+              action,
+              domain: dom,
+              verified: false,
+              error: "认领结果保存失败，原挑战码仍有效，请稍后重试",
+            },
+            503,
+          );
+        }
+        await kv.delete(challengeKey).catch(() => undefined);
+      }
+
+      return c.json({
+        ok: true as const,
+        action,
+        claim_id: lockedClaimId,
+        claim_version: lockedClaimVersion,
+        domain: dom,
+        verified: claimStatus === "verified",
+        status: claimStatus,
+        proof_verified: true,
+        kv_saved: Boolean(kv),
+        manage_token: null,
+        claim: publicClaim,
+        cli_archive_cmd: cli,
+      });
+    } finally {
+      if (!stageCommitted) {
+        await releaseProcessingLock();
+      }
+    }
   }
 
   if (action === "publish_notice") {
-    const kvM = kv ? await kv.get<MerchantRecord>(`merchant:${dom}`, "json").catch(() => null) : null;
+    const quota = await consumeHourlyIpQuota(
+      c.env,
+      "mclaim_notice",
+      ipHash,
+      MERCHANT_NOTICE_HOURLY_IP_LIMIT,
+    );
+    if (!quota.allowed) {
+      c.header("Retry-After", String(quota.retryAfterSec));
+      return c.json({ ok: false, error: "活动提交过于频繁，请稍后再试" }, 429);
+    }
+    const activeRead = await readActiveMerchantRecord(c.env, dom);
+    if (!activeRead.ok) {
+      return c.json({ ok: false, error: activeRead.error }, 503);
+    }
+    const kvM = activeRead.record;
     if (!kvM || kvM.status !== "verified") {
       return c.json({ ok: false, error: "请先完成域名所有权核验认领后再提交活动" }, 403);
     }
