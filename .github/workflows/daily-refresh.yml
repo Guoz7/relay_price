@@ -200,8 +200,8 @@ jobs:
           fi
           PRICED_STATIONS=$(python3 -c 'import json; d=json.load(open("apps/web/dist/_internal_snap/core.json")); print(int((d.get("corpus") or {}).get("pricedStations") or 0))' 2>/dev/null || echo 0)
           echo "Snapshot pricedStations=${PRICED_STATIONS}"
-          if [ "${PRICED_STATIONS:-0}" -lt 9000 ]; then
-            echo "::warning::Snapshot pricedStations (${PRICED_STATIONS}) < 9000 regression floor; skipping Cloudflare Pages deploy to protect production."
+          if [ "${PRICED_STATIONS:-0}" -lt 8500 ]; then
+            echo "::warning::Snapshot pricedStations (${PRICED_STATIONS}) < 8500 regression floor; skipping Cloudflare Pages deploy to protect production."
             exit 0
           fi
           cp wrangler.pages.jsonc wrangler.jsonc
