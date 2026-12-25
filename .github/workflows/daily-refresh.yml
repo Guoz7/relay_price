@@ -63,7 +63,7 @@ jobs:
       - name: Refresh public station pricing (read-only)
         env:
           RELAY_AUTH_TARGETS_JSON: ${{ secrets.RELAY_AUTH_TARGETS_JSON }}
-        run: python tools/refresh.py fetch --workers 160 --deadline 2700
+        run: python tools/refresh.py fetch --workers 200 --deadline 3600
 
       - name: Refresh closed/Sub2API authenticated model catalogs (non-fatal, secret-free)
         env:
