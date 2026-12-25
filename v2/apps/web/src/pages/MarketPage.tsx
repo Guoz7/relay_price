@@ -3340,10 +3340,13 @@ export function MarketPage({
               }`}
             >
               <Database className="h-3 w-3 shrink-0 text-emerald-500" />
-              <span className="font-semibold text-slate-700 dark:text-slate-200">
-                {corpus.pricedStations.toLocaleString()} 站比价
+              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                已收录 {corpus.totalIndexed.toLocaleString()} 站
               </span>
-              <span className="hidden sm:inline text-slate-400">
+              <span className="text-slate-400">
+                · {corpus.pricedStations.toLocaleString()} 公开比价
+              </span>
+              <span className="hidden md:inline text-slate-400">
                 · {corpus.totalModels.toLocaleString()} 模型
               </span>
               {corpusOpen ? <ChevronUp className="h-3 w-3 opacity-70" /> : <ChevronDown className="h-3 w-3 opacity-70" />}
