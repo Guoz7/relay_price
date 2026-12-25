@@ -421,7 +421,7 @@
       "domain": "api.ikuncode.cc",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 908ms"
+      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 906ms"
     },
     {
       "domain": "api.inferera.com",
@@ -439,7 +439,7 @@
       "domain": "api.linkapi.ai",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 580ms"
+      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 578ms"
     },
     {
       "domain": "api.linkapi.org",
@@ -517,7 +517,7 @@
       "domain": "api.owlai.tech",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 0.0%（24 时段），延迟 518ms"
+      "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 0.0%（24 时段），延迟 520ms"
     },
     {
       "domain": "api.pateway.ai",
@@ -763,7 +763,7 @@
       "domain": "chaselux.com",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（deepseek-v4-pro）：24h 可用率 0.0%（14 时段），延迟 1543ms"
+      "summary": "RelayPulse 真Token拨测（deepseek-v4-pro）：24h 可用率 0.0%（13 时段），延迟 1546ms"
     },
     {
       "domain": "ciyuan1688.ai",
@@ -835,7 +835,7 @@
       "domain": "codekey.ai",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 0.0%（24 时段），延迟 1458ms"
+      "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 0.0%（24 时段），延迟 1464ms"
     },
     {
       "domain": "codex.ximuai.com",
@@ -1423,7 +1423,7 @@
       "domain": "passthrough.bytecatcode.org",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 35.8%（24 时段），延迟 3342ms"
+      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 33.7%（24 时段），延迟 3969ms"
     },
     {
       "domain": "pianyigpt.pro",
