@@ -704,6 +704,7 @@ def build_snapshots(args: argparse.Namespace) -> None:
                   SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 THEN 1 ELSE 0 END) AS active_gateways,
                   SUM(CASE WHEN status = 'active' AND is_flagged = 0 AND (model_count > 0 OR claude_mon IS NOT NULL OR gpt_mon IS NOT NULL OR ds_mon IS NOT NULL) THEN 1 ELSE 0 END) AS priced_stations,
                   SUM(CASE WHEN is_flagged = 0 AND (status = 'gateway' OR (status = 'active' AND COALESCE(model_count, 0) <= 0 AND claude_mon IS NULL AND gpt_mon IS NULL AND ds_mon IS NULL)) THEN 1 ELSE 0 END) AS gateway_only,
+                  SUM(CASE WHEN is_flagged = 0 AND (status = 'gateway' OR (status = 'active' AND COALESCE(model_count, 0) <= 0 AND claude_mon IS NULL AND gpt_mon IS NULL AND ds_mon IS NULL)) AND COALESCE(group_count, 0) > 0 THEN 1 ELSE 0 END) AS gateway_with_groups,
                   SUM(CASE WHEN status NOT IN ('active', 'gateway') THEN 1 ELSE 0 END) AS closed_or_hidden,
                   SUM(CASE WHEN status IN ('active', 'gateway') AND is_flagged = 0 AND verif_level IN ('L2+', 'L4+') THEN 1 ELSE 0 END) AS verified_stations,
                   SUM(CASE WHEN is_flagged = 1 THEN 1 ELSE 0 END) AS flagged_stations,
@@ -918,9 +919,11 @@ def build_snapshots(args: argparse.Namespace) -> None:
                 LEFT JOIN station_details d ON d.domain = s.domain
                 WHERE s.status IN ('active', 'gateway') AND s.is_flagged = 0
                   AND s.claude_mon IS NULL AND s.gpt_mon IS NULL AND s.ds_mon IS NULL
-                ORDER BY CASE WHEN s.traffic_rank IS NOT NULL THEN 0 ELSE 1 END ASC,
+                ORDER BY CASE WHEN COALESCE(s.group_count, 0) > 0 THEN 0 ELSE 1 END ASC,
+                         COALESCE(s.group_count, 0) DESC,
+                         CASE WHEN s.traffic_rank IS NOT NULL THEN 0 ELSE 1 END ASC,
                          s.score DESC, COALESCE(s.traffic_rank, 99999999) ASC, s.domain ASC
-                LIMIT 800
+                LIMIT 3200
                 """
             ).fetchall()
 
@@ -973,7 +976,7 @@ def build_snapshots(args: argparse.Namespace) -> None:
                         int(r["verif_ttft_ms"]) if r["verif_ttft_ms"] is not None else None,    # 20
                         round_opt(r["verif_cache_rate"], 4),    # 21
                         int(r["model_count"] or 0),             # 22
-                        int(r["group_count"] or 1),             # 23
+                        int(r["group_count"] if r["group_count"] is not None else (0 if r["status"] != "active" else 1)),  # 23
                         int(r["cache_coverage"]) if r["cache_coverage"] is not None else None,  # 24
                         round_opt(r["claude_mon"], 2),          # 25
                         round_opt(r["claude_in"], 4),           # 26
@@ -1041,6 +1044,7 @@ def build_snapshots(args: argparse.Namespace) -> None:
                     "activeGateways": int(corpus_row["active_gateways"] or 0),
                     "pricedStations": int(corpus_row["priced_stations"] or 0),
                     "gatewayOnly": int(corpus_row["gateway_only"] or 0),
+                    "gatewayWithGroups": int(corpus_row["gateway_with_groups"] or 0),
                     "closedStations": int(corpus_row["closed_or_hidden"] or 0),
                     "totalModels": total_models,
                     "verifiedStations": int(corpus_row["verified_stations"] or 0),

@@ -187,6 +187,7 @@ export interface CoreSnapshot {
     activeGateways: number;
     pricedStations: number;
     gatewayOnly?: number;
+    gatewayWithGroups?: number;
     closedStations?: number;
     totalModels: number;
     verifiedStations: number;
@@ -1448,7 +1449,7 @@ export async function loadStationsSnapshot(env: Env): Promise<StationsSnapshot |
       verifTtftMs: r[20] != null ? Number(r[20]) : null,
       verifCacheRate: r[21] != null ? Number(r[21]) : null,
       modelCount: Number(r[22] || 0),
-      groupCount: Number(r[23] || 1),
+      groupCount: r[23] != null ? Number(r[23]) : (String(r[5] || "active") === "active" ? 1 : 0),
       cacheCoverage: r[24] != null ? Number(r[24]) : null,
       claudeMon: r[25] != null ? Number(r[25]) : null,
       claudeIn: r[26] != null ? Number(r[26]) : null,
@@ -2803,6 +2804,7 @@ export async function queryMarketFromSnapshot(
       totalIndexed: core.corpus.totalIndexed,
       activeGateways: core.corpus.activeGateways,
       pricedStations: core.corpus.pricedStations,
+      gatewayWithGroups: core.corpus.gatewayWithGroups ?? 0,
       totalModels: core.corpus.totalModels,
       verifiedStations: core.corpus.verifiedStations,
       flaggedStations: core.corpus.flaggedStations,
@@ -3287,6 +3289,19 @@ export async function queryLeaderboardFromSnapshot(
     );
   }
 
+  if (tier === "gateway" && sort === "recommend" && dir !== "ASC") {
+    // Prioritize closed/gateway stations with real harvested group multipliers & platforms above blank gateways.
+    charityEligibleLb.sort((a, b) => {
+      const aG = Math.max(a.dossier?.groupSummary?.length ?? 0, a.s.groupCount);
+      const bG = Math.max(b.dossier?.groupSummary?.length ?? 0, b.s.groupCount);
+      const aHas = aG > 0 ? 0 : 1;
+      const bHas = bG > 0 ? 0 : 1;
+      if (aHas !== bHas) return aHas - bHas;
+      if (aG !== bG) return bG - aG;
+      return (a.s.trafficRank ?? 99999999) - (b.s.trafficRank ?? 99999999) || b.s.score - a.s.score;
+    });
+  }
+
   // Compute channelTagCounts across matched tier stations BEFORE applying channel/excludeChannel filters
   const channelTagCounts = countChannelTags(charityEligibleLb.map((x) => x.channelTags));
 
@@ -3297,6 +3312,11 @@ export async function queryLeaderboardFromSnapshot(
     : charityEligibleLb;
 
   const gatewayOnlyCount = Math.max(0, core.corpus.activeGateways - core.corpus.pricedStations);
+  const gatewayWithGroupsCount =
+    core.corpus.gatewayWithGroups ??
+    (tier === "gateway"
+      ? enrichedLb.filter((x) => (x.dossier?.groupSummary?.length ?? 0) > 0 || x.s.groupCount > 0).length
+      : 0);
   const total =
     tier === "gateway" &&
     !q &&
@@ -3392,6 +3412,7 @@ export async function queryLeaderboardFromSnapshot(
     summary: {
       totalIndexed: core.corpus.totalIndexed,
       gatewayOnlyCount,
+      gatewayWithGroupsCount,
       flaggedCount: core.corpus.flaggedStations,
       totalStations: pricedTotal || core.corpus.pricedStations,
       verifiedCount: core.corpus.verifiedStations,
@@ -4193,11 +4214,17 @@ export async function querySearchFromSnapshot(
     : stations.list
         .filter(
           (s) =>
-            s.status === "active" &&
+            (s.status === "active" || (s.status === "gateway" && s.groupCount > 0)) &&
             !(shieldCtx?.active && isDomainInShieldSet(s.domainLower, shieldCtx.policy, globalShield)) &&
             (s.domainLower.includes(clean) || s.nameLower.includes(clean)),
         )
-        .sort((a, b) => (a.isFlagged ? 1 : 0) - (b.isFlagged ? 1 : 0) || b.score - a.score)
+        .sort(
+          (a, b) =>
+            (a.status === "active" ? 0 : 1) - (b.status === "active" ? 0 : 1) ||
+            (a.isFlagged ? 1 : 0) - (b.isFlagged ? 1 : 0) ||
+            b.score - a.score ||
+            b.groupCount - a.groupCount,
+        )
         .slice(0, 10);
 
   const maskedStations = await Promise.all(

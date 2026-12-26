@@ -343,6 +343,36 @@ def load_closed_stations(cfg: dict[str, Any], priced_stations: dict[str, dict[st
             "last_error": st.get("last_error") or (f"HTTP {code}" if code else "仅 API 网关"),
             "last_attempt_at": parse_dt(st.get("last_attempt_at")),
         }
+    # Also admit verified closed-catalog stations (e.g., logged-in Sub2API relays with group multipliers)
+    # even if stations-state.json did not previously mark last_gateway_ok or 401/403.
+    cc_map = load_closed_catalog(DATA)
+    for dom, cc in sorted(cc_map.items()):
+        if dom in taken or dom in exclude or not isinstance(cc, dict):
+            continue
+        cc_groups = cc.get("groups") if isinstance(cc.get("groups"), list) else []
+        cc_mc = int(cc.get("model_count") or 0)
+        if not cc_groups and cc_mc <= 0:
+            continue
+        if dom in out:
+            out[dom]["gateway_ok"] = True
+            if cc.get("system") and not out[dom].get("system"):
+                out[dom]["system"] = str(cc["system"])
+            if cc.get("site_name") and out[dom].get("display_name") == dom:
+                out[dom]["display_name"] = display_name(cc.get("site_name"), dom)[:32]
+            continue
+        st = state.get(dom) if isinstance(state.get(dom), dict) else {}
+        name = display_name(cc.get("site_name") or st.get("last_site_name"), dom)
+        out[dom] = {
+            "domain": dom,
+            "display_name": name[:32],
+            "http_status": st.get("last_pricing_http") if st.get("last_pricing_http") is not None else 404,
+            "status_http": st.get("last_status_http") if st.get("last_status_http") is not None else 200,
+            "gateway_ok": True,
+            "system": str(cc.get("system") or st.get("last_system") or "sub2api"),
+            "gateway_url": st.get("last_gateway_url") or f"https://{dom}",
+            "last_error": "已采录分组倍率（未公开单模型价目表）" if cc_groups else "登录后可见模型目录",
+            "last_attempt_at": parse_dt(cc.get("collected_at") or st.get("last_attempt_at")),
+        }
     return out
 
 

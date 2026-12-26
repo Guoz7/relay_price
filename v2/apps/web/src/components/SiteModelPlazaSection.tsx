@@ -1035,6 +1035,40 @@ export function SiteModelPlazaSection({
         <div className="min-w-0 flex-1">
           {quotesLoading ? (
             <div className="py-12 text-center text-xs text-slate-400">正在加载模型广场报价…</div>
+          ) : rows.length === 0 && groups.length > 0 && !qSearch ? (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800/80 tnum">
+              <div className="flex items-start gap-2 bg-cyan-50/45 px-4 py-2.5 text-[11.5px] text-slate-700 dark:bg-cyan-950/25 dark:text-slate-300">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-600 dark:text-cyan-400" />
+                <span>
+                  该站未开启公开模型广场，以下为登录后实采分组倍率与平台清单（不推算单模型单价；不同站点基准价可能不同，具体单价请以站内控制台为准）。
+                </span>
+              </div>
+              <div className="grid grid-cols-1 divide-y divide-slate-100 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-3 dark:divide-slate-800/80">
+                {(selectedGroupName
+                  ? groups.filter((g) => g.name.trim().toLowerCase() === selectedGroupName.trim().toLowerCase())
+                  : groups
+                ).map((g) => (
+                  <div
+                    key={g.name}
+                    className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:border-r dark:border-slate-800/80"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-mono text-[12.5px] font-semibold text-slate-900 dark:text-slate-100">
+                        {g.name}
+                      </div>
+                      {g.desc && (
+                        <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                          {g.desc}
+                        </div>
+                      )}
+                    </div>
+                    <span className="shrink-0 rounded-md bg-cyan-50 px-2 py-0.5 font-mono text-[12px] font-bold text-cyan-800 ring-1 ring-cyan-200/80 dark:bg-cyan-950/60 dark:text-cyan-300 dark:ring-cyan-800/70">
+                      ×{Number(g.ratio.toFixed(g.ratio < 1 ? 2 : 1))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           ) : viewMode === "cards" ? (
             filteredCards.length > 0 ? (
               <div className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-2 sm:p-4 xl:grid-cols-3 tnum">

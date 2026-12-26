@@ -533,6 +533,7 @@ export const MarketResponseSchema = z.object({
       totalIndexed: z.number(),
       activeGateways: z.number(),
       pricedStations: z.number(),
+      gatewayWithGroups: z.number().optional(),
       totalModels: z.number(),
       verifiedStations: z.number(),
       flaggedStations: z.number(),

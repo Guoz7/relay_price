@@ -3392,6 +3392,14 @@ export function MarketPage({
             <Link href="/stations" className="hover:text-blue-600 dark:hover:text-blue-400">
               公开比价 <strong className="font-semibold text-slate-800 dark:text-slate-100">{corpus.pricedStations.toLocaleString()}</strong>
             </Link>
+            {(corpus.gatewayWithGroups ?? 0) > 0 && (
+              <>
+                <span className="text-slate-200 dark:text-slate-700">|</span>
+                <Link href="/stations?tier=gateway" className="hover:text-cyan-600 dark:hover:text-cyan-400">
+                  闭源实采倍率 <strong className="font-semibold text-cyan-700 dark:text-cyan-400">{(corpus.gatewayWithGroups ?? 0).toLocaleString()}</strong>
+                </Link>
+              </>
+            )}
             <span className="text-slate-200 dark:text-slate-700">|</span>
             <Link href="/models" className="hover:text-blue-600 dark:hover:text-blue-400">
               收录模型 <strong className="font-semibold text-blue-600 dark:text-blue-400">{corpus.totalModels.toLocaleString()}</strong>

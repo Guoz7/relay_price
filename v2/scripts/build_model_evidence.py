@@ -1987,6 +1987,79 @@ def _group_sort_key(
     )
 
 
+_CLOSED_PLAT_LABEL = {
+    "anthropic": "Claude",
+    "claude": "Claude",
+    "openai": "GPT/OpenAI",
+    "codex": "GPT/OpenAI",
+    "gpt": "GPT/OpenAI",
+    "gemini": "Gemini",
+    "google": "Gemini",
+    "antigravity": "Gemini",
+    "deepseek": "DeepSeek",
+    "grok": "Grok",
+    "xai": "Grok",
+    "qwen": "Qwen",
+    "zhipu": "GLM",
+    "glm": "GLM",
+    "minimax": "MiniMax",
+    "kimi": "Kimi",
+}
+
+
+def build_closed_catalog_group_summary(
+    groups_list: Any,
+    limit: int = 8,
+) -> tuple[int, list[list[Any]]]:
+    """Convert verified closed-catalog / postlogin group list into (channel_mask, group_summary tuples)."""
+    if not isinstance(groups_list, list) or not groups_list:
+        return 0, []
+    total_mask = 0
+    rows: list[tuple[tuple[Any, ...], list[Any], str]] = []
+    seen: set[str] = set()
+    for item in groups_list[:40]:
+        if not isinstance(item, dict):
+            continue
+        raw_g = str(item.get("name") or "").strip()
+        if not raw_g or SECRET_RE.search(raw_g):
+            continue
+        low = raw_g.lower()
+        if low in seen:
+            continue
+        seen.add(low)
+        plat = str(item.get("platform") or "").strip().lower()
+        plat_lbl = _CLOSED_PLAT_LABEL.get(plat, plat.upper() if plat and len(plat) <= 8 else "")
+        sub_t = str(item.get("subscription_type") or "").strip().lower()
+        raw_desc = str(item.get("desc") or "").strip()
+        if raw_desc and SECRET_RE.search(raw_desc):
+            raw_desc = ""
+        desc_parts: list[str] = []
+        if plat_lbl:
+            desc_parts.append(plat_lbl)
+        if sub_t == "subscription":
+            desc_parts.append("套餐")
+        if raw_desc and raw_desc.lower() != low:
+            desc_parts.append(_truncate(raw_desc, 22))
+        short_desc = _truncate(" · ".join(desc_parts), 36) if desc_parts else None
+        ratio = _parse_ratio(item.get("ratio") if item.get("ratio") is not None else item.get("rate_multiplier"))
+        mask = CT.extract_channel_mask(f"{raw_g} {plat} {short_desc or ''}")
+        total_mask |= mask
+        g_label = _truncate(raw_g, 28)
+        sort_k = _group_sort_key(raw_g, ratio, mask, short_desc, prioritize_default=False)
+        rows.append((sort_k, [g_label, ratio, mask, short_desc], g_label.lower()))
+    rows.sort(key=lambda x: x[0])
+    out: list[list[Any]] = []
+    seen_out: set[str] = set()
+    for _, entry, key_low in rows:
+        if key_low in seen_out:
+            continue
+        seen_out.add(key_low)
+        out.append(entry)
+        if len(out) >= limit:
+            break
+    return total_mask, out
+
+
 def build_group_summary(
     usable_group: dict[str, Any] | None,
     group_ratio: dict[str, Any] | None,
@@ -2136,6 +2209,7 @@ def main() -> None:
     iframe_map = load_json_dict(DATA_DIR / "iframe-policies.json", "stations")
     rate_topup_facts_map = load_json_dict(DATA_DIR / "ops" / "rate-topup-facts.json", "stations")
     postlogin_map = load_json_dict(POSTLOGIN_FACTS_FILE, "stations")
+    closed_catalog_map = load_json_dict(DATA_DIR / "closed-catalog.json", "stations")
     signup_bonus_map = load_json_dict(SIGNUP_BONUS_FACTS_FILE, "stations")
     overall_stability_map = load_json_dict(OVERALL_STABILITY_FACTS_FILE, "stations")
     monitors_doc = load_json_dict(EXTERNAL_MONITORS_FACTS_FILE)
@@ -2653,9 +2727,15 @@ def main() -> None:
         enriched_at = max(obs_ts) if obs_ts else None
 
         # Schema 3 fields (indices 15..21)
+        cc_entry = closed_catalog_map.get(dom) if isinstance(closed_catalog_map.get(dom), dict) else None
+        cc_groups = cc_entry.get("groups") if (cc_entry and isinstance(cc_entry.get("groups"), list)) else None
         channel_mask = raw_channel_mask.get(dom, 0)
         feature_flags = CT.compute_feature_flags(st_slim, enr, has_shot=(dom in shots_with_images))
-        system_label = build_system_label(raw_system_map.get(dom), enr, st_slim)
+        system_label = build_system_label(
+            raw_system_map.get(dom) or (str(cc_entry["system"]) if cc_entry and cc_entry.get("system") else None),
+            enr,
+            st_slim,
+        )
         notice_candidates: list[Any] = [enr.get("notice_excerpt")]
         notice_candidates.extend(raw_ann_texts.get(dom) or [])
         notice_candidates.append(cts.get("notice_excerpt"))
@@ -2665,6 +2745,14 @@ def main() -> None:
         last_announcement_at = raw_last_ann.get(dom) or parse_last_announcement_at(None, shot_ent)
         contact_badges = build_contact_badges(cts, enr, sp if isinstance(sp, dict) else None)
         group_summary = raw_group_summary.get(dom) or []
+        if not group_summary:
+            fallback_src = cc_groups if cc_groups else pl_facts.get("selectable_groups")
+            if isinstance(fallback_src, list) and fallback_src:
+                cc_mask, cc_summary = build_closed_catalog_group_summary(fallback_src, limit=8)
+                if cc_summary:
+                    group_summary = cc_summary
+                    channel_mask |= cc_mask
+                    stats["closed_groups_attached"] = stats.get("closed_groups_attached", 0) + 1
 
         signup_bonus = _signup_bonus_tuple(signup_bonus_map.get(dom))
         if signup_bonus is not None:
@@ -2674,7 +2762,11 @@ def main() -> None:
             stats["overall_stability_attached"] += 1
 
         groups = pl_facts.get("selectable_groups")
-        post_login_groups_count = len(groups) if isinstance(groups, list) and groups else None
+        post_login_groups_count = (
+            len(cc_groups)
+            if isinstance(cc_groups, list) and cc_groups
+            else (len(groups) if isinstance(groups, list) and groups else None)
+        )
         if post_login_groups_count is not None:
             stats["l1_groups_attached"] += 1
 

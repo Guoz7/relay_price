@@ -724,12 +724,32 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
 
     # Verified closed-pricing / gateway relays (Sub2API, closed New-API, API gateways) + offline archive
     # Index ALL verified gateways (no 500 cap!) so full 20,000+ catalog is searchable & inspectable!
+    closed_catalog_map = B.load_closed_catalog(DATA)
+    _PLAT_LABELS = {
+        "anthropic": "Claude",
+        "claude": "Claude",
+        "openai": "GPT/OpenAI",
+        "codex": "GPT/OpenAI",
+        "gpt": "GPT/OpenAI",
+        "gemini": "Gemini",
+        "google": "Gemini",
+        "antigravity": "Gemini",
+        "deepseek": "DeepSeek",
+        "grok": "Grok",
+        "xai": "Grok",
+        "qwen": "Qwen",
+        "zhipu": "GLM",
+        "glm": "GLM",
+        "minimax": "MiniMax",
+        "kimi": "Kimi",
+    }
     for dom, cst in closed_stations.items():
         if dom in allowed_doms:
             continue
         is_gw = bool(cst.get("gateway_ok"))
         st_status = "gateway" if is_gw else "closed"
-        sys_n = str(cst.get("system") or ("sub2api" if is_gw else "closed"))
+        cc_rec = closed_catalog_map.get(dom) if isinstance(closed_catalog_map.get(dom), dict) else {}
+        sys_n = str(cc_rec.get("system") or cst.get("system") or ("sub2api" if is_gw else "closed"))
         c_deep = deep_enrich_map.get(dom) if isinstance(deep_enrich_map, dict) else {}
         if not isinstance(c_deep, dict):
             c_deep = {}
@@ -741,12 +761,73 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
         c_infra = infra_map.get(dom) if isinstance(infra_map.get(dom), dict) else {}
         c_protos = c_infra.get("protocols") if isinstance(c_infra.get("protocols"), dict) else {}
         c_sp = status_pages_map.get(dom) if isinstance(status_pages_map.get(dom), dict) else None
-        c_stripe_ok = c_deep.get("enable_stripe_topup") is True
-        c_pay_methods = [
-            pm_s for pm in (c_biz.get("pay_methods") or [])
-            for pm_s in (str(pm or "").strip(),)
-            if pm_s and not pm_s.startswith(("{", "[")) and (pm_s.lower() != "stripe" or c_stripe_ok)
-        ][:6]
+        c_pl = pl_map.get(dom) if isinstance(pl_map.get(dom), dict) else {}
+        c_pl_ti = c_pl.get("topup_info") if isinstance(c_pl.get("topup_info"), dict) else {}
+
+        # Verified closed-station groups (from authenticated /api/v1/groups/available — never fabricated prices!)
+        gw_groups: list[dict[str, Any]] = []
+        gw_fams: set[str] = {str(f).strip().lower() for f in (cc_rec.get("families") or []) if f}
+        raw_cc_groups = cc_rec.get("groups") if isinstance(cc_rec.get("groups"), list) else []
+        if not raw_cc_groups and isinstance(c_pl.get("selectable_groups"), list):
+            raw_cc_groups = c_pl["selectable_groups"]
+        seen_gw_g: set[str] = set()
+        for g in raw_cc_groups[:32]:
+            if not isinstance(g, dict):
+                continue
+            gname = str(g.get("name") or "").strip()[:40]
+            if not gname or gname.lower() in seen_gw_g or SECRET_RE.search(gname):
+                continue
+            seen_gw_g.add(gname.lower())
+            plat_raw = str(g.get("platform") or "").strip().lower()
+            plat_lbl = _PLAT_LABELS.get(plat_raw, plat_raw.upper() if plat_raw and len(plat_raw) <= 8 else "")
+            if plat_raw in ("anthropic", "claude"):
+                gw_fams.add("claude")
+            sub_t = str(g.get("subscription_type") or "").strip().lower()
+            desc_parts: list[str] = []
+            if plat_lbl:
+                desc_parts.append(plat_lbl)
+            if sub_t == "subscription":
+                desc_parts.append("套餐")
+            raw_gd = str(g.get("desc") or "").strip()[:36]
+            if raw_gd and not SECRET_RE.search(raw_gd) and raw_gd.lower() != gname.lower():
+                desc_parts.append(raw_gd)
+            raw_r = g.get("ratio") if g.get("ratio") is not None else g.get("rate_multiplier")
+            r_val = round(float(raw_r), 4) if _fin(raw_r) and 0.0 <= float(raw_r) <= 100.0 else 1.0
+            gw_groups.append({
+                "name": gname,
+                "ratio": r_val,
+                "desc": " · ".join(desc_parts)[:48],
+                "caveats": [],
+            })
+        gw_group_count = len(gw_groups)
+
+        gw_topup_price: float | None = None
+        for cand_fx in (cc_rec.get("usd_to_cny_rate"), c_pl_ti.get("usd_to_cny_rate")):
+            if _fin(cand_fx) and 0.05 <= float(cand_fx) <= 30.0:
+                gw_topup_price = round(float(cand_fx), 3)
+                break
+        gw_min_topup: float | None = None
+        for cand_mt in (cc_rec.get("min_topup"), c_pl_ti.get("min_topup")):
+            if _fin(cand_mt) and 0.01 <= float(cand_mt) <= 50000.0:
+                gw_min_topup = round(float(cand_mt), 2)
+                break
+
+        c_stripe_ok = c_deep.get("enable_stripe_topup") is True or c_pl_ti.get("enable_stripe_topup") is True
+        raw_gw_pms = (
+            list(cc_rec.get("pay_methods") or [])
+            + list(c_pl_ti.get("pay_methods") or [])
+            + list(c_biz.get("pay_methods") or [])
+        )
+        c_pay_methods: list[str] = []
+        for pm in raw_gw_pms:
+            pm_s = str(pm or "").strip()
+            if not pm_s or pm_s.startswith(("{", "[")) or SECRET_RE.search(pm_s):
+                continue
+            if pm_s.lower() == "stripe" and not c_stripe_ok:
+                continue
+            if pm_s not in c_pay_methods:
+                c_pay_methods.append(pm_s)
+        c_pay_methods = c_pay_methods[:6]
         gw_profile = {
             "engine": {"system": sys_n, "version": None, "startTime": None},
             "onboarding": {
@@ -758,6 +839,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
             "billing": {
                 "payOnline": bool(c_deep.get("purchase_subscription_enabled")) if c_deep.get("purchase_subscription_enabled") is not None else None,
                 "payMethods": c_pay_methods,
+                "minTopup": gw_min_topup,
                 "shopUrls": [str(u)[:160] for u in (c_contact.get("shop_urls") or [])[:2]],
             },
             "capabilities": {
@@ -834,32 +916,33 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                     str(ev.get("proof_url") or "")[:240] or None,
                     str(ev.get("verified_at") or now_iso),
                 ))
-        gw_has_anth = 1 if bool(c_protos.get("anthropic")) else 0
-        gw_name = str(c_deep.get("site_name") or cst.get("display_name") or dom)[:64]
+        gw_has_anth = 1 if (bool(c_protos.get("anthropic")) or "claude" in gw_fams) else 0
+        gw_name = str(c_deep.get("site_name") or cc_rec.get("site_name") or cst.get("display_name") or dom)[:64]
         stations_rows.append((
             dom,
             gw_name,
             0.0, "D" if not is_gw else "C", 0, st_status, 0 if is_gw else 1,
-            str(cst.get("last_error") or ("登录可见价格/网关站" if is_gw else "连续失联/已关闭"))[:120],
+            str(cst.get("last_error") or ("已采录分组倍率（未公开单模型价目表）" if gw_group_count > 0 else ("登录可见价格/网关站" if is_gw else "连续失联/已关闭")))[:120],
             None if is_gw else 0.0, None, None, "............" if is_gw else "xxxxxxxxxxxx",
             S.best_traffic_rank(intel.get(dom) or {}),
             int(round(float((intel.get(dom) or {})["domain_age_days"]))) if _fin((intel.get(dom) or {}).get("domain_age_days")) else None,
-            100 if is_gw else 0, None, None, None,
+            100 if is_gw else 0, None, None, gw_topup_price,
             str(gw_vt["vl"]),
             round(float(gw_vt["tps"]), 1) if _fin(gw_vt.get("tps")) else None,
             int(round(float(gw_vt["ms"]))) if _fin(gw_vt.get("ms")) else None,
             round(float(gw_vt["chr"]) / 100.0, 3) if _fin(gw_vt.get("chr")) else None,
-            0, 0, 0, 0, 0,
+            0, gw_group_count, 0, 0, 0,
             gw_has_anth, None, None, None, None, None, None, None, None, None, None,
             "50,50,50,50,50,50,50" if is_gw else "0,0,0,0,0,0,0", "",
-            _iso_utc(cst.get("last_attempt_at") or now_iso), now_iso,
+            _iso_utc(cc_rec.get("collected_at") or cst.get("last_attempt_at") or now_iso), now_iso,
         ))
+        gw_tags = [sys_n, "已采分组倍率"] if gw_group_count > 0 else ([sys_n, "登录见价网关"] if is_gw else ["已失联"])
         station_details_rows.append((
             dom,
-            "登录后查看详细价格与模型" if is_gw else None,
+            "已采录分组倍率（未公开单模型价目表）" if gw_group_count > 0 else ("登录后查看详细价格与模型" if is_gw else None),
             "[]",
-            json.dumps([sys_n, "登录见价网关"] if is_gw else ["已失联"], ensure_ascii=False, separators=(",", ":")),
-            "[]", "[]",
+            json.dumps(gw_tags, ensure_ascii=False, separators=(",", ":")),
+            json.dumps(gw_groups, ensure_ascii=False, separators=(",", ":")), "[]",
             json.dumps(gw_profile, ensure_ascii=False, separators=(",", ":")),
             str(cst.get("gateway_url") or "")[:120] or None,
             str(c_deep.get("doc_url") or "")[:200] or None,

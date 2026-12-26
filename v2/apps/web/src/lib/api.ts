@@ -197,8 +197,9 @@ export interface TrustCapabilitySummary {
 
 export type MarketRowTruthed = MarketRow & RowTruth & { curation?: RowTruth; truth?: RowTruth };
 
-export type MarketResponseTruthed = Omit<MarketResponse, "rows" | "model"> & {
+export type MarketResponseTruthed = Omit<MarketResponse, "rows" | "model" | "corpus"> & {
   model: MarketResponse["model"] & { officialMonthlyCny?: number | null; traffic?: ModelTrafficMetrics | null };
+  corpus?: NonNullable<MarketResponse["corpus"]> & { gatewayWithGroups?: number };
   rows: MarketRowTruthed[];
   probeHighlights?: MarketProbeHighlights | null;
 };
@@ -1270,6 +1271,7 @@ export interface LeaderboardResponse {
   summary: {
     totalIndexed?: number;
     gatewayOnlyCount?: number;
+    gatewayWithGroupsCount?: number;
     flaggedCount?: number;
     totalStations: number;
     verifiedCount: number;

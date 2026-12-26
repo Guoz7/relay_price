@@ -150,6 +150,56 @@ function FlagshipPriceStack({
   compact?: boolean;
 }) {
   if (tier === "gateway" && !row.claude && !row.gpt && !row.deepseek) {
+    const gs = row.dossier?.groupSummary ?? [];
+    const totalGroups = Math.max(row.groupCount || 0, gs.length);
+    if (gs.length > 0) {
+      const shown = gs.slice(0, compact ? 3 : 4);
+      const extraCnt = Math.max(0, totalGroups - shown.length);
+      const platSet: string[] = [];
+      for (const g of gs) {
+        const first = (g.desc || "").split("·")[0]?.trim();
+        if (first && /^(Claude|GPT\/OpenAI|Gemini|DeepSeek|Grok|Qwen|GLM|MiniMax|Kimi)$/i.test(first) && !platSet.includes(first)) {
+          platSet.push(first);
+        }
+      }
+      const tp = row.topupPrice;
+      return (
+        <div className="space-y-1 text-[11.5px] leading-tight tnum">
+          <div className="flex flex-wrap items-center gap-1">
+            {shown.map((g) => (
+              <span
+                key={g.group}
+                title={g.desc ? `${g.group} · ${g.desc}` : g.group}
+                className="inline-flex max-w-[138px] items-center gap-1 rounded bg-slate-100/95 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <span className="truncate">{g.group}</span>
+                {g.ratio != null && (
+                  <span className="shrink-0 font-mono font-semibold text-cyan-700 dark:text-cyan-400">
+                    ×{Number(g.ratio.toFixed(g.ratio < 1 ? 2 : 1))}
+                  </span>
+                )}
+              </span>
+            ))}
+            {extraCnt > 0 && (
+              <span className="text-[10.5px] font-medium text-slate-400">+{extraCnt}组</span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-slate-400">
+            {platSet.length > 0 && (
+              <span className="font-medium text-slate-500 dark:text-slate-300">
+                {platSet.slice(0, 4).join(" · ")}
+              </span>
+            )}
+            {tp != null && tp > 0 && (
+              <span className="font-mono text-slate-500 dark:text-slate-300">
+                ¥{Number(tp.toFixed(tp < 1 ? 2 : 1))}=$1
+              </span>
+            )}
+            <span>实采倍率 · 基准价以站内为准</span>
+          </div>
+        </div>
+      );
+    }
     if (compact) {
       return (
         <div className="space-y-0.5 text-[11.5px] leading-tight">
@@ -298,6 +348,26 @@ function UnifiedRatingCell({
   compact?: boolean;
 }) {
   if (tier === "gateway") {
+    const grpCnt = Math.max(row.groupCount || 0, row.dossier?.groupSummary?.length ?? 0);
+    if (grpCnt > 0) {
+      return (
+        <button
+          type="button"
+          onClick={() => onInspect(row)}
+          title="已采录站内分组倍率与平台清单，不含单模型报价（点击查看公开信号）"
+          className={`group rounded-lg text-left transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800/70 ${
+            compact ? "inline-flex items-center gap-1.5 px-1.5 py-0.5" : "flex flex-col items-start gap-1 px-2 py-1"
+          }`}
+        >
+          <span className="inline-flex items-center gap-1 rounded-md bg-cyan-50 px-1.5 py-0.5 text-[11px] font-semibold text-cyan-800 ring-1 ring-cyan-200/80 dark:bg-cyan-950/60 dark:text-cyan-300 dark:ring-cyan-800/70">
+            <Radio className="h-3 w-3 text-cyan-500" /> 已采 {grpCnt} 组
+          </span>
+          <span className="inline-flex items-center gap-0.5 text-[11px] text-slate-400 group-hover:text-blue-500">
+            分组倍率 <Info className="h-3 w-3" />
+          </span>
+        </button>
+      );
+    }
     return (
       <button
         type="button"
@@ -722,7 +792,7 @@ export function LeaderboardPage() {
   return (
     <V3WorkspaceFrame className="min-w-0 tnum">
       <V3PageHeader leading={<SelectionSubNav />} title="三旗舰横评" subtitle={data?.updatedAt ? "最近巡检 " + formatRelativeTime(data.updatedAt) : undefined} actions={<Link href="/verify" className="text-xs text-blue-600 dark:text-blue-400">测我的 Key</Link>} />
-      <V3KpiStrip items={[{label:"已收录",value:summary?.totalIndexed,hidden:!summary?.totalIndexed},{label:"公开报价",value:summary?.totalStations,hidden:!summary?.totalStations},{label:"实测认证",value:summary?.verifiedCount,hidden:!summary?.verifiedCount}]} />
+      <V3KpiStrip items={[{label:"已收录",value:summary?.totalIndexed,hidden:!summary?.totalIndexed},{label:"公开报价",value:summary?.totalStations,hidden:!summary?.totalStations},{label:"闭源实采倍率",value:summary?.gatewayWithGroupsCount,hidden:!summary?.gatewayWithGroupsCount},{label:"实测认证",value:summary?.verifiedCount,hidden:!summary?.verifiedCount}]} />
       <V3Toolbar>
         <V3SegmentedControl ariaLabel="站点分类" value={tier} onChange={selectTier} options={[{value:"priced",label:"公开报价"},{value:"verified",label:"实测认证"},{value:"gateway",label:"待验价"},{value:"flagged",label:"风险隔离"}]} />
         <V3SegmentedControl ariaLabel="排序" value={sort} onChange={handleSort} options={sortOptions.map(([value,label])=>({value,label:label+(sort===value?(dir==="asc"?" ↑":" ↓"):"")}))} />
@@ -1012,7 +1082,9 @@ export function LeaderboardPage() {
             <div className="flex items-center gap-2">
               <Radio className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
               <span>
-                这些站点可访问，但暂无公开报价。
+                {summary?.gatewayWithGroupsCount
+                  ? `已采录 ${summary.gatewayWithGroupsCount.toLocaleString()} 家闭源站的真实分组倍率与平台清单（不推算单模型单价，具体单价请以站内控制台为准）；其余存活网关暂未公开价目。`
+                  : "这些站点可访问，但暂无公开报价。"}
               </span>
             </div>
           </div>
@@ -1241,8 +1313,7 @@ export function LeaderboardPage() {
                     {/* Flagship Monthly / Token Quotes */}
                     {tier === "gateway" && !row.claude && !row.gpt && !row.deepseek ? (
                       <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-2 text-[11.5px] dark:border-slate-800 dark:bg-slate-950/40">
-                        <span className="font-medium text-slate-600 dark:text-slate-300">未公开标准价目接口</span>
-                        <span className="ml-1.5 text-slate-400">· 存活网关需登录控制台查价</span>
+                        <FlagshipPriceStack row={row} mode={pmode} tier={tier} compact />
                       </div>
                     ) : (
                       <div className="border-y border-slate-100 py-1.5 tnum dark:border-slate-800">
@@ -1445,7 +1516,7 @@ export function LeaderboardPage() {
                   }
                 >
                   {tier === "gateway" ? (
-                    <span>公开报价状态</span>
+                    <span>实采分组与倍率</span>
                   ) : (
                     <div className="flex flex-wrap items-center gap-1">
                       <LbSortBtn field="claude" label="Claude" activeSort={sort} activeDir={dir} onSelect={handleSort} />
@@ -1640,8 +1711,14 @@ export function LeaderboardPage() {
                               </Link>
                               <PartnerTierBadge tier={rowPartnerTier} compact={isCompact} />
                               {tier === "gateway" && (
-                                <span className="whitespace-nowrap rounded bg-indigo-50 px-1 py-0.2 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                                  待验价
+                                <span
+                                  className={
+                                    Math.max(row.groupCount || 0, row.dossier?.groupSummary?.length ?? 0) > 0
+                                      ? "whitespace-nowrap rounded bg-cyan-50 px-1 py-0.2 text-[10px] font-medium text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300"
+                                      : "whitespace-nowrap rounded bg-indigo-50 px-1 py-0.2 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                                  }
+                                >
+                                  {Math.max(row.groupCount || 0, row.dossier?.groupSummary?.length ?? 0) > 0 ? "闭源倍率" : "待验价"}
                                 </span>
                               )}
                               {tier === "flagged" && (
