@@ -1077,6 +1077,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     ];
 
     const effectiveAnthropicBase = (anthropicBaseUrl || baseUrl.replace(/\/v1\/?$/, "")).replace(/\/+$/, "");
+    const isFramelessModels = standaloneConsole && activeView === "models";
 
     return (
       <>
@@ -1084,13 +1085,15 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         ref={containerRef}
         aria-label={`${brandName} 工作区`}
         className={
-          standaloneConsole
-            ? "overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xs"
-            : "bg-card text-card-foreground"
+          isFramelessModels
+            ? "space-y-3"
+            : standaloneConsole
+              ? "overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xs"
+              : "bg-card text-card-foreground"
         }
       >
-        {/* Standalone Console Focused Section Header */}
-        {standaloneConsole && (
+        {/* Standalone Console Focused Section Header (hidden on frameless Model Card Grid) */}
+        {standaloneConsole && !isFramelessModels && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-3.5 sm:px-5">
             <div className="min-w-0">
               <h2 className="text-[16.5px] font-semibold tracking-tight text-foreground">
@@ -1378,10 +1381,12 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         {signedIn && !authExpired && visibleNotice && (
           <div
             role={visibleNotice.tone === "error" ? "alert" : "status"}
-            className={`flex items-center justify-between gap-2 border-b px-4 py-2 text-[12px] sm:px-5 ${
+            className={`flex items-center justify-between gap-2 px-4 py-2 text-[12px] sm:px-5 ${
+              isFramelessModels ? "rounded-xl border shadow-2xs " : "border-b "
+            }${
               visibleNotice.tone === "ok"
-                ? "border-emerald-200/80 bg-emerald-50/70 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200"
-                : "border-rose-200/80 bg-rose-50/70 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-200"
+                ? "border-emerald-200/90 bg-emerald-50/85 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/35 dark:text-emerald-200"
+                : "border-rose-200/90 bg-rose-50/85 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-200"
             }`}
           >
             <span>{visibleNotice.text}</span>
@@ -1398,14 +1403,20 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
 
         {/* Global Ephemeral Created Key Banner in Standalone Workspace */}
         {standaloneConsole && signedIn && !authExpired && visibleCreatedKey && (
-          <div className="border-b border-emerald-200/90 bg-emerald-50/75 px-4 py-3 sm:px-5 dark:border-emerald-900/60 dark:bg-emerald-950/35">
+          <div
+            className={`${
+              isFramelessModels
+                ? "rounded-xl border border-emerald-300/90 shadow-xs"
+                : "border-b border-emerald-200/90"
+            } bg-emerald-50/85 px-4 py-3 sm:px-5 dark:border-emerald-900/60 dark:bg-emerald-950/40`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
                 <span className="font-semibold text-emerald-800 dark:text-emerald-200">
                   密钥「{visibleCreatedKey.name}」已生成
                 </span>
                 <span className="text-amber-700 dark:text-amber-300">
-                  完整密钥仅展示这一次，请立即复制保存
+                  完整密钥仅展示这一次，请立即复制保存（点击任意模型卡已自动填入）
                 </span>
               </div>
               <button
@@ -1440,51 +1451,12 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                 <Terminal className="h-3.5 w-3.5" />
                 <span>一键配客户端</span>
               </button>
-              {activeView !== "docs" && (
-                <button
-                  type="button"
-                  onClick={() => onSelectView("docs")}
-                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-emerald-300 bg-white px-2.5 text-[12px] font-medium text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
-                >
-                  <span>看调用代码</span>
-                </button>
-              )}
             </div>
           </div>
         )}
 
-        {/* VIEW 0: MODELS CATALOG */}
-        {activeView === "models" && (
-          <>
-            {standaloneConsole && isZeroKeyState && !authExpired && (
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-emerald-200/70 bg-emerald-50/45 px-4 py-2.5 text-[12.5px] sm:px-5 dark:border-emerald-900/50 dark:bg-emerald-950/25">
-                <div className="min-w-0 text-slate-700 dark:text-slate-200">
-                  {showFreeEntitlement && activeFreeCampaign && !freeDepleted ? (
-                    <>
-                      当前账号今日可免费调用{" "}
-                      <strong className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
-                        {freeRemaining ?? activeFreeCampaign.dailyCalls} 次
-                      </strong>{" "}
-                      {activeFreeCampaign.modelDisplayName}（免充值），先生成一把 Key 即可直接开跑。
-                    </>
-                  ) : (
-                    <>你还没有创建 API 密钥，点右侧一键生成即可用同一把 Key 调用下方全部模型。</>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  disabled={effectiveCreatingKey || walletFrozen}
-                  onClick={() => void handleQuickCreateFirstKey()}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-blue-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>{effectiveCreatingKey ? "生成中…" : "一键生成第一把 Key"}</span>
-                </button>
-              </div>
-            )}
-            {modelsContent}
-          </>
-        )}
+        {/* VIEW 0: MODELS CATALOG (3-Column Card Grid rendered directly on canvas) */}
+        {activeView === "models" && modelsContent}
 
         {/* VIEW DOCS: QUICKSTART & CLIENT SETUP */}
         {activeView === "docs" && docsContent}
@@ -2528,7 +2500,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
             )}
           </div>
         )}
-        {footerContent}
+        {!isFramelessModels && footerContent}
       </section>
 
       <GatewayRechargeModal
