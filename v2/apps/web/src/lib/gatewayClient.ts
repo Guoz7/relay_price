@@ -39,6 +39,40 @@ export interface GatewayApiEndpoint {
   recommended?: boolean;
 }
 
+export interface GatewayModelLongContextTier {
+  thresholdTokens: number;
+  inputCnyPerM: number;
+  outputCnyPerM: number;
+  cacheReadCnyPerM: number | null;
+  cacheWriteCnyPerM: number | null;
+}
+
+export type GatewayModelHeartbeatBucket = "ok" | "slow" | "fail";
+
+export interface GatewayModelTelemetry {
+  calls24h: number;
+  successRate24hPct: number | null;
+  avgTtftMs24h: number | null;
+  cacheHitRate7dPct: number | null;
+  recentBuckets: GatewayModelHeartbeatBucket[];
+  activeRouteCount: number;
+}
+
+export interface GatewayModelMarketBenchmark {
+  stationCount: number;
+  medianMonthlyCny: number | null;
+  selfMonthlyCny: number | null;
+  savingsVsMedianPct: number | null;
+}
+
+export interface GatewayMarketSummary {
+  totalIndexedStations: number;
+  pricedStations: number;
+  verifiedStations: number;
+  flaggedStations: number;
+  anomalyQuotes: number;
+}
+
 export interface GatewayCatalogModel {
   id: string;
   displayName: string;
@@ -50,9 +84,12 @@ export interface GatewayCatalogModel {
   cacheWriteCnyPerM?: number | null;
   officialInputCnyPerM: number | null;
   officialOutputCnyPerM?: number | null;
+  longContextTier?: GatewayModelLongContextTier | null;
   contextWindow: number;
   description: string;
   sortOrder: number;
+  telemetry?: GatewayModelTelemetry | null;
+  marketBenchmark?: GatewayModelMarketBenchmark | null;
 }
 
 export type GatewayOnlinePayChannel = "alipay" | "wxpay";
@@ -76,6 +113,7 @@ export interface GatewayCatalogResponse {
   anthropicBaseUrl: string;
   billingUnit: "CNY";
   multiChannelActive?: boolean;
+  marketSummary?: GatewayMarketSummary | null;
   models: GatewayCatalogModel[];
   rechargeNotice?: GatewayRechargeNotice;
   freeCampaign?: GatewayFreeCampaign | null;

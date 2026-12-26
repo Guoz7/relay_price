@@ -257,7 +257,7 @@ export function ClientConfigModal() {
   const { configModalOpen, configModalSite, vault, preferredClient } = useAppStore();
   const [client, setClient] = useState<ClientId>("claude_code");
   const [baseUrl, setBaseUrl] = useState("https://agentied.work");
-  const [providerName, setProviderName] = useState("中转雷达 API");
+  const [providerName, setProviderName] = useState("官方自营 API");
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("deepseek-v4.1-flash");
 
@@ -280,7 +280,7 @@ export function ClientConfigModal() {
       );
     } else {
       setBaseUrl("https://agentied.work");
-      setProviderName("中转雷达 API");
+      setProviderName("官方自营 API");
     }
     // Sample preference only on open/site change: a manual tab switch must not reset this draft.
   }, [configModalOpen, configModalSite]);

@@ -2818,6 +2818,36 @@ adminRoutes.delete("/admin/gateway/channels/:id", async (c) => {
   return c.json({ ok: true as const, id, deleted: true });
 });
 
+adminRoutes.post("/admin/gateway/channels/:id/probe", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const id = parseAdminPositiveId(c.req.param("id"));
+  if (id === null) {
+    return c.json({ ok: false, error: "invalid_channel_id", message: "无效的渠道 ID" }, 400);
+  }
+  let body: Record<string, unknown> = {};
+  try {
+    const parsed = await c.req.json();
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      body = parsed as Record<string, unknown>;
+    }
+  } catch {
+    // empty body allowed (directory-only probe)
+  }
+  const probeModels = Array.isArray(body.probeModels)
+    ? body.probeModels.filter((x): x is string => typeof x === "string")
+    : undefined;
+  const recordHealth = body.recordHealth !== false;
+  const { probeUpstreamChannelForAdmin } = await import("../lib/gateway-store.js");
+  const res = await probeUpstreamChannelForAdmin(c.env.DB, c.env, id, {
+    probeModels,
+    recordHealth,
+  });
+  if (!res.ok) {
+    return c.json({ ok: false, error: res.error, message: res.message }, res.status);
+  }
+  return c.json({ ok: true as const, ...res.report });
+});
+
 adminRoutes.get("/admin/gateway/models", async (c) => {
   c.header("Cache-Control", "no-store");
   const models = await listModels(c.env.DB, { includeDisabled: true });

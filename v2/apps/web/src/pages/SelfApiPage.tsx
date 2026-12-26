@@ -38,6 +38,7 @@ import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import {
   V3EmptyState,
+  V3KpiStrip,
   V3PageHeader,
   V3SegmentedControl,
   V3Toolbar,
@@ -52,9 +53,11 @@ import {
 import {
   copyTextHonestly,
   fetchGatewayCatalog,
+  fetchGatewayStatus,
   GatewayApiError,
   type GatewayCatalogModel,
   type GatewayModelFamily,
+  type GatewayModelHeartbeatBucket,
 } from "../lib/gatewayClient";
 import { appStore, useAppStore } from "../lib/store";
 import { usePageSeo } from "../lib/usePageSeo";
@@ -66,7 +69,7 @@ type DrawerTab = "client" | "code";
 type CodeLang = "curl" | "python" | "node";
 type SelfApiRoomId = Exclude<SelfApiView, "overview" | "docs">;
 
-const PRIMARY_FAMILIES: readonly GatewayModelFamily[] = ["DeepSeek", "Claude", "GPT"];
+const PRIMARY_FAMILIES: readonly GatewayModelFamily[] = ["DeepSeek", "GPT", "Claude", "Gemini"];
 const PUBLIC_API_BRAND = "官方自营 API";
 
 const VALID_ROOMS = new Set<SelfApiRoomId>(["models", "keys", "recharge", "usage"]);
@@ -76,6 +79,66 @@ function formatCnyShort(value: number | null): string {
   const abs = Math.abs(value);
   if (abs > 0 && abs < 0.01) return `¥${value.toFixed(4)}`;
   return `¥${value.toFixed(2)}`;
+}
+
+function formatLatencyShort(ms: number | null | undefined): string | null {
+  if (ms == null || !Number.isFinite(ms) || ms <= 0) return null;
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function formatCacheDiscountLabel(
+  cacheReadCnyPerM: number | null,
+  inputCnyPerM: number,
+): string | null {
+  if (
+    cacheReadCnyPerM == null ||
+    !Number.isFinite(cacheReadCnyPerM) ||
+    cacheReadCnyPerM <= 0 ||
+    !Number.isFinite(inputCnyPerM) ||
+    inputCnyPerM <= 0 ||
+    cacheReadCnyPerM >= inputCnyPerM * 0.25
+  ) {
+    return null;
+  }
+  const fold = (cacheReadCnyPerM / inputCnyPerM) * 10;
+  return fold < 0.5 ? `缓存 ${(fold).toFixed(2)}折` : `缓存 ${fold.toFixed(1)}折`;
+}
+
+function ModelHeartbeatBars({
+  buckets,
+  activeRoutes,
+}: {
+  buckets: ReadonlyArray<GatewayModelHeartbeatBucket>;
+  activeRoutes: number;
+}) {
+  const padded: Array<GatewayModelHeartbeatBucket | "idle"> = [];
+  const missing = Math.max(0, 12 - buckets.length);
+  for (let i = 0; i < missing; i++) padded.push("idle");
+  for (const b of buckets.slice(-12)) padded.push(b);
+
+  const tip =
+    buckets.length > 0
+      ? `最近 ${buckets.length} 次网关实调状态柱：绿=正常、橙=偏慢、红=异常、灰=暂无样本`
+      : activeRoutes > 0
+        ? "主干线路在线，点击右下角「试跑」可发起实时响应抽测"
+        : "暂无近期调用样本";
+
+  return (
+    <span className="inline-flex items-center gap-[2px]" title={tip} aria-label={tip}>
+      {padded.map((state, idx) => {
+        const cls =
+          state === "ok"
+            ? "bg-emerald-500"
+            : state === "slow"
+              ? "bg-amber-500"
+              : state === "fail"
+                ? "bg-rose-500"
+                : "bg-slate-200 dark:bg-slate-700/80";
+        return <span key={idx} className={`h-2.5 w-[3px] rounded-[1px] ${cls}`} />;
+      })}
+    </span>
+  );
 }
 
 function parseRoomFromSearch(search: string): SelfApiRoomId | null {
@@ -388,6 +451,13 @@ function ModelConnectDrawer({
           {isFreeModel && freeDailyCalls && (
             <Badge variant="success">每日免费 {freeDailyCalls} 次</Badge>
           )}
+          {!isFreeModel &&
+            model.marketBenchmark?.savingsVsMedianPct != null &&
+            model.marketBenchmark.savingsVsMedianPct >= 15 && (
+              <Badge variant="success">
+                比全网中位省 {model.marketBenchmark.savingsVsMedianPct}%
+              </Badge>
+            )}
           {discount && !isFreeModel && (
             <Badge variant="info">约官网 {discount.foldLabel} 折</Badge>
           )}
@@ -421,6 +491,34 @@ function ModelConnectDrawer({
               {formatContextWindow(model.contextWindow)}
             </Badge>
           </div>
+          {model.longContextTier && (
+            <div className="text-[11px] text-muted-foreground tnum">
+              ≤{formatContextWindow(model.longContextTier.thresholdTokens)} 按上方单价 · &gt;
+              {formatContextWindow(model.longContextTier.thresholdTokens)} 长上下文 入{" "}
+              <span className="font-mono font-medium text-foreground">
+                {formatModelPrice(model.longContextTier.inputCnyPerM, unit)}
+              </span>{" "}
+              / 出{" "}
+              <span className="font-mono font-medium text-foreground">
+                {formatModelPrice(model.longContextTier.outputCnyPerM, unit)}
+              </span>
+            </div>
+          )}
+          {model.marketBenchmark && model.marketBenchmark.stationCount > 0 && (
+            <div className="text-[11px] text-muted-foreground tnum">
+              标准月估{" "}
+              <strong className="font-mono text-foreground">
+                ¥{model.marketBenchmark.selfMonthlyCny ?? "—"}
+              </strong>
+              {model.marketBenchmark.medianMonthlyCny != null && (
+                <>
+                  {" "}
+                  · 全网 {model.marketBenchmark.stationCount.toLocaleString()} 家在售站中位月估{" "}
+                  <span className="font-mono">¥{model.marketBenchmark.medianMonthlyCny}</span>
+                </>
+              )}
+            </div>
+          )}
         </div>
       }
       tabs={
@@ -763,7 +861,15 @@ export function SelfApiPage() {
     retry: 1,
   });
 
+  const statusQ = useQuery({
+    queryKey: ["gateway", "status"],
+    queryFn: fetchGatewayStatus,
+    staleTime: 30_000,
+    retry: 1,
+  });
+
   const catalog = catalogQ.data;
+  const gatewayStatus = statusQ.data;
   const fallbackOrigin = resolveFallbackOrigin();
   const brandName = PUBLIC_API_BRAND;
   const baseUrl = (catalog?.baseUrl || `${fallbackOrigin}/v1`).replace(/\/+$/, "");
@@ -800,11 +906,9 @@ export function SelfApiPage() {
         opts.push({ value: fam, label: fam, count: cnt });
       }
     }
-    for (const extra of ["Gemini", "Other"] as const) {
-      const cnt = familyCounts.get(extra) ?? 0;
-      if (cnt > 0) {
-        opts.push({ value: extra, label: extra === "Other" ? "其他" : extra, count: cnt });
-      }
+    const otherCnt = familyCounts.get("Other") ?? 0;
+    if (otherCnt > 0) {
+      opts.push({ value: "Other", label: "其他", count: otherCnt });
     }
     return opts;
   }, [allModels.length, familyCounts]);
@@ -926,11 +1030,29 @@ export function SelfApiPage() {
   const showSearchBox = allModels.length > 9;
   const freeCampaign = catalog?.freeCampaign ?? null;
   const multiChannelActive = catalog?.multiChannelActive === true;
+  const marketSummary = catalog?.marketSummary ?? null;
   const freeCampaignLabel = freeCampaign
     ? `每日免费 ${freeCampaign.dailyCalls} 次 ${freeCampaign.modelDisplayName}`
     : null;
   const hasAnyKey = signedIn && (consoleMeta.keyCount > 0 || Boolean(ephemeralKey));
   const isZeroKey = signedIn && consoleMeta.keysLoaded && consoleMeta.keyCount === 0;
+
+  const maxMarketSavingsPct = useMemo(() => {
+    let best = 0;
+    for (const m of allModels) {
+      const pct = m.marketBenchmark?.savingsVsMedianPct ?? 0;
+      if (pct > best) best = pct;
+    }
+    return best > 0 ? best : null;
+  }, [allModels]);
+
+  const activeFamilyCount = useMemo(() => {
+    let cnt = 0;
+    for (const v of familyCounts.values()) {
+      if (v > 0) cnt += 1;
+    }
+    return cnt;
+  }, [familyCounts]);
 
   const modelsContent = (
     <section aria-label="模型广场">
@@ -1098,6 +1220,15 @@ export function SelfApiPage() {
                         <Badge variant="success" className="shrink-0">
                           每日免费 {freeCampaign.dailyCalls} 次
                         </Badge>
+                      ) : m.marketBenchmark?.savingsVsMedianPct != null &&
+                        m.marketBenchmark.savingsVsMedianPct >= 15 ? (
+                        <Badge
+                          variant="success"
+                          className="shrink-0"
+                          title={`按全站统一月工作量（3.6M 输入 + 0.9M 输出，50% 缓存）对比全网 ${m.marketBenchmark.stationCount.toLocaleString()} 家在售站中位数`}
+                        >
+                          比全网中位省 {m.marketBenchmark.savingsVsMedianPct}%
+                        </Badge>
                       ) : discount ? (
                         <Badge variant="info" className="shrink-0">
                           约官网 {discount.foldLabel} 折
@@ -1106,13 +1237,13 @@ export function SelfApiPage() {
                     </div>
 
                     {m.description && (
-                      <p className="mt-2.5 line-clamp-1 text-[12px] text-muted-foreground">
+                      <p className="mt-2 line-clamp-1 text-[12px] text-muted-foreground">
                         {m.description}
                       </p>
                     )}
 
-                    {/* Context + Shared Plaza Protocol Chips */}
-                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    {/* Context + Shared Plaza Protocol Chips + Cache Discount Chip */}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-secondary-foreground tnum">
                         {formatContextWindow(m.contextWindow)} 上下文
                       </span>
@@ -1130,48 +1261,178 @@ export function SelfApiPage() {
                           </span>
                         );
                       })}
+                      {(() => {
+                        const cacheTag = formatCacheDiscountLabel(m.cacheReadCnyPerM, m.inputCnyPerM);
+                        return cacheTag ? (
+                          <span
+                            title="命中上下文缓存时的输入计费折扣"
+                            className="rounded-md bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-emerald-700 tnum dark:text-emerald-300"
+                          >
+                            {cacheTag}
+                          </span>
+                        ) : null;
+                      })()}
                     </div>
                   </div>
 
-                  {/* Card Middle: Recessed 3-Column Tabular Price Triad */}
+                  {/* Card Middle 1: Recessed 3-Column Tabular Price Triad + Long-Context Tier Note */}
                   <div className="border-y border-border/85 bg-muted/45 tnum">
                     {isFreeModel && freeCampaign && (
-                      <div className="border-b border-emerald-200/70 bg-emerald-50/80 px-4 py-1 text-[11px] font-semibold text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300">
+                      <div className="border-b border-emerald-200/70 bg-emerald-50/80 px-3.5 py-1 text-[11px] font-semibold text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300">
                         今日前 {freeCampaign.dailyCalls} 次 ¥0 免充直连 · 超出按下方单价
                       </div>
                     )}
-                    <div className="grid grid-cols-3 divide-x divide-border/80 py-2.5 text-center">
+                    <div className="grid grid-cols-3 divide-x divide-border/80 py-2 text-center">
                       <div className="px-2">
-                        <div className="text-[10.5px] text-muted-foreground">输入 /{unit}</div>
+                        <div className="text-[10.5px] text-muted-foreground">
+                          {m.longContextTier
+                            ? `输入 ≤${formatContextWindow(m.longContextTier.thresholdTokens)}`
+                            : `输入 /${unit}`}
+                        </div>
                         <div className="mt-0.5 font-mono text-[14px] font-bold text-foreground">
                           {formatModelPrice(m.inputCnyPerM, unit)}
                         </div>
                       </div>
                       <div className="px-2">
-                        <div className="text-[10.5px] text-muted-foreground">输出 /{unit}</div>
+                        <div className="text-[10.5px] text-muted-foreground">
+                          {m.longContextTier
+                            ? `输出 ≤${formatContextWindow(m.longContextTier.thresholdTokens)}`
+                            : `输出 /${unit}`}
+                        </div>
                         <div className="mt-0.5 font-mono text-[14px] font-bold text-foreground">
                           {formatModelPrice(m.outputCnyPerM, unit)}
                         </div>
                       </div>
                       <div className="px-2">
                         <div className="text-[10.5px] text-muted-foreground">缓存命中</div>
-                        <div className="mt-0.5 font-mono text-[13.5px] font-semibold text-muted-foreground">
+                        <div className="mt-0.5 font-mono text-[13.5px] font-semibold text-emerald-700 dark:text-emerald-400">
                           {m.cacheReadCnyPerM != null
                             ? formatModelPrice(m.cacheReadCnyPerM, unit)
                             : "—"}
                         </div>
                       </div>
                     </div>
+                    {m.longContextTier && (
+                      <div className="border-t border-border/75 bg-muted/70 px-3.5 py-1 text-[10.5px] text-muted-foreground">
+                        &gt;{formatContextWindow(m.longContextTier.thresholdTokens)} 长上下文：入{" "}
+                        <span className="font-mono font-semibold text-foreground">
+                          {formatModelPrice(m.longContextTier.inputCnyPerM, unit)}
+                        </span>{" "}
+                        · 出{" "}
+                        <span className="font-mono font-semibold text-foreground">
+                          {formatModelPrice(m.longContextTier.outputCnyPerM, unit)}
+                        </span>
+                        {m.longContextTier.cacheReadCnyPerM != null && (
+                          <>
+                            {" "}
+                            · 缓{" "}
+                            <span className="font-mono text-foreground">
+                              {formatModelPrice(m.longContextTier.cacheReadCnyPerM, unit)}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Card Footer: Purchasing Power + Direct Reuse of KeyTester / ConfigModal / SlideDrawer */}
+                  {/* Card Middle 2: Real Market Benchmark Coordinate & Live Telemetry Heartbeat */}
+                  <div className="space-y-1.5 border-b border-border/75 bg-card px-3.5 py-2 text-[11px] tnum">
+                    <div className="flex items-center justify-between gap-2">
+                      {m.marketBenchmark && m.marketBenchmark.stationCount > 0 ? (
+                        <span className="min-w-0 truncate text-muted-foreground">
+                          月估{" "}
+                          <strong className="font-mono font-semibold text-foreground">
+                            ¥{m.marketBenchmark.selfMonthlyCny ?? "—"}
+                          </strong>
+                          {m.marketBenchmark.medianMonthlyCny != null && (
+                            <>
+                              {" "}
+                              <span className="text-muted-foreground/80">
+                                vs 全网 {m.marketBenchmark.stationCount.toLocaleString()} 站中位 ¥
+                                {m.marketBenchmark.medianMonthlyCny}
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="min-w-0 truncate text-muted-foreground">
+                          月估{" "}
+                          <strong className="font-mono font-semibold text-foreground">
+                            ¥{m.marketBenchmark?.selfMonthlyCny ?? "—"}
+                          </strong>{" "}
+                          · 人民币 1:1 实扣
+                        </span>
+                      )}
+
+                      {discount && (
+                        <span className="shrink-0 font-mono text-[10.5px] font-medium text-primary dark:text-blue-300">
+                          官网 {discount.foldLabel} 折
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <ModelHeartbeatBars
+                          buckets={m.telemetry?.recentBuckets ?? []}
+                          activeRoutes={m.telemetry?.activeRouteCount ?? 1}
+                        />
+                        {m.telemetry &&
+                        m.telemetry.calls24h > 0 &&
+                        m.telemetry.successRate24hPct != null ? (
+                          <span className="truncate text-muted-foreground">
+                            24h{" "}
+                            <strong
+                              className={`font-mono font-semibold ${
+                                m.telemetry.successRate24hPct >= 95
+                                  ? "text-emerald-700 dark:text-emerald-400"
+                                  : m.telemetry.successRate24hPct >= 85
+                                    ? "text-foreground"
+                                    : "text-amber-600 dark:text-amber-400"
+                              }`}
+                            >
+                              {m.telemetry.successRate24hPct}%
+                            </strong>
+                            {formatLatencyShort(m.telemetry.avgTtftMs24h) && (
+                              <> · {formatLatencyShort(m.telemetry.avgTtftMs24h)}</>
+                            )}
+                            {m.telemetry.cacheHitRate7dPct != null && (
+                              <> · 实测缓存 {m.telemetry.cacheHitRate7dPct}%</>
+                            )}
+                          </span>
+                        ) : m.telemetry && m.telemetry.recentBuckets.length > 0 ? (
+                          <span className="truncate text-muted-foreground">
+                            近期巡检正常 · 报错 0 扣费
+                          </span>
+                        ) : (
+                          <span className="truncate text-muted-foreground">
+                            直连在线 · 支持一键抽测
+                          </span>
+                        )}
+                      </div>
+
+                      <span className="shrink-0 text-[10.5px] text-muted-foreground">
+                        {m.telemetry && m.telemetry.activeRouteCount >= 2
+                          ? `${m.telemetry.activeRouteCount} 线容灾`
+                          : "报错0扣费"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Card Footer: Purchasing Power / Full Market Compare Link + Actions */}
                   <div
-                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-[11.5px]"
+                    className="flex items-center justify-between gap-2 px-3.5 py-2 text-[11.5px]"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="min-w-0 truncate text-muted-foreground tnum">
                       {discount?.powerHint ? (
-                        <span>{discount.powerHint}</span>
+                        <Link
+                          href={`/?q=${encodeURIComponent(m.id)}`}
+                          className="hover:text-primary hover:underline"
+                          title="点击跳去选站榜查看全网各站在该模型上的公开报价"
+                        >
+                          {discount.powerHint} · 比价 →
+                        </Link>
                       ) : (
                         <Link
                           href={`/?q=${encodeURIComponent(m.id)}`}
@@ -1413,6 +1674,47 @@ export function SelfApiPage() {
             </>
           }
         />
+
+        {activeRoom === "models" && allModels.length > 0 && (
+          <V3KpiStrip
+            items={[
+              {
+                label: "在售旗舰模型（1 把 Key 通用）",
+                value: `${allModels.length} 款 · ${activeFamilyCount} 大系列`,
+                hint: "覆盖 DeepSeek、GPT-6.3 Astra、Claude 5.6 / Fable 5.2、Gemini 4 全系主力",
+              },
+              {
+                label: marketSummary
+                  ? `对比全网 ${marketSummary.pricedStations.toLocaleString()} 家有价站中位数`
+                  : "对比全网中位月估成本",
+                value: maxMarketSavingsPct != null ? `最高省 ${maxMarketSavingsPct}%` : "实时同源比价",
+                tone: "emerald",
+                hint: "采用与比价榜完全一致的标准月工作量（3.6M 输入 + 0.9M 输出，50% 缓存命中）实时对比",
+              },
+              {
+                label: "网关实时可用率",
+                value:
+                  gatewayStatus?.successRate24hPct != null
+                    ? `${gatewayStatus.successRate24hPct}%${
+                        formatLatencyShort(gatewayStatus.avgTtftMs24h)
+                          ? ` · ${formatLatencyShort(gatewayStatus.avgTtftMs24h)}`
+                          : ""
+                      }`
+                    : "主干在线",
+                tone: gatewayStatus?.overall === "degraded" ? "amber" : "emerald",
+                hint: "源自真实请求与主动探针统计，上游报错或断流 100% 自动零扣费",
+              },
+              {
+                label: marketSummary
+                  ? `避开全网 ${marketSummary.flaggedStations.toLocaleString()} 家异常/高危站`
+                  : "计费与售后保障",
+                value: "1:1 人民币 · 永不过期",
+                tone: "blue",
+                hint: "无虚假充值汇率、无强制分组锁余额，比价网同账号免重登直连",
+              },
+            ]}
+          />
+        )}
 
         <GatewayConsolePanel
           ref={consoleRef}

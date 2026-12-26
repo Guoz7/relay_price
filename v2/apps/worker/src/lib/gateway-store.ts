@@ -111,6 +111,25 @@ export interface ApiKeySummary {
   updatedAt: string;
 }
 
+export interface ApiModelLongContextTier {
+  thresholdTokens: number;
+  inputCnyPerM: number;
+  outputCnyPerM: number;
+  cacheReadCnyPerM: number | null;
+  cacheWriteCnyPerM: number | null;
+}
+
+export type GatewayModelHeartbeatBucket = "ok" | "slow" | "fail";
+
+export interface GatewayModelTelemetryPublic {
+  calls24h: number;
+  successRate24hPct: number | null;
+  avgTtftMs24h: number | null;
+  cacheHitRate7dPct: number | null;
+  recentBuckets: GatewayModelHeartbeatBucket[];
+  activeRouteCount: number;
+}
+
 export interface ApiModel {
   id: string;
   displayName: string;
@@ -122,6 +141,7 @@ export interface ApiModel {
   cacheWriteCnyPerM: number | null;
   officialInputCnyPerM: number | null;
   officialOutputCnyPerM: number | null;
+  longContextTier?: ApiModelLongContextTier | null;
   contextWindow: number;
   enabled: boolean;
   sortOrder: number;
@@ -415,6 +435,11 @@ interface ApiModelDbRow {
   cache_write_cny_per_m?: number | null;
   official_input_cny_per_m: number | null;
   official_output_cny_per_m?: number | null;
+  tier_threshold_tokens?: number | null;
+  tier_long_input_cny_per_m?: number | null;
+  tier_long_output_cny_per_m?: number | null;
+  tier_long_cache_read_cny_per_m?: number | null;
+  tier_long_cache_write_cny_per_m?: number | null;
   context_window: number;
   enabled: number;
   sort_order: number;
@@ -849,30 +874,71 @@ function splitFourBucketTokens(usage: TokenUsageCounts): {
   return { uncachedInput, cachedRead, cacheWrite, completion };
 }
 
+export type BillableModelPricing = Pick<
+  ApiModel,
+  "inputCnyPerM" | "outputCnyPerM" | "cacheReadCnyPerM"
+> & {
+  cacheWriteCnyPerM?: number | null;
+  longContextTier?: ApiModelLongContextTier | null;
+};
+
+export function resolveEffectiveModelRates(
+  model: BillableModelPricing,
+  promptTokens: number,
+): {
+  inputCnyPerM: number;
+  outputCnyPerM: number;
+  cacheReadCnyPerM: number | null;
+  cacheWriteCnyPerM: number | null;
+} {
+  const tier = model.longContextTier;
+  if (
+    tier &&
+    Number.isFinite(tier.thresholdTokens) &&
+    tier.thresholdTokens > 0 &&
+    promptTokens > tier.thresholdTokens
+  ) {
+    return {
+      inputCnyPerM: tier.inputCnyPerM,
+      outputCnyPerM: tier.outputCnyPerM,
+      cacheReadCnyPerM: tier.cacheReadCnyPerM,
+      cacheWriteCnyPerM: tier.cacheWriteCnyPerM,
+    };
+  }
+  return {
+    inputCnyPerM: model.inputCnyPerM,
+    outputCnyPerM: model.outputCnyPerM,
+    cacheReadCnyPerM: model.cacheReadCnyPerM,
+    cacheWriteCnyPerM: model.cacheWriteCnyPerM ?? null,
+  };
+}
+
 /**
- * Exact BigInt 4-price integer micro_cny token billing.
+ * Exact BigInt 4-price integer micro_cny token billing (with optional long-context tier switching).
  * Each price in CNY/1M tokens is scaled to integer micro_cny/1M tokens (exact for up to 6 decimals),
  * multiplied by exact token counts in BigInt, summed, and ceiling-divided by 1,000,000n.
  * Zero IEEE-754 floating-point drift.
  */
 export function calculateTokenCostMicro(
-  model: Pick<ApiModel, "inputCnyPerM" | "outputCnyPerM" | "cacheReadCnyPerM"> & {
-    cacheWriteCnyPerM?: number | null;
-  },
+  model: BillableModelPricing,
   usage: TokenUsageCounts,
 ): number {
   const { uncachedInput, cachedRead, cacheWrite, completion } = splitFourBucketTokens(usage);
-  const inputRate = cnyPerMToMicroRateBigInt(model.inputCnyPerM);
-  const outputRate = cnyPerMToMicroRateBigInt(model.outputCnyPerM);
+  const effective = resolveEffectiveModelRates(
+    model,
+    Math.max(0, Math.floor(Number.isFinite(usage.promptTokens) ? usage.promptTokens : 0)),
+  );
+  const inputRate = cnyPerMToMicroRateBigInt(effective.inputCnyPerM);
+  const outputRate = cnyPerMToMicroRateBigInt(effective.outputCnyPerM);
   const cacheReadRate =
-    model.cacheReadCnyPerM !== null && Number.isFinite(model.cacheReadCnyPerM)
-      ? cnyPerMToMicroRateBigInt(model.cacheReadCnyPerM)
+    effective.cacheReadCnyPerM !== null && Number.isFinite(effective.cacheReadCnyPerM)
+      ? cnyPerMToMicroRateBigInt(effective.cacheReadCnyPerM)
       : inputRate;
   const cacheWriteRate =
-    model.cacheWriteCnyPerM !== null &&
-    model.cacheWriteCnyPerM !== undefined &&
-    Number.isFinite(model.cacheWriteCnyPerM)
-      ? cnyPerMToMicroRateBigInt(model.cacheWriteCnyPerM)
+    effective.cacheWriteCnyPerM !== null &&
+    effective.cacheWriteCnyPerM !== undefined &&
+    Number.isFinite(effective.cacheWriteCnyPerM)
+      ? cnyPerMToMicroRateBigInt(effective.cacheWriteCnyPerM)
       : inputRate;
 
   const totalNano =
@@ -975,9 +1041,7 @@ export function estimatePromptTokensFromBody(body: Record<string, unknown>): num
  *   while allowing very large prompts to reserve up to their estimated input cost.
  */
 export function estimateRequestHoldMicro(
-  model: Pick<ApiModel, "inputCnyPerM" | "outputCnyPerM" | "cacheReadCnyPerM"> & {
-    cacheWriteCnyPerM?: number | null;
-  },
+  model: BillableModelPricing,
   body: Record<string, unknown>,
 ): number {
   const estPromptTokens = estimatePromptTokensFromBody(body);
@@ -1002,12 +1066,13 @@ export function estimateRequestHoldMicro(
   }
 
   const boundedOutTokens = Math.min(requestedMaxTokens > 0 ? requestedMaxTokens : 256, 8192);
+  const effectiveForHold = resolveEffectiveModelRates(model, estPromptTokens);
 
-  const estInputMicro = calculateTokenCostMicro(model, {
+  const estInputMicro = calculateTokenCostMicro(effectiveForHold, {
     promptTokens: estPromptTokens,
     completionTokens: 0,
   });
-  const estOutputMicro = calculateTokenCostMicro(model, {
+  const estOutputMicro = calculateTokenCostMicro(effectiveForHold, {
     promptTokens: 0,
     completionTokens: boundedOutTokens,
   });
@@ -1155,6 +1220,32 @@ function mapApiModelRow(row: ApiModelDbRow): ApiModel {
   const family: ModelFamily = VALID_FAMILIES.has(row.family as ModelFamily)
     ? (row.family as ModelFamily)
     : "Other";
+  const tierThreshold =
+    row.tier_threshold_tokens !== null && row.tier_threshold_tokens !== undefined
+      ? Math.trunc(Number(row.tier_threshold_tokens))
+      : 0;
+  const longContextTier: ApiModelLongContextTier | null =
+    tierThreshold > 0 &&
+    row.tier_long_input_cny_per_m !== null &&
+    row.tier_long_input_cny_per_m !== undefined &&
+    row.tier_long_output_cny_per_m !== null &&
+    row.tier_long_output_cny_per_m !== undefined
+      ? {
+          thresholdTokens: tierThreshold,
+          inputCnyPerM: Number(row.tier_long_input_cny_per_m) || 0,
+          outputCnyPerM: Number(row.tier_long_output_cny_per_m) || 0,
+          cacheReadCnyPerM:
+            row.tier_long_cache_read_cny_per_m !== null &&
+            row.tier_long_cache_read_cny_per_m !== undefined
+              ? Number(row.tier_long_cache_read_cny_per_m)
+              : null,
+          cacheWriteCnyPerM:
+            row.tier_long_cache_write_cny_per_m !== null &&
+            row.tier_long_cache_write_cny_per_m !== undefined
+              ? Number(row.tier_long_cache_write_cny_per_m)
+              : null,
+        }
+      : null;
   return {
     id: row.id,
     displayName: row.display_name,
@@ -1178,6 +1269,7 @@ function mapApiModelRow(row: ApiModelDbRow): ApiModel {
       row.official_output_cny_per_m !== null && row.official_output_cny_per_m !== undefined
         ? Number(row.official_output_cny_per_m)
         : null,
+    longContextTier,
     contextWindow: Math.max(1024, Math.trunc(Number(row.context_window) || 128000)),
     enabled: Boolean(row.enabled),
     sortOrder: Math.trunc(Number(row.sort_order) || 100),
@@ -2948,6 +3040,31 @@ export async function listModels(
                 m.input_cny_per_m, m.output_cny_per_m, m.cache_read_cny_per_m,
                 r.cache_write_cny_per_m,
                 m.official_input_cny_per_m, r.official_output_cny_per_m,
+                t.threshold_tokens AS tier_threshold_tokens,
+                t.long_input_cny_per_m AS tier_long_input_cny_per_m,
+                t.long_output_cny_per_m AS tier_long_output_cny_per_m,
+                t.long_cache_read_cny_per_m AS tier_long_cache_read_cny_per_m,
+                t.long_cache_write_cny_per_m AS tier_long_cache_write_cny_per_m,
+                m.context_window, m.enabled, m.sort_order,
+                m.description, m.updated_at
+         FROM api_models m
+         LEFT JOIN gw_model_refs r ON r.model_id = m.id
+         LEFT JOIN gw_model_tiers t ON t.model_id = m.id
+         ${where}
+         ORDER BY m.sort_order ASC, m.id ASC`,
+      )
+      .all<ApiModelDbRow>();
+    return (res.results ?? []).map(mapApiModelRow);
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
+  try {
+    const res = await db
+      .prepare(
+        `SELECT m.id, m.display_name, m.family, m.protocols_json,
+                m.input_cny_per_m, m.output_cny_per_m, m.cache_read_cny_per_m,
+                r.cache_write_cny_per_m,
+                m.official_input_cny_per_m, r.official_output_cny_per_m,
                 m.context_window, m.enabled, m.sort_order,
                 m.description, m.updated_at
          FROM api_models m
@@ -2983,6 +3100,32 @@ export async function getModelById(
   const id = modelId.trim();
   if (!id) return null;
   const where = opts?.onlyEnabled ? "WHERE m.id = ? AND m.enabled = 1" : "WHERE m.id = ?";
+  try {
+    const row = await db
+      .prepare(
+        `SELECT m.id, m.display_name, m.family, m.protocols_json,
+                m.input_cny_per_m, m.output_cny_per_m, m.cache_read_cny_per_m,
+                r.cache_write_cny_per_m,
+                m.official_input_cny_per_m, r.official_output_cny_per_m,
+                t.threshold_tokens AS tier_threshold_tokens,
+                t.long_input_cny_per_m AS tier_long_input_cny_per_m,
+                t.long_output_cny_per_m AS tier_long_output_cny_per_m,
+                t.long_cache_read_cny_per_m AS tier_long_cache_read_cny_per_m,
+                t.long_cache_write_cny_per_m AS tier_long_cache_write_cny_per_m,
+                m.context_window, m.enabled, m.sort_order,
+                m.description, m.updated_at
+         FROM api_models m
+         LEFT JOIN gw_model_refs r ON r.model_id = m.id
+         LEFT JOIN gw_model_tiers t ON t.model_id = m.id
+         ${where}
+         LIMIT 1`,
+      )
+      .bind(id)
+      .first<ApiModelDbRow>();
+    return row ? mapApiModelRow(row) : null;
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
   try {
     const row = await db
       .prepare(
@@ -5120,6 +5263,7 @@ export async function getGatewayPublicStatus(
   nowMs = Date.now(),
 ): Promise<GatewayPublicStatus> {
   const since24h = nowMs - 86_400_000;
+  const since1h = nowMs - 3_600_000;
   const [modelCntRow, chCntRow] = await Promise.all([
     db.prepare("SELECT COUNT(*) AS cnt FROM api_models WHERE enabled = 1").first<{ cnt: number }>(),
     db
@@ -5132,6 +5276,8 @@ export async function getGatewayPublicStatus(
 
   let okCnt = 0;
   let failCnt = 0;
+  let recent1hOk = 0;
+  let recent1hFail = 0;
   let avgTtftMs24h: number | null = null;
   let openCircuitChannels = 0;
 
@@ -5141,15 +5287,25 @@ export async function getGatewayPublicStatus(
         `SELECT
            SUM(CASE WHEN outcome = 'ok' THEN 1 ELSE 0 END) AS ok_cnt,
            SUM(CASE WHEN outcome = 'attributable_fail' THEN 1 ELSE 0 END) AS fail_cnt,
+           SUM(CASE WHEN created_at >= ? AND outcome = 'ok' THEN 1 ELSE 0 END) AS ok_1h,
+           SUM(CASE WHEN created_at >= ? AND outcome = 'attributable_fail' THEN 1 ELSE 0 END) AS fail_1h,
            AVG(CASE WHEN outcome = 'ok' AND ttft_ms IS NOT NULL THEN ttft_ms END) AS avg_ttft_ms
          FROM gw_channel_health_events
          WHERE created_at >= ?`,
       )
-      .bind(since24h)
-      .first<{ ok_cnt: number; fail_cnt: number; avg_ttft_ms: number | null }>();
+      .bind(since1h, since1h, since24h)
+      .first<{
+        ok_cnt: number;
+        fail_cnt: number;
+        ok_1h: number;
+        fail_1h: number;
+        avg_ttft_ms: number | null;
+      }>();
 
     okCnt = Math.max(0, Math.trunc(Number(healthRow?.ok_cnt) || 0));
     failCnt = Math.max(0, Math.trunc(Number(healthRow?.fail_cnt) || 0));
+    recent1hOk = Math.max(0, Math.trunc(Number(healthRow?.ok_1h) || 0));
+    recent1hFail = Math.max(0, Math.trunc(Number(healthRow?.fail_1h) || 0));
     if (
       healthRow?.avg_ttft_ms !== null &&
       healthRow?.avg_ttft_ms !== undefined &&
@@ -5175,18 +5331,359 @@ export async function getGatewayPublicStatus(
   const successRate24hPct =
     total > 0 ? Number(((okCnt / total) * 100).toFixed(2)) : null;
 
+  const recent1hTotal = recent1hOk + recent1hFail;
+  const recent1hPct = recent1hTotal > 0 ? (recent1hOk / recent1hTotal) * 100 : null;
+  const activelyFailing =
+    recent1hTotal >= 3
+      ? (recent1hPct ?? 100) < 85
+      : successRate24hPct !== null && total >= 5 && successRate24hPct < 90;
+
   const isDegraded =
     activeModelCount === 0 ||
-    (successRate24hPct !== null && total >= 5 && successRate24hPct < 90) ||
+    activelyFailing ||
     (activeChannelCount > 0 && openCircuitChannels >= activeChannelCount);
 
   return {
     overall: isDegraded ? "degraded" : "healthy",
     updatedAt: new Date(nowMs).toISOString(),
-    successRate24hPct,
+    successRate24hPct:
+      recent1hTotal >= 5 && recent1hPct !== null && recent1hPct > (successRate24hPct ?? 0)
+        ? Number(recent1hPct.toFixed(2))
+        : successRate24hPct,
     avgTtftMs24h,
     activeModelCount,
     endpoints,
+  };
+}
+
+export async function getGatewayPerModelTelemetry(
+  db: D1Database,
+  models: ReadonlyArray<Pick<ApiModel, "id">>,
+  nowMs = Date.now(),
+): Promise<Map<string, GatewayModelTelemetryPublic>> {
+  const out = new Map<string, GatewayModelTelemetryPublic>();
+  if (models.length === 0) return out;
+  const since24h = nowMs - 86_400_000;
+
+  // 1. Active route count per model (zero supplier identity leaked)
+  const routeCountMap = new Map<string, number>();
+  try {
+    const chRes = await db
+      .prepare(
+        "SELECT models_json, model_mapping_json FROM api_upstream_channels WHERE status = 'active'",
+      )
+      .all<{ models_json: string; model_mapping_json: string }>();
+    for (const row of chRes.results ?? []) {
+      const list = parseJsonStringArray(row.models_json) ?? [];
+      let mappingKeys: string[] = [];
+      try {
+        const parsed = JSON.parse(row.model_mapping_json || "{}") as unknown;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          mappingKeys = Object.keys(parsed as Record<string, unknown>);
+        }
+      } catch {
+        // ignore invalid JSON
+      }
+      const wildcard = list.includes("*");
+      const supported = new Set<string>([...list, ...mappingKeys]);
+      for (const m of models) {
+        if (wildcard || supported.has(m.id)) {
+          routeCountMap.set(m.id, (routeCountMap.get(m.id) ?? 0) + 1);
+        }
+      }
+    }
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
+
+  // 2. 24h per-model health aggregates & recent 12 buckets
+  const aggMap = new Map<string, { ok: number; fail: number; avgTtft: number | null }>();
+  const bucketsMap = new Map<string, GatewayModelHeartbeatBucket[]>();
+  try {
+    const [aggRes, recentRes] = await Promise.all([
+      db
+        .prepare(
+          `SELECT model_id,
+                  SUM(CASE WHEN outcome = 'ok' THEN 1 ELSE 0 END) AS ok_cnt,
+                  SUM(CASE WHEN outcome = 'attributable_fail' THEN 1 ELSE 0 END) AS fail_cnt,
+                  AVG(CASE WHEN outcome = 'ok' AND ttft_ms IS NOT NULL AND ttft_ms <= 25000 THEN ttft_ms END) AS fast_ttft,
+                  AVG(CASE WHEN outcome = 'ok' AND ttft_ms IS NOT NULL THEN ttft_ms END) AS raw_ttft
+           FROM gw_channel_health_events
+           WHERE created_at >= ?
+           GROUP BY model_id`,
+        )
+        .bind(since24h)
+        .all<{
+          model_id: string;
+          ok_cnt: number;
+          fail_cnt: number;
+          fast_ttft: number | null;
+          raw_ttft: number | null;
+        }>(),
+      db
+        .prepare(
+          `SELECT model_id, outcome, ttft_ms, latency_ms
+           FROM gw_channel_health_events
+           WHERE outcome IN ('ok', 'attributable_fail')
+             AND created_at >= ?
+           ORDER BY id DESC
+           LIMIT 320`,
+        )
+        .bind(nowMs - 7 * 86_400_000)
+        .all<{
+          model_id: string;
+          outcome: string;
+          ttft_ms: number | null;
+          latency_ms: number;
+        }>(),
+    ]);
+
+    for (const r of aggRes.results ?? []) {
+      const ok = Math.max(0, Math.trunc(Number(r.ok_cnt) || 0));
+      const fail = Math.max(0, Math.trunc(Number(r.fail_cnt) || 0));
+      const rawT = r.fast_ttft ?? r.raw_ttft;
+      const avgTtft =
+        rawT !== null && rawT !== undefined && Number.isFinite(Number(rawT))
+          ? Math.round(Number(rawT))
+          : null;
+      aggMap.set(r.model_id, { ok, fail, avgTtft });
+    }
+
+    for (const r of recentRes.results ?? []) {
+      const arr = bucketsMap.get(r.model_id) ?? [];
+      if (arr.length >= 12) continue;
+      let bucket: GatewayModelHeartbeatBucket = "ok";
+      if (r.outcome !== "ok") {
+        bucket = "fail";
+      } else {
+        const ms = Number(r.ttft_ms ?? r.latency_ms ?? 0);
+        if (ms > 18_000) bucket = "slow";
+      }
+      arr.push(bucket);
+      bucketsMap.set(r.model_id, arr);
+    }
+    for (const [k, arr] of bucketsMap.entries()) {
+      arr.reverse(); // chronological left -> right
+      bucketsMap.set(k, arr);
+    }
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
+
+  // 3. 7-day real prompt cache hit ratio from settled usage logs
+  const cacheMap = new Map<string, number>();
+  try {
+    const cacheRes = await db
+      .prepare(
+        `SELECT model_id,
+                SUM(prompt_tokens) AS sum_prompt,
+                SUM(cached_tokens) AS sum_cached
+         FROM api_usage_logs
+         WHERE http_status < 400
+           AND created_at >= datetime('now', '-7 days')
+         GROUP BY model_id`,
+      )
+      .all<{ model_id: string; sum_prompt: number; sum_cached: number }>();
+    for (const r of cacheRes.results ?? []) {
+      const sumP = Number(r.sum_prompt) || 0;
+      const sumC = Number(r.sum_cached) || 0;
+      if (sumP >= 500 && sumC > 0) {
+        cacheMap.set(r.model_id, Math.min(99.9, Number(((sumC / sumP) * 100).toFixed(1))));
+      }
+    }
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
+
+  for (const m of models) {
+    const agg = aggMap.get(m.id);
+    const calls24h = agg ? agg.ok + agg.fail : 0;
+    const successRate24hPct =
+      agg && calls24h > 0 ? Number(((agg.ok / calls24h) * 100).toFixed(1)) : null;
+    out.set(m.id, {
+      calls24h,
+      successRate24hPct,
+      avgTtftMs24h: agg?.avgTtft ?? null,
+      cacheHitRate7dPct: cacheMap.get(m.id) ?? null,
+      recentBuckets: bucketsMap.get(m.id) ?? [],
+      activeRouteCount: routeCountMap.get(m.id) ?? 0,
+    });
+  }
+
+  return out;
+}
+
+export interface AdminChannelProbeResultItem {
+  modelId: string;
+  ok: boolean;
+  httpStatus: number;
+  ttftMs: number;
+  errorCode: string | null;
+}
+
+export interface AdminChannelProbeReport {
+  channelId: number;
+  channelName: string;
+  directoryOk: boolean;
+  directoryStatus: number;
+  upstreamModelCount: number;
+  configuredModels: string[];
+  availableConfiguredModels: string[];
+  missingFromUpstreamDirectory: string[];
+  probes: AdminChannelProbeResultItem[];
+}
+
+export async function probeUpstreamChannelForAdmin(
+  db: D1Database,
+  env: Env,
+  channelId: number,
+  opts?: { probeModels?: string[]; recordHealth?: boolean },
+): Promise<
+  | { ok: true; report: AdminChannelProbeReport }
+  | { ok: false; error: string; message: string; status: 400 | 404 | 503 }
+> {
+  const row = await db
+    .prepare(
+      `SELECT id, name, base_url, protocol, api_key_enc, models_json, model_mapping_json,
+              priority, weight, status, timeout_ms, consecutive_failures, last_error_code,
+              last_error_at, notes, created_at, updated_at
+       FROM api_upstream_channels
+       WHERE id = ?
+       LIMIT 1`,
+    )
+    .bind(channelId)
+    .first<UpstreamChannelDbRow>();
+  if (!row) {
+    return { ok: false, error: "channel_not_found", message: "未找到该上游渠道", status: 404 };
+  }
+  const ch = mapUpstreamChannelRuntime(row);
+  let apiKey = "";
+  try {
+    apiKey = await decryptUpstreamApiKey(ch.apiKeyEnc, env);
+  } catch (err) {
+    return {
+      ok: false,
+      error: "decrypt_failed",
+      message: err instanceof Error ? err.message : "上游密钥解密失败",
+      status: 503,
+    };
+  }
+
+  const cleanBase = ch.baseUrl.replace(/\/+$/, "");
+  const modelsUrl = cleanBase.endsWith("/v1") ? `${cleanBase}/models` : `${cleanBase}/v1/models`;
+
+  let directoryOk = false;
+  let directoryStatus = 0;
+  const upstreamSet = new Set<string>();
+  try {
+    const dirRes = await fetch(modelsUrl, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    });
+    directoryStatus = dirRes.status;
+    if (dirRes.ok) {
+      const json = (await dirRes.json().catch(() => null)) as { data?: Array<{ id?: unknown }> } | null;
+      if (json && Array.isArray(json.data)) {
+        directoryOk = true;
+        for (const item of json.data) {
+          if (item && typeof item.id === "string" && item.id.trim()) {
+            upstreamSet.add(item.id.trim());
+          }
+        }
+      }
+    }
+  } catch {
+    directoryStatus = 0;
+  }
+
+  const configuredModels = ch.models.filter((m) => m !== "*");
+  const availableConfiguredModels: string[] = [];
+  const missingFromUpstreamDirectory: string[] = [];
+  for (const m of configuredModels) {
+    const mapped = ch.modelMapping[m] ?? m;
+    if (!directoryOk || upstreamSet.has(mapped)) {
+      availableConfiguredModels.push(m);
+    } else {
+      missingFromUpstreamDirectory.push(m);
+    }
+  }
+
+  const requestedProbes = Array.isArray(opts?.probeModels)
+    ? opts!.probeModels.filter((x): x is string => typeof x === "string" && MODEL_ID_RE.test(x.trim())).slice(0, 8)
+    : [];
+  const probes: AdminChannelProbeResultItem[] = [];
+  const chatUrl = cleanBase.endsWith("/v1")
+    ? `${cleanBase}/chat/completions`
+    : `${cleanBase}/v1/chat/completions`;
+
+  for (const modelId of requestedProbes) {
+    const upstreamModel = ch.modelMapping[modelId] ?? modelId;
+    const t0 = Date.now();
+    let pOk = false;
+    let pStatus = 0;
+    let pErr: string | null = null;
+    try {
+      const pRes = await fetch(chatUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: upstreamModel,
+          messages: [{ role: "user", content: "Reply 1" }],
+          max_tokens: 8,
+          stream: false,
+        }),
+        redirect: "manual",
+        signal: AbortSignal.timeout(18_000),
+      });
+      pStatus = pRes.status;
+      await pRes.text().catch(() => "");
+      pOk = pRes.status >= 200 && pRes.status < 300;
+      if (!pOk) pErr = `upstream_${pRes.status}`;
+    } catch {
+      pStatus = 504;
+      pErr = "upstream_timeout";
+    }
+    const elapsed = Math.max(1, Date.now() - t0);
+    probes.push({
+      modelId,
+      ok: pOk,
+      httpStatus: pStatus,
+      ttftMs: elapsed,
+      errorCode: pErr,
+    });
+    if (opts?.recordHealth !== false) {
+      await recordChannelHealthEventAndEvaluateCircuit(db, {
+        channelId: ch.id,
+        modelId,
+        protocol: "openai",
+        username: "system_probe",
+        ipCluster: "probe_internal",
+        outcome: pOk ? "ok" : "attributable_fail",
+        errorCode: pErr,
+        ttftMs: pOk ? elapsed : null,
+        latencyMs: elapsed,
+      }).catch(() => undefined);
+    }
+  }
+
+  return {
+    ok: true,
+    report: {
+      channelId: ch.id,
+      channelName: ch.name,
+      directoryOk,
+      directoryStatus,
+      upstreamModelCount: upstreamSet.size,
+      configuredModels,
+      availableConfiguredModels,
+      missingFromUpstreamDirectory,
+      probes,
+    },
   };
 }
 

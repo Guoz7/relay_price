@@ -1,5 +1,7 @@
 import { Hono, type Context } from "hono";
+import { monthlyEstimateCny } from "@relay/shared";
 import { type Env, timingSafeEqual } from "../env.js";
+import { loadCoreSnapshot, loadModelsSnapshot } from "../lib/snapshot.js";
 import {
   ORDER_NO_RE,
   closeUserPaymentOrder,
@@ -16,6 +18,7 @@ import {
 import {
   buildGatewayApiEndpoints,
   ensureWallet,
+  getGatewayPerModelTelemetry,
   getGatewayPublicStatus,
   getPrimaryActiveFreeCampaign,
   getUserFreeQuotaView,
@@ -147,15 +150,21 @@ function parsePositiveId(raw: string): number | null {
 gatewayAccountRoutes.get("/catalog", async (c) => {
   const origin = resolvePublicOrigin(c);
   const { primaryOrigin, endpoints } = buildGatewayApiEndpoints(c.env, origin);
-  const [models, freeCampaign, activeChannelRow] = await Promise.all([
+  const [models, freeCampaign, activeChannelRow, coreSnap, modelsSnap] = await Promise.all([
     listModels(c.env.DB, { includeDisabled: false }),
     getPrimaryActiveFreeCampaign(c.env.DB),
     c.env.DB.prepare("SELECT COUNT(*) AS cnt FROM api_upstream_channels WHERE status = 'active'")
       .first<{ cnt: number }>()
       .catch(() => null),
+    loadCoreSnapshot(c.env).catch(() => null),
+    loadModelsSnapshot(c.env).catch(() => null),
   ]);
+  const telemetryMap = await getGatewayPerModelTelemetry(c.env.DB, models).catch(
+    () => new Map(),
+  );
   const payCfg = resolvePaymentConfig(c.env);
   const multiChannelActive = Number(activeChannelRow?.cnt ?? 0) >= 2;
+  const corpus = coreSnap?.corpus ?? null;
 
   c.header("Cache-Control", "public, max-age=60");
   return c.json({
@@ -165,21 +174,73 @@ gatewayAccountRoutes.get("/catalog", async (c) => {
     anthropicBaseUrl: primaryOrigin,
     billingUnit: "CNY",
     multiChannelActive,
-    models: models.map((m) => ({
-      id: m.id,
-      displayName: m.displayName,
-      family: m.family,
-      protocols: m.protocols,
-      inputCnyPerM: m.inputCnyPerM,
-      outputCnyPerM: m.outputCnyPerM,
-      cacheReadCnyPerM: m.cacheReadCnyPerM,
-      cacheWriteCnyPerM: m.cacheWriteCnyPerM,
-      officialInputCnyPerM: m.officialInputCnyPerM,
-      officialOutputCnyPerM: m.officialOutputCnyPerM,
-      contextWindow: m.contextWindow,
-      sortOrder: m.sortOrder,
-      description: m.description,
-    })),
+    marketSummary: corpus
+      ? {
+          totalIndexedStations: corpus.totalIndexed,
+          pricedStations: corpus.pricedStations,
+          verifiedStations: corpus.verifiedStations,
+          flaggedStations: corpus.flaggedStations,
+          anomalyQuotes: corpus.anomalyQuotes,
+        }
+      : null,
+    models: models.map((m) => {
+      const key = m.id.toLowerCase();
+      const snapModel = modelsSnap?.bySlug.get(key) ?? modelsSnap?.byCanonical.get(key) ?? null;
+      const selfMonthlyCny = monthlyEstimateCny(
+        m.inputCnyPerM,
+        m.outputCnyPerM,
+        m.cacheReadCnyPerM,
+      );
+      const medianMonthlyCny =
+        snapModel && snapModel.medianMonthlyCny != null && snapModel.medianMonthlyCny > 0
+          ? Number(snapModel.medianMonthlyCny.toFixed(2))
+          : null;
+      const normalizedSelfMonthly =
+        selfMonthlyCny != null ? Number(selfMonthlyCny.toFixed(2)) : null;
+      const savingsVsMedianPct =
+        medianMonthlyCny != null &&
+        normalizedSelfMonthly != null &&
+        normalizedSelfMonthly < medianMonthlyCny
+          ? Math.max(
+              1,
+              Math.round(((medianMonthlyCny - normalizedSelfMonthly) / medianMonthlyCny) * 100),
+            )
+          : null;
+
+      return {
+        id: m.id,
+        displayName: m.displayName,
+        family: m.family,
+        protocols: m.protocols,
+        inputCnyPerM: m.inputCnyPerM,
+        outputCnyPerM: m.outputCnyPerM,
+        cacheReadCnyPerM: m.cacheReadCnyPerM,
+        cacheWriteCnyPerM: m.cacheWriteCnyPerM,
+        officialInputCnyPerM: m.officialInputCnyPerM,
+        officialOutputCnyPerM: m.officialOutputCnyPerM,
+        longContextTier: m.longContextTier ?? null,
+        contextWindow: m.contextWindow,
+        sortOrder: m.sortOrder,
+        description: m.description,
+        telemetry: telemetryMap.get(m.id) ?? null,
+        marketBenchmark:
+          snapModel && snapModel.stationCount > 0
+            ? {
+                stationCount: snapModel.stationCount,
+                medianMonthlyCny,
+                selfMonthlyCny: normalizedSelfMonthly,
+                savingsVsMedianPct,
+              }
+            : normalizedSelfMonthly != null
+              ? {
+                  stationCount: 0,
+                  medianMonthlyCny: null,
+                  selfMonthlyCny: normalizedSelfMonthly,
+                  savingsVsMedianPct: null,
+                }
+              : null,
+      };
+    }),
     freeCampaign,
     apiEndpoints: endpoints,
     rechargeNotice: {

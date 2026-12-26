@@ -22,10 +22,12 @@ import {
   recordChannelSuccess,
   recordGatewayAttempt,
   reserveFreeTrialSlotAtomically,
+  resolveEffectiveModelRates,
   selectOrderedUpstreamChannels,
   settleUsageAtomically,
   sha256Hex,
   type ApiModel,
+  type BillableModelPricing,
   type TokenUsageCounts,
   type UpstreamChannelRuntime,
 } from "../lib/gateway-store.js";
@@ -180,7 +182,7 @@ type ForwardBudgetPlan =
 function computeForwardOutputBudget(
   parsedBody: Record<string, unknown>,
   subPath: ProxyEndpoint,
-  model: Pick<ApiModel, "inputCnyPerM" | "outputCnyPerM" | "cacheReadCnyPerM" | "cacheWriteCnyPerM">,
+  model: BillableModelPricing,
   opts: {
     isFreeTrial: boolean;
     allocatedBudgetMicro: number;
@@ -198,15 +200,16 @@ function computeForwardOutputBudget(
           parsePositiveIntField(parsedBody.max_tokens));
 
   let maxAllowedOutput: number | null = null;
+  const effectiveRates = resolveEffectiveModelRates(model, opts.estPromptTokens);
   if (opts.isFreeTrial) {
     maxAllowedOutput = FREE_TRIAL_MAX_OUTPUT_TOKENS;
-  } else if (model.outputCnyPerM > 0) {
-    const estInputMicro = calculateTokenCostMicro(model, {
+  } else if (effectiveRates.outputCnyPerM > 0) {
+    const estInputMicro = calculateTokenCostMicro(effectiveRates, {
       promptTokens: opts.estPromptTokens,
       completionTokens: 0,
     });
     const remainingForOutputMicro = Math.max(0, opts.allocatedBudgetMicro - estInputMicro);
-    const outputMicroPerM = cnyToMicro(model.outputCnyPerM);
+    const outputMicroPerM = cnyToMicro(effectiveRates.outputCnyPerM);
     if (outputMicroPerM > 0) {
       const affordable = Math.floor(
         Number((BigInt(remainingForOutputMicro) * 1_000_000n) / BigInt(outputMicroPerM)),
@@ -1580,9 +1583,72 @@ async function handleProxyPost(
         continue;
       }
 
-      // Failover to backup supplier on upstream supplier auth/billing errors (401/402/403)
+      // Failover to backup supplier on upstream supplier auth/billing errors (401/402/403),
+      // EXCEPT when a 403 explicitly reports a client content/media policy rejection!
       if (UPSTREAM_FAILOVER_AUTH_STATUSES.has(upstreamRes.status)) {
-        await upstreamRes.body?.cancel().catch(() => undefined);
+        if (upstreamRes.status === 403) {
+          const errBody403 = (await upstreamRes.text().catch(() => "")).slice(0, 4096);
+          const isClientContentPolicy403 =
+            /benefit_text_only|content_policy|moderation|unsupported_media|image_not_supported|仅支持纯文本|不支持图片|媒体附件|敏感词/i.test(
+              errBody403,
+            );
+          if (isClientContentPolicy403) {
+            let extracted403 = "";
+            try {
+              const parsed403 = JSON.parse(errBody403) as Record<string, unknown>;
+              if (isPlainObject(parsed403.error) && typeof parsed403.error.message === "string") {
+                extracted403 = parsed403.error.message;
+              } else if (typeof parsed403.message === "string") {
+                extracted403 = parsed403.message;
+              }
+            } catch {
+              // ignore non-json
+            }
+            finalStatus = 400;
+            finalErrorType = "invalid_request_error";
+            finalErrorCode = "bad_request_403";
+            finalErrorMessage = sanitizeClientErrorMessage(
+              extracted403,
+              "当前模型请求包含不支持的媒体附件或受限内容，请仅发送纯文本消息",
+              upstreamHost,
+              channel.name,
+              upstreamApiKey,
+              upstreamModel !== model.id ? upstreamModel : "",
+              channel.supplierSlug || "",
+            );
+            const totalElapsed403 = Date.now() - attemptStartedAt;
+            await runBg(
+              Promise.all([
+                recordGatewayAttempt(c.env.DB, {
+                  requestId,
+                  seq,
+                  channelId: channel.id,
+                  result: "client_error",
+                  httpStatus: 403,
+                  errorCode: finalErrorCode,
+                  ttftMs: null,
+                  latencyMs: totalElapsed403,
+                  purchaseMicro: null,
+                }),
+                recordChannelHealthEventAndEvaluateCircuit(c.env.DB, {
+                  channelId: channel.id,
+                  modelId: model.id,
+                  protocol,
+                  username: keyRecord.username,
+                  ipCluster,
+                  outcome: "client_error",
+                  errorCode: finalErrorCode,
+                  ttftMs: null,
+                  latencyMs: totalElapsed403,
+                  isHalfOpenProbe: false,
+                }),
+              ]),
+            );
+            break;
+          }
+        } else {
+          await upstreamRes.body?.cancel().catch(() => undefined);
+        }
         finalStatus = 503;
         finalErrorType = "api_error";
         finalErrorCode = "service_unavailable";
