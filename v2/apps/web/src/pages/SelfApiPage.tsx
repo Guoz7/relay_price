@@ -1047,11 +1047,11 @@ export function SelfApiPage() {
                 {/* Card Top: Brand Avatar + Title + Copy Slug + Badge */}
                 <div className="p-4 pb-3">
                   <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex min-w-0 items-start gap-2.5">
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
                       <span className="flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/75">
                         <ModelFamilyLogo family={m.family} size={20} />
                       </span>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <h2 className="truncate text-[15px] font-bold tracking-tight text-foreground transition-colors group-hover:text-primary">
                           {m.displayName}
                         </h2>
