@@ -476,6 +476,7 @@ function RowPriceCell({
       inputCny={row.quote.inputCny}
       outputCny={row.quote.outputCny}
       cacheCny={row.quote.cacheCny}
+      topupPrice={row.topupPrice}
       priceZone={row.quote.priceZone}
       kind={row.quote.kind}
       callCny={row.quote.callCny}

@@ -35,6 +35,7 @@ from urllib.parse import quote
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 
+import adapters as AD  # noqa: E402
 import collect_postlogin_telemetry as postlogin  # noqa: E402
 import calc_page  # noqa: E402
 import charts as CH  # noqa: E402
@@ -264,6 +265,12 @@ def load_snapshots(cfg: dict[str, Any], now: datetime) -> tuple[list[P.Quote], d
             continue
         pr = snap.get("pricing") or {}
         st_status = snap.get("status") if isinstance(snap.get("status"), dict) else {}
+        if isinstance(pr, dict) and not isinstance(pr.get("data"), list):
+            ad_res = AD.adapt(pr)
+            if ad_res is not None:
+                pr, st_ov, _ = ad_res
+                if st_ov:
+                    st_status = {**st_status, **st_ov}
         root_scope = dom if psl.shared_host_of(dom) else psl.registrable_root(dom)
         h = hashlib.sha1(
             json.dumps(
@@ -287,7 +294,7 @@ def load_snapshots(cfg: dict[str, Any], now: datetime) -> tuple[list[P.Quote], d
                     if not stations[canon].get("system_name"):
                         stations[canon]["system_name"] = st_status.get("system_name")
             continue
-        qs, meta = P.normalize_station(dom, pr, snap.get("status"))
+        qs, meta = P.normalize_station(dom, pr, st_status or None)
         if not qs:
             continue
         by_hash[h] = dom

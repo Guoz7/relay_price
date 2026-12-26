@@ -99,6 +99,7 @@ interface Props {
   outputCny: number | null;
   priceZone?: PriceZone;
   cacheCny?: number | null;
+  topupPrice?: number | null;
   kind?: string;
   callCny?: number | null;
   groupCount?: number;
@@ -169,6 +170,7 @@ export function PriceDisplay({
   outputCny,
   priceZone,
   cacheCny,
+  topupPrice,
   kind,
   callCny,
   groupCount,
@@ -388,6 +390,10 @@ export function PriceDisplay({
     const hasFoldBar = isFiniteNum(fold) && fold > 0;
     const showFold = hasFoldBar && fold < 10;
     const cacheTxt = isFiniteNum(cacheCny) ? `缓${fmtCompactCny(cacheCny)}` : null;
+    const topupTag =
+      isFiniteNum(topupPrice) && topupPrice > 0
+        ? `¥${Number(topupPrice.toFixed(topupPrice < 1 ? 2 : 1))}=$1`
+        : null;
     const inVal = fmtCompactCny(inputCny);
     const outVal = fmtCompactCny(outputCny);
 
@@ -457,6 +463,14 @@ export function PriceDisplay({
             {outVal}
           </span>
           <span className="text-[10px] font-normal text-slate-400">出</span>
+          {cacheTxt && (
+            <span
+              className="ml-1.5 text-[11px] font-medium text-cyan-700/90 dark:text-cyan-400/90"
+              title={`缓存读取单价：${fmtMoney(cacheCny!)} / 百万 Token`}
+            >
+              {cacheTxt}
+            </span>
+          )}
         </span>
       );
       sub = (
@@ -466,10 +480,15 @@ export function PriceDisplay({
               <OfficialPriceScaleBar fold={fold} isExtremeLow={isExtremeLow} compact />
             </span>
           )}
-          {rateSourceHint}
-          {cacheTxt && !rateSourceHint && !inlineTrailing && (
-            <span className="min-w-0 truncate text-[10px] text-slate-400 dark:text-slate-500">{cacheTxt}</span>
+          {topupTag && (
+            <span
+              className="hidden sm:inline shrink-0 rounded bg-slate-100/90 px-1 py-px text-[9.5px] font-medium text-slate-600 dark:bg-slate-800/80 dark:text-slate-300"
+              title={`站内充值汇率：${topupTag}（每 $1 额度实付人民币）`}
+            >
+              {topupTag}
+            </span>
           )}
+          {rateSourceHint}
         </>
       );
     }
