@@ -371,7 +371,7 @@ class WorkflowYamlSanityTests(unittest.TestCase):
         hourly = self._read("hourly-hot-refresh.yml")
         self.assertIn("python tools/diff_gate.py --baseline-git-ref HEAD --strict", hourly)
         self.assertIn("ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}", hourly)
-        self.assertLess(hourly.index("verify_dist.py"), hourly.index("diff_gate.py --baseline-git-ref HEAD --strict"))
+        self.assertLess(hourly.index("refresh.py fetch --top 150"), hourly.index("diff_gate.py --baseline-git-ref HEAD --strict"))
         self.assertLess(hourly.index("diff_gate.py --baseline-git-ref HEAD --strict"), hourly.index("wrangler pages deploy"))
 
     def test_daily_shots_workflow_structure(self):
