@@ -785,7 +785,7 @@ export function SelfApiPage() {
                                 </span>
                                 {isFreeModel && freeCampaign && (
                                   <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                    每日免费 {freeCampaign.dailyCalls} 次 · 免充
+                                    每日免费 {freeCampaign.dailyCalls} 次
                                   </span>
                                 )}
                                 <button

@@ -13,7 +13,6 @@ import {
   Plus,
   Terminal,
   Wallet,
-  Zap,
 } from "lucide-react";
 import { appStore, useAppStore } from "../lib/store";
 import type { GatewayConsoleMeta, SelfApiView } from "./GatewayConsolePanel";
@@ -109,7 +108,7 @@ export function SelfApiShell({
           </p>
         </div>
 
-        {/* Right: Copyable Endpoint + Single Context-Aware Primary CTA */}
+        {/* Right: Copyable Endpoint + Calm Client Config Utility (Single-Foveal: no duplicate blue login button here) */}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -135,37 +134,14 @@ export function SelfApiShell({
             )}
           </button>
 
-          {!signedIn ? (
-            <button
-              type="button"
-              onClick={() =>
-                appStore.openAuthGate("登录后免充值领取自营 API Key 与每日免费调用额度", "login")
-              }
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 text-[12.5px] font-semibold text-white transition-colors hover:bg-blue-700"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              <span>登录免费领 Key</span>
-            </button>
-          ) : isZeroKey ? (
-            <button
-              type="button"
-              disabled={meta.creatingKey || meta.walletFrozen}
-              onClick={onQuickCreateKey}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 text-[12.5px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
-            >
-              <Zap className="h-3.5 w-3.5 fill-current" />
-              <span>{meta.creatingKey ? "生成中…" : "一键生成第一把 Key"}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onOpenClientConfig}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[12.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <Terminal className="h-3.5 w-3.5" />
-              <span>一键配客户端</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onOpenClientConfig}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[12.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <Terminal className="h-3.5 w-3.5" />
+            <span>一键配客户端</span>
+          </button>
         </div>
       </div>
 
@@ -317,6 +293,18 @@ export function SelfApiShell({
                   </div>
                 )}
 
+                {isZeroKey && activeRoom !== "models" && activeRoom !== "docs" && activeRoom !== "keys" && (
+                  <button
+                    type="button"
+                    disabled={meta.creatingKey || meta.walletFrozen}
+                    onClick={onQuickCreateKey}
+                    className="mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg bg-blue-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{meta.creatingKey ? "生成中…" : "一键生成第一把 Key"}</span>
+                  </button>
+                )}
+
                 <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11.5px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
                   <span>密钥 {meta.keyCount} 把</span>
                   <span>累计 {meta.requestCount != null ? meta.requestCount.toLocaleString() : "—"} 次</span>
@@ -332,11 +320,17 @@ export function SelfApiShell({
                 </p>
                 <button
                   type="button"
-                  onClick={() => appStore.setAuthModalOpen(true)}
-                  className="mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700"
+                  onClick={() =>
+                    appStore.openAuthGate("登录后免充值领取自营 API Key 与每日免费调用额度", "login")
+                  }
+                  className={`mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg px-3 text-[12px] font-semibold transition-colors ${
+                    activeRoom === "models"
+                      ? "bg-blue-600 text-white hover:bg-blue-700"
+                      : "border border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-blue-700"
+                  }`}
                 >
                   <LogIn className="h-3.5 w-3.5" />
-                  <span>登录 / 注册领额度</span>
+                  <span>登录免费领 Key</span>
                 </button>
               </div>
             )}
