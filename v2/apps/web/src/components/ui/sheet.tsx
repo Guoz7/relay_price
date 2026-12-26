@@ -31,7 +31,7 @@ export const SheetContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed inset-y-0 right-0 z-50 flex h-dvh w-full max-w-[560px] flex-col border-l border-slate-200/90 bg-white text-slate-800 shadow-2xl outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100",
+        "fixed inset-y-0 right-0 z-50 flex h-dvh w-full max-w-[560px] flex-col border-l border-border bg-card text-card-foreground shadow-2xl outline-none",
         className,
       )}
       {...props}
@@ -39,7 +39,7 @@ export const SheetContent = React.forwardRef<
       {children}
       <DialogPrimitive.Close
         aria-label="关闭抽屉"
-        className="absolute top-4 right-4 grid size-8 place-items-center rounded-md border border-slate-200/80 bg-white text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+        className="absolute top-4 right-4 grid size-8 place-items-center rounded-md border border-input bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus:outline-none focus:ring-2 focus:ring-ring/30"
       >
         <X className="size-4" />
       </DialogPrimitive.Close>
@@ -52,7 +52,7 @@ export function SheetHeader({ className, ...props }: React.HTMLAttributes<HTMLDi
   return (
     <div
       className={cn(
-        "shrink-0 border-b border-slate-200/80 px-5 py-4 pr-14 dark:border-slate-800",
+        "shrink-0 border-b border-border px-5 py-4 pr-14",
         className,
       )}
       {...props}
@@ -66,7 +66,7 @@ export const SheetTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn("text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100", className)}
+    className={cn("text-base font-semibold tracking-tight text-foreground", className)}
     {...props}
   />
 ));
@@ -78,7 +78,7 @@ export const SheetDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Description
     ref={ref}
-    className={cn("mt-1 text-xs text-slate-500 dark:text-slate-400", className)}
+    className={cn("mt-1 text-xs text-muted-foreground", className)}
     {...props}
   />
 ));
@@ -88,7 +88,7 @@ export function SheetFooter({ className, ...props }: React.HTMLAttributes<HTMLDi
   return (
     <div
       className={cn(
-        "flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 bg-slate-50/50 px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800 dark:bg-slate-950/40",
+        "flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/55 px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
         className,
       )}
       {...props}

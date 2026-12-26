@@ -185,8 +185,8 @@ export function Layout({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <div className="min-h-screen flex flex-col bg-[#f8fafc] text-slate-800 dark:bg-slate-950 dark:text-slate-100">
-      <header className="sticky top-0 z-40 border-b border-slate-200/75 bg-white/92 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/92">
+      <div className="min-h-screen flex flex-col bg-background text-foreground">
+      <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur-md">
         <div className="mx-auto flex h-12 sm:h-14 max-w-[1380px] flex-nowrap items-center justify-between gap-1.5 sm:gap-2 px-3 sm:px-6">
           <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-3 xl:gap-4 min-w-0">
             <Link href="/" className="flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0">
@@ -366,7 +366,7 @@ export function Layout({ children }: { children: ReactNode }) {
         {children}
       </main>
 
-      <footer className="border-t border-slate-200/75 bg-white py-4 sm:py-5 pb-safe text-[12.5px] text-slate-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
+      <footer className="border-t border-border bg-card py-4 sm:py-5 pb-safe text-[12.5px] text-muted-foreground">
         <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3 sm:gap-4 px-2.5 sm:px-5 lg:px-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span className="font-semibold text-slate-700 dark:text-slate-200">AI中转站比价</span>

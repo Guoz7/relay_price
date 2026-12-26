@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
 /**
- * Unified V3 Workspace Frame — matches MarketPage V3's calm elevated single-surface canvas.
- * Internal sections divide via crisp 1px hairlines (`border-b border-slate-100 dark:border-slate-800`)
+ * Unified V3 Workspace Frame — binds directly to global shadcn/ui Card & Border tokens.
+ * Internal sections divide via crisp 1px hairlines (`border-b border-border`)
  * rather than nested card-in-card boxes.
  */
 export function V3WorkspaceFrame({
@@ -16,7 +16,7 @@ export function V3WorkspaceFrame({
 }) {
   return (
     <section
-      className={`${overflowVisible ? "overflow-visible" : "overflow-hidden"} rounded-2xl border border-slate-200/90 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 ${className}`}
+      className={`${overflowVisible ? "overflow-visible" : "overflow-hidden"} rounded-xl border border-border bg-card text-card-foreground shadow-xs ${className}`}
     >
       {children}
     </section>
@@ -24,8 +24,7 @@ export function V3WorkspaceFrame({
 }
 
 /**
- * Compact V3 Page Header Bar — replaces bulky marketing hero banners with a crisp 1-2 line
- * structural bar pairing navigation/title on the left with high-density KPIs or primary actions on the right.
+ * Compact V3 Page Header Bar — shared across all workspace pages.
  */
 export function V3PageHeader({
   title,
@@ -44,18 +43,18 @@ export function V3PageHeader({
 }) {
   return (
     <header
-      className={`flex flex-col gap-2.5 border-b border-slate-100 px-3.5 py-3 sm:px-4 dark:border-slate-800 ${className}`}
+      className={`flex flex-col gap-2.5 border-b border-border bg-card px-3.5 py-3 sm:px-4 ${className}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           {leading}
           {title != null && (
             <div className="min-w-0">
-              <h1 className="text-[16px] sm:text-[17.5px] font-semibold tracking-tight text-slate-900 dark:text-white leading-snug">
+              <h1 className="text-[16px] sm:text-[17.5px] font-semibold tracking-tight text-foreground leading-snug">
                 {title}
               </h1>
               {subtitle != null && (
-                <p className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400 leading-snug">
+                <p className="mt-0.5 text-[12px] text-muted-foreground leading-snug">
                   {subtitle}
                 </p>
               )}
@@ -67,7 +66,7 @@ export function V3PageHeader({
         )}
       </div>
       {meta != null && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-slate-600 dark:text-slate-300 tnum">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-muted-foreground tnum">
           {meta}
         </div>
       )}
@@ -76,7 +75,7 @@ export function V3PageHeader({
 }
 
 /**
- * Layer-1 V3 Control Toolbar — identical density and background token to MarketPage V3's toolbar.
+ * Layer-1 V3 Control Toolbar — unified `bg-muted/55` recessed surface across all pages.
  */
 export function V3Toolbar({
   children,
@@ -87,7 +86,7 @@ export function V3Toolbar({
 }) {
   return (
     <div
-      className={`rp-no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/45 px-3 sm:px-4 py-2 dark:border-slate-800 dark:bg-slate-950/40 ${className}`}
+      className={`rp-no-print flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/55 px-3 sm:px-4 py-2 ${className}`}
     >
       {children}
     </div>
@@ -103,8 +102,7 @@ export interface V3SegmentOption<T extends string> {
 }
 
 /**
- * Unified V3 Segmented Control — matches MarketPage V3 sort/view/filter pills.
- * Automatically suppresses zero counts when `hideZeroCount` is true (default).
+ * Unified V3 Segmented Control — binds directly to global `bg-muted` track + `bg-card` active pill.
  */
 export function V3SegmentedControl<T extends string>({
   options,
@@ -125,7 +123,7 @@ export function V3SegmentedControl<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`rp-no-scrollbar inline-flex max-w-full shrink-0 items-center overflow-x-auto rounded-lg bg-slate-200/65 p-0.5 text-[11.5px] ring-1 ring-slate-900/5 dark:bg-slate-800/90 dark:ring-white/5 ${className}`}
+      className={`rp-no-scrollbar inline-flex max-w-full shrink-0 items-center overflow-x-auto rounded-lg border border-border/75 bg-muted p-0.5 text-[11.5px] ${className}`}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -143,8 +141,8 @@ export function V3SegmentedControl<T extends string>({
             onClick={() => onChange(opt.value)}
             className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors tnum ${
               active
-                ? "bg-white font-semibold text-blue-700 shadow-xs ring-1 ring-slate-900/8 dark:bg-slate-700 dark:text-blue-300 dark:ring-white/10"
-                : "text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-slate-100"
+                ? "bg-card font-semibold text-primary shadow-2xs ring-1 ring-border dark:text-blue-300"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             {opt.icon}
@@ -153,8 +151,8 @@ export function V3SegmentedControl<T extends string>({
               <span
                 className={`rounded px-1 text-[10px] leading-tight ${
                   active
-                    ? "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-300"
-                    : "bg-slate-200/70 text-slate-500 dark:bg-slate-700/80 dark:text-slate-400"
+                    ? "bg-blue-50 text-primary dark:bg-blue-950/60 dark:text-blue-300"
+                    : "bg-background/80 text-muted-foreground"
                 }`}
               >
                 {opt.count!.toLocaleString()}
@@ -172,13 +170,12 @@ export interface V3KpiItem {
   value: ReactNode;
   tone?: "neutral" | "blue" | "emerald" | "amber" | "rose";
   hint?: string;
-  /** Hide item entirely if secondary metric is zero/empty */
   hidden?: boolean;
 }
 
 const KPI_TONE_CLS: Record<NonNullable<V3KpiItem["tone"]>, string> = {
-  neutral: "text-slate-900 dark:text-white",
-  blue: "text-blue-600 dark:text-blue-400",
+  neutral: "text-foreground",
+  blue: "text-primary dark:text-blue-400",
   emerald: "text-emerald-600 dark:text-emerald-400",
   amber: "text-amber-600 dark:text-amber-400",
   rose: "text-rose-600 dark:text-rose-400",
@@ -198,11 +195,11 @@ export function V3KpiStrip({
   if (visible.length === 0) return null;
   return (
     <div
-      className={`grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 border-b border-slate-100 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900 ${className}`}
+      className={`grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border border-b border-border bg-card ${className}`}
     >
       {visible.map((item) => (
         <div key={item.label} className="px-3.5 py-2.5 min-w-0" title={item.hint}>
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
+          <div className="text-[11px] font-medium text-muted-foreground truncate">
             {item.label}
           </div>
           <div
@@ -234,14 +231,14 @@ export function V3SectionHeader({
 }) {
   return (
     <div
-      className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/55 px-3.5 sm:px-4 py-2 dark:border-slate-800 dark:bg-slate-950/35 ${className}`}
+      className={`flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/60 px-3.5 sm:px-4 py-2 ${className}`}
     >
       <div className="flex items-center gap-2 min-w-0">
-        <h2 className="text-[13px] font-semibold text-slate-800 dark:text-slate-100 truncate">
+        <h2 className="text-[13px] font-semibold text-foreground truncate">
           {title}
         </h2>
         {typeof count === "number" && count > 0 && (
-          <span className="rounded bg-slate-200/75 px-1.5 py-[1px] font-mono text-[10.5px] font-semibold text-slate-600 tnum dark:bg-slate-800 dark:text-slate-300">
+          <span className="rounded bg-secondary px-1.5 py-[1px] font-mono text-[10.5px] font-semibold text-secondary-foreground tnum">
             {count.toLocaleString()}
           </span>
         )}
@@ -272,13 +269,13 @@ export function V3EmptyState({
       ? "text-rose-700 dark:text-rose-300"
       : tone === "amber"
         ? "text-amber-800 dark:text-amber-300"
-        : "text-slate-800 dark:text-slate-100";
+        : "text-foreground";
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
-      {icon != null && <div className="text-slate-400 dark:text-slate-500">{icon}</div>}
+      {icon != null && <div className="text-muted-foreground">{icon}</div>}
       <p className={`text-[13.5px] font-semibold ${titleCls}`}>{title}</p>
       {description != null && (
-        <p className="max-w-md text-[12px] leading-relaxed text-slate-500 dark:text-slate-400">
+        <p className="max-w-md text-[12px] leading-relaxed text-muted-foreground">
           {description}
         </p>
       )}

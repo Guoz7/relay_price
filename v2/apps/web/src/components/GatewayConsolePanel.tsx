@@ -1085,18 +1085,18 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         aria-label={`${brandName} 工作区`}
         className={
           standaloneConsole
-            ? "overflow-hidden rounded-xl border border-slate-300/85 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
-            : "bg-white dark:bg-slate-900"
+            ? "overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xs"
+            : "bg-card text-card-foreground"
         }
       >
         {/* Standalone Console Focused Section Header */}
         {standaloneConsole && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/90 bg-white px-4 py-3.5 sm:px-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-3.5 sm:px-5">
             <div className="min-w-0">
-              <h2 className="text-[17px] font-bold tracking-tight text-slate-950 dark:text-white">
+              <h2 className="text-[16.5px] font-semibold tracking-tight text-foreground">
                 {standaloneMeta[activeView].title}
               </h2>
-              <p className="mt-0.5 text-[12px] text-slate-600 dark:text-slate-400">
+              <p className="mt-0.5 text-[12px] text-muted-foreground">
                 {standaloneMeta[activeView].subtitle}
               </p>
             </div>
