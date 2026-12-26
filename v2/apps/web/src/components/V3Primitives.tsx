@@ -125,7 +125,7 @@ export function V3SegmentedControl<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`rp-no-scrollbar inline-flex max-w-full shrink-0 items-center overflow-x-auto rounded-lg bg-slate-100/90 p-0.5 text-[11.5px] dark:bg-slate-800/90 ${className}`}
+      className={`rp-no-scrollbar inline-flex max-w-full shrink-0 items-center overflow-x-auto rounded-lg bg-slate-200/65 p-0.5 text-[11.5px] ring-1 ring-slate-900/5 dark:bg-slate-800/90 dark:ring-white/5 ${className}`}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -143,8 +143,8 @@ export function V3SegmentedControl<T extends string>({
             onClick={() => onChange(opt.value)}
             className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors tnum ${
               active
-                ? "bg-white font-semibold text-blue-600 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
-                : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                ? "bg-white font-semibold text-blue-700 shadow-xs ring-1 ring-slate-900/8 dark:bg-slate-700 dark:text-blue-300 dark:ring-white/10"
+                : "text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-slate-100"
             }`}
           >
             {opt.icon}

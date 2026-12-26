@@ -314,7 +314,7 @@ function InlineCodeSnippet({
   };
 
   return (
-    <div className="bg-slate-50/75 px-3.5 py-3 sm:px-4 dark:bg-slate-950/60">
+    <div className="border-t border-slate-200/90 bg-slate-100/80 px-4 py-3 sm:px-5 dark:border-slate-800 dark:bg-slate-950/60">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <V3SegmentedControl<SnippetLang>
@@ -324,7 +324,7 @@ function InlineCodeSnippet({
             options={tabs}
           />
           {apiKey && (
-            <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
               已自动填入刚创建的密钥，可直接运行
             </span>
           )}
@@ -332,19 +332,19 @@ function InlineCodeSnippet({
         <button
           type="button"
           onClick={() => void handleCopyCode()}
-          className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-300/90 bg-white px-2.5 text-[11.5px] font-semibold text-slate-800 shadow-2xs hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
         >
           {copyState === "ok" ? (
             <Check className="h-3 w-3 text-emerald-600" />
           ) : (
-            <Copy className="h-3 w-3" />
+            <Copy className="h-3 w-3 text-slate-500" />
           )}
           <span>
             {copyState === "ok" ? "已复制代码" : copyState === "fail" ? "复制失败，请手动复制" : "复制代码"}
           </span>
         </button>
       </div>
-      <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-950 px-3 py-2.5 font-mono text-[11.5px] leading-relaxed text-slate-100">
+      <pre className="mt-2.5 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 px-3.5 py-3 font-mono text-[11.5px] leading-relaxed text-slate-100 shadow-inner">
         <code>{code}</code>
       </pre>
     </div>
@@ -670,9 +670,9 @@ export function SelfApiPage() {
 
   const modelsContent = (
     <section aria-label="主力模型与价格">
-      {/* Structured Family + Coding Tool Filters (always visible when models > 0) */}
+      {/* Structured Family + Coding Tool Filters (grounded slate toolbar surface) */}
       {allModels.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/45 px-4 py-2 sm:px-5 dark:border-slate-800 dark:bg-slate-950/35">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/90 bg-slate-50/95 px-4 py-2.5 sm:px-5 dark:border-slate-800 dark:bg-slate-950/45">
           <div className="flex flex-wrap items-center gap-2">
             <V3SegmentedControl<FamilyFilter>
               ariaLabel="模型系列筛选"
@@ -694,7 +694,7 @@ export function SelfApiPage() {
           </div>
           <Link
             href="/"
-            className="hidden sm:inline-flex items-center gap-1 text-[11.5px] font-medium text-slate-500 transition-colors hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
+            className="hidden sm:inline-flex items-center gap-1 text-[12px] font-medium text-slate-600 transition-colors hover:text-blue-700 dark:text-slate-400 dark:hover:text-blue-400"
           >
             <span>对比全网 9,073 站行情</span>
             <ArrowRight className="h-3 w-3" />
@@ -743,18 +743,18 @@ export function SelfApiPage() {
         />
       ) : (
         <>
-          {/* Desktop Flat Table */}
+          {/* Desktop Flat Table: High-Contrast Header, Crisp Dividers & Strict Semantic Colors */}
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full border-collapse text-left text-[12.5px] tnum">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/35 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/25 dark:text-slate-400">
-                  <th className="whitespace-nowrap px-4 py-2 sm:px-5">模型</th>
-                  <th className="whitespace-nowrap px-3 py-2">按量单价（{unitLabel}）</th>
-                  <th className="whitespace-nowrap px-3 py-2">上下文</th>
-                  <th className="whitespace-nowrap px-4 py-2 text-right sm:px-5">快捷操作</th>
+                <tr className="border-b border-slate-200/95 bg-slate-100/85 text-[11.5px] font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-300">
+                  <th className="whitespace-nowrap px-4 py-2.5 sm:px-5">模型与适用协议</th>
+                  <th className="whitespace-nowrap px-3 py-2.5">人民币按量单价（{unitLabel}）</th>
+                  <th className="whitespace-nowrap px-3 py-2.5">上下文</th>
+                  <th className="whitespace-nowrap px-4 py-2.5 text-right sm:px-5">操作</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="divide-y divide-slate-200/85 dark:divide-slate-800">
                 {filteredModels.map((m) => {
                   const isExpanded = expandedModelId === m.id;
                   const discount = computeOfficialDiscount(
@@ -765,26 +765,27 @@ export function SelfApiPage() {
                   );
                   const isFreeModel = Boolean(freeCampaign && freeCampaign.modelId === m.id);
                   const modelCopyKey = `model:${m.id}`;
+                  const protoSummary = m.protocols.map(normalizeProtocolLabel).join(" / ");
 
                   return (
                     <Fragment key={m.id}>
                       <tr
                         className={`transition-colors ${
                           isFreeModel
-                            ? "border-l-2 border-l-emerald-500 bg-emerald-50/20 hover:bg-emerald-50/35 dark:bg-emerald-950/15 dark:hover:bg-emerald-950/25"
-                            : "hover:bg-slate-50/55 dark:hover:bg-slate-800/30"
+                            ? "border-l-[3px] border-l-emerald-500 bg-emerald-50/55 hover:bg-emerald-50/80 dark:bg-emerald-950/20 dark:hover:bg-emerald-950/30"
+                            : "hover:bg-slate-50/95 dark:hover:bg-slate-800/35"
                         }`}
                       >
-                        <td className="px-4 py-3 align-top sm:px-5">
+                        <td className="px-4 py-3.5 align-top sm:px-5">
                           <div className="flex items-start gap-2.5">
-                            <ModelFamilyLogo family={m.family} size={16} className="mt-0.5" />
+                            <ModelFamilyLogo family={m.family} size={18} className="mt-0.5 shrink-0" />
                             <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[14px] font-bold tracking-tight text-slate-950 dark:text-white">
                                   {m.displayName}
                                 </span>
                                 {isFreeModel && freeCampaign && (
-                                  <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                  <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white dark:bg-emerald-500 dark:text-slate-950">
                                     每日免费 {freeCampaign.dailyCalls} 次
                                   </span>
                                 )}
@@ -792,105 +793,100 @@ export function SelfApiPage() {
                                   type="button"
                                   onClick={() => void handleCopy(modelCopyKey, m.id)}
                                   title="点击复制模型 ID"
-                                  className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-blue-950/60 dark:hover:text-blue-300"
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200/95 bg-slate-100/90 px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-blue-950/60 dark:hover:text-blue-300"
                                 >
                                   <span>{m.id}</span>
                                   {copiedId === modelCopyKey ? (
                                     <Check className="h-3 w-3 text-emerald-600" />
                                   ) : (
-                                    <Copy className="h-2.5 w-2.5 opacity-60" />
+                                    <Copy className="h-2.5 w-2.5 text-slate-400" />
                                   )}
                                 </button>
                                 {copyFailedId === modelCopyKey && (
-                                  <span className="text-[11px] text-rose-600 dark:text-rose-400">
+                                  <span className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
                                     复制失败
                                   </span>
                                 )}
-                                {m.protocols.map((proto) => (
-                                  <span
-                                    key={proto}
-                                    className="rounded border border-slate-200 px-1.5 py-[1px] text-[10.5px] font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                                  >
-                                    {normalizeProtocolLabel(proto)}
-                                  </span>
-                                ))}
                               </div>
-                              {m.description && (
-                                <p className="mt-1 max-w-[440px] truncate text-[11.5px] text-slate-500 dark:text-slate-400">
-                                  {m.description}
-                                </p>
-                              )}
+                              <p className="mt-1 max-w-[460px] truncate text-[12px] text-slate-600 dark:text-slate-400">
+                                {m.description}
+                                {protoSummary && (
+                                  <span className="text-slate-400 dark:text-slate-500">
+                                    {m.description ? " · " : ""}支持 {protoSummary}
+                                  </span>
+                                )}
+                              </p>
                             </div>
                           </div>
                         </td>
 
-                        <td className="px-3 py-3 align-top">
+                        <td className="px-3 py-3.5 align-top">
                           {isFreeModel && freeCampaign && (
-                            <div className="mb-1 text-[12px] font-semibold text-emerald-600 dark:text-emerald-400">
+                            <div className="mb-1 text-[12px] font-bold text-emerald-700 dark:text-emerald-400">
                               今日前 {freeCampaign.dailyCalls} 次 ¥0 免费
-                              <span className="ml-1.5 font-normal text-[11px] text-slate-400 dark:text-slate-500">
+                              <span className="ml-1.5 font-normal text-[11px] text-slate-500 dark:text-slate-400">
                                 超出按下方单价
                               </span>
                             </div>
                           )}
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-nowrap font-mono text-[12px]">
-                            <span className="text-slate-900 dark:text-slate-100">
-                              <span className="font-sans text-[11px] text-slate-400">入 </span>
+                          <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 whitespace-nowrap font-mono">
+                            <span className="text-[13.5px] font-bold text-slate-950 dark:text-white">
+                              <span className="font-sans text-[11px] font-medium text-slate-500 dark:text-slate-400">入 </span>
                               {formatModelPrice(m.inputCnyPerM, unit)}
                             </span>
-                            <span className="text-slate-700 dark:text-slate-300">
-                              <span className="font-sans text-[11px] text-slate-400">出 </span>
+                            <span className="text-[13.5px] font-bold text-slate-900 dark:text-slate-100">
+                              <span className="font-sans text-[11px] font-medium text-slate-500 dark:text-slate-400">出 </span>
                               {formatModelPrice(m.outputCnyPerM, unit)}
                             </span>
                             {m.cacheReadCnyPerM != null && (
-                              <span className="text-emerald-700 dark:text-emerald-400">
-                                <span className="font-sans text-[11px] opacity-80">缓 </span>
+                              <span className="text-[12px] font-medium text-slate-600 dark:text-slate-400">
+                                <span className="font-sans text-[11px] text-slate-400 dark:text-slate-500">缓 </span>
                                 {formatModelPrice(m.cacheReadCnyPerM, unit)}
                               </span>
                             )}
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                             {discount && (
-                              <span className="inline-block whitespace-nowrap rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                              <span className="inline-block whitespace-nowrap rounded border border-blue-200/90 bg-blue-50/90 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/60 dark:text-blue-300">
                                 约官网 {discount.foldLabel} 折
                               </span>
                             )}
                             {discount?.powerHint && (
-                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              <span className="text-[11px] text-slate-600 dark:text-slate-400">
                                 {discount.powerHint}
                               </span>
                             )}
                             <Link
                               href={`/?q=${encodeURIComponent(m.id)}`}
-                              className="text-[11px] text-slate-400 transition-colors hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
+                              className="text-[11px] font-medium text-slate-500 transition-colors hover:text-blue-700 hover:underline dark:text-slate-400 dark:hover:text-blue-400"
                             >
                               全网比价 →
                             </Link>
                           </div>
                         </td>
 
-                        <td className="px-3 py-3 align-top whitespace-nowrap font-mono text-[12px] text-slate-600 dark:text-slate-300">
+                        <td className="px-3 py-3.5 align-top whitespace-nowrap font-mono text-[12.5px] font-semibold text-slate-700 dark:text-slate-300">
                           {formatContextWindow(m.contextWindow)}
                         </td>
 
-                        <td className="px-4 py-3 align-top text-right whitespace-nowrap sm:px-5">
+                        <td className="px-4 py-3.5 align-top text-right whitespace-nowrap sm:px-5">
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => openModelConfig(m)}
-                              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                              className="inline-flex h-7.5 items-center gap-1 rounded-md border border-slate-300/90 bg-white px-2.5 text-[12px] font-semibold text-slate-800 shadow-2xs transition-colors hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                             >
-                              <Terminal className="h-3 w-3" />
+                              <Terminal className="h-3 w-3 text-slate-500 dark:text-slate-400" />
                               <span>配端</span>
                             </button>
                             <button
                               type="button"
                               aria-expanded={isExpanded}
                               onClick={() => setExpandedModelId(isExpanded ? null : m.id)}
-                              className={`inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium transition-colors ${
+                              className={`inline-flex h-7.5 items-center gap-1 rounded-md border px-2.5 text-[12px] font-semibold shadow-2xs transition-colors ${
                                 isExpanded
-                                  ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
-                                  : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                  ? "border-blue-500 bg-blue-600 text-white dark:border-blue-500 dark:bg-blue-600 dark:text-white"
+                                  : "border-slate-300/90 bg-white text-slate-800 hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                               }`}
                             >
                               <Code2 className="h-3 w-3" />
@@ -921,7 +917,7 @@ export function SelfApiPage() {
           </div>
 
           {/* Mobile Flat Rows */}
-          <div className="divide-y divide-slate-100 md:hidden dark:divide-slate-800">
+          <div className="divide-y divide-slate-200/85 md:hidden dark:divide-slate-800">
             {filteredModels.map((m) => {
               const isExpanded = expandedModelId === m.id;
               const discount = computeOfficialDiscount(
@@ -932,30 +928,31 @@ export function SelfApiPage() {
               );
               const isFreeModel = Boolean(freeCampaign && freeCampaign.modelId === m.id);
               const modelCopyKey = `m-mobile:${m.id}`;
+              const protoSummary = m.protocols.map(normalizeProtocolLabel).join(" / ");
 
               return (
                 <div
                   key={m.id}
                   className={
                     isFreeModel
-                      ? "border-l-2 border-l-emerald-500 bg-emerald-50/20 dark:bg-emerald-950/15"
+                      ? "border-l-[3px] border-l-emerald-500 bg-emerald-50/55 dark:bg-emerald-950/20"
                       : undefined
                   }
                 >
-                  <div className="px-3.5 py-3 tnum">
+                  <div className="px-3.5 py-3.5 tnum">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <ModelFamilyLogo family={m.family} size={16} />
-                        <span className="truncate text-[13.5px] font-semibold text-slate-900 dark:text-slate-100">
+                        <ModelFamilyLogo family={m.family} size={17} />
+                        <span className="truncate text-[14px] font-bold text-slate-950 dark:text-white">
                           {m.displayName}
                         </span>
                         {isFreeModel && freeCampaign && (
-                          <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10.5px] font-semibold text-white dark:bg-emerald-500 dark:text-slate-950">
                             每日免费 {freeCampaign.dailyCalls} 次
                           </span>
                         )}
                       </div>
-                      <span className="shrink-0 font-mono text-[11.5px] text-slate-500 dark:text-slate-400">
+                      <span className="shrink-0 font-mono text-[12px] font-semibold text-slate-600 dark:text-slate-400">
                         {formatContextWindow(m.contextWindow)}
                       </span>
                     </div>
@@ -964,7 +961,7 @@ export function SelfApiPage() {
                       <button
                         type="button"
                         onClick={() => void handleCopy(modelCopyKey, m.id)}
-                        className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                       >
                         <span>{m.id}</span>
                         {copiedId === modelCopyKey ? (
@@ -973,51 +970,46 @@ export function SelfApiPage() {
                           <Copy className="h-2.5 w-2.5 opacity-60" />
                         )}
                       </button>
-                      {m.protocols.map((proto) => (
-                        <span
-                          key={proto}
-                          className="rounded border border-slate-200 px-1.5 py-[1px] text-[10.5px] text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                        >
-                          {normalizeProtocolLabel(proto)}
-                        </span>
-                      ))}
                       {discount && (
-                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        <span className="rounded border border-blue-200/90 bg-blue-50/90 px-1.5 py-0.5 text-[10.5px] font-semibold text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/60 dark:text-blue-300">
                           约官网 {discount.foldLabel} 折
                         </span>
                       )}
                     </div>
 
-                    {m.description && (
-                      <p className="mt-1 text-[11.5px] text-slate-500 dark:text-slate-400">
-                        {m.description}
-                      </p>
-                    )}
+                    <p className="mt-1 text-[11.5px] text-slate-600 dark:text-slate-400">
+                      {m.description}
+                      {protoSummary && (
+                        <span className="text-slate-400 dark:text-slate-500">
+                          {m.description ? " · " : ""}支持 {protoSummary}
+                        </span>
+                      )}
+                    </p>
 
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[12px]">
-                        <span className="text-slate-900 dark:text-slate-100">
-                          <span className="font-sans text-[11px] text-slate-400">入 </span>
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 font-mono">
+                        <span className="text-[13px] font-bold text-slate-950 dark:text-white">
+                          <span className="font-sans text-[11px] font-medium text-slate-500">入 </span>
                           {formatModelPrice(m.inputCnyPerM, unit)}
                         </span>
-                        <span className="text-slate-700 dark:text-slate-300">
-                          <span className="font-sans text-[11px] text-slate-400">出 </span>
+                        <span className="text-[13px] font-bold text-slate-900 dark:text-slate-200">
+                          <span className="font-sans text-[11px] font-medium text-slate-500">出 </span>
                           {formatModelPrice(m.outputCnyPerM, unit)}
                         </span>
                         {m.cacheReadCnyPerM != null && (
-                          <span className="text-emerald-700 dark:text-emerald-400">
-                            <span className="font-sans text-[11px] opacity-80">缓 </span>
+                          <span className="text-[11.5px] font-medium text-slate-600 dark:text-slate-400">
+                            <span className="font-sans text-[10.5px] text-slate-400">缓 </span>
                             {formatModelPrice(m.cacheReadCnyPerM, unit)}
                           </span>
                         )}
-                        <span className="font-sans text-[10.5px] text-slate-400">/{unit}</span>
+                        <span className="font-sans text-[10.5px] text-slate-500">/{unit}</span>
                       </div>
 
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => openModelConfig(m)}
-                          className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 text-[11.5px] font-semibold text-slate-800 shadow-2xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
                           配端
                         </button>
@@ -1025,10 +1017,10 @@ export function SelfApiPage() {
                           type="button"
                           aria-expanded={isExpanded}
                           onClick={() => setExpandedModelId(isExpanded ? null : m.id)}
-                          className={`inline-flex min-h-[30px] items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium ${
+                          className={`inline-flex min-h-[30px] items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-semibold shadow-2xs ${
                             isExpanded
-                              ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
-                              : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                              ? "border-blue-500 bg-blue-600 text-white"
+                              : "border-slate-300 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                           }`}
                         >
                           代码
@@ -1058,25 +1050,25 @@ export function SelfApiPage() {
   const hasAnyKey = signedIn && (consoleMeta.keyCount > 0 || Boolean(ephemeralKey));
 
   const docsContent = (
-    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+    <div className="divide-y divide-slate-200/90 dark:divide-slate-800">
       {/* Step 1: Prepare Key */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <span
-              className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono text-[11px] font-semibold ${
+              className={`inline-flex h-5.5 w-5.5 items-center justify-center rounded-full font-mono text-[11.5px] font-bold ${
                 hasAnyKey
-                  ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
+                  ? "bg-emerald-600 text-white"
                   : "bg-blue-600 text-white"
               }`}
             >
               {hasAnyKey ? "✓" : "1"}
             </span>
-            <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
+            <h3 className="text-[14px] font-bold text-slate-950 dark:text-white">
               准备一把 API 密钥
-            </h2>
+            </h3>
           </div>
-          <p className="mt-1 pl-7 text-[12px] text-slate-500 dark:text-slate-400">
+          <p className="mt-1 pl-8 text-[12.5px] text-slate-600 dark:text-slate-400">
             {!signedIn
               ? "共用当前比价网账号，登录后一键生成密钥即可免费试跑 DeepSeek。"
               : hasAnyKey
@@ -1085,12 +1077,12 @@ export function SelfApiPage() {
           </p>
         </div>
 
-        <div className="pl-7 sm:pl-0">
+        <div className="pl-8 sm:pl-0">
           {!signedIn ? (
             <button
               type="button"
               onClick={() => appStore.setAuthModalOpen(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 text-[12px] font-semibold text-white hover:bg-blue-700"
+              className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-[12.5px] font-semibold text-white shadow-xs hover:bg-blue-700"
             >
               <LogIn className="h-3.5 w-3.5" />
               <span>登录领免费 Key</span>
@@ -1100,7 +1092,7 @@ export function SelfApiPage() {
               type="button"
               disabled={consoleMeta.creatingKey || consoleMeta.walletFrozen}
               onClick={() => consoleRef.current?.quickCreateFirstKey()}
-              className="inline-flex h-8 items-center gap-1 rounded-lg bg-blue-600 px-3.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              className="inline-flex h-8.5 items-center gap-1 rounded-lg bg-blue-600 px-4 text-[12.5px] font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{consoleMeta.creatingKey ? "生成中…" : "一键生成第一把 Key"}</span>
@@ -1109,7 +1101,7 @@ export function SelfApiPage() {
             <button
               type="button"
               onClick={() => selectRoom("keys")}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-[12px] font-semibold text-slate-800 shadow-2xs hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <span>管理密钥</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -1119,35 +1111,35 @@ export function SelfApiPage() {
       </div>
 
       {/* Step 2: Copy Endpoint or 1-Click Client Setup */}
-      <div className="px-4 py-4 sm:px-5">
-        <div className="flex items-center gap-2">
-          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 font-mono text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+      <div className="bg-slate-50/55 px-4 py-4 sm:px-5 dark:bg-slate-950/25">
+        <div className="flex items-center gap-2.5">
+          <span className="inline-flex h-5.5 w-5.5 items-center justify-center rounded-full bg-slate-800 font-mono text-[11.5px] font-bold text-white dark:bg-slate-700">
             2
           </span>
-          <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
+          <h3 className="text-[14px] font-bold text-slate-950 dark:text-white">
             复制接口地址，或一键配置常用工具
-          </h2>
+          </h3>
         </div>
 
         <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/95 bg-slate-100/80 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/60">
             <div className="min-w-0">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
                 OpenAI 兼容（Chat / Responses / Cursor / Codex）
               </div>
-              <div className="truncate font-mono text-[12.5px] font-medium text-slate-900 dark:text-slate-100">
+              <div className="truncate font-mono text-[12.5px] font-semibold text-slate-950 dark:text-slate-100">
                 {baseUrl}
               </div>
             </div>
             <button
               type="button"
               onClick={() => void handleCopy("docs-openai", baseUrl)}
-              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="inline-flex h-7.5 shrink-0 items-center gap-1 rounded-md border border-slate-300/90 bg-white px-2.5 text-[11.5px] font-semibold text-slate-800 shadow-2xs hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               {copiedId === "docs-openai" ? (
                 <Check className="h-3 w-3 text-emerald-600" />
               ) : (
-                <Copy className="h-3 w-3" />
+                <Copy className="h-3 w-3 text-slate-500" />
               )}
               <span>
                 {copiedId === "docs-openai"
@@ -1159,24 +1151,24 @@ export function SelfApiPage() {
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/95 bg-slate-100/80 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/60">
             <div className="min-w-0">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
                 Anthropic 兼容（Claude Code / Messages SDK）
               </div>
-              <div className="truncate font-mono text-[12.5px] font-medium text-slate-900 dark:text-slate-100">
+              <div className="truncate font-mono text-[12.5px] font-semibold text-slate-950 dark:text-slate-100">
                 {anthropicBaseUrl}
               </div>
             </div>
             <button
               type="button"
               onClick={() => void handleCopy("docs-anthropic", anthropicBaseUrl)}
-              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              className="inline-flex h-7.5 shrink-0 items-center gap-1 rounded-md border border-slate-300/90 bg-white px-2.5 text-[11.5px] font-semibold text-slate-800 shadow-2xs hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               {copiedId === "docs-anthropic" ? (
                 <Check className="h-3 w-3 text-emerald-600" />
               ) : (
-                <Copy className="h-3 w-3" />
+                <Copy className="h-3 w-3 text-slate-500" />
               )}
               <span>
                 {copiedId === "docs-anthropic"
@@ -1189,7 +1181,7 @@ export function SelfApiPage() {
           </div>
         </div>
 
-        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           {(
             [
               {
@@ -1216,14 +1208,14 @@ export function SelfApiPage() {
               key={item.id}
               type="button"
               onClick={() => openModelConfig(item.model, undefined, item.id)}
-              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-3 py-2.5 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/30 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-blue-800 dark:hover:bg-blue-950/20"
+              className="flex items-center justify-between gap-2 rounded-lg border border-slate-300/90 bg-white px-3.5 py-2.5 text-left shadow-2xs transition-all hover:border-blue-400 hover:bg-blue-50/40 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-blue-700 dark:hover:bg-blue-950/25"
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-900 dark:text-white">
+                <div className="flex items-center gap-1.5 text-[13px] font-bold text-slate-950 dark:text-white">
                   <Terminal className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                   <span>{item.title}</span>
                 </div>
-                <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="mt-0.5 truncate text-[11.5px] text-slate-600 dark:text-slate-400">
                   {item.desc}
                 </p>
               </div>
@@ -1235,23 +1227,21 @@ export function SelfApiPage() {
 
       {/* Step 3: Live Code Generator */}
       <div>
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 pb-2 sm:px-5">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 font-mono text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-5.5 w-5.5 items-center justify-center rounded-full bg-slate-800 font-mono text-[11.5px] font-bold text-white dark:bg-slate-700">
               3
             </span>
-            <div>
-              <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
-                直接复制调用代码验证
-              </h2>
-            </div>
+            <h3 className="text-[14px] font-bold text-slate-950 dark:text-white">
+              直接复制调用代码验证
+            </h3>
           </div>
           {allModels.length > 1 && (
             <select
               aria-label="选择示例模型"
               value={docsModel.id}
               onChange={(e) => setDocsModelId(e.target.value)}
-              className="h-8 rounded-md border border-slate-200 bg-white px-2.5 font-mono text-[12px] text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              className="h-8 rounded-md border border-slate-300/90 bg-white px-2.5 font-mono text-[12px] font-medium text-slate-900 shadow-2xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             >
               {allModels.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -1273,9 +1263,9 @@ export function SelfApiPage() {
   );
 
   const footerContent = (
-    <footer className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200/80 px-4 py-2.5 text-[12px] sm:px-5 dark:border-slate-800">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-slate-500 dark:text-slate-400">
-        <span className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-slate-200">
+    <footer className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200/90 bg-slate-50/85 px-4 py-2.5 text-[12px] sm:px-5 dark:border-slate-800 dark:bg-slate-950/35">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-slate-600 dark:text-slate-400">
+        <span className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-slate-200">
           <Building2 className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
           团队采购与对公开票
         </span>
@@ -1286,18 +1276,18 @@ export function SelfApiPage() {
         <button
           type="button"
           onClick={openEnterpriseInquiry}
-          className="inline-flex min-h-[28px] sm:min-h-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          className="inline-flex min-h-[28px] sm:min-h-0 items-center gap-1 rounded-md border border-slate-300/90 bg-white px-2.5 py-1 text-[11.5px] font-semibold text-slate-800 shadow-2xs transition-colors hover:border-blue-400 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
         >
           <FileCheck2 className="h-3 w-3" />
           <span>对公 / 开票</span>
         </button>
         <Link
           href="/business"
-          className="text-[11.5px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+          className="text-[11.5px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
         >
           对公流程 →
         </Link>
-        <Link href="/governance" className="text-[11.5px] text-slate-400 hover:text-blue-600">
+        <Link href="/governance" className="text-[11.5px] text-slate-500 hover:text-blue-600">
           透明度说明
         </Link>
       </div>
