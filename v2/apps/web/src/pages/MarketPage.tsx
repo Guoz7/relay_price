@@ -3071,11 +3071,11 @@ export function MarketPage({
 
   usePageSeo({
     title: fromModelsCatalog
-      ? `${activeDisplayName} 中转站价格对比 · 每百万 Token 单价与稳定性 | 中转雷达`
-      : "AI API 中转站比价与稳定性评测 · 公开报价实时对比 | 中转雷达",
+      ? `${activeDisplayName} 中转站比价 · 每百万 Token 单价与稳定性 | AI中转站比价`
+      : "AI中转站比价 · 按模型对比真实单价、稳定性与起充门槛",
     description: fromModelsCatalog
-      ? `对比 ${activeDisplayName}（${activeCanonical}）在各 AI API 中转站的公开输入、输出与缓存读取每百万 Token 单价、官网折扣、30 天可达率与验真记录。`
-      : "实时对比 AI API 中转站公开输入、输出与缓存读取每百万 Token 单价，结合近 30 天在线率、实测延迟与验真等级，辅助选择更稳定的 Claude、GPT、DeepSeek 中转站。",
+      ? `对比 ${activeDisplayName}（${activeCanonical}）在各 AI API 中转站的真实输入、输出与缓存读取每百万 Token 单价、稳定性与起充门槛。`
+      : "按模型对比全网 AI API 中转站真实输入、输出与缓存读取每百万 Token 单价、稳定性与起充门槛，帮你挑便宜又稳的站。",
     canonicalPath: fromModelsCatalog ? `/model/${encodeURIComponent(model)}` : "/",
   });
 
@@ -3317,47 +3317,51 @@ export function MarketPage({
         </nav>
       )}
 
-      {/* Ultra-Compact Top Command Bar (~48-54px) */}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 sm:gap-y-2">
-        <div className="flex max-w-full flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
-          <h1
-            className={`text-[20px] sm:text-[22px] font-semibold leading-tight text-slate-900 dark:text-white ${
-              fromModelsCatalog ? "break-words" : "whitespace-nowrap"
-            }`}
-          >
-            {fromModelsCatalog ? `${activeDisplayName} 站点公开报价对比` : "AI 中转站公开报价比价"}
-          </h1>
-
-          {corpus ? (
-            <button
-              type="button"
-              onClick={() => setCorpusOpen((v) => !v)}
-              aria-expanded={corpusOpen}
-              title="点击展开完整库容明细（全库收录、公开比价、全模型数、实测认证与风控隔离）"
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11.5px] leading-tight transition-colors tnum ${
-                corpusOpen
-                  ? "border-blue-200 bg-blue-50/75 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
-                  : "border-slate-200/80 bg-white/80 text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+      {/* Ultra-Compact Top Command Bar */}
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5 sm:gap-y-2">
+        <div className="min-w-0 max-w-full space-y-0.5">
+          <div className="flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+            <h1
+              className={`text-[20px] sm:text-[22px] font-semibold leading-tight text-slate-900 dark:text-white ${
+                fromModelsCatalog ? "break-words" : "whitespace-nowrap"
               }`}
             >
-              <Database className="h-3 w-3 shrink-0 text-emerald-500" />
-              <span className="font-semibold text-slate-800 dark:text-slate-100">
-                已收录 {corpus.totalIndexed.toLocaleString()} 站
-              </span>
-              <span className="text-slate-400">
-                · {corpus.pricedStations.toLocaleString()} 公开比价
-              </span>
-              <span className="hidden md:inline text-slate-400">
-                · {corpus.totalModels.toLocaleString()} 模型
-              </span>
-              {corpusOpen ? <ChevronUp className="h-3 w-3 opacity-70" /> : <ChevronDown className="h-3 w-3 opacity-70" />}
-            </button>
-          ) : (
-            <span className="text-[12px] text-slate-400">
-              比较公开报价、历史稳定性与验证证据
-              {data?.updatedAt ? ` · 报价快照入库 ${formatRelativeTime(data.updatedAt)}` : ""}
-            </span>
-          )}
+              {fromModelsCatalog ? `${activeDisplayName} 中转站比价` : "中转站比价"}
+            </h1>
+
+            {corpus && (
+              <button
+                type="button"
+                onClick={() => setCorpusOpen((v) => !v)}
+                aria-expanded={corpusOpen}
+                title="点击展开完整库容明细（全库收录、公开比价、全模型数、实测认证与风控隔离）"
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11.5px] leading-tight transition-colors tnum ${
+                  corpusOpen
+                    ? "border-blue-200 bg-blue-50/75 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                    : "border-slate-200/80 bg-white/80 text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+                }`}
+              >
+                <Database className="h-3 w-3 shrink-0 text-emerald-500" />
+                <span className="font-semibold text-slate-800 dark:text-slate-100">
+                  已收录 {corpus.totalIndexed.toLocaleString()} 站
+                </span>
+                <span className="text-slate-400">
+                  · {corpus.pricedStations.toLocaleString()} 公开比价
+                </span>
+                <span className="hidden md:inline text-slate-400">
+                  · {corpus.totalModels.toLocaleString()} 模型
+                </span>
+                {corpusOpen ? <ChevronUp className="h-3 w-3 opacity-70" /> : <ChevronDown className="h-3 w-3 opacity-70" />}
+              </button>
+            )}
+          </div>
+
+          <p className="text-[12px] leading-snug text-slate-500 dark:text-slate-400">
+            {fromModelsCatalog
+              ? `对比 ${activeDisplayName} 在各站的输入/输出/缓存单价、稳定性与起充门槛`
+              : "按模型对比真实输入/输出/缓存单价、稳定性与起充门槛"}
+            {!corpus && data?.updatedAt ? ` · 快照入库 ${formatRelativeTime(data.updatedAt)}` : ""}
+          </p>
         </div>
 
         {/* Selection view switcher and on-demand legend */}

@@ -164,7 +164,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 </svg>
               </span>
               <span className="text-[15px] sm:text-[15.5px] font-semibold tracking-tight whitespace-nowrap text-slate-900 dark:text-white">
-                中转雷达
+                AI中转站比价
               </span>
             </Link>
 
@@ -333,7 +333,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <footer className="border-t border-slate-200/75 bg-white py-4 sm:py-5 pb-safe text-[12.5px] text-slate-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
         <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3 sm:gap-4 px-2.5 sm:px-5 lg:px-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <span className="font-semibold text-slate-700 dark:text-slate-200">中转雷达</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-200">AI中转站比价</span>
             <button
               type="button"
               onClick={async () => {
