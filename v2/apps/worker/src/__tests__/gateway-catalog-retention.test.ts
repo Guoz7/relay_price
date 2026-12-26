@@ -226,7 +226,7 @@ describe("0020 agentied.top catalog sync, tiered long-context billing & telemetr
           baseUrl: "https://agentied.top/v1",
           protocol: "both",
           apiKey: "sk-top-secret-upstream-key",
-          models: ["gpt-6.3-astra", "claude-fable-5-2", "gemini-4-carbon"],
+          models: ["gpt-6.3-astra", "claude-fable-5-2", "gemini-4-neon", "gemini-4-hydrogen"],
           supplierSlug: "PrivateSupplierAlpha",
         }),
       }),

@@ -40,9 +40,10 @@ INSERT INTO api_models (
   ('claude-opus-5-5', 'Claude Opus 5.5', 'Claude', '["messages","chat"]', 7.92, 39.60, 0.396, 29.2, 1000000, 1, 48, '复杂架构审阅与深度推理经典旗舰', datetime('now')),
   ('claude-haiku-5-5', 'Claude Haiku 5.5', 'Claude', '["messages","chat"]', 0.198, 0.99, NULL, 0.73, 1000000, 1, 50, '毫秒级低延迟子代理与高频轻任务模型（≤100K 超低价）', datetime('now')),
 
-  -- Gemini 4 Family
-  ('gemini-4-carbon', 'Gemini 4 Carbon', 'Gemini', '["chat"]', 1.68, 8.40, 0.084, 29.2, 1048576, 1, 60, 'Google 1M 超长上下文多模态与全局代码库分析旗舰', datetime('now')),
-  ('gemini-4-neon', 'Gemini 4 Neon', 'Gemini', '["chat"]', 1.26, 6.30, 0.063, 21.9, 1048576, 1, 62, '高吞吐 1M 长上下文推理与多模态均衡主力', datetime('now'))
+  -- Gemini 4 Family (gemini-4-carbon pre-configured enabled=0 while upstream Channel 143 Carbon pool returns 404; gemini-4-neon & gemini-4-hydrogen verified 200 OK)
+  ('gemini-4-carbon', 'Gemini 4 Carbon', 'Gemini', '["chat"]', 1.68, 8.40, 0.084, 26.68, 1048576, 0, 60, 'Google 1M 超长上下文多模态与全局代码库分析旗舰', datetime('now')),
+  ('gemini-4-neon', 'Gemini 4 Neon', 'Gemini', '["chat"]', 1.26, 6.30, 0.063, 20.01, 1048576, 1, 62, '高吞吐 1M 长上下文推理与多模态均衡旗舰', datetime('now')),
+  ('gemini-4-hydrogen', 'Gemini 4 Hydrogen', 'Gemini', '["chat"]', 0.63, 3.15, 0.0315, 10.005, 1048576, 1, 64, 'Google 1M 超长上下文高速多模态与大型代码库检索主力', datetime('now'))
 ON CONFLICT(id) DO UPDATE SET
   display_name = excluded.display_name,
   family = excluded.family,
@@ -73,8 +74,9 @@ INSERT INTO gw_model_refs (model_id, official_output_cny_per_m, cache_write_cny_
   ('claude-sonnet-5-5', 73.0, 4.95, datetime('now')),
   ('claude-opus-5-5', 146.0, 9.90, datetime('now')),
   ('claude-haiku-5-5', 3.65, NULL, datetime('now')),
-  ('gemini-4-carbon', 146.0, NULL, datetime('now')),
-  ('gemini-4-neon', 109.5, NULL, datetime('now'))
+  ('gemini-4-carbon', 133.4, NULL, datetime('now')),
+  ('gemini-4-neon', 100.05, NULL, datetime('now')),
+  ('gemini-4-hydrogen', 50.025, NULL, datetime('now'))
 ON CONFLICT(model_id) DO UPDATE SET
   official_output_cny_per_m = excluded.official_output_cny_per_m,
   cache_write_cny_per_m = excluded.cache_write_cny_per_m,
@@ -96,8 +98,8 @@ ON CONFLICT(model_id) DO UPDATE SET
   long_cache_write_cny_per_m = excluded.long_cache_write_cny_per_m,
   updated_at = datetime('now');
 
--- 4. Expand agentied.top upstream channel (`supplier-01-core`) whitelist to all 16 models
+-- 4. Expand agentied.top upstream channel (`supplier-01-core`) whitelist to all synced models
 UPDATE api_upstream_channels
-SET models_json = '["deepseek-v4.1-flash","deepseek-v4-pro","deepseek-v3.2","gpt-6.3-astra","gpt-6.2-astra","gpt-6.2-sol","gpt-6.1-sol","gpt-6-astra","claude-sonnet-5-6","claude-opus-5-6","claude-fable-5-2","claude-sonnet-5-5","claude-opus-5-5","claude-haiku-5-5","gemini-4-carbon","gemini-4-neon"]',
+SET models_json = '["deepseek-v4.1-flash","deepseek-v4-pro","deepseek-v3.2","gpt-6.3-astra","gpt-6.2-astra","gpt-6.2-sol","gpt-6.1-sol","gpt-6-astra","claude-sonnet-5-6","claude-opus-5-6","claude-fable-5-2","claude-sonnet-5-5","claude-opus-5-5","claude-haiku-5-5","gemini-4-neon","gemini-4-hydrogen","gemini-4-carbon"]',
     updated_at = datetime('now')
 WHERE base_url = 'https://agentied.top/v1';

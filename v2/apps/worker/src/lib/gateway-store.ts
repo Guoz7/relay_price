@@ -5289,29 +5289,38 @@ export async function getGatewayPublicStatus(
            SUM(CASE WHEN outcome = 'attributable_fail' THEN 1 ELSE 0 END) AS fail_cnt,
            SUM(CASE WHEN created_at >= ? AND outcome = 'ok' THEN 1 ELSE 0 END) AS ok_1h,
            SUM(CASE WHEN created_at >= ? AND outcome = 'attributable_fail' THEN 1 ELSE 0 END) AS fail_1h,
-           AVG(CASE WHEN outcome = 'ok' AND ttft_ms IS NOT NULL THEN ttft_ms END) AS avg_ttft_ms
+           AVG(CASE WHEN outcome = 'ok' AND ttft_ms IS NOT NULL THEN ttft_ms END) AS avg_ttft_ms,
+           AVG(CASE WHEN created_at >= ? AND outcome = 'ok' AND ttft_ms IS NOT NULL THEN ttft_ms END) AS avg_ttft_1h
          FROM gw_channel_health_events
          WHERE created_at >= ?`,
       )
-      .bind(since1h, since1h, since24h)
+      .bind(since1h, since1h, since1h, since24h)
       .first<{
         ok_cnt: number;
         fail_cnt: number;
         ok_1h: number;
         fail_1h: number;
         avg_ttft_ms: number | null;
+        avg_ttft_1h: number | null;
       }>();
 
     okCnt = Math.max(0, Math.trunc(Number(healthRow?.ok_cnt) || 0));
     failCnt = Math.max(0, Math.trunc(Number(healthRow?.fail_cnt) || 0));
     recent1hOk = Math.max(0, Math.trunc(Number(healthRow?.ok_1h) || 0));
     recent1hFail = Math.max(0, Math.trunc(Number(healthRow?.fail_1h) || 0));
-    if (
-      healthRow?.avg_ttft_ms !== null &&
-      healthRow?.avg_ttft_ms !== undefined &&
-      Number.isFinite(Number(healthRow.avg_ttft_ms))
-    ) {
-      avgTtftMs24h = Math.round(Number(healthRow.avg_ttft_ms));
+    const chosenTtft =
+      recent1hOk >= 5 &&
+      healthRow?.avg_ttft_1h !== null &&
+      healthRow?.avg_ttft_1h !== undefined &&
+      Number.isFinite(Number(healthRow.avg_ttft_1h))
+        ? Number(healthRow.avg_ttft_1h)
+        : healthRow?.avg_ttft_ms !== null &&
+            healthRow?.avg_ttft_ms !== undefined &&
+            Number.isFinite(Number(healthRow.avg_ttft_ms))
+          ? Number(healthRow.avg_ttft_ms)
+          : null;
+    if (chosenTtft !== null) {
+      avgTtftMs24h = Math.round(chosenTtft);
     }
 
     const openRow = await db
