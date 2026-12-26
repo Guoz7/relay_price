@@ -66,7 +66,7 @@ interface OneKeyRoute {
 /** 站内自营统一通道：使用 https://agentied.work；其他域名一律按第三方站（custom 模式）处理。 */
 const ONEKEY_ROUTE: OneKeyRoute = {
   id: "agentied",
-  name: "中转雷达 API",
+  name: "官方自营 API",
   roleBadge: "自营按量 · 1:1 人民币",
   baseUrl: "https://agentied.work",
   siteUrl: "/api",

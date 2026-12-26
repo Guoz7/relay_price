@@ -283,3 +283,22 @@ export function V3EmptyState({
     </div>
   );
 }
+
+/**
+ * Quiet hairline footer strip inside a V3WorkspaceFrame (shared across primary pillars).
+ */
+export function V3WorkspaceFooter({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <footer
+      className={`flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/35 px-3.5 py-2.5 text-[12px] text-muted-foreground sm:px-4 ${className}`}
+    >
+      {children}
+    </footer>
+  );
+}

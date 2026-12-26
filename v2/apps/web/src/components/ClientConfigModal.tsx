@@ -34,7 +34,7 @@ interface PresetProvider {
 const RECOMMENDED_PROVIDERS: PresetProvider[] = [
   {
     id: "agentied",
-    name: "中转雷达 API",
+    name: "官方自营 API",
     badge: "自营按量 · 1:1 人民币",
     baseUrl: "https://agentied.work",
     siteUrl: "/api",

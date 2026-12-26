@@ -2189,13 +2189,13 @@ export function FreeWelfarePage() {
       </div>
 
       {/* Subtle Single-Line Bottom Upgrade Strip */}
-      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3.5 py-2.5 text-xs dark:border-slate-800">
-        <p className="text-slate-600 dark:text-slate-300">
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/35 px-3.5 py-2.5 text-xs sm:px-4">
+        <p className="text-muted-foreground">
           免费站限速、掉线或额度用完？可一键切到自营 1:1 稳定通道，复用同一套客户端配置。
         </p>
         <Link
           href="/api"
-          className="inline-flex shrink-0 items-center gap-1 self-start font-semibold text-blue-600 hover:underline sm:self-auto dark:text-blue-400"
+          className="inline-flex shrink-0 items-center gap-1 self-start font-semibold text-primary hover:underline sm:self-auto"
         >
           <span>查看自营 API →</span>
         </Link>

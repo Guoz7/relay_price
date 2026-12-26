@@ -2,16 +2,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import {
+  Activity,
   ArrowRight,
+  Building2,
   Check,
   Code2,
   Copy,
   FlaskConical,
+  KeyRound,
+  LayoutGrid,
   LogIn,
   Plus,
   RotateCcw,
   Search,
   Terminal,
+  Wallet,
   Zap,
 } from "lucide-react";
 import { ApiStatusPopover } from "../components/ApiStatusPopover";
@@ -22,7 +27,6 @@ import {
   type SelfApiView,
 } from "../components/GatewayConsolePanel";
 import { ModelFamilyLogo } from "../components/ModelFamilyLogo";
-import { SelfApiShell, type SelfApiRoomId } from "../components/SelfApiShell";
 import {
   DRAWER_SCROLL_AREA,
   SideDrawer,
@@ -32,7 +36,14 @@ import { normalizePlazaProtocolChip } from "../components/SiteModelPlazaSection"
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
-import { V3EmptyState, V3SegmentedControl } from "../components/V3Primitives";
+import {
+  V3EmptyState,
+  V3PageHeader,
+  V3SegmentedControl,
+  V3Toolbar,
+  V3WorkspaceFooter,
+  V3WorkspaceFrame,
+} from "../components/V3Primitives";
 import {
   buildAllClientConfigs,
   inferPreferredClient,
@@ -53,11 +64,19 @@ type FamilyFilter = "all" | GatewayModelFamily;
 type ToolShortcut = "all" | "claude_code" | "codex" | "cursor";
 type DrawerTab = "client" | "code";
 type CodeLang = "curl" | "python" | "node";
+type SelfApiRoomId = Exclude<SelfApiView, "overview" | "docs">;
 
 const PRIMARY_FAMILIES: readonly GatewayModelFamily[] = ["DeepSeek", "Claude", "GPT"];
 const PUBLIC_API_BRAND = "官方自营 API";
 
 const VALID_ROOMS = new Set<SelfApiRoomId>(["models", "keys", "recharge", "usage"]);
+
+function formatCnyShort(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  const abs = Math.abs(value);
+  if (abs > 0 && abs < 0.01) return `¥${value.toFixed(4)}`;
+  return `¥${value.toFixed(2)}`;
+}
 
 function parseRoomFromSearch(search: string): SelfApiRoomId | null {
   const params = new URLSearchParams(search);
@@ -911,13 +930,14 @@ export function SelfApiPage() {
     ? `每日免费 ${freeCampaign.dailyCalls} 次 ${freeCampaign.modelDisplayName}`
     : null;
   const hasAnyKey = signedIn && (consoleMeta.keyCount > 0 || Boolean(ephemeralKey));
+  const isZeroKey = signedIn && consoleMeta.keysLoaded && consoleMeta.keyCount === 0;
 
   const modelsContent = (
-    <section aria-label="模型广场" className="space-y-3.5">
-      {/* Filter & Unit Toolbar */}
+    <section aria-label="模型广场">
+      {/* Unified V3Toolbar matching /free, /setup, /playground, /verify */}
       {allModels.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+        <V3Toolbar>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <V3SegmentedControl<FamilyFilter>
               ariaLabel="按厂商筛选"
               value={family}
@@ -968,18 +988,18 @@ export function SelfApiPage() {
               ]}
             />
           </div>
-        </div>
+        </V3Toolbar>
       )}
 
-      {/* 3-Column OpenRouter / New API Model Card Grid */}
-      {catalogQ.isPending && !catalog ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {[0, 1, 2, 3, 4, 5].map((idx) => (
-            <Card key={idx} className="h-[212px] animate-pulse bg-card/80 p-4" />
-          ))}
-        </div>
-      ) : catalogQ.isError && !catalog ? (
-        <Card>
+      {/* Recessed Plaza Stage inside unified V3WorkspaceFrame for crisp card lift */}
+      <div className="bg-muted/35 p-3.5 sm:p-4">
+        {catalogQ.isPending && !catalog ? (
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2, 3, 4, 5].map((idx) => (
+              <Card key={idx} className="h-[212px] animate-pulse bg-card/80 p-4" />
+            ))}
+          </div>
+        ) : catalogQ.isError && !catalog ? (
           <V3EmptyState
             tone="amber"
             title="暂时无法加载模型广场"
@@ -994,9 +1014,7 @@ export function SelfApiPage() {
               </Button>
             }
           />
-        </Card>
-      ) : filteredModels.length === 0 ? (
-        <Card>
+        ) : filteredModels.length === 0 ? (
           <V3EmptyState
             title="暂无匹配模型"
             description={hasFilters ? "可放宽筛选条件查看全部在售主力模型。" : "当前暂无可用模型。"}
@@ -1008,221 +1026,394 @@ export function SelfApiPage() {
               )
             }
           />
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredModels.map((m) => {
-            const discount = computeOfficialDiscount(
-              m.inputCnyPerM,
-              m.officialInputCnyPerM,
-              signedIn,
-              walletBalanceCny,
-            );
-            const isFreeModel = Boolean(freeCampaign && freeCampaign.modelId === m.id);
-            const modelCopyKey = `card:${m.id}`;
+        ) : (
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+            {filteredModels.map((m) => {
+              const discount = computeOfficialDiscount(
+                m.inputCnyPerM,
+                m.officialInputCnyPerM,
+                signedIn,
+                walletBalanceCny,
+              );
+              const isFreeModel = Boolean(freeCampaign && freeCampaign.modelId === m.id);
+              const modelCopyKey = `card:${m.id}`;
 
-            return (
-              <Card
-                key={m.id}
-                role="button"
-                tabIndex={0}
-                aria-label={`打开 ${m.displayName} 接入抽屉`}
-                onClick={() => setDrawerModelId(m.id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setDrawerModelId(m.id);
-                  }
-                }}
-                className={`group relative flex cursor-pointer flex-col justify-between overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  isFreeModel
-                    ? "border-emerald-400/80 ring-1 ring-emerald-500/15 hover:border-emerald-500 dark:border-emerald-500/50"
-                    : "hover:border-primary/50"
-                }`}
-              >
-                {isFreeModel && (
-                  <div className="h-1 w-full bg-emerald-500" aria-hidden="true" />
-                )}
-
-                {/* Card Top: Brand Avatar + Title + Copy Slug + Badge */}
-                <div className="p-4 pb-3">
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                      <span className="flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/75">
-                        <ModelFamilyLogo family={m.family} size={20} />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <h2 className="truncate text-[15px] font-bold tracking-tight text-foreground transition-colors group-hover:text-primary">
-                          {m.displayName}
-                        </h2>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleCopy(modelCopyKey, m.id);
-                          }}
-                          title="点击复制模型 ID"
-                          className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded px-1 -ml-1 font-mono text-[11.5px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                        >
-                          <span className="truncate">{m.id}</span>
-                          {copiedId === modelCopyKey ? (
-                            <Check className="h-3 w-3 shrink-0 text-emerald-600" />
-                          ) : (
-                            <Copy className="h-2.5 w-2.5 shrink-0 opacity-60" />
-                          )}
-                          {copyFailedId === modelCopyKey && (
-                            <span className="font-sans text-[10.5px] text-destructive">失败</span>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    {isFreeModel && freeCampaign ? (
-                      <Badge variant="success" className="shrink-0">
-                        每日免费 {freeCampaign.dailyCalls} 次
-                      </Badge>
-                    ) : discount ? (
-                      <Badge variant="info" className="shrink-0">
-                        约官网 {discount.foldLabel} 折
-                      </Badge>
-                    ) : null}
-                  </div>
-
-                  {m.description && (
-                    <p className="mt-2.5 line-clamp-1 text-[12px] text-muted-foreground">
-                      {m.description}
-                    </p>
-                  )}
-
-                  {/* Context + Shared Plaza Protocol Chips */}
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-secondary-foreground tnum">
-                      {formatContextWindow(m.contextWindow)} 上下文
-                    </span>
-                    {m.protocols.map((proto) => {
-                      const chip = normalizePlazaProtocolChip(
-                        proto.toLowerCase() === "messages" ? "anthropic" : proto,
-                      );
-                      return (
-                        <span
-                          key={proto}
-                          title={chip.tip}
-                          className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-medium ${chip.cls}`}
-                        >
-                          {chip.label}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Card Middle: Recessed 3-Column Tabular Price Triad */}
-                <div className="border-y border-border/85 bg-muted/45 tnum">
-                  {isFreeModel && freeCampaign && (
-                    <div className="border-b border-emerald-200/70 bg-emerald-50/80 px-4 py-1 text-[11px] font-semibold text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300">
-                      今日前 {freeCampaign.dailyCalls} 次 ¥0 免充直连 · 超出按下方单价
-                    </div>
-                  )}
-                  <div className="grid grid-cols-3 divide-x divide-border/80 py-2.5 text-center">
-                    <div className="px-2">
-                      <div className="text-[10.5px] text-muted-foreground">输入 /{unit}</div>
-                      <div className="mt-0.5 font-mono text-[14px] font-bold text-foreground">
-                        {formatModelPrice(m.inputCnyPerM, unit)}
-                      </div>
-                    </div>
-                    <div className="px-2">
-                      <div className="text-[10.5px] text-muted-foreground">输出 /{unit}</div>
-                      <div className="mt-0.5 font-mono text-[14px] font-bold text-foreground">
-                        {formatModelPrice(m.outputCnyPerM, unit)}
-                      </div>
-                    </div>
-                    <div className="px-2">
-                      <div className="text-[10.5px] text-muted-foreground">缓存命中</div>
-                      <div className="mt-0.5 font-mono text-[13.5px] font-semibold text-muted-foreground">
-                        {m.cacheReadCnyPerM != null
-                          ? formatModelPrice(m.cacheReadCnyPerM, unit)
-                          : "—"}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Card Footer: Purchasing Power + Direct Reuse of KeyTester / ConfigModal / SlideDrawer */}
-                <div
-                  className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-[11.5px]"
-                  onClick={(e) => e.stopPropagation()}
+              return (
+                <Card
+                  key={m.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`打开 ${m.displayName} 接入抽屉`}
+                  onClick={() => setDrawerModelId(m.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setDrawerModelId(m.id);
+                    }
+                  }}
+                  className={`group relative flex cursor-pointer flex-col justify-between overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    isFreeModel
+                      ? "border-emerald-400/80 ring-1 ring-emerald-500/15 hover:border-emerald-500 dark:border-emerald-500/50"
+                      : "hover:border-primary/50"
+                  }`}
                 >
-                  <div className="min-w-0 truncate text-muted-foreground tnum">
-                    {discount?.powerHint ? (
-                      <span>{discount.powerHint}</span>
-                    ) : (
-                      <Link
-                        href={`/?q=${encodeURIComponent(m.id)}`}
-                        className="hover:text-primary hover:underline"
-                      >
-                        全网比价 →
-                      </Link>
+                  {isFreeModel && (
+                    <div className="h-1 w-full bg-emerald-500" aria-hidden="true" />
+                  )}
+
+                  {/* Card Top: Brand Avatar + Title + Copy Slug + Badge */}
+                  <div className="p-4 pb-3">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                        <span className="flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/75">
+                          <ModelFamilyLogo family={m.family} size={20} />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <h2 className="truncate text-[15px] font-bold tracking-tight text-foreground transition-colors group-hover:text-primary">
+                            {m.displayName}
+                          </h2>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleCopy(modelCopyKey, m.id);
+                            }}
+                            title="点击复制模型 ID"
+                            className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded px-1 -ml-1 font-mono text-[11.5px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          >
+                            <span className="truncate">{m.id}</span>
+                            {copiedId === modelCopyKey ? (
+                              <Check className="h-3 w-3 shrink-0 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-2.5 w-2.5 shrink-0 opacity-60" />
+                            )}
+                            {copyFailedId === modelCopyKey && (
+                              <span className="font-sans text-[10.5px] text-destructive">失败</span>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isFreeModel && freeCampaign ? (
+                        <Badge variant="success" className="shrink-0">
+                          每日免费 {freeCampaign.dailyCalls} 次
+                        </Badge>
+                      ) : discount ? (
+                        <Badge variant="info" className="shrink-0">
+                          约官网 {discount.foldLabel} 折
+                        </Badge>
+                      ) : null}
+                    </div>
+
+                    {m.description && (
+                      <p className="mt-2.5 line-clamp-1 text-[12px] text-muted-foreground">
+                        {m.description}
+                      </p>
                     )}
+
+                    {/* Context + Shared Plaza Protocol Chips */}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-secondary-foreground tnum">
+                        {formatContextWindow(m.contextWindow)} 上下文
+                      </span>
+                      {m.protocols.map((proto) => {
+                        const chip = normalizePlazaProtocolChip(
+                          proto.toLowerCase() === "messages" ? "anthropic" : proto,
+                        );
+                        return (
+                          <span
+                            key={proto}
+                            title={chip.tip}
+                            className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-medium ${chip.cls}`}
+                          >
+                            {chip.label}
+                          </span>
+                        );
+                      })}
+                    </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => openModelTester(m)}
-                      title="打开右侧在线抽测抽屉"
-                    >
-                      <Zap className="h-3 w-3 text-amber-500" />
-                      <span>试跑</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => openModelConfig(m)}
-                    >
-                      <Terminal className="h-3 w-3 text-muted-foreground" />
-                      <span>配端</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="xs"
-                      onClick={() => setDrawerModelId(m.id)}
-                    >
-                      <Code2 className="h-3 w-3" />
-                      <span>代码</span>
-                      <ArrowRight className="h-2.5 w-2.5 opacity-70" />
-                    </Button>
+                  {/* Card Middle: Recessed 3-Column Tabular Price Triad */}
+                  <div className="border-y border-border/85 bg-muted/45 tnum">
+                    {isFreeModel && freeCampaign && (
+                      <div className="border-b border-emerald-200/70 bg-emerald-50/80 px-4 py-1 text-[11px] font-semibold text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300">
+                        今日前 {freeCampaign.dailyCalls} 次 ¥0 免充直连 · 超出按下方单价
+                      </div>
+                    )}
+                    <div className="grid grid-cols-3 divide-x divide-border/80 py-2.5 text-center">
+                      <div className="px-2">
+                        <div className="text-[10.5px] text-muted-foreground">输入 /{unit}</div>
+                        <div className="mt-0.5 font-mono text-[14px] font-bold text-foreground">
+                          {formatModelPrice(m.inputCnyPerM, unit)}
+                        </div>
+                      </div>
+                      <div className="px-2">
+                        <div className="text-[10.5px] text-muted-foreground">输出 /{unit}</div>
+                        <div className="mt-0.5 font-mono text-[14px] font-bold text-foreground">
+                          {formatModelPrice(m.outputCnyPerM, unit)}
+                        </div>
+                      </div>
+                      <div className="px-2">
+                        <div className="text-[10.5px] text-muted-foreground">缓存命中</div>
+                        <div className="mt-0.5 font-mono text-[13.5px] font-semibold text-muted-foreground">
+                          {m.cacheReadCnyPerM != null
+                            ? formatModelPrice(m.cacheReadCnyPerM, unit)
+                            : "—"}
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-      )}
+
+                  {/* Card Footer: Purchasing Power + Direct Reuse of KeyTester / ConfigModal / SlideDrawer */}
+                  <div
+                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-[11.5px]"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="min-w-0 truncate text-muted-foreground tnum">
+                      {discount?.powerHint ? (
+                        <span>{discount.powerHint}</span>
+                      ) : (
+                        <Link
+                          href={`/?q=${encodeURIComponent(m.id)}`}
+                          className="hover:text-primary hover:underline"
+                        >
+                          全网比价 →
+                        </Link>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => openModelTester(m)}
+                        title="打开右侧在线抽测抽屉"
+                      >
+                        <Zap className="h-3 w-3 text-amber-500" />
+                        <span>试跑</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => openModelConfig(m)}
+                      >
+                        <Terminal className="h-3 w-3 text-muted-foreground" />
+                        <span>配端</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="xs"
+                        onClick={() => setDrawerModelId(m.id)}
+                      >
+                        <Code2 className="h-3 w-3" />
+                        <span>代码</span>
+                        <ArrowRight className="h-2.5 w-2.5 opacity-70" />
+                      </Button>
+                    </div>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </section>
   );
 
   return (
     <>
-      <SelfApiShell
-        activeRoom={activeRoom}
-        onSelectRoom={selectRoom}
-        baseUrl={baseUrl}
-        copiedEndpoint={copiedId === "top-endpoint"}
-        copyFailedEndpoint={copyFailedId === "top-endpoint"}
-        onCopyEndpoint={() => void handleCopy("top-endpoint", baseUrl)}
-        modelCount={allModels.length}
-        freeCampaignLabel={freeCampaignLabel}
-        multiChannelActive={multiChannelActive}
-        meta={consoleMeta}
-        onQuickCreateKey={() => consoleRef.current?.quickCreateFirstKey()}
-        onOpenRecharge={() => consoleRef.current?.openRecharge()}
-        onOpenClientConfig={() => openModelConfig()}
-        onOpenEnterpriseInquiry={openEnterpriseInquiry}
-      >
+      <V3WorkspaceFrame className="min-w-0 mb-10">
+        <V3PageHeader
+          leading={
+            <V3SegmentedControl<SelfApiRoomId>
+              ariaLabel="自营 API 视图"
+              value={activeRoom}
+              onChange={selectRoom}
+              options={[
+                {
+                  value: "models",
+                  label: "模型广场",
+                  count: allModels.length > 0 ? allModels.length : undefined,
+                  icon: <LayoutGrid className="h-3 w-3" />,
+                },
+                {
+                  value: "keys",
+                  label: "API 密钥",
+                  count: signedIn && consoleMeta.keyCount > 0 ? consoleMeta.keyCount : undefined,
+                  icon: <KeyRound className="h-3 w-3" />,
+                },
+                {
+                  value: "recharge",
+                  label: "钱包充值",
+                  icon: <Wallet className="h-3 w-3" />,
+                },
+                {
+                  value: "usage",
+                  label: "调用明细",
+                  icon: <Activity className="h-3 w-3" />,
+                },
+              ]}
+            />
+          }
+          title={
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <span>{PUBLIC_API_BRAND}</span>
+              <Badge variant="secondary">人民币 1:1</Badge>
+              {freeCampaignLabel && (
+                <Badge variant="success">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                  <span>{freeCampaignLabel}</span>
+                </Badge>
+              )}
+            </span>
+          }
+          subtitle={`比价网同账号直连 · 同一把 Key 通用全系主力模型 · 余额永不过期 · 报错零扣费${multiChannelActive ? " · 多线路自动容灾" : ""}`}
+          actions={
+            !signedIn ? (
+              <>
+                <Button type="button" variant="outline" size="sm" onClick={() => openModelConfig()}>
+                  <Terminal className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span>10秒配端</span>
+                </Button>
+                {activeRoom === "models" && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() =>
+                      appStore.openAuthGate("登录后免充值领取自营 API Key 与每日免费调用额度", "login")
+                    }
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>登录免费领 Key</span>
+                  </Button>
+                )}
+              </>
+            ) : isZeroKey ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={consoleMeta.walletFrozen}
+                  onClick={() => consoleRef.current?.openRecharge()}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>充值</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={consoleMeta.creatingKey || consoleMeta.walletFrozen}
+                  onClick={() => consoleRef.current?.quickCreateFirstKey()}
+                >
+                  <Zap className="h-3.5 w-3.5 fill-current" />
+                  <span>{consoleMeta.creatingKey ? "生成中…" : "一键生成第一把 Key"}</span>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button type="button" variant="outline" size="sm" onClick={() => openModelConfig()}>
+                  <Terminal className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span>10秒配端</span>
+                </Button>
+                <Link
+                  href={`/playground?mode=byok&baseUrl=${encodeURIComponent(baseUrl)}&name=${encodeURIComponent(PUBLIC_API_BRAND)}`}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-card px-3 text-xs font-medium text-card-foreground shadow-2xs transition-colors hover:bg-accent"
+                >
+                  <FlaskConical className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span>实测沙盒</span>
+                </Link>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={consoleMeta.walletFrozen}
+                  onClick={() => consoleRef.current?.openRecharge()}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>充值余额</span>
+                </Button>
+              </>
+            )
+          }
+          meta={
+            <>
+              <button
+                type="button"
+                onClick={() => void handleCopy("top-endpoint", baseUrl)}
+                title="点击复制 OpenAI 兼容接口地址"
+                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/70 px-2 py-0.5 font-mono text-[11.5px] font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+              >
+                <span>{baseUrl}</span>
+                {copiedId === "top-endpoint" ? (
+                  <Check className="h-3 w-3 text-emerald-600" />
+                ) : (
+                  <Copy className="h-3 w-3 text-muted-foreground" />
+                )}
+                {copiedId === "top-endpoint" && (
+                  <span className="font-sans text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    已复制
+                  </span>
+                )}
+                {copyFailedId === "top-endpoint" && (
+                  <span className="font-sans text-[11px] font-semibold text-destructive">失败</span>
+                )}
+              </button>
+
+              {signedIn ? (
+                <>
+                  <span className="inline-flex items-center gap-1">
+                    <span>可用余额</span>
+                    <strong className="font-mono text-[13px] font-bold text-foreground">
+                      {formatCnyShort(consoleMeta.balanceCny)}
+                    </strong>
+                    {consoleMeta.walletFrozen && (
+                      <Badge variant="destructive" className="px-1 py-0 text-[10px]">
+                        已冻结
+                      </Badge>
+                    )}
+                  </span>
+
+                  {consoleMeta.freeDailyTotal != null && (
+                    <span className="inline-flex items-center gap-1">
+                      <span>今日免费 DeepSeek</span>
+                      <strong
+                        className={`font-mono text-[12.5px] font-bold ${
+                          consoleMeta.freeRemaining === 0
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-emerald-700 dark:text-emerald-400"
+                        }`}
+                      >
+                        {consoleMeta.freeRemaining != null ? consoleMeta.freeRemaining : "—"}/
+                        {consoleMeta.freeDailyTotal} 次
+                      </strong>
+                    </span>
+                  )}
+
+                  <span className="hidden md:inline">
+                    密钥 <strong className="font-mono text-foreground">{consoleMeta.keyCount}</strong> 把 · 累计{" "}
+                    <strong className="font-mono text-foreground">
+                      {consoleMeta.requestCount != null
+                        ? consoleMeta.requestCount.toLocaleString()
+                        : "—"}
+                    </strong>{" "}
+                    次调用
+                  </span>
+                </>
+              ) : (
+                <span>
+                  点任意模型卡片即可查看配端与代码 · 登录后免充值领 Key 直接试跑免费模型
+                </span>
+              )}
+            </>
+          }
+        />
+
         <GatewayConsolePanel
           ref={consoleRef}
           catalog={catalog}
@@ -1240,7 +1431,34 @@ export function SelfApiPage() {
           onConfigureKey={handleConfigureKey}
           onOpenEnterpriseInquiry={openEnterpriseInquiry}
         />
-      </SelfApiShell>
+
+        <V3WorkspaceFooter>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1 font-medium text-foreground">
+              <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
+              企业对公打款与增值税发票
+            </span>
+            <button
+              type="button"
+              onClick={openEnterpriseInquiry}
+              className="font-medium text-primary hover:underline"
+            >
+              申请对公 / 开票 →
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link href="/business" className="hover:text-foreground hover:underline">
+              对公流程 →
+            </Link>
+            <Link href="/governance" className="hover:text-foreground hover:underline">
+              透明度说明
+            </Link>
+            <Link href="/" className="font-medium text-primary hover:underline">
+              对比全网报价 →
+            </Link>
+          </div>
+        </V3WorkspaceFooter>
+      </V3WorkspaceFrame>
 
       {/* Right Slide-Over Model Detail & Quick-Connect Drawer (Radix Sheet via SideDrawer) */}
       {activeDrawerModel && (

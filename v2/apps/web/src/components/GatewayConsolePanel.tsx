@@ -1077,45 +1077,34 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     ];
 
     const effectiveAnthropicBase = (anthropicBaseUrl || baseUrl.replace(/\/v1\/?$/, "")).replace(/\/+$/, "");
-    const isFramelessModels = standaloneConsole && activeView === "models";
+    const showRoomToolbar = standaloneConsole && activeView !== "models" && activeView !== "docs";
 
     return (
       <>
       <section
         ref={containerRef}
         aria-label={`${brandName} 工作区`}
-        className={
-          isFramelessModels
-            ? "space-y-3"
-            : standaloneConsole
-              ? "overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xs"
-              : "bg-card text-card-foreground"
-        }
+        className="bg-card text-card-foreground"
       >
-        {/* Standalone Console Focused Section Header (hidden on frameless Model Card Grid) */}
-        {standaloneConsole && !isFramelessModels && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-4 py-3.5 sm:px-5">
-            <div className="min-w-0">
-              <h2 className="text-[16.5px] font-semibold tracking-tight text-foreground">
-                {standaloneMeta[activeView].title}
-              </h2>
-              <p className="mt-0.5 text-[12px] text-muted-foreground">
-                {standaloneMeta[activeView].subtitle}
-              </p>
+        {/* Unified V3Toolbar for Keys / Recharge / Usage rooms inside parent V3WorkspaceFrame */}
+        {showRoomToolbar && (
+          <V3Toolbar>
+            <div className="flex min-w-0 flex-wrap items-center gap-2 text-[12px]">
+              <span className="font-semibold text-foreground">{standaloneMeta[activeView].title}</span>
+              <span className="hidden sm:inline text-border">|</span>
+              <span className="text-muted-foreground">{standaloneMeta[activeView].subtitle}</span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {activeView === "models" ? (
-                modelsToolbarRight
-              ) : signedIn && !authExpired && activeView !== "docs" ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {signedIn && !authExpired ? (
                 <>
                   {activeView !== "recharge" && (
                     <button
                       type="button"
                       onClick={() => openRechargeModal()}
                       disabled={walletFrozen}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                      className="inline-flex h-7 items-center gap-1 rounded-md bg-emerald-600 px-2.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
                     >
-                      <Wallet className="h-3.5 w-3.5" />
+                      <Wallet className="h-3 w-3" />
                       <span>充值</span>
                     </button>
                   )}
@@ -1123,15 +1112,15 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                     type="button"
                     onClick={handleRefreshAll}
                     disabled={isRefreshing}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-input bg-card px-2 text-[11.5px] font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-50"
                   >
-                    <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+                    <RefreshCw className={`h-3 w-3 ${isRefreshing ? "animate-spin" : ""}`} />
                     <span>刷新</span>
                   </button>
                 </>
               ) : null}
             </div>
-          </div>
+          </V3Toolbar>
         )}
 
         {/* Top Metric Band: Shown in legacy non-standalone mode OR on standalone Overview */}
@@ -1381,9 +1370,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         {signedIn && !authExpired && visibleNotice && (
           <div
             role={visibleNotice.tone === "error" ? "alert" : "status"}
-            className={`flex items-center justify-between gap-2 px-4 py-2 text-[12px] sm:px-5 ${
-              isFramelessModels ? "rounded-xl border shadow-2xs " : "border-b "
-            }${
+            className={`flex items-center justify-between gap-2 border-b px-3.5 py-2 text-[12px] sm:px-4 ${
               visibleNotice.tone === "ok"
                 ? "border-emerald-200/90 bg-emerald-50/85 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/35 dark:text-emerald-200"
                 : "border-rose-200/90 bg-rose-50/85 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-200"
@@ -1401,15 +1388,9 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
           </div>
         )}
 
-        {/* Global Ephemeral Created Key Banner in Standalone Workspace */}
+        {/* Global Ephemeral Created Key Banner inside unified V3WorkspaceFrame */}
         {standaloneConsole && signedIn && !authExpired && visibleCreatedKey && (
-          <div
-            className={`${
-              isFramelessModels
-                ? "rounded-xl border border-emerald-300/90 shadow-xs"
-                : "border-b border-emerald-200/90"
-            } bg-emerald-50/85 px-4 py-3 sm:px-5 dark:border-emerald-900/60 dark:bg-emerald-950/40`}
-          >
+          <div className="border-b border-emerald-200/90 bg-emerald-50/85 px-3.5 py-3 sm:px-4 dark:border-emerald-900/60 dark:bg-emerald-950/40">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
                 <span className="font-semibold text-emerald-800 dark:text-emerald-200">
@@ -2500,7 +2481,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
             )}
           </div>
         )}
-        {!isFramelessModels && footerContent}
+        {footerContent}
       </section>
 
       <GatewayRechargeModal
