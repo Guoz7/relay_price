@@ -917,8 +917,7 @@ def build_snapshots(args: argparse.Namespace) -> None:
                        d.server_address, d.topup_note
                 FROM stations s
                 LEFT JOIN station_details d ON d.domain = s.domain
-                WHERE s.status IN ('active', 'gateway') AND s.is_flagged = 0
-                  AND s.claude_mon IS NULL AND s.gpt_mon IS NULL AND s.ds_mon IS NULL
+                WHERE s.status = 'gateway' AND s.is_flagged = 0
                 ORDER BY CASE WHEN COALESCE(s.group_count, 0) > 0 THEN 0 ELSE 1 END ASC,
                          COALESCE(s.group_count, 0) DESC,
                          CASE WHEN s.traffic_rank IS NOT NULL THEN 0 ELSE 1 END ASC,
