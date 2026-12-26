@@ -63,7 +63,7 @@ export const PRIMARY_NAV: readonly PrimaryNavItem[] = [
   {
     href: "/api",
     label: "自营 API",
-    isActive: (loc) => loc === "/api" || loc.startsWith("/api/"),
+    isActive: (loc) => loc === "/api" || loc.startsWith("/api/") || loc === "/console" || loc.startsWith("/console/"),
   },
   { href: "/playground", label: "实测与配端", isActive: isToolsPath },
 ];

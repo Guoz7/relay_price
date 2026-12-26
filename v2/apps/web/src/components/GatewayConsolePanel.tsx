@@ -62,24 +62,41 @@ import {
 import { V3SegmentedControl, V3Toolbar } from "./V3Primitives";
 
 export type ConsoleTab = "keys" | "recharge" | "usage";
-export type SelfApiView = "models" | ConsoleTab;
+export type SelfApiView = "overview" | "models" | ConsoleTab | "docs";
+
+export interface GatewayConsoleMeta {
+  keyCount: number;
+  keysLoaded: boolean;
+  freeRemaining: number | null;
+  freeDailyTotal: number | null;
+  balanceCny: number | null;
+  requestCount: number | null;
+  walletFrozen: boolean;
+  creatingKey: boolean;
+}
 
 export interface GatewayConsoleHandle {
   focusPanel: (tab?: ConsoleTab) => void;
-  openRecharge: (tab?: RechargeModalTab, orderNo?: string | null) => void;
+  openRecharge: (tab?: RechargeModalTab, orderNo?: string | null, amountCny?: number | null) => void;
+  quickCreateFirstKey: () => void;
 }
 
 interface GatewayConsolePanelProps {
   catalog?: GatewayCatalogResponse;
   baseUrl: string;
+  anthropicBaseUrl?: string;
   brandName: string;
   activeView: SelfApiView;
   onSelectView: (view: SelfApiView) => void;
+  standaloneConsole?: boolean;
   modelCount?: number;
   modelsToolbarRight?: ReactNode;
   modelsContent: ReactNode;
+  docsContent?: ReactNode;
+  footerContent?: ReactNode;
   onCreatedKeyChange?: (apiKey: string | null) => void;
   onWalletBalanceChange?: (balanceCny: number | null) => void;
+  onMetaChange?: (meta: GatewayConsoleMeta) => void;
   onConfigureKey: (apiKey: string) => void;
   onOpenEnterpriseInquiry: () => void;
 }
@@ -309,14 +326,19 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     {
       catalog,
       baseUrl,
+      anthropicBaseUrl,
       brandName,
       activeView,
       onSelectView,
+      standaloneConsole = false,
       modelCount,
       modelsToolbarRight,
       modelsContent,
+      docsContent,
+      footerContent,
       onCreatedKeyChange,
       onWalletBalanceChange,
+      onMetaChange,
       onConfigureKey,
       onOpenEnterpriseInquiry,
     },
@@ -338,6 +360,8 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     onCreatedKeyChangeRef.current = onCreatedKeyChange;
     const onWalletBalanceChangeRef = useRef(onWalletBalanceChange);
     onWalletBalanceChangeRef.current = onWalletBalanceChange;
+    const onMetaChangeRef = useRef(onMetaChange);
+    onMetaChangeRef.current = onMetaChange;
 
     const sessionScope = tokenScopeTag(authToken);
     const sessionScopeRef = useRef(sessionScope);
@@ -372,8 +396,10 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
     // Recharge modal state
     const [rechargeModalOpen, setRechargeModalOpen] = useState(false);
     const [rechargeModalTab, setRechargeModalTab] = useState<RechargeModalTab>("online");
+    const [rechargeModalAmount, setRechargeModalAmount] = useState<number | null>(null);
     const [rechargeModalOrderNo, setRechargeModalOrderNo] = useState<string | null>(null);
     const [rechargeModalOrder, setRechargeModalOrder] = useState<GatewayPaymentOrder | null>(null);
+    const quickCreateRef = useRef<() => void>(() => {});
 
     const supportQq = (catalog?.rechargeNotice?.supportQq || DEFAULT_SUPPORT_QQ).trim();
     const cardShopUrl = safeHttpsUrl(catalog?.rechargeNotice?.cardShopUrl);
@@ -391,14 +417,18 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
       tab?: RechargeModalTab,
       orderNo?: string | null,
       order?: GatewayPaymentOrder | null,
+      amountCny?: number | null,
     ) => {
       if (!authTokenRef.current || authExpiredRef.current) {
         appStore.setAuthModalOpen(true);
         return;
       }
       const resolvedTab: RechargeModalTab =
-        orderNo || order ? "online" : tab ?? defaultRechargeTabRef.current;
+        orderNo || order || (amountCny != null && amountCny > 0)
+          ? "online"
+          : tab ?? defaultRechargeTabRef.current;
       setRechargeModalTab(resolvedTab);
+      setRechargeModalAmount(amountCny ?? null);
       setRechargeModalOrderNo(orderNo ?? order?.orderNo ?? null);
       setRechargeModalOrder(order ?? null);
       setRechargeModalOpen(true);
@@ -431,6 +461,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         setAdvancedKeyOptsOpen(false);
         setMaxPriceMultiplierInput("");
         setRechargeModalOpen(false);
+        setRechargeModalAmount(null);
         setRechargeModalOrderNo(null);
         setRechargeModalOrder(null);
       }
@@ -451,7 +482,11 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
       ref,
       () => ({
         focusPanel(tab?: ConsoleTab) {
-          const targetTab: ConsoleTab = tab ?? (activeView === "models" ? "keys" : activeView);
+          const targetTab: ConsoleTab =
+            tab ??
+            (activeView === "keys" || activeView === "recharge" || activeView === "usage"
+              ? activeView
+              : "keys");
           onSelectViewRef.current(targetTab);
           if (!authTokenRef.current) {
             appStore.setAuthModalOpen(true);
@@ -467,8 +502,11 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
             }
           }, 120);
         },
-        openRecharge(tab?: RechargeModalTab, orderNo?: string | null) {
-          openRechargeModal(tab, orderNo ?? null, null);
+        openRecharge(tab?: RechargeModalTab, orderNo?: string | null, amountCny?: number | null) {
+          openRechargeModal(tab, orderNo ?? null, null, amountCny ?? null);
+        },
+        quickCreateFirstKey() {
+          quickCreateRef.current();
         },
       }),
       [activeView],
@@ -871,6 +909,80 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
       Boolean(activeFreeCampaign) &&
       !(freeQuotaQ.error instanceof GatewayApiError && freeQuotaQ.error.status === 401);
 
+    useEffect(() => {
+      onMetaChangeRef.current?.({
+        keyCount: signedIn && !authExpired ? keys.length : 0,
+        keysLoaded: signedIn && !authExpired && keysQ.isSuccess,
+        freeRemaining:
+          signedIn && !authExpired && typeof freeRemaining === "number" ? freeRemaining : null,
+        freeDailyTotal:
+          showFreeEntitlement && activeFreeCampaign ? activeFreeCampaign.dailyCalls : null,
+        balanceCny: reportedWalletBalance,
+        requestCount: signedIn && !authExpired && wallet ? wallet.requestCount : null,
+        walletFrozen: Boolean(walletFrozen),
+        creatingKey: Boolean(effectiveCreatingKey),
+      });
+    }, [
+      signedIn,
+      authExpired,
+      keys.length,
+      keysQ.isSuccess,
+      freeRemaining,
+      showFreeEntitlement,
+      activeFreeCampaign,
+      reportedWalletBalance,
+      wallet,
+      walletFrozen,
+      effectiveCreatingKey,
+    ]);
+
+    const handleQuickCreateFirstKey = async () => {
+      if (!signedIn || !authToken || effectiveCreatingKey || walletFrozen) return;
+      const scopeAtStart = sessionScopeRef.current;
+      const tokenAtStart = authToken;
+      setCreatingKey(true);
+      setNotice(null);
+      try {
+        const res = await createGatewayKey({ name: "默认密钥", unlimitedQuota: true }, tokenAtStart);
+        if (!isStillSameSession(tokenAtStart, scopeAtStart)) return;
+        const created: EphemeralCreatedKey = {
+          id: res.key.id,
+          apiKey: res.apiKey,
+          name: res.key.name,
+          keyPrefix: res.key.keyPrefix,
+          scope: scopeAtStart,
+        };
+        setCreatedKey(created);
+        onCreatedKeyChangeRef.current?.(res.apiKey);
+        qc.setQueryData<{ ok: true; keys: GatewayKeyItem[] }>(
+          ["gateway-console", "keys", scopeAtStart],
+          (prev) => {
+            const existing = prev?.keys ?? [];
+            const next = [res.key, ...existing.filter((item) => item.id !== res.key.id)];
+            return { ok: true, keys: next };
+          },
+        );
+        setNotice({
+          tone: "ok",
+          text: "第一把 API Key 已生成，立即复制或一键配端即可开始调用。",
+          scope: scopeAtStart,
+        });
+        void qc.invalidateQueries({ queryKey: ["gateway-console", "keys", scopeAtStart] });
+        void qc.invalidateQueries({ queryKey: ["gateway-console", "free-quota", scopeAtStart] });
+      } catch (err) {
+        if (!isStillSameSession(tokenAtStart, scopeAtStart)) return;
+        setNotice({ tone: "error", text: errMessage(err, "密钥生成失败，请稍后重试"), scope: scopeAtStart });
+      } finally {
+        if (isStillSameSession(tokenAtStart, scopeAtStart)) {
+          setCreatingKey(false);
+        }
+      }
+    };
+
+    quickCreateRef.current = () => {
+      void handleQuickCreateFirstKey();
+    };
+
     const advancedSummaryParts: string[] = [];
     if (!unlimitedQuota && quotaLimitInput.trim()) {
       advancedSummaryParts.push(`限额 ¥${quotaLimitInput.trim()}`);
@@ -893,7 +1005,15 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
       }, 80);
     };
 
-    const guestTabCopy: Record<ConsoleTab, { title: string; desc: string; cta: string }> = {
+    const guestTabCopy: Record<Exclude<SelfApiView, "models" | "docs">, { title: string; desc: string; cta: string }> = {
+      overview: {
+        title:
+          showFreeEntitlement && activeFreeCampaign
+            ? `登录进入控制台，每天免费用 ${activeFreeCampaign.dailyCalls} 次 ${activeFreeCampaign.modelDisplayName}`
+            : "登录进入自营 API 控制台",
+        desc: "与 AI中转站比价 共用同一个账号免重登，登录后即可生成 Key、查看余额与调用明细。",
+        cta: "登录 / 注册进入控制台",
+      },
       keys: {
         title:
           showFreeEntitlement && activeFreeCampaign
@@ -914,6 +1034,33 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
       },
     };
 
+    const standaloneMeta: Record<SelfApiView, { title: string; subtitle: string }> = {
+      overview: {
+        title: "概览",
+        subtitle: "查看免费调用次数、余额与接入地址，30 秒完成首次调用",
+      },
+      models: {
+        title: "模型与报价",
+        subtitle: "人民币 1:1 实时按量扣费，同一把 Key 通用全部模型，支持随时对比全网行情",
+      },
+      keys: {
+        title: "API 密钥",
+        subtitle: "创建与管理调用密钥，支持按 Key 设置消费上限与限价保护",
+      },
+      recharge: {
+        title: "钱包与充值",
+        subtitle: "人民币 1:1 记账，余额永久有效；支持在线充值、充值码即兑与企业对公开票",
+      },
+      usage: {
+        title: "调用明细",
+        subtitle: "逐笔核对模型、输入/输出/缓存 Token、耗时与实扣金额，报错自动零扣费",
+      },
+      docs: {
+        title: "快速接入",
+        subtitle: "30 秒完成首次调用：生成密钥、复制接口地址或一键配置客户端",
+      },
+    };
+
     const viewOptions: ReadonlyArray<{ value: SelfApiView; label: string; count?: number }> = [
       {
         value: "models",
@@ -929,11 +1076,64 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
       { value: "usage", label: "调用明细" },
     ];
 
+    const effectiveAnthropicBase = (anthropicBaseUrl || baseUrl.replace(/\/v1\/?$/, "")).replace(/\/+$/, "");
+
     return (
       <>
-      <section ref={containerRef} aria-label={`${brandName} 工作区`} className="bg-white dark:bg-slate-900">
-        {/* Top Metric Band: Guest Free-Call Highlight OR Logged-in 3-Column Flat KPI Strip */}
-        {!signedIn ? (
+      <section
+        ref={containerRef}
+        aria-label={`${brandName} 工作区`}
+        className={
+          standaloneConsole
+            ? "overflow-hidden rounded-xl border border-slate-200/85 bg-white dark:border-slate-800 dark:bg-slate-900"
+            : "bg-white dark:bg-slate-900"
+        }
+      >
+        {/* Standalone Console Focused Section Header */}
+        {standaloneConsole && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
+            <div className="min-w-0">
+              <h1 className="text-[18px] font-semibold tracking-tight text-slate-900 dark:text-white">
+                {standaloneMeta[activeView].title}
+              </h1>
+              <p className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
+                {standaloneMeta[activeView].subtitle}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {activeView === "models" ? (
+                modelsToolbarRight
+              ) : signedIn && !authExpired && activeView !== "docs" ? (
+                <>
+                  {activeView !== "recharge" && (
+                    <button
+                      type="button"
+                      onClick={() => openRechargeModal()}
+                      disabled={walletFrozen}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      <Wallet className="h-3.5 w-3.5" />
+                      <span>充值</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleRefreshAll}
+                    disabled={isRefreshing}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:text-blue-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+                    <span>刷新</span>
+                  </button>
+                </>
+              ) : null}
+            </div>
+          </div>
+        )}
+
+        {/* Top Metric Band: Shown in legacy non-standalone mode OR on standalone Overview */}
+        {(!standaloneConsole || activeView === "overview") && !signedIn ? (
+          standaloneConsole ? null : (
           <div className="border-b border-slate-100 bg-emerald-50/35 px-3.5 py-3.5 sm:px-4 dark:border-slate-800 dark:bg-emerald-950/20">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
@@ -962,7 +1162,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                       登录生成 API Key，人民币 1:1 按量调用全站主力模型
                     </div>
                     <p className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
-                      已有中转雷达账号免登复用 · 余额永久有效
+                      已有比价网账号免登复用 · 余额永久有效
                     </p>
                   </>
                 )}
@@ -978,7 +1178,8 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
               </button>
             </div>
           </div>
-        ) : !authExpired ? (
+          )
+        ) : (!standaloneConsole || activeView === "overview") && signedIn && !authExpired ? (
           <div
             className={`grid grid-cols-1 divide-y divide-slate-100 border-b border-slate-100 tnum md:divide-x md:divide-y-0 dark:divide-slate-800 dark:border-slate-800 ${
               showFreeEntitlement && activeFreeCampaign ? "md:grid-cols-3" : "md:grid-cols-2"
@@ -986,7 +1187,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
           >
             {showFreeEntitlement && activeFreeCampaign && (
               <div
-                className={`px-3.5 py-3 sm:px-4 ${
+                className={`px-4 py-3.5 sm:px-5 ${
                   freeDepleted
                     ? "bg-amber-50/35 dark:bg-amber-950/15"
                     : "bg-emerald-50/40 dark:bg-emerald-950/20"
@@ -1002,7 +1203,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                     />
                     <span>今日免费调用 · {activeFreeCampaign.modelDisplayName}</span>
                   </span>
-                  {!freeDepleted && isZeroKeyState && activeView === "models" ? (
+                  {!freeDepleted && isZeroKeyState && !standaloneConsole ? (
                     <button
                       type="button"
                       onClick={jumpToCreateKey}
@@ -1043,7 +1244,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
               </div>
             )}
 
-            <div className="px-3.5 py-3 sm:px-4">
+            <div className="px-4 py-3.5 sm:px-5">
               <div className="flex items-center justify-between gap-2 text-[11.5px] text-slate-500 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
                   <span>可用余额</span>
@@ -1071,14 +1272,23 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
               </p>
             </div>
 
-            <div className="px-3.5 py-3 sm:px-4">
-              <div className="text-[11.5px] text-slate-500 dark:text-slate-400">累计用量</div>
+            <div className="px-4 py-3.5 sm:px-5">
+              <div className="flex items-center justify-between gap-2 text-[11.5px] text-slate-500 dark:text-slate-400">
+                <span>累计用量</span>
+                <button
+                  type="button"
+                  onClick={() => onSelectView("keys")}
+                  className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  {keys.length > 0 ? `${keys.length} 把令牌 →` : "去建令牌 →"}
+                </button>
+              </div>
               <div className="mt-1.5 flex items-baseline gap-2.5">
                 <span className="font-mono text-[24px] leading-none font-bold tracking-tight text-slate-900 dark:text-white">
                   {wallet ? wallet.requestCount.toLocaleString() : "—"}
                 </span>
                 <span className="text-[12.5px] text-slate-500 dark:text-slate-400">次调用</span>
-                {wallet && (
+                {wallet && wallet.usedCny > 0 && (
                   <span className="font-mono text-[12px] text-slate-500 dark:text-slate-400">
                     已用 ¥{formatCny(wallet.usedCny)}
                   </span>
@@ -1093,10 +1303,10 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
 
         {/* Auth expired notice */}
         {authExpired && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/70 px-3.5 py-2 text-[12px] text-amber-800 sm:px-4 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/70 px-4 py-2.5 text-[12px] text-amber-800 sm:px-5 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
             <span className="inline-flex items-center gap-1.5">
               <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-              登录状态已失效，请重新登录中转雷达账号。
+              登录状态已失效，请重新登录账号。
             </span>
             <button
               type="button"
@@ -1110,7 +1320,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
 
         {/* Account load error (non-401) */}
         {signedIn && !authExpired && accountQ.isError && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-200 bg-rose-50/70 px-3.5 py-2 text-[12px] text-rose-700 sm:px-4 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-300">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-200 bg-rose-50/70 px-4 py-2 text-[12px] text-rose-700 sm:px-5 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-300">
             <span>{errMessage(accountQ.error, "无法读取余额账户信息")}</span>
             <button
               type="button"
@@ -1122,7 +1332,8 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
           </div>
         )}
 
-        {/* Unified Site-Pattern Workspace Toolbar (Matches /free: directory & console as sibling tabs) */}
+        {/* Legacy horizontal toolbar (only shown when NOT using standalone sidebar shell) */}
+        {!standaloneConsole && (
         <V3Toolbar>
           <V3SegmentedControl<SelfApiView>
             ariaLabel="自营 API 视图"
@@ -1161,12 +1372,13 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
             ) : null}
           </div>
         </V3Toolbar>
+        )}
 
         {/* Inline feedback notice */}
         {signedIn && !authExpired && visibleNotice && (
           <div
             role={visibleNotice.tone === "error" ? "alert" : "status"}
-            className={`flex items-center justify-between gap-2 border-b px-3.5 py-2 text-[12px] sm:px-4 ${
+            className={`flex items-center justify-between gap-2 border-b px-4 py-2 text-[12px] sm:px-5 ${
               visibleNotice.tone === "ok"
                 ? "border-emerald-200/80 bg-emerald-50/70 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200"
                 : "border-rose-200/80 bg-rose-50/70 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-200"
@@ -1184,34 +1396,124 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
           </div>
         )}
 
-        {/* VIEW 0: MODELS CATALOG */}
-        {activeView === "models" && modelsContent}
-
-        {/* GUEST PROMPT FOR PERSONAL TABS */}
-        {activeView !== "models" && !signedIn && (
-          <div className="px-4 py-10 text-center">
-            <div className="mx-auto inline-flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              {activeView === "keys" ? (
-                <KeyRound className="h-4.5 w-4.5" />
-              ) : activeView === "recharge" ? (
-                <Wallet className="h-4.5 w-4.5" />
-              ) : (
-                <Activity className="h-4.5 w-4.5" />
+        {/* Global Ephemeral Created Key Banner in Standalone Workspace */}
+        {standaloneConsole && signedIn && !authExpired && visibleCreatedKey && (
+          <div className="border-b border-emerald-200/90 bg-emerald-50/75 px-4 py-3 sm:px-5 dark:border-emerald-900/60 dark:bg-emerald-950/35">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                <span className="font-semibold text-emerald-800 dark:text-emerald-200">
+                  密钥「{visibleCreatedKey.name}」已生成
+                </span>
+                <span className="text-amber-700 dark:text-amber-300">
+                  完整密钥仅展示这一次，请立即复制保存
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={dismissCreatedKey}
+                className="text-[11.5px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+              >
+                我已保存，收起
+              </button>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <code className="min-w-0 flex-1 break-all select-all rounded-md border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-[12px] text-slate-900 dark:border-emerald-800/70 dark:bg-slate-950 dark:text-emerald-200">
+                {visibleCreatedKey.apiKey}
+              </code>
+              <button
+                type="button"
+                onClick={() => void handleCopy("global-created-key", visibleCreatedKey.apiKey)}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-slate-900 px-3 text-[12px] font-semibold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+              >
+                {copiedTarget === "global-created-key" ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-500" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                <span>{copiedTarget === "global-created-key" ? "已复制" : "复制密钥"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onConfigureKey(visibleCreatedKey.apiKey)}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-blue-600 px-3 text-[12px] font-semibold text-white hover:bg-blue-700"
+              >
+                <Terminal className="h-3.5 w-3.5" />
+                <span>一键配客户端</span>
+              </button>
+              {activeView !== "docs" && (
+                <button
+                  type="button"
+                  onClick={() => onSelectView("docs")}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-emerald-300 bg-white px-2.5 text-[12px] font-medium text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
+                >
+                  <span>看调用代码</span>
+                </button>
               )}
             </div>
-            <div className="mt-2.5 text-[14px] font-semibold text-slate-900 dark:text-white">
+          </div>
+        )}
+
+        {/* VIEW 0: MODELS CATALOG */}
+        {activeView === "models" && (
+          <>
+            {standaloneConsole && isZeroKeyState && !authExpired && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-emerald-200/70 bg-emerald-50/45 px-4 py-2.5 text-[12.5px] sm:px-5 dark:border-emerald-900/50 dark:bg-emerald-950/25">
+                <div className="min-w-0 text-slate-700 dark:text-slate-200">
+                  {showFreeEntitlement && activeFreeCampaign && !freeDepleted ? (
+                    <>
+                      当前账号今日可免费调用{" "}
+                      <strong className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                        {freeRemaining ?? activeFreeCampaign.dailyCalls} 次
+                      </strong>{" "}
+                      {activeFreeCampaign.modelDisplayName}（免充值），先生成一把 Key 即可直接开跑。
+                    </>
+                  ) : (
+                    <>你还没有创建 API 密钥，点右侧一键生成即可用同一把 Key 调用下方全部模型。</>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={effectiveCreatingKey || walletFrozen}
+                  onClick={() => void handleQuickCreateFirstKey()}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-blue-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{effectiveCreatingKey ? "生成中…" : "一键生成第一把 Key"}</span>
+                </button>
+              </div>
+            )}
+            {modelsContent}
+          </>
+        )}
+
+        {/* VIEW DOCS: QUICKSTART & CLIENT SETUP */}
+        {activeView === "docs" && docsContent}
+
+        {/* GUEST PROMPT FOR PERSONAL TABS */}
+        {activeView !== "models" && activeView !== "docs" && !signedIn && (
+          <div className="px-4 py-12 text-center">
+            <div className="mx-auto inline-flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              {activeView === "keys" ? (
+                <KeyRound className="h-5 w-5" />
+              ) : activeView === "recharge" ? (
+                <Wallet className="h-5 w-5" />
+              ) : (
+                <Activity className="h-5 w-5" />
+              )}
+            </div>
+            <div className="mt-3 text-[15px] font-semibold text-slate-900 dark:text-white">
               {guestTabCopy[activeView].title}
             </div>
-            <p className="mx-auto mt-1 max-w-md text-[12px] text-slate-500 dark:text-slate-400">
+            <p className="mx-auto mt-1.5 max-w-md text-[12.5px] text-slate-500 dark:text-slate-400">
               {guestTabCopy[activeView].desc}
             </p>
-            <div className="mt-4">
+            <div className="mt-5">
               <button
                 type="button"
                 onClick={() => appStore.setAuthModalOpen(true)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-[13px] font-semibold text-white transition-colors hover:bg-blue-700"
               >
-                <LogIn className="h-3.5 w-3.5" />
+                <LogIn className="h-4 w-4" />
                 <span>{guestTabCopy[activeView].cta}</span>
               </button>
             </div>
@@ -1219,8 +1521,236 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         )}
 
         {/* SIGNED-IN CONSOLE VIEWS */}
-        {signedIn && !authExpired && activeView !== "models" && (
+        {signedIn && !authExpired && activeView !== "models" && activeView !== "docs" && (
           <div>
+            {/* TAB 0: OVERVIEW / 30-SECOND QUICK START */}
+            {activeView === "overview" && (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {/* Freshly Created Ephemeral Key Banner right in Overview */}
+                {visibleCreatedKey && (
+                  <div className="bg-emerald-50/50 px-4 py-3.5 sm:px-5 dark:bg-emerald-950/25">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[13px] font-semibold text-emerald-800 dark:text-emerald-200">
+                        新密钥「{visibleCreatedKey.name}」已就绪（仅展示这一次，请立即保存）
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCreatedKey(null);
+                          onCreatedKeyChangeRef.current?.(null);
+                        }}
+                        className="text-[11.5px] text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                      >
+                        我已保存，收起
+                      </button>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <code className="min-w-0 flex-1 overflow-x-auto rounded-md border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-[12px] text-slate-900 dark:border-emerald-800/70 dark:bg-slate-950 dark:text-emerald-200">
+                        {visibleCreatedKey.apiKey}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy("ov-new-key", visibleCreatedKey.apiKey)}
+                        className="inline-flex h-8 items-center gap-1 rounded-md bg-slate-900 px-3 text-[12px] font-semibold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+                      >
+                        {copiedTarget === "ov-new-key" ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                        <span>{copiedTarget === "ov-new-key" ? "已复制" : "复制 Key"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onConfigureKey(visibleCreatedKey.apiKey)}
+                        className="inline-flex h-8 items-center gap-1 rounded-md bg-blue-600 px-3 text-[12px] font-semibold text-white hover:bg-blue-700"
+                      >
+                        <Terminal className="h-3.5 w-3.5" />
+                        <span>一键配客户端</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* 3-Step Guided Activation Strip (highlighted when 0 keys, calm checklist once active) */}
+                <div className="px-4 py-4 sm:px-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-[14px] font-semibold text-slate-900 dark:text-white">
+                        {isZeroKeyState ? "30 秒完成首次调用" : "快速上手"}
+                      </h2>
+                      <p className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
+                        按顺序完成以下三步，即可在 Claude Code、Codex、Cursor 或代码里直接调用
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-1 divide-y divide-slate-100 rounded-lg border border-slate-200/80 md:grid-cols-3 md:divide-x md:divide-y-0 dark:divide-slate-800 dark:border-slate-800">
+                    {/* Step 1: Create Key */}
+                    <div className="flex flex-col justify-between gap-2.5 p-3.5">
+                      <div>
+                        <div className="flex items-center gap-2 text-[12px] font-semibold text-slate-900 dark:text-slate-100">
+                          <span
+                            className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono text-[11px] ${
+                              keys.length > 0 || visibleCreatedKey
+                                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
+                                : "bg-blue-600 text-white"
+                            }`}
+                          >
+                            {keys.length > 0 || visibleCreatedKey ? "✓" : "1"}
+                          </span>
+                          <span>生成 API 令牌</span>
+                        </div>
+                        <p className="mt-1.5 text-[12px] text-slate-500 dark:text-slate-400">
+                          {keys.length > 0
+                            ? `已拥有 ${keys.length} 把令牌，同一把 Key 通用全部主力模型`
+                            : "点一下立刻生成，免费额度自动生效，无需先充值"}
+                        </p>
+                      </div>
+                      <div>
+                        {isZeroKeyState ? (
+                          <button
+                            type="button"
+                            disabled={effectiveCreatingKey || walletFrozen}
+                            onClick={() => void handleQuickCreateFirstKey()}
+                            className="inline-flex h-8 items-center gap-1 rounded-md bg-blue-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>{effectiveCreatingKey ? "生成中…" : "一键生成第一把 Key"}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onSelectView("keys")}
+                            className="text-[12px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                          >
+                            管理令牌 →
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Step 2: Free trial or topup */}
+                    <div className="flex flex-col justify-between gap-2.5 p-3.5">
+                      <div>
+                        <div className="flex items-center gap-2 text-[12px] font-semibold text-slate-900 dark:text-slate-100">
+                          <span
+                            className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono text-[11px] ${
+                              (wallet?.balanceCny ?? 0) > 0 || (freeRemaining ?? 0) > 0
+                                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
+                                : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                            }`}
+                          >
+                            {(wallet?.balanceCny ?? 0) > 0 || (freeRemaining ?? 0) > 0 ? "✓" : "2"}
+                          </span>
+                          <span>免费试跑 / 按需充值</span>
+                        </div>
+                        <p className="mt-1.5 text-[12px] text-slate-500 dark:text-slate-400">
+                          {showFreeEntitlement && activeFreeCampaign && !freeDepleted
+                            ? `今天还有 ${freeRemaining ?? activeFreeCampaign.dailyCalls} 次免费 ${activeFreeCampaign.modelDisplayName}；跑 Claude / GPT 时再充值`
+                            : "人民币 1:1 充值即到账，余额永久有效"}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => onSelectView("recharge")}
+                          className="text-[12px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                        >
+                          钱包与充值 →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSelectView("models")}
+                          className="text-[12px] font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                        >
+                          查看全部模型价
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Step 3: Connect Client */}
+                    <div className="flex flex-col justify-between gap-2.5 p-3.5">
+                      <div>
+                        <div className="flex items-center gap-2 text-[12px] font-semibold text-slate-900 dark:text-slate-100">
+                          <span
+                            className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono text-[11px] ${
+                              (wallet?.requestCount ?? 0) > 0
+                                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
+                                : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                            }`}
+                          >
+                            {(wallet?.requestCount ?? 0) > 0 ? "✓" : "3"}
+                          </span>
+                          <span>填入客户端或代码</span>
+                        </div>
+                        <p className="mt-1.5 text-[12px] text-slate-500 dark:text-slate-400">
+                          支持 Claude Code、Codex CLI、Cursor 及任意 OpenAI / Anthropic SDK
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => onSelectView("docs")}
+                          className="text-[12px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                        >
+                          打开接入指南 →
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onConfigureKey(visibleCreatedKey?.apiKey || "")}
+                          className="text-[12px] font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                        >
+                          一键配端
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Interface Endpoints Quick-Copy Strip */}
+                <div className="px-4 py-4 sm:px-5">
+                  <h2 className="text-[13px] font-semibold text-slate-900 dark:text-white">
+                    接口接入地址
+                  </h2>
+                  <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60">
+                      <div className="min-w-0">
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          OpenAI 兼容（Chat / Responses）
+                        </div>
+                        <div className="truncate font-mono text-[12.5px] font-medium text-slate-900 dark:text-slate-100">
+                          {baseUrl}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy("ov-openai-url", baseUrl)}
+                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        {copiedTarget === "ov-openai-url" ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                        <span>{copiedTarget === "ov-openai-url" ? "已复制" : "复制"}</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60">
+                      <div className="min-w-0">
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Anthropic 兼容（Claude Code / Messages）
+                        </div>
+                        <div className="truncate font-mono text-[12.5px] font-medium text-slate-900 dark:text-slate-100">
+                          {effectiveAnthropicBase}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy("ov-anth-url", effectiveAnthropicBase)}
+                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        {copiedTarget === "ov-anth-url" ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                        <span>{copiedTarget === "ov-anth-url" ? "已复制" : "复制"}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
             {/* TAB 1: API KEYS */}
             {activeView === "keys" && (
               <div>
@@ -1418,8 +1948,8 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                   )}
                 </form>
 
-                {/* One-time Created Key Highlight Bar */}
-                {visibleCreatedKey && (
+                {/* One-time Created Key Highlight Bar (non-standalone fallback) */}
+                {!standaloneConsole && visibleCreatedKey && (
                   <div className="border-b border-emerald-200/90 bg-emerald-50/75 px-3.5 py-3 sm:px-4 dark:border-emerald-900/60 dark:bg-emerald-950/35">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 text-[12px]">
@@ -1618,6 +2148,15 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-3">
+                                    {active && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onConfigureKey("")}
+                                        className="font-medium text-slate-600 hover:text-blue-600 hover:underline dark:text-slate-300 dark:hover:text-blue-400"
+                                      >
+                                        配端
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       disabled={busy}
@@ -1651,137 +2190,92 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
             {/* TAB 2: RECHARGE */}
             {activeView === "recharge" && (
               <div>
+                {/* Quick Direct Amount Selection Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 bg-slate-50/45 px-3.5 py-3 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-[12px] font-semibold text-slate-800 dark:text-slate-100">
+                      在线直充
+                    </span>
+                    {(catalog?.rechargeNotice?.presetsCny?.length
+                      ? catalog.rechargeNotice.presetsCny
+                      : [10, 30, 50, 100, 500]
+                    ).map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        disabled={walletFrozen}
+                        onClick={() => openRechargeModal("online", null, null, amt)}
+                        className="inline-flex h-8 items-center rounded-md border border-slate-200 bg-white px-3 font-mono text-[12.5px] font-semibold text-slate-800 transition-colors hover:border-blue-400 hover:bg-blue-50/60 hover:text-blue-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-blue-700 dark:hover:bg-blue-950/40 dark:hover:text-blue-300"
+                      >
+                        ¥{amt}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={walletFrozen}
+                      onClick={() => openRechargeModal("online")}
+                      className="inline-flex h-8 items-center gap-1 rounded-md bg-blue-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                    >
+                      <Wallet className="h-3.5 w-3.5" />
+                      <span>自定义金额</span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenEnterpriseInquiry}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <Building2 className="h-3 w-3" />
+                    <span>企业对公 / 开票</span>
+                  </button>
+                </div>
+
                 {/* 1-row inline Redemption Code Form */}
                 <form
                   onSubmit={handleRedeem}
-                  className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3.5 py-2.5 sm:px-4 dark:border-slate-800"
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3.5 py-2.5 sm:px-4 dark:border-slate-800"
                 >
-                  <div className="relative min-w-[200px] flex-1 sm:max-w-[360px]">
-                    <Gift className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                    <input
-                      ref={redeemInputRef}
-                      type="text"
-                      value={redeemCode}
-                      onChange={(e) => setRedeemCode(e.target.value)}
-                      placeholder="粘贴充值码"
-                      aria-label="充值码"
-                      autoComplete="off"
-                      spellCheck={false}
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                    <div className="relative min-w-[200px] flex-1 sm:max-w-[340px]">
+                      <Gift className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        ref={redeemInputRef}
+                        type="text"
+                        value={redeemCode}
+                        onChange={(e) => setRedeemCode(e.target.value)}
+                        placeholder="粘贴 RP- 充值码即时兑换"
+                        aria-label="充值码"
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={effectiveRedeeming || walletFrozen}
+                        className="h-8 w-full rounded-md border border-slate-200 bg-white pr-2.5 pl-8 font-mono text-[16px] text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-blue-500 focus:outline-none sm:text-[12px] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                      />
+                    </div>
+                    <button
+                      type="submit"
                       disabled={effectiveRedeeming || walletFrozen}
-                      className="h-8 w-full rounded-md border border-slate-200 bg-white pr-2.5 pl-8 font-mono text-[16px] text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-blue-500 focus:outline-none sm:text-[12px] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={effectiveRedeeming || walletFrozen}
-                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-emerald-600 px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
-                  >
-                    <span>{effectiveRedeeming ? "充值中…" : "立即到账"}</span>
-                  </button>
-                  {cardShopUrl && (
-                    <a
-                      href={cardShopUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-blue-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700"
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-emerald-600 px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
                     >
-                      <span>去小铺买码</span>
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </a>
-                  )}
-                  <span className="text-[11.5px] text-slate-500 dark:text-slate-400">
-                    人民币 1:1 记账，余额永久有效
-                  </span>
-                </form>
+                      <span>{effectiveRedeeming ? "兑换中…" : "立即兑换到账"}</span>
+                    </button>
+                  </div>
 
-                {/* Flat 3-column Recharge Channels Strip (NO card-in-card nesting) */}
-                <div className="grid grid-cols-1 divide-y divide-slate-100 border-b border-slate-100 text-[12px] md:grid-cols-3 md:divide-x md:divide-y-0 dark:divide-slate-800 dark:border-slate-800">
-                  <div className="flex flex-col justify-between gap-2 px-3.5 py-3 sm:px-4">
-                    <div>
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">
-                        {cardShopUrl ? "在线购买充值码" : "联系获取充值码"}
-                      </div>
-                      <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">
-                        {cardShopUrl
-                          ? "小铺下单自动发 RP- 码；售后 QQ："
-                          : "客服 QQ："}
-                        <span className="font-mono text-slate-700 dark:text-slate-200">{supportQq}</span>
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {cardShopUrl && (
-                        <a
-                          href={cardShopUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-[11.5px] font-semibold text-white transition-colors hover:bg-blue-700"
-                        >
-                          <span>去小铺购码</span>
-                          <ArrowUpRight className="h-3 w-3" />
-                        </a>
+                  <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-slate-500 dark:text-slate-400">
+                    <span>人民币 1:1 记账 · 客服 QQ：</span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy("support-qq", supportQq)}
+                      className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11.5px] text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      <span>{supportQq}</span>
+                      {copiedTarget === "support-qq" ? (
+                        <Check className="h-3 w-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3 w-3 opacity-60" />
                       )}
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy("support-qq", supportQq)}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                      >
-                        {copiedTarget === "support-qq" ? (
-                          <Check className="h-3 w-3 text-emerald-600" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                        <span>{copiedTarget === "support-qq" ? "已复制 QQ" : "复制 QQ"}</span>
-                      </button>
-                    </div>
+                    </button>
                   </div>
-
-                  <div className="flex flex-col justify-between gap-2 px-3.5 py-3 sm:px-4">
-                    <div>
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">在线支付</div>
-                      <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">
-                        {onlinePayAvailable
-                          ? "支持支付宝 / 微信支付，支付后自动到账"
-                          : "微信 / 支付宝收款通道接入中"}
-                      </p>
-                    </div>
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => openRechargeModal("online")}
-                        disabled={walletFrozen}
-                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors disabled:opacity-50 ${
-                          onlinePayAvailable
-                            ? "bg-blue-600 font-semibold text-white hover:bg-blue-700"
-                            : "border border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                        }`}
-                      >
-                        <Wallet className="h-3 w-3" />
-                        <span>打开充值窗口</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col justify-between gap-2 px-3.5 py-3 sm:px-4">
-                    <div>
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">
-                        企业对公充值
-                      </div>
-                      <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400">
-                        支持对公打款、增值税发票与团队额度配置
-                      </p>
-                    </div>
-                    <div>
-                      <button
-                        type="button"
-                        onClick={onOpenEnterpriseInquiry}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                      >
-                        <Building2 className="h-3 w-3" />
-                        <span>对接对公充值</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                </form>
 
                 {/* Recent Online Payment Orders (only shown when > 0 orders exist) */}
                 {payOrders.length > 0 && (
@@ -2034,12 +2528,14 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
             )}
           </div>
         )}
+        {footerContent}
       </section>
 
       <GatewayRechargeModal
         key={sessionScope}
         open={rechargeModalOpen && !isSwitchingAuth}
         initialTab={rechargeModalTab}
+        initialAmountCny={isSwitchingAuth ? null : rechargeModalAmount}
         initialOrderNo={isSwitchingAuth ? null : rechargeModalOrderNo}
         initialOrder={isSwitchingAuth ? null : rechargeModalOrder}
         authToken={authToken}
@@ -2048,6 +2544,7 @@ export const GatewayConsolePanel = forwardRef<GatewayConsoleHandle, GatewayConso
         catalog={catalog}
         onClose={() => {
           setRechargeModalOpen(false);
+          setRechargeModalAmount(null);
           setRechargeModalOrderNo(null);
           setRechargeModalOrder(null);
         }}

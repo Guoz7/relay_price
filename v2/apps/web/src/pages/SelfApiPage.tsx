@@ -2,29 +2,28 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import {
+  ArrowRight,
   Building2,
   Check,
   Code2,
   Copy,
   FileCheck2,
+  LogIn,
+  Plus,
   RotateCcw,
   Search,
   Terminal,
-  Zap,
 } from "lucide-react";
 import { ApiStatusPopover } from "../components/ApiStatusPopover";
 import {
   GatewayConsolePanel,
   type GatewayConsoleHandle,
+  type GatewayConsoleMeta,
   type SelfApiView,
 } from "../components/GatewayConsolePanel";
 import { ModelFamilyLogo } from "../components/ModelFamilyLogo";
-import {
-  V3EmptyState,
-  V3PageHeader,
-  V3SegmentedControl,
-  V3WorkspaceFrame,
-} from "../components/V3Primitives";
+import { SelfApiShell, type SelfApiRoomId } from "../components/SelfApiShell";
+import { V3EmptyState, V3SegmentedControl } from "../components/V3Primitives";
 import type { PreferredClientId } from "../lib/clientConfigTemplates";
 import {
   copyTextHonestly,
@@ -42,6 +41,19 @@ type ToolShortcut = "all" | "claude_code" | "codex" | "cursor";
 type SnippetLang = "curl" | "python" | "node" | "claude_code";
 
 const PRIMARY_FAMILIES: readonly GatewayModelFamily[] = ["DeepSeek", "Claude", "GPT"];
+const PUBLIC_API_BRAND = "官方自营 API";
+
+const VALID_ROOMS = new Set<SelfApiRoomId>(["models", "docs", "keys", "recharge", "usage"]);
+
+function parseRoomFromSearch(search: string): SelfApiRoomId | null {
+  const params = new URLSearchParams(search);
+  const raw = (params.get("tab") || "").trim().toLowerCase();
+  if (raw === "wallet") return "recharge";
+  if (raw === "logs") return "usage";
+  if (raw === "quickstart") return "docs";
+  if (VALID_ROOMS.has(raw as SelfApiRoomId)) return raw as SelfApiRoomId;
+  return null;
+}
 
 function resolveFallbackOrigin(): string {
   if (typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null") {
@@ -276,6 +288,12 @@ function InlineCodeSnippet({
   const timerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
+    if (lang === "claude_code" && !supportsMessages) {
+      setLang("curl");
+    }
+  }, [lang, supportsMessages]);
+
+  useEffect(() => {
     return () => window.clearTimeout(timerRef.current);
   }, []);
 
@@ -306,8 +324,8 @@ function InlineCodeSnippet({
             options={tabs}
           />
           {apiKey && (
-            <span className="text-[11px] text-amber-700 dark:text-amber-300">
-              已填入刚创建的密钥，请勿对外分享
+            <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+              已自动填入刚创建的密钥，可直接运行
             </span>
           )}
         </div>
@@ -333,28 +351,59 @@ function InlineCodeSnippet({
   );
 }
 
+const FALLBACK_DEFAULT_MODEL: GatewayCatalogModel = {
+  id: "deepseek-v4.1-flash",
+  displayName: "DeepSeek V4.1 Flash",
+  family: "DeepSeek",
+  description: "高性价比主力推理与代码模型",
+  contextWindow: 1_000_000,
+  inputCnyPerM: 0.088,
+  outputCnyPerM: 0.35,
+  cacheReadCnyPerM: 0.0023,
+  officialInputCnyPerM: 1,
+  protocols: ["chat", "responses"],
+  sortOrder: 0,
+};
+
+const INITIAL_META: GatewayConsoleMeta = {
+  keyCount: 0,
+  keysLoaded: false,
+  freeRemaining: null,
+  freeDailyTotal: null,
+  balanceCny: null,
+  requestCount: null,
+  walletFrozen: false,
+  creatingKey: false,
+};
+
 export function SelfApiPage() {
   usePageSeo({
-    title: "中转雷达 API · 自营统一接口与按量计费 | 中转雷达",
+    title: "官方自营 API · 人民币 1:1 按量直连 | AI中转站比价",
     description:
-      "中转雷达 API 自营统一接口，提供 DeepSeek、Claude、GPT 主力模型按量计费，人民币结算、多上游自动容灾、报错零扣费。",
+      "AI中转站比价官方自营 API，共用当前比价网账号免重登，一把 Key 直连 DeepSeek、Claude、GPT 主力模型，人民币 1:1 结算，余额永不过期，报错零扣费。",
     canonicalPath: "/api",
   });
 
   const [, setLocation] = useLocation();
+  const routeSearch = useSearch();
   const { authToken } = useAppStore();
   const signedIn = Boolean(authToken);
   const consoleRef = useRef<GatewayConsoleHandle>(null);
 
-  const [activeView, setActiveView] = useState<SelfApiView>("models");
+  const [activeRoom, setActiveRoom] = useState<SelfApiRoomId>(() => {
+    if (typeof window === "undefined") return "models";
+    return parseRoomFromSearch(window.location.search) ?? "models";
+  });
   const [ephemeralKey, setEphemeralKey] = useState<string | null>(null);
   const [walletBalanceCny, setWalletBalanceCny] = useState<number | null>(null);
-  const routeSearch = useSearch();
+  const [consoleMeta, setConsoleMeta] = useState<GatewayConsoleMeta>(INITIAL_META);
+
   const [family, setFamily] = useState<FamilyFilter>("all");
   const [tool, setTool] = useState<ToolShortcut>("all");
   const [unit, setUnit] = useState<PriceUnit>("1M");
   const [query, setQuery] = useState("");
   const [expandedModelId, setExpandedModelId] = useState<string | null>(null);
+  const [docsModelId, setDocsModelId] = useState<string>("");
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copyFailedId, setCopyFailedId] = useState<string | null>(null);
@@ -365,32 +414,52 @@ export function SelfApiPage() {
     if (!authToken) {
       setEphemeralKey(null);
       setWalletBalanceCny(null);
+      setConsoleMeta(INITIAL_META);
     }
   }, [authToken]);
 
+  const selectRoom = (next: SelfApiRoomId) => {
+    setActiveRoom(next);
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    params.delete("action");
+    if (next === "models") {
+      params.delete("tab");
+    } else {
+      params.set("tab", next);
+    }
+    const qs = params.toString();
+    setLocation(`/api${qs ? `?${qs}` : ""}`, { replace: true });
+  };
+
+  // Sync URL query params (?pay_order=..., ?action=recharge, ?tab=keys|recharge|usage|docs)
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const params = new URLSearchParams(routeSearch || window.location.search);
+    const rawSearch = routeSearch || window.location.search;
+    const params = new URLSearchParams(rawSearch);
     const payOrder = (params.get("pay_order") || "").trim();
     const action = (params.get("action") || "").trim().toLowerCase();
-    const tab = (params.get("tab") || "").trim().toLowerCase();
+    const roomFromUrl = parseRoomFromSearch(rawSearch);
 
     if (payOrder) {
+      setActiveRoom("recharge");
       if (!authToken || handledPayOrderRef.current === payOrder) return;
       handledPayOrderRef.current = payOrder;
       params.delete("pay_order");
+      params.set("tab", "recharge");
       const nextSearch = params.toString();
-      setLocation(`${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, { replace: true });
+      setLocation(`/api${nextSearch ? `?${nextSearch}` : ""}`, { replace: true });
       consoleRef.current?.openRecharge("online", payOrder);
       return;
     }
 
     if (action === "recharge") {
       params.delete("action");
+      params.set("tab", "recharge");
       const nextSearch = params.toString();
-      setLocation(`${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, { replace: true });
+      setLocation(`/api${nextSearch ? `?${nextSearch}` : ""}`, { replace: true });
+      setActiveRoom("recharge");
       if (!authToken) {
-        setActiveView("recharge");
         appStore.openAuthGate("登录后即可在线充值或兑换自营 API 额度", "login");
       } else {
         consoleRef.current?.openRecharge();
@@ -398,16 +467,8 @@ export function SelfApiPage() {
       return;
     }
 
-    if (tab === "keys" || tab === "usage" || tab === "recharge") {
-      params.delete("tab");
-      const nextSearch = params.toString();
-      setLocation(`${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`, { replace: true });
-      setActiveView(tab);
-      if (!authToken) {
-        appStore.openAuthGate("登录后即可管理自营 API 密钥与账单明细", "login");
-      } else {
-        consoleRef.current?.focusPanel(tab);
-      }
+    if (roomFromUrl) {
+      setActiveRoom(roomFromUrl);
     }
   }, [authToken, routeSearch, setLocation]);
 
@@ -424,13 +485,12 @@ export function SelfApiPage() {
 
   const catalog = catalogQ.data;
   const fallbackOrigin = resolveFallbackOrigin();
-  const brandName = catalog?.brandName || "中转雷达 API";
+  const brandName = PUBLIC_API_BRAND;
   const baseUrl = (catalog?.baseUrl || `${fallbackOrigin}/v1`).replace(/\/+$/, "");
   const anthropicBaseUrl = (catalog?.anthropicBaseUrl || fallbackOrigin).replace(/\/+$/, "");
 
   const allModels = useMemo(() => {
     const raw = catalog?.models ?? [];
-    // Deduplicate strictly by model ID and sort by sortOrder ascending
     const map = new Map<string, GatewayCatalogModel>();
     for (const m of raw) {
       if (m.id && !map.has(m.id)) {
@@ -456,9 +516,10 @@ export function SelfApiPage() {
     ];
     for (const fam of PRIMARY_FAMILIES) {
       const cnt = familyCounts.get(fam) ?? 0;
-      opts.push({ value: fam, label: fam, count: cnt > 0 ? cnt : undefined });
+      if (cnt > 0) {
+        opts.push({ value: fam, label: fam, count: cnt });
+      }
     }
-    // Include Gemini / Other dynamically only if catalog actually serves them
     for (const extra of ["Gemini", "Other"] as const) {
       const cnt = familyCounts.get(extra) ?? 0;
       if (cnt > 0) {
@@ -485,6 +546,10 @@ export function SelfApiPage() {
 
   const hasFilters = family !== "all" || tool !== "all" || query.trim().length > 0;
   const defaultModel = filteredModels[0] ?? allModels[0];
+  const docsModel = useMemo(
+    () => allModels.find((m) => m.id === docsModelId) ?? allModels[0] ?? FALLBACK_DEFAULT_MODEL,
+    [allModels, docsModelId],
+  );
 
   const handleCopy = async (id: string, value: string) => {
     window.clearTimeout(copyTimerRef.current);
@@ -502,39 +567,46 @@ export function SelfApiPage() {
     }, 2200);
   };
 
-  const openModelConfig = (model?: GatewayCatalogModel, explicitKey?: string) => {
+  const openModelConfig = (
+    model?: GatewayCatalogModel,
+    explicitKey?: string,
+    forcedClient?: PreferredClientId,
+  ) => {
     const target = model ?? defaultModel;
-    const protocol: "openai" | "anthropic" =
-      tool === "codex" || tool === "cursor"
-        ? "openai"
-        : target && hasProtocol(target, "messages")
-          ? "anthropic"
-          : "openai";
-    const client: PreferredClientId | undefined =
-      tool === "claude_code"
+    const effectiveClient: PreferredClientId | undefined =
+      forcedClient ??
+      (tool === "claude_code"
         ? "claude_code"
         : tool === "codex"
           ? "codex"
           : tool === "cursor"
             ? "cursor"
-            : undefined;
+            : undefined);
+    const protocol: "openai" | "anthropic" =
+      effectiveClient === "claude_code"
+        ? "anthropic"
+        : effectiveClient === "codex" || effectiveClient === "cursor"
+          ? "openai"
+          : target && hasProtocol(target, "messages")
+            ? "anthropic"
+            : "openai";
     appStore.openConfigGenerator({
       name: brandName,
       baseUrl: protocol === "anthropic" ? anthropicBaseUrl : baseUrl,
-      apiKey: explicitKey ?? ephemeralKey ?? undefined,
+      apiKey: (explicitKey && explicitKey.trim() ? explicitKey : undefined) ?? ephemeralKey ?? undefined,
       model: target?.id || "deepseek-v4.1-flash",
       rawModel: target?.id || "deepseek-v4.1-flash",
       protocol,
-      client,
+      client: effectiveClient,
     });
   };
 
   const handleConfigureKey = (apiKey: string) => {
-    openModelConfig(defaultModel, apiKey);
+    openModelConfig(defaultModel, apiKey || undefined);
   };
 
   const openEnterpriseInquiry = () => {
-    appStore.openInquiryModal("enterprise", "中转雷达 API · 团队充值与对公开票");
+    appStore.openInquiryModal("enterprise", "官方自营 API · 团队采购与对公开票");
   };
 
   const resetFilters = () => {
@@ -543,356 +615,146 @@ export function SelfApiPage() {
     setQuery("");
   };
 
+  const handleSelectView = (next: SelfApiView) => {
+    if (next === "overview") {
+      selectRoom("docs");
+      return;
+    }
+    selectRoom(next);
+  };
+
   const unitLabel = unit === "1M" ? "元 / 1M" : "元 / 1K";
-  const showModelFilters = allModels.length > 12;
+  const showSearchBox = allModels.length > 10;
   const freeCampaign = catalog?.freeCampaign ?? null;
   const multiChannelActive = catalog?.multiChannelActive === true;
+  const freeCampaignLabel = freeCampaign
+    ? `每日免费 ${freeCampaign.dailyCalls} 次 ${freeCampaign.modelDisplayName} · 免充直连`
+    : null;
 
-  return (
-    <div className="mx-auto max-w-[1200px] pb-12">
-      <V3WorkspaceFrame>
-        {/* Calm Product Header (no duplicate console buttons) */}
-        <V3PageHeader
-          title={
-            <span className="inline-flex flex-wrap items-center gap-2">
-              <span>{brandName}</span>
-              <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                自营按量
-              </span>
-            </span>
+  const modelsToolbarRight = (
+    <div className="flex flex-wrap items-center gap-2">
+      <V3SegmentedControl<PriceUnit>
+        ariaLabel="计价单位"
+        value={unit}
+        onChange={setUnit}
+        options={[
+          { value: "1M", label: "1M" },
+          { value: "1K", label: "1K" },
+        ]}
+      />
+      {showSearchBox && (
+        <div className="relative min-w-[150px] sm:w-[190px]">
+          <Search className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜模型名或 ID…"
+            aria-label="搜索模型"
+            className="h-7 w-full rounded-md border border-slate-200 bg-white pr-2 pl-7 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none sm:text-[11.5px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          />
+        </div>
+      )}
+      {hasFilters && (
+        <button
+          type="button"
+          onClick={resetFilters}
+          className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+        >
+          <RotateCcw className="h-3 w-3" />
+          <span>重置</span>
+        </button>
+      )}
+    </div>
+  );
+
+  const modelsContent = (
+    <section aria-label="主力模型与价格">
+      {/* Structured Family + Coding Tool Filters (always visible when models > 0) */}
+      {allModels.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/45 px-4 py-2 sm:px-5 dark:border-slate-800 dark:bg-slate-950/35">
+          <div className="flex flex-wrap items-center gap-2">
+            <V3SegmentedControl<FamilyFilter>
+              ariaLabel="模型系列筛选"
+              value={family}
+              onChange={setFamily}
+              options={familyOptions}
+            />
+            <V3SegmentedControl<ToolShortcut>
+              ariaLabel="按客户端快捷筛选"
+              value={tool}
+              onChange={setTool}
+              options={[
+                { value: "all", label: "全部场景" },
+                { value: "claude_code", label: "Claude Code" },
+                { value: "codex", label: "Codex CLI" },
+                { value: "cursor", label: "Cursor" },
+              ]}
+            />
+          </div>
+          <Link
+            href="/"
+            className="hidden sm:inline-flex items-center gap-1 text-[11.5px] font-medium text-slate-500 transition-colors hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
+          >
+            <span>对比全网 9,073 站行情</span>
+            <ArrowRight className="h-3 w-3" />
+          </Link>
+        </div>
+      )}
+
+      {catalogQ.isPending && !catalog ? (
+        <div role="status" className="py-12 text-center text-[12.5px] text-slate-500 dark:text-slate-400">
+          正在加载主力模型目录…
+        </div>
+      ) : catalogQ.isError && !catalog ? (
+        <V3EmptyState
+          tone="amber"
+          title="暂时无法加载模型目录"
+          description={
+            catalogQ.error instanceof GatewayApiError
+              ? catalogQ.error.message
+              : "服务暂时繁忙，请稍后重试。"
           }
-          meta={
-            <>
-              <button
-                type="button"
-                onClick={() => void handleCopy("endpoint", baseUrl)}
-                title="点击复制接口地址"
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11.5px] text-slate-800 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:text-blue-300"
-              >
-                <span>{baseUrl}</span>
-                {copiedId === "endpoint" ? (
-                  <Check className="h-3 w-3 text-emerald-600" />
-                ) : (
-                  <Copy className="h-3 w-3 text-slate-400" />
-                )}
-                {copiedId === "endpoint" && (
-                  <span className="font-sans text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                    已复制
-                  </span>
-                )}
-                {copyFailedId === "endpoint" && (
-                  <span className="font-sans text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                    复制失败
-                  </span>
-                )}
-              </button>
-              <span>人民币 1:1 结算 · 余额永久有效</span>
-              <span>报错零扣费</span>
-              {multiChannelActive && <span>多上游自动容灾</span>}
-            </>
-          }
-          actions={
+          action={
             <button
               type="button"
-              onClick={() => openModelConfig()}
-              className="inline-flex min-h-[34px] sm:min-h-0 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 sm:py-1 text-[12px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              onClick={() => void catalogQ.refetch()}
+              className="rounded-lg bg-blue-600 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700"
             >
-              <Zap className="h-3.5 w-3.5 shrink-0" />
-              <span>一键配客户端</span>
+              重新加载
             </button>
           }
         />
-
-        {/* Unified Workspace: Metric Strip + Site-Pattern Segmented Views (Models | Keys | Recharge | Usage) */}
-        <GatewayConsolePanel
-          ref={consoleRef}
-          catalog={catalog}
-          baseUrl={baseUrl}
-          brandName={brandName}
-          activeView={activeView}
-          onSelectView={setActiveView}
-          modelCount={allModels.length}
-          onCreatedKeyChange={setEphemeralKey}
-          onWalletBalanceChange={setWalletBalanceCny}
-          onConfigureKey={handleConfigureKey}
-          onOpenEnterpriseInquiry={openEnterpriseInquiry}
-          modelsToolbarRight={
-            <div className="flex flex-wrap items-center gap-2">
-              <V3SegmentedControl<PriceUnit>
-                ariaLabel="计价单位"
-                value={unit}
-                onChange={setUnit}
-                options={[
-                  { value: "1M", label: "1M" },
-                  { value: "1K", label: "1K" },
-                ]}
-              />
-              {showModelFilters && (
-                <>
-                  <div className="relative min-w-[150px] sm:w-[190px]">
-                    <Search className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="search"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder="搜模型名或 ID…"
-                      aria-label="搜索模型"
-                      className="h-7 w-full rounded-md border border-slate-200 bg-white pr-2 pl-7 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none sm:text-[11.5px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                    />
-                  </div>
-                  {hasFilters && (
-                    <button
-                      type="button"
-                      onClick={resetFilters}
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      <span>重置</span>
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
+      ) : filteredModels.length === 0 ? (
+        <V3EmptyState
+          title="暂无匹配模型"
+          description={hasFilters ? "可放宽筛选条件查看全部在售主力模型。" : "当前暂无可用模型。"}
+          action={
+            hasFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-[12px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+              >
+                显示全部模型
+              </button>
+            )
           }
-          modelsContent={
-            <section aria-label="主力模型与价格">
-              {showModelFilters && (
-                <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/45 px-3.5 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/35">
-                  <V3SegmentedControl<FamilyFilter>
-                    ariaLabel="模型系列筛选"
-                    value={family}
-                    onChange={setFamily}
-                    options={familyOptions}
-                  />
-                  <V3SegmentedControl<ToolShortcut>
-                    ariaLabel="按客户端快捷筛选"
-                    value={tool}
-                    onChange={setTool}
-                    options={[
-                      { value: "all", label: "全部工具" },
-                      { value: "claude_code", label: "Claude Code" },
-                      { value: "codex", label: "Codex CLI" },
-                      { value: "cursor", label: "Cursor" },
-                    ]}
-                  />
-                </div>
-              )}
-
-              {/* Model Table / States */}
-          {catalogQ.isPending && !catalog ? (
-            <div role="status" className="py-12 text-center text-[12.5px] text-slate-500 dark:text-slate-400">
-              正在加载主力模型目录…
-            </div>
-          ) : catalogQ.isError && !catalog ? (
-            <V3EmptyState
-              tone="amber"
-              title="暂时无法加载模型目录"
-              description={
-                catalogQ.error instanceof GatewayApiError
-                  ? catalogQ.error.message
-                  : "服务暂时繁忙，请稍后重试。"
-              }
-              action={
-                <button
-                  type="button"
-                  onClick={() => void catalogQ.refetch()}
-                  className="rounded-lg bg-blue-600 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-700"
-                >
-                  重新加载
-                </button>
-              }
-            />
-          ) : filteredModels.length === 0 ? (
-            <V3EmptyState
-              title="暂无匹配模型"
-              description={hasFilters ? "可放宽筛选条件查看全部在售主力模型。" : "当前暂无可用模型。"}
-              action={
-                hasFilters && (
-                  <button
-                    type="button"
-                    onClick={resetFilters}
-                    className="text-[12px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                  >
-                    显示全部模型
-                  </button>
-                )
-              }
-            />
-          ) : (
-            <>
-              {/* Desktop Flat Table */}
-              <div className="hidden overflow-x-auto md:block">
-                <table className="w-full border-collapse text-left text-[12.5px] tnum">
-                  <thead>
-                    <tr className="border-b border-slate-100 bg-slate-50/35 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/25 dark:text-slate-400">
-                      <th className="whitespace-nowrap px-4 py-2">模型</th>
-                      <th className="whitespace-nowrap px-3 py-2">按量单价（{unitLabel}）</th>
-                      <th className="whitespace-nowrap px-3 py-2">上下文</th>
-                      <th className="whitespace-nowrap px-4 py-2 text-right">快捷操作</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {filteredModels.map((m) => {
-                      const isExpanded = expandedModelId === m.id;
-                      const discount = computeOfficialDiscount(
-                        m.inputCnyPerM,
-                        m.officialInputCnyPerM,
-                        signedIn,
-                        walletBalanceCny,
-                      );
-                      const isFreeModel = Boolean(freeCampaign && freeCampaign.modelId === m.id);
-                      const modelCopyKey = `model:${m.id}`;
-
-                      return (
-                        <Fragment key={m.id}>
-                          <tr
-                            className={`transition-colors ${
-                              isFreeModel
-                                ? "border-l-2 border-l-emerald-500 bg-emerald-50/20 hover:bg-emerald-50/35 dark:bg-emerald-950/15 dark:hover:bg-emerald-950/25"
-                                : "hover:bg-slate-50/55 dark:hover:bg-slate-800/30"
-                            }`}
-                          >
-                            <td className="px-4 py-3 align-top">
-                              <div className="flex items-start gap-2.5">
-                                <ModelFamilyLogo family={m.family} size={16} className="mt-0.5" />
-                                <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="font-semibold text-slate-900 dark:text-slate-100">
-                                      {m.displayName}
-                                    </span>
-                                    {isFreeModel && freeCampaign && (
-                                      <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                        每日免费 {freeCampaign.dailyCalls} 次 · 免充
-                                      </span>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleCopy(modelCopyKey, m.id)}
-                                      title="点击复制模型 ID"
-                                      className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-blue-950/60 dark:hover:text-blue-300"
-                                    >
-                                      <span>{m.id}</span>
-                                      {copiedId === modelCopyKey ? (
-                                        <Check className="h-3 w-3 text-emerald-600" />
-                                      ) : (
-                                        <Copy className="h-2.5 w-2.5 opacity-60" />
-                                      )}
-                                    </button>
-                                    {copyFailedId === modelCopyKey && (
-                                      <span className="text-[11px] text-rose-600 dark:text-rose-400">
-                                        复制失败
-                                      </span>
-                                    )}
-                                    {m.protocols.map((proto) => (
-                                      <span
-                                        key={proto}
-                                        className="rounded border border-slate-200 px-1.5 py-[1px] text-[10.5px] font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                                      >
-                                        {normalizeProtocolLabel(proto)}
-                                      </span>
-                                    ))}
-                                  </div>
-                                  {m.description && (
-                                    <p className="mt-1 max-w-[460px] truncate text-[11.5px] text-slate-500 dark:text-slate-400">
-                                      {m.description}
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-                            </td>
-
-                            <td className="px-3 py-3 align-top">
-                              {isFreeModel && freeCampaign && (
-                                <div className="mb-1 text-[12px] font-semibold text-emerald-600 dark:text-emerald-400">
-                                  今日前 {freeCampaign.dailyCalls} 次 ¥0 免费
-                                  <span className="ml-1.5 font-normal text-[11px] text-slate-400 dark:text-slate-500">
-                                    超出按下方单价
-                                  </span>
-                                </div>
-                              )}
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-nowrap font-mono text-[12px]">
-                                <span className="text-slate-900 dark:text-slate-100">
-                                  <span className="font-sans text-[11px] text-slate-400">入 </span>
-                                  {formatModelPrice(m.inputCnyPerM, unit)}
-                                </span>
-                                <span className="text-slate-700 dark:text-slate-300">
-                                  <span className="font-sans text-[11px] text-slate-400">出 </span>
-                                  {formatModelPrice(m.outputCnyPerM, unit)}
-                                </span>
-                                {m.cacheReadCnyPerM != null && (
-                                  <span className="text-emerald-700 dark:text-emerald-400">
-                                    <span className="font-sans text-[11px] opacity-80">缓 </span>
-                                    {formatModelPrice(m.cacheReadCnyPerM, unit)}
-                                  </span>
-                                )}
-                              </div>
-                              {discount && (
-                                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                  <span className="inline-block whitespace-nowrap rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                    约官网 {discount.foldLabel} 折
-                                  </span>
-                                  {discount.powerHint && (
-                                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                      {discount.powerHint}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                            </td>
-
-                            <td className="px-3 py-3 align-top whitespace-nowrap font-mono text-[12px] text-slate-600 dark:text-slate-300">
-                              {formatContextWindow(m.contextWindow)}
-                            </td>
-
-                            <td className="px-4 py-3 align-top text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => openModelConfig(m)}
-                                  className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                                >
-                                  <Terminal className="h-3 w-3" />
-                                  <span>配端</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-expanded={isExpanded}
-                                  onClick={() => setExpandedModelId(isExpanded ? null : m.id)}
-                                  className={`inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium transition-colors ${
-                                    isExpanded
-                                      ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
-                                      : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                                  }`}
-                                >
-                                  <Code2 className="h-3 w-3" />
-                                  <span>代码</span>
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-
-                          {isExpanded && (
-                            <tr>
-                              <td colSpan={4} className="p-0">
-                                <InlineCodeSnippet
-                                  model={m}
-                                  baseUrl={baseUrl}
-                                  anthropicBaseUrl={anthropicBaseUrl}
-                                  apiKey={ephemeralKey}
-                                  initialLang={tool === "claude_code" ? "claude_code" : "curl"}
-                                />
-                              </td>
-                            </tr>
-                          )}
-                        </Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Mobile Flat Rows */}
-              <div className="divide-y divide-slate-100 md:hidden dark:divide-slate-800">
+        />
+      ) : (
+        <>
+          {/* Desktop Flat Table */}
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full border-collapse text-left text-[12.5px] tnum">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50/35 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/25 dark:text-slate-400">
+                  <th className="whitespace-nowrap px-4 py-2 sm:px-5">模型</th>
+                  <th className="whitespace-nowrap px-3 py-2">按量单价（{unitLabel}）</th>
+                  <th className="whitespace-nowrap px-3 py-2">上下文</th>
+                  <th className="whitespace-nowrap px-4 py-2 text-right sm:px-5">快捷操作</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredModels.map((m) => {
                   const isExpanded = expandedModelId === m.id;
                   const discount = computeOfficialDiscount(
@@ -902,77 +764,76 @@ export function SelfApiPage() {
                     walletBalanceCny,
                   );
                   const isFreeModel = Boolean(freeCampaign && freeCampaign.modelId === m.id);
-                  const modelCopyKey = `m-mobile:${m.id}`;
+                  const modelCopyKey = `model:${m.id}`;
 
                   return (
-                    <div
-                      key={m.id}
-                      className={
-                        isFreeModel
-                          ? "border-l-2 border-l-emerald-500 bg-emerald-50/20 dark:bg-emerald-950/15"
-                          : undefined
-                      }
-                    >
-                      <div className="px-3.5 py-3 tnum">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                            <ModelFamilyLogo family={m.family} size={16} />
-                            <span className="truncate text-[13.5px] font-semibold text-slate-900 dark:text-slate-100">
-                              {m.displayName}
-                            </span>
-                            {isFreeModel && freeCampaign && (
-                              <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                每日免费 {freeCampaign.dailyCalls} 次
+                    <Fragment key={m.id}>
+                      <tr
+                        className={`transition-colors ${
+                          isFreeModel
+                            ? "border-l-2 border-l-emerald-500 bg-emerald-50/20 hover:bg-emerald-50/35 dark:bg-emerald-950/15 dark:hover:bg-emerald-950/25"
+                            : "hover:bg-slate-50/55 dark:hover:bg-slate-800/30"
+                        }`}
+                      >
+                        <td className="px-4 py-3 align-top sm:px-5">
+                          <div className="flex items-start gap-2.5">
+                            <ModelFamilyLogo family={m.family} size={16} className="mt-0.5" />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                  {m.displayName}
+                                </span>
+                                {isFreeModel && freeCampaign && (
+                                  <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                    每日免费 {freeCampaign.dailyCalls} 次 · 免充
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCopy(modelCopyKey, m.id)}
+                                  title="点击复制模型 ID"
+                                  className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-blue-950/60 dark:hover:text-blue-300"
+                                >
+                                  <span>{m.id}</span>
+                                  {copiedId === modelCopyKey ? (
+                                    <Check className="h-3 w-3 text-emerald-600" />
+                                  ) : (
+                                    <Copy className="h-2.5 w-2.5 opacity-60" />
+                                  )}
+                                </button>
+                                {copyFailedId === modelCopyKey && (
+                                  <span className="text-[11px] text-rose-600 dark:text-rose-400">
+                                    复制失败
+                                  </span>
+                                )}
+                                {m.protocols.map((proto) => (
+                                  <span
+                                    key={proto}
+                                    className="rounded border border-slate-200 px-1.5 py-[1px] text-[10.5px] font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                                  >
+                                    {normalizeProtocolLabel(proto)}
+                                  </span>
+                                ))}
+                              </div>
+                              {m.description && (
+                                <p className="mt-1 max-w-[440px] truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+                                  {m.description}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="px-3 py-3 align-top">
+                          {isFreeModel && freeCampaign && (
+                            <div className="mb-1 text-[12px] font-semibold text-emerald-600 dark:text-emerald-400">
+                              今日前 {freeCampaign.dailyCalls} 次 ¥0 免费
+                              <span className="ml-1.5 font-normal text-[11px] text-slate-400 dark:text-slate-500">
+                                超出按下方单价
                               </span>
-                            )}
-                          </div>
-                          <span className="shrink-0 font-mono text-[11.5px] text-slate-500 dark:text-slate-400">
-                            {formatContextWindow(m.contextWindow)}
-                          </span>
-                        </div>
-
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => void handleCopy(modelCopyKey, m.id)}
-                            className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                          >
-                            <span>{m.id}</span>
-                            {copiedId === modelCopyKey ? (
-                              <Check className="h-3 w-3 text-emerald-600" />
-                            ) : (
-                              <Copy className="h-2.5 w-2.5 opacity-60" />
-                            )}
-                          </button>
-                          {m.protocols.map((proto) => (
-                            <span
-                              key={proto}
-                              className="rounded border border-slate-200 px-1.5 py-[1px] text-[10.5px] text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                            >
-                              {normalizeProtocolLabel(proto)}
-                            </span>
-                          ))}
-                          {discount && (
-                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              约官网 {discount.foldLabel} 折
-                            </span>
+                            </div>
                           )}
-                        </div>
-
-                        {discount?.powerHint && (
-                          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                            {discount.powerHint}
-                          </div>
-                        )}
-
-                        {m.description && (
-                          <p className="mt-1 text-[11.5px] text-slate-500 dark:text-slate-400">
-                            {m.description}
-                          </p>
-                        )}
-
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[12px]">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-nowrap font-mono text-[12px]">
                             <span className="text-slate-900 dark:text-slate-100">
                               <span className="font-sans text-[11px] text-slate-400">入 </span>
                               {formatModelPrice(m.inputCnyPerM, unit)}
@@ -987,87 +848,507 @@ export function SelfApiPage() {
                                 {formatModelPrice(m.cacheReadCnyPerM, unit)}
                               </span>
                             )}
-                            <span className="font-sans text-[10.5px] text-slate-400">/{unit}</span>
                           </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            {discount && (
+                              <span className="inline-block whitespace-nowrap rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                约官网 {discount.foldLabel} 折
+                              </span>
+                            )}
+                            {discount?.powerHint && (
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {discount.powerHint}
+                              </span>
+                            )}
+                            <Link
+                              href={`/?q=${encodeURIComponent(m.id)}`}
+                              className="text-[11px] text-slate-400 transition-colors hover:text-blue-600 dark:text-slate-500 dark:hover:text-blue-400"
+                            >
+                              全网比价 →
+                            </Link>
+                          </div>
+                        </td>
 
-                          <div className="flex items-center gap-1.5">
+                        <td className="px-3 py-3 align-top whitespace-nowrap font-mono text-[12px] text-slate-600 dark:text-slate-300">
+                          {formatContextWindow(m.contextWindow)}
+                        </td>
+
+                        <td className="px-4 py-3 align-top text-right whitespace-nowrap sm:px-5">
+                          <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => openModelConfig(m)}
-                              className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                             >
-                              配端
+                              <Terminal className="h-3 w-3" />
+                              <span>配端</span>
                             </button>
                             <button
                               type="button"
                               aria-expanded={isExpanded}
                               onClick={() => setExpandedModelId(isExpanded ? null : m.id)}
-                              className={`inline-flex min-h-[30px] items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium ${
+                              className={`inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium transition-colors ${
                                 isExpanded
                                   ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
-                                  : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                  : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                               }`}
                             >
-                              代码
+                              <Code2 className="h-3 w-3" />
+                              <span>代码</span>
                             </button>
                           </div>
-                        </div>
-                      </div>
+                        </td>
+                      </tr>
 
                       {isExpanded && (
-                        <InlineCodeSnippet
-                          model={m}
-                          baseUrl={baseUrl}
-                          anthropicBaseUrl={anthropicBaseUrl}
-                          apiKey={ephemeralKey}
-                          initialLang={tool === "claude_code" ? "claude_code" : "curl"}
-                        />
+                        <tr>
+                          <td colSpan={4} className="p-0">
+                            <InlineCodeSnippet
+                              model={m}
+                              baseUrl={baseUrl}
+                              anthropicBaseUrl={anthropicBaseUrl}
+                              apiKey={ephemeralKey}
+                              initialLang={tool === "claude_code" ? "claude_code" : "curl"}
+                            />
+                          </td>
+                        </tr>
                       )}
-                    </div>
+                    </Fragment>
                   );
                 })}
-              </div>
-            </>
-          )}
-            </section>
-          }
-        />
-
-        {/* Quiet Enterprise Footer Strip (buyer-focused, zero B2B supplier-recruitment noise) */}
-        <footer className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200/80 px-3.5 py-2.5 text-[12px] sm:px-4 dark:border-slate-800">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-            <span className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-slate-200">
-              <Building2 className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-              团队采购与对公开票
-            </span>
-            <span className="text-slate-500 dark:text-slate-400">支持企业对公打款与增值税发票</span>
+              </tbody>
+            </table>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          {/* Mobile Flat Rows */}
+          <div className="divide-y divide-slate-100 md:hidden dark:divide-slate-800">
+            {filteredModels.map((m) => {
+              const isExpanded = expandedModelId === m.id;
+              const discount = computeOfficialDiscount(
+                m.inputCnyPerM,
+                m.officialInputCnyPerM,
+                signedIn,
+                walletBalanceCny,
+              );
+              const isFreeModel = Boolean(freeCampaign && freeCampaign.modelId === m.id);
+              const modelCopyKey = `m-mobile:${m.id}`;
+
+              return (
+                <div
+                  key={m.id}
+                  className={
+                    isFreeModel
+                      ? "border-l-2 border-l-emerald-500 bg-emerald-50/20 dark:bg-emerald-950/15"
+                      : undefined
+                  }
+                >
+                  <div className="px-3.5 py-3 tnum">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <ModelFamilyLogo family={m.family} size={16} />
+                        <span className="truncate text-[13.5px] font-semibold text-slate-900 dark:text-slate-100">
+                          {m.displayName}
+                        </span>
+                        {isFreeModel && freeCampaign && (
+                          <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            每日免费 {freeCampaign.dailyCalls} 次
+                          </span>
+                        )}
+                      </div>
+                      <span className="shrink-0 font-mono text-[11.5px] text-slate-500 dark:text-slate-400">
+                        {formatContextWindow(m.contextWindow)}
+                      </span>
+                    </div>
+
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy(modelCopyKey, m.id)}
+                        className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      >
+                        <span>{m.id}</span>
+                        {copiedId === modelCopyKey ? (
+                          <Check className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-2.5 w-2.5 opacity-60" />
+                        )}
+                      </button>
+                      {m.protocols.map((proto) => (
+                        <span
+                          key={proto}
+                          className="rounded border border-slate-200 px-1.5 py-[1px] text-[10.5px] text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                        >
+                          {normalizeProtocolLabel(proto)}
+                        </span>
+                      ))}
+                      {discount && (
+                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          约官网 {discount.foldLabel} 折
+                        </span>
+                      )}
+                    </div>
+
+                    {m.description && (
+                      <p className="mt-1 text-[11.5px] text-slate-500 dark:text-slate-400">
+                        {m.description}
+                      </p>
+                    )}
+
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[12px]">
+                        <span className="text-slate-900 dark:text-slate-100">
+                          <span className="font-sans text-[11px] text-slate-400">入 </span>
+                          {formatModelPrice(m.inputCnyPerM, unit)}
+                        </span>
+                        <span className="text-slate-700 dark:text-slate-300">
+                          <span className="font-sans text-[11px] text-slate-400">出 </span>
+                          {formatModelPrice(m.outputCnyPerM, unit)}
+                        </span>
+                        {m.cacheReadCnyPerM != null && (
+                          <span className="text-emerald-700 dark:text-emerald-400">
+                            <span className="font-sans text-[11px] opacity-80">缓 </span>
+                            {formatModelPrice(m.cacheReadCnyPerM, unit)}
+                          </span>
+                        )}
+                        <span className="font-sans text-[10.5px] text-slate-400">/{unit}</span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openModelConfig(m)}
+                          className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        >
+                          配端
+                        </button>
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          onClick={() => setExpandedModelId(isExpanded ? null : m.id)}
+                          className={`inline-flex min-h-[30px] items-center gap-1 rounded-md border px-2.5 text-[11.5px] font-medium ${
+                            isExpanded
+                              ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                              : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          }`}
+                        >
+                          代码
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <InlineCodeSnippet
+                      model={m}
+                      baseUrl={baseUrl}
+                      anthropicBaseUrl={anthropicBaseUrl}
+                      apiKey={ephemeralKey}
+                      initialLang={tool === "claude_code" ? "claude_code" : "curl"}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </section>
+  );
+
+  const hasAnyKey = signedIn && (consoleMeta.keyCount > 0 || Boolean(ephemeralKey));
+
+  const docsContent = (
+    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+      {/* Step 1: Prepare Key */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span
+              className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono text-[11px] font-semibold ${
+                hasAnyKey
+                  ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
+                  : "bg-blue-600 text-white"
+              }`}
+            >
+              {hasAnyKey ? "✓" : "1"}
+            </span>
+            <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
+              准备一把 API 密钥
+            </h2>
+          </div>
+          <p className="mt-1 pl-7 text-[12px] text-slate-500 dark:text-slate-400">
+            {!signedIn
+              ? "共用当前比价网账号，登录后一键生成密钥即可免费试跑 DeepSeek。"
+              : hasAnyKey
+                ? `你已拥有 ${Math.max(consoleMeta.keyCount, 1)} 把有效密钥，同一把 Key 可调用全部主力模型。`
+                : "还没有密钥，点右侧按钮立即生成（无需先充值，免费额度自动生效）。"}
+          </p>
+        </div>
+
+        <div className="pl-7 sm:pl-0">
+          {!signedIn ? (
             <button
               type="button"
-              onClick={openEnterpriseInquiry}
-              className="inline-flex min-h-[30px] sm:min-h-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              onClick={() => appStore.setAuthModalOpen(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 text-[12px] font-semibold text-white hover:bg-blue-700"
             >
-              <FileCheck2 className="h-3 w-3" />
-              <span>对公 / 开票</span>
+              <LogIn className="h-3.5 w-3.5" />
+              <span>登录领免费 Key</span>
             </button>
-            <Link href="/business" className="text-[11.5px] font-medium text-blue-600 hover:underline dark:text-blue-400">
-              对公流程 →
-            </Link>
-            <Link href="/governance" className="text-[11.5px] text-slate-400 hover:text-blue-600">
-              透明度说明
-            </Link>
-          </div>
-        </footer>
-      </V3WorkspaceFrame>
+          ) : !hasAnyKey ? (
+            <button
+              type="button"
+              disabled={consoleMeta.creatingKey || consoleMeta.walletFrozen}
+              onClick={() => consoleRef.current?.quickCreateFirstKey()}
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-blue-600 px-3.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{consoleMeta.creatingKey ? "生成中…" : "一键生成第一把 Key"}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => selectRoom("keys")}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <span>管理密钥</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
 
-      {/* Lightweight Status & Live Speed Test Popover */}
+      {/* Step 2: Copy Endpoint or 1-Click Client Setup */}
+      <div className="px-4 py-4 sm:px-5">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 font-mono text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+            2
+          </span>
+          <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
+            复制接口地址，或一键配置常用工具
+          </h2>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+            <div className="min-w-0">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                OpenAI 兼容（Chat / Responses / Cursor / Codex）
+              </div>
+              <div className="truncate font-mono text-[12.5px] font-medium text-slate-900 dark:text-slate-100">
+                {baseUrl}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopy("docs-openai", baseUrl)}
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              {copiedId === "docs-openai" ? (
+                <Check className="h-3 w-3 text-emerald-600" />
+              ) : (
+                <Copy className="h-3 w-3" />
+              )}
+              <span>
+                {copiedId === "docs-openai"
+                  ? "已复制"
+                  : copyFailedId === "docs-openai"
+                    ? "失败"
+                    : "复制"}
+              </span>
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+            <div className="min-w-0">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                Anthropic 兼容（Claude Code / Messages SDK）
+              </div>
+              <div className="truncate font-mono text-[12.5px] font-medium text-slate-900 dark:text-slate-100">
+                {anthropicBaseUrl}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopy("docs-anthropic", anthropicBaseUrl)}
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              {copiedId === "docs-anthropic" ? (
+                <Check className="h-3 w-3 text-emerald-600" />
+              ) : (
+                <Copy className="h-3 w-3" />
+              )}
+              <span>
+                {copiedId === "docs-anthropic"
+                  ? "已复制"
+                  : copyFailedId === "docs-anthropic"
+                    ? "失败"
+                    : "复制"}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {(
+            [
+              {
+                id: "claude_code" as const,
+                title: "配进 Claude Code",
+                desc: "原生 Messages 协议直连 Sonnet / Opus",
+                model: allModels.find((m) => m.family === "Claude") ?? defaultModel,
+              },
+              {
+                id: "codex" as const,
+                title: "配进 Codex CLI",
+                desc: "Responses 协议直连 GPT-6.2 / DeepSeek",
+                model: allModels.find((m) => m.family === "GPT") ?? defaultModel,
+              },
+              {
+                id: "cursor" as const,
+                title: "配进 Cursor / 客户端",
+                desc: "标准 OpenAI 接口，改一行地址即用",
+                model: allModels.find((m) => m.family === "DeepSeek") ?? defaultModel,
+              },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => openModelConfig(item.model, undefined, item.id)}
+              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-3 py-2.5 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/30 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-blue-800 dark:hover:bg-blue-950/20"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-900 dark:text-white">
+                  <Terminal className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>{item.title}</span>
+                </div>
+                <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  {item.desc}
+                </p>
+              </div>
+              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Step 3: Live Code Generator */}
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 pb-2 sm:px-5">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 font-mono text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              3
+            </span>
+            <div>
+              <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
+                直接复制调用代码验证
+              </h2>
+            </div>
+          </div>
+          {allModels.length > 1 && (
+            <select
+              aria-label="选择示例模型"
+              value={docsModel.id}
+              onChange={(e) => setDocsModelId(e.target.value)}
+              className="h-8 rounded-md border border-slate-200 bg-white px-2.5 font-mono text-[12px] text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            >
+              {allModels.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.displayName} ({m.id})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        <InlineCodeSnippet
+          model={docsModel}
+          baseUrl={baseUrl}
+          anthropicBaseUrl={anthropicBaseUrl}
+          apiKey={ephemeralKey}
+          initialLang={hasProtocol(docsModel, "messages") ? "claude_code" : "curl"}
+        />
+      </div>
+    </div>
+  );
+
+  const footerContent = (
+    <footer className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200/80 px-4 py-2.5 text-[12px] sm:px-5 dark:border-slate-800">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-slate-500 dark:text-slate-400">
+        <span className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-slate-200">
+          <Building2 className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+          团队采购与对公开票
+        </span>
+        <span>支持企业对公打款与增值税发票</span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2.5">
+        <button
+          type="button"
+          onClick={openEnterpriseInquiry}
+          className="inline-flex min-h-[28px] sm:min-h-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+        >
+          <FileCheck2 className="h-3 w-3" />
+          <span>对公 / 开票</span>
+        </button>
+        <Link
+          href="/business"
+          className="text-[11.5px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+        >
+          对公流程 →
+        </Link>
+        <Link href="/governance" className="text-[11.5px] text-slate-400 hover:text-blue-600">
+          透明度说明
+        </Link>
+      </div>
+    </footer>
+  );
+
+  return (
+    <>
+      <SelfApiShell
+        activeRoom={activeRoom}
+        onSelectRoom={selectRoom}
+        baseUrl={baseUrl}
+        copiedEndpoint={copiedId === "top-endpoint"}
+        copyFailedEndpoint={copyFailedId === "top-endpoint"}
+        onCopyEndpoint={() => void handleCopy("top-endpoint", baseUrl)}
+        modelCount={allModels.length}
+        freeCampaignLabel={freeCampaignLabel}
+        multiChannelActive={multiChannelActive}
+        meta={consoleMeta}
+        onQuickCreateKey={() => consoleRef.current?.quickCreateFirstKey()}
+        onOpenRecharge={() => consoleRef.current?.openRecharge()}
+        onOpenClientConfig={() => openModelConfig()}
+        onOpenEnterpriseInquiry={openEnterpriseInquiry}
+      >
+        <GatewayConsolePanel
+          ref={consoleRef}
+          catalog={catalog}
+          baseUrl={baseUrl}
+          anthropicBaseUrl={anthropicBaseUrl}
+          brandName={brandName}
+          activeView={activeRoom}
+          onSelectView={handleSelectView}
+          standaloneConsole
+          modelCount={allModels.length}
+          modelsToolbarRight={modelsToolbarRight}
+          modelsContent={modelsContent}
+          docsContent={docsContent}
+          footerContent={footerContent}
+          onCreatedKeyChange={setEphemeralKey}
+          onWalletBalanceChange={setWalletBalanceCny}
+          onMetaChange={setConsoleMeta}
+          onConfigureKey={handleConfigureKey}
+          onOpenEnterpriseInquiry={openEnterpriseInquiry}
+        />
+      </SelfApiShell>
+
       <ApiStatusPopover
         catalogEndpoints={catalog?.apiEndpoints}
         fallbackBaseUrl={baseUrl}
         fallbackRootUrl={anthropicBaseUrl}
       />
-    </div>
+    </>
   );
 }

@@ -305,6 +305,14 @@ app.get("/api/", (c) => {
   const q = new URL(c.req.url).search;
   return c.redirect(`/api${q}`, 301);
 });
+app.get("/api/console", (c) => {
+  const q = new URL(c.req.url).search;
+  return c.redirect(`/api${q}`, 302);
+});
+app.get("/api/console/*", (c) => {
+  const q = new URL(c.req.url).search;
+  return c.redirect(`/api${q}`, 302);
+});
 
 // Mount v1 REST APIs
 app.route("/api/v1", sessionAndRevealRoutes);

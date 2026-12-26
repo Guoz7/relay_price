@@ -82,9 +82,14 @@ const ROUTE_SEO_DEFAULTS: Record<string, { title: string; description: string; n
       "查看使用者对 AI API 中转站的真实反馈、稳定性体验与验真线索，按时间线记录并区分个人体验与平台实测证据。",
   },
   "/api": {
-    title: "自营 API 公开报价与接入说明 | AI中转站比价",
+    title: "官方自营 API · 人民币 1:1 按量直连 | AI中转站比价",
     description:
-      "查看站内自营 API 的公开模型列表、按量计费说明与接入配置，支持生成多客户端配置并核对真实账单。",
+      "AI中转站比价官方自营 API，共用当前账号免重登，一把 Key 直连 DeepSeek、Claude、GPT 主力模型，人民币 1:1 结算，报错零扣费。",
+  },
+  "/console": {
+    title: "官方自营 API 控制台 | AI中转站比价",
+    description: "管理自营 API 密钥、钱包充值与调用明细。",
+    noindex: true,
   },
   "/setup": {
     title: "AI 编程工具接入中转站配置生成器 | AI中转站比价",
@@ -171,6 +176,16 @@ function PageRoutes() {
         <Route path="/playground/" component={PlaygroundPage} />
         <Route path="/api" component={SelfApiPage} />
         <Route path="/api/" component={SelfApiPage} />
+        <Route path="/api/console">{() => <LegacyRedirect to="/api" />}</Route>
+        <Route path="/api/console/">{() => <LegacyRedirect to="/api" />}</Route>
+        <Route path="/console">{() => <LegacyRedirect to="/api" />}</Route>
+        <Route path="/console/">{() => <LegacyRedirect to="/api" />}</Route>
+        <Route path="/console/models">{() => <LegacyRedirect to="/api" />}</Route>
+        <Route path="/console/keys">{() => <LegacyRedirect to="/api?tab=keys" />}</Route>
+        <Route path="/console/wallet">{() => <LegacyRedirect to="/api?tab=recharge" />}</Route>
+        <Route path="/console/logs">{() => <LegacyRedirect to="/api?tab=usage" />}</Route>
+        <Route path="/console/docs">{() => <LegacyRedirect to="/api?tab=docs" />}</Route>
+        <Route path="/console/:rest*">{() => <LegacyRedirect to="/api" />}</Route>
         <Route path="/one-key">{() => <LegacyRedirect to="/api" />}</Route>
         <Route path="/one-key/">{() => <LegacyRedirect to="/api" />}</Route>
         <Route path="/s/:domain" component={SiteDetailPage} />

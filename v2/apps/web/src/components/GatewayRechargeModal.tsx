@@ -36,6 +36,7 @@ export type RechargeModalTab = "online" | "code";
 export interface GatewayRechargeModalProps {
   open: boolean;
   initialTab?: RechargeModalTab;
+  initialAmountCny?: number | null;
   initialOrderNo?: string | null;
   initialOrder?: GatewayPaymentOrder | null;
   authToken: string | null;
@@ -146,6 +147,7 @@ function errMessage(err: unknown, fallback: string): string {
 export function GatewayRechargeModal({
   open,
   initialTab = "online",
+  initialAmountCny = null,
   initialOrderNo = null,
   initialOrder = null,
   authToken,
@@ -335,13 +337,17 @@ export function GatewayRechargeModal({
 
     resetEphemeralState();
     setActiveTab(
-      initialOrder || initialOrderNo
+      initialOrder || initialOrderNo || (initialAmountCny != null && initialAmountCny > 0)
         ? "online"
         : initialTab === "code" || preferCodeTab
           ? "code"
           : initialTab,
     );
-    setAmountInput(defaultPresetAmount);
+    setAmountInput(
+      initialAmountCny != null && Number.isFinite(initialAmountCny) && initialAmountCny > 0
+        ? String(initialAmountCny)
+        : defaultPresetAmount,
+    );
 
     if (!authToken || isSwitchingAuth) return;
     const tokenAtStart = authToken;

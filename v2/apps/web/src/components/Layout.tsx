@@ -141,6 +141,8 @@ export function Layout({ children }: { children: ReactNode }) {
 
   const showCompareBasket =
     compare.length > 0 &&
+    !location.startsWith("/api") &&
+    !location.startsWith("/console") &&
     !location.startsWith("/compare") &&
     !location.startsWith("/verify") &&
     !location.startsWith("/playground") &&
@@ -148,8 +150,42 @@ export function Layout({ children }: { children: ReactNode }) {
     !location.startsWith("/advertise") &&
     !location.startsWith("/admin");
 
+  const sharedOverlays = (
+    <>
+      <ErrorBoundary scopeLabel="全站搜索" compact onReset={() => appStore.setCmdOpen(false)}>
+        <LazyOverlay active={cmdOpen} onReady={setSearchReady}>
+          <CommandSearch />
+        </LazyOverlay>
+      </ErrorBoundary>
+      <ErrorBoundary scopeLabel="站内开窗" compact onReset={() => appStore.closeAllWorkspace()}>
+        <LazyOverlay
+          active={workspaceOpen || workspaceTabs.length > 0 || extInstallModalOpen || capturePending}
+          onReady={setWorkspaceReady}
+        >
+          <MiniBrowserModal />
+        </LazyOverlay>
+      </ErrorBoundary>
+      <ErrorBoundary scopeLabel="Key 验真抽屉" compact onReset={() => appStore.closeKeyTester()}>
+        <LazyOverlay active={keyTester !== null}>
+          <KeyTesterDrawer />
+        </LazyOverlay>
+      </ErrorBoundary>
+      <ErrorBoundary scopeLabel="实机截图" compact onReset={() => appStore.closeRealShowcase()}>
+        <LazyOverlay active={realShowcase !== null}>
+          <RealShowcaseModal />
+        </LazyOverlay>
+      </ErrorBoundary>
+      <ErrorBoundary scopeLabel="账号登录" compact onReset={() => appStore.setAuthModalOpen(false)}>
+        <LazyOverlay active={authModalOpen || hasAuthIntent}>
+          <AuthModal />
+        </LazyOverlay>
+      </ErrorBoundary>
+    </>
+  );
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#f8fafc] text-slate-800 dark:bg-slate-950 dark:text-slate-100">
+    <>
+      <div className="min-h-screen flex flex-col bg-[#f8fafc] text-slate-800 dark:bg-slate-950 dark:text-slate-100">
       <header className="sticky top-0 z-40 border-b border-slate-200/75 bg-white/92 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/92">
         <div className="mx-auto flex h-12 sm:h-14 max-w-[1380px] flex-nowrap items-center justify-between gap-1.5 sm:gap-2 px-3 sm:px-6">
           <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-3 xl:gap-4 min-w-0">
@@ -441,34 +477,8 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <ErrorBoundary scopeLabel="全站搜索" compact onReset={() => appStore.setCmdOpen(false)}>
-        <LazyOverlay active={cmdOpen} onReady={setSearchReady}>
-          <CommandSearch />
-        </LazyOverlay>
-      </ErrorBoundary>
-      <ErrorBoundary scopeLabel="站内开窗" compact onReset={() => appStore.closeAllWorkspace()}>
-        <LazyOverlay
-          active={workspaceOpen || workspaceTabs.length > 0 || extInstallModalOpen || capturePending}
-          onReady={setWorkspaceReady}
-        >
-          <MiniBrowserModal />
-        </LazyOverlay>
-      </ErrorBoundary>
-      <ErrorBoundary scopeLabel="Key 验真抽屉" compact onReset={() => appStore.closeKeyTester()}>
-        <LazyOverlay active={keyTester !== null}>
-          <KeyTesterDrawer />
-        </LazyOverlay>
-      </ErrorBoundary>
-      <ErrorBoundary scopeLabel="实机截图" compact onReset={() => appStore.closeRealShowcase()}>
-        <LazyOverlay active={realShowcase !== null}>
-          <RealShowcaseModal />
-        </LazyOverlay>
-      </ErrorBoundary>
-      <ErrorBoundary scopeLabel="账号登录" compact onReset={() => appStore.setAuthModalOpen(false)}>
-        <LazyOverlay active={authModalOpen || hasAuthIntent}>
-          <AuthModal />
-        </LazyOverlay>
-      </ErrorBoundary>
-    </div>
+      </div>
+      {sharedOverlays}
+    </>
   );
 }
