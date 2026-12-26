@@ -1379,7 +1379,7 @@
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
   "last_gateway_url": "https://1412.xiaowumin.cn",
-  "last_pricing_http": 401,
+  "last_pricing_http": null,
   "last_site_name": "1412's API",
   "last_status_http": null,
   "last_system": "new-api",
@@ -3420,7 +3420,7 @@
   "last_gateway_ok": true,
   "last_pricing_http": 403,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:38:31+00:00",
+  "last_success_at": "2026-12-26T05:28:00+00:00",
   "last_system": "new-api",
   "models_count": 85,
   "pricing_sha256": "483911ffd59a7a6d",
@@ -4233,7 +4233,7 @@
   "models_count": 3,
   "pricing_sha256": "c33856260fd1c874",
   "site_name": "词元小港湾",
-  "status_sha256": "daae00243d8041bf"
+  "status_sha256": "f39d9ce93f262b22"
  },
  "46api.com": {
   "consecutive_failures": 0,
@@ -4676,8 +4676,8 @@
   "last_error": "非 JSON 响应",
   "last_gateway_ok": true,
   "last_gateway_url": "https://51kik.com",
-  "last_pricing_http": 200,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
   "pricing_sha256": "3fda7ac9055cf56c",
   "status_sha256": "3fda7ac9055cf56c"
@@ -5415,7 +5415,7 @@
   "last_status_http": 404,
   "last_success_at": "2026-12-26T06:27:22+00:00",
   "models_count": 18,
-  "pricing_sha256": "002e399fab3dd400",
+  "pricing_sha256": "cab6962955b66d9f",
   "status_sha256": "99eb12f2ab3c4866"
  },
  "666api.ai": {
@@ -5745,12 +5745,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://711ai.cn",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "711便利店",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "712api.cc": {
   "consecutive_failures": 0,
@@ -6564,7 +6564,7 @@
   "last_pricing_http": 401,
   "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "9d921d0d0830b398",
+  "pricing_sha256": null,
   "site_name": "一叶之秋 API",
   "status_sha256": null
  },
@@ -6966,11 +6966,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://91ai.pro",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "久耀AI",
   "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "久耀AI",
   "status_sha256": null
  },
@@ -7496,7 +7496,7 @@
   "last_http_status": 401,
   "last_pricing_http": 403,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:38:35+00:00",
+  "last_success_at": "2026-12-26T05:28:05+00:00",
   "last_system": "new-api",
   "models_count": 85,
   "pricing_sha256": "483911ffd59a7a6d",
@@ -12253,11 +12253,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://agents.storeminder.ai",
   "last_http_status": 401,
-  "last_pricing_http": 401,
-  "last_status_http": 401,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "3be5b8e53fdc8b0a",
-  "status_sha256": "3be5b8e53fdc8b0a"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "agents.vznlabs.io": {
   "consecutive_failures": 12,
@@ -13944,7 +13944,7 @@
   "last_error": "TimeoutError",
   "last_pricing_http": null,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:51:50+00:00",
+  "last_success_at": "2026-12-26T05:40:02+00:00",
   "models_count": 4,
   "pricing_sha256": null,
   "status_sha256": "6832a91b7595953e"
@@ -15009,7 +15009,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:51:12+00:00",
   "models_count": 3,
-  "pricing_sha256": "95c6b17659f3c5fd",
+  "pricing_sha256": "4e82f8e73652678f",
   "status_sha256": "7f161ded684a8cc5"
  },
  "ai-gateway.neuralconcept.com": {
@@ -17461,13 +17461,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://ai.0ta.cc",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "零塔",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "零塔",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "ai.0u0x.com": {
   "consecutive_failures": 13,
@@ -18716,10 +18716,10 @@
   "last_gateway_url": "https://ai.52dongman.cn",
   "last_http_status": 404,
   "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
   "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "ai.52moyu.net": {
   "consecutive_failures": 13,
@@ -19237,11 +19237,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://ai.8le.me",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "55f7d9e99b8e2d4e",
-  "status_sha256": "55f7d9e99b8e2d4e"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "ai.8play.tech": {
   "consecutive_failures": 13,
@@ -19739,7 +19739,7 @@
   "last_error": "TimeoutError",
   "last_pricing_http": null,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:38:55+00:00",
+  "last_success_at": "2026-12-26T05:28:22+00:00",
   "models_count": 190,
   "pricing_sha256": null,
   "status_sha256": "309e5dd68cedd091"
@@ -22518,7 +22518,7 @@
   "last_site_name": "创客AI",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "b8a67bf88bb5878f",
+  "pricing_sha256": "db65062561fb958d",
   "status_sha256": "c3c4d2fc4ce59a83"
  },
  "ai.cdks.run": {
@@ -23247,12 +23247,12 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://ai.cmrxx.com",
   "last_http_status": 401,
-  "last_pricing_http": 401,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "4f505c881b4d7cd5",
+  "pricing_sha256": null,
   "site_name": "New API",
-  "status_sha256": "765581c3ceb8d887"
+  "status_sha256": null
  },
  "ai.cmsd.dev": {
   "consecutive_failures": 12,
@@ -23504,7 +23504,7 @@
   "last_success_at": "2026-12-26T06:27:43+00:00",
   "last_system": "new-api",
   "models_count": 5,
-  "pricing_sha256": "8089ee5d79d20d27",
+  "pricing_sha256": "fe26de0aa45b7a67",
   "status_sha256": "858edb057216060c"
  },
  "ai.codexs.space": {
@@ -24373,11 +24373,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://ai.dhshtdx.icu",
   "last_http_status": 401,
-  "last_pricing_http": 401,
-  "last_status_http": 401,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "b040e5d5bbdb3795",
-  "status_sha256": "b040e5d5bbdb3795"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "ai.dianhuomao.shop": {
   "consecutive_failures": 0,
@@ -24562,13 +24562,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://ai.dochk.cn",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "HK_Chen_AI",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "HK_Chen_AI",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "ai.docode.pro": {
   "consecutive_failures": 1,
@@ -25796,7 +25796,7 @@
   "last_error": "未支持的价格格式",
   "last_pricing_http": 200,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:38:59+00:00",
+  "last_success_at": "2026-12-26T05:28:30+00:00",
   "models_count": 17,
   "pricing_sha256": "9d9c5f914579a55c",
   "status_sha256": "245e6e95ea2670f1"
@@ -26164,12 +26164,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://ai.gewei.xyz",
-  "last_pricing_http": 404,
+  "last_pricing_http": 502,
   "last_site_name": "AI · GeWei",
-  "last_status_http": 404,
+  "last_status_http": 502,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": "61b30d408583991f",
+  "status_sha256": "61b30d408583991f"
  },
  "ai.gewu.icu": {
   "consecutive_failures": 13,
@@ -26922,11 +26922,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://ai.haxiaiplus.cn",
   "last_http_status": 401,
-  "last_pricing_http": 200,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "90966f936061808f",
-  "status_sha256": "ca9bd76eb9647f29"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "ai.haxicloud.com": {
   "consecutive_failures": 0,
@@ -28460,12 +28460,12 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://ai.jdcxx.cn",
   "last_http_status": 401,
-  "last_pricing_http": 401,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "4f505c881b4d7cd5",
+  "pricing_sha256": null,
   "site_name": "创享AI聚合平台",
-  "status_sha256": "092092bb22a96010"
+  "status_sha256": null
  },
  "ai.jdds.net": {
   "consecutive_failures": 0,
@@ -28592,7 +28592,7 @@
   "last_status_http": 200,
   "last_system": "new-api",
   "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "2b18c45f36a3feac"
+  "status_sha256": "0cce409f52b01b07"
  },
  "ai.jieee.xyz": {
   "consecutive_failures": 13,
@@ -28882,11 +28882,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://ai.juheq.cn",
   "last_http_status": 404,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "ai.julingcloud.cn": {
   "consecutive_failures": 0,
@@ -30903,13 +30903,25 @@
   "last_attempt_at": "2026-12-26T06:28:03+00:00",
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
-  "last_gateway_url": "https://ai.man8out.com",
+  "last_gateway_url": "https://ai.mailroad.ru",
   "last_pricing_http": 404,
-  "last_site_name": "NexaVlinks聚合",
   "last_status_http": 404,
+  "last_system": "api-gateway",
+  "pricing_sha256": "37ec4665a8102d11",
+  "status_sha256": "37ec4665a8102d11"
+ },
+ "ai.man8out.com": {
+  "consecutive_failures": 46,
+  "last_attempt_at": "2026-12-26T05:28:43+00:00",
+  "last_error": "HTTP 403",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://ai.man8out.com",
+  "last_pricing_http": 403,
+  "last_site_name": "NexaVlinks聚合",
+  "last_status_http": 403,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": "32f2fa940d4b4fe1",
+  "status_sha256": "32f2fa940d4b4fe1"
  },
  "ai.manadmin.net": {
   "consecutive_failures": 55,
@@ -31270,11 +31282,11 @@
   "last_attempt_at": "2026-12-26T06:28:11+00:00",
   "last_error": "TimeoutError",
   "last_pricing_http": null,
-  "last_status_http": null,
+  "last_status_http": 523,
   "last_success_at": "2026-12-16T06:08:11+00:00",
   "models_count": 42,
   "pricing_sha256": null,
-  "status_sha256": null
+  "status_sha256": "ff2cddb6973d5f86"
  },
  "ai.meta-api.com": {
   "consecutive_failures": 0,
@@ -31370,7 +31382,7 @@
   "last_system": "new-api",
   "pricing_sha256": "9d921d0d0830b398",
   "site_name": "中云嘉信",
-  "status_sha256": "c25f66d9bbae321c"
+  "status_sha256": "2f2482a2e7c2f08a"
  },
  "ai.millenarysnow.cn": {
   "consecutive_failures": 12,
@@ -32272,7 +32284,7 @@
   "last_success_at": "2026-12-26T06:50:49+00:00",
   "last_system": "new-api",
   "models_count": 8,
-  "pricing_sha256": "f25943f934717696",
+  "pricing_sha256": "6b4c7d9cfa05dd95",
   "status_sha256": "ca82ad8ed8b20c33"
  },
  "ai.nekocats.org": {
@@ -35937,7 +35949,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:51:14+00:00",
   "models_count": 2,
-  "pricing_sha256": "27e3e4a41a33d04d",
+  "pricing_sha256": "2a8018dbec2ece13",
   "status_sha256": "c26ff93f51c66b98"
  },
  "ai.sixnine.cc": {
@@ -36370,7 +36382,7 @@
   "last_site_name": "神速信息",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "f59c16f4582d5b93",
+  "pricing_sha256": "3384bd60a94c3ebe",
   "site_name": "神速信息",
   "status_sha256": "f094dd23eead9168"
  },
@@ -40077,7 +40089,7 @@
   "last_status_http": 404,
   "last_success_at": "2026-12-26T06:28:29+00:00",
   "models_count": 233,
-  "pricing_sha256": "daab89064c6c5551",
+  "pricing_sha256": "f219c39f5e0a4fcc",
   "status_sha256": "99eb12f2ab3c4866"
  },
  "ai.xiaopangza.cn": {
@@ -40613,7 +40625,7 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://ai.xxcy.shop",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "XXCY 探索科技",
   "last_status_http": null,
   "last_system": "sub2api",
@@ -44191,7 +44203,7 @@
   "last_site_name": "百音引擎",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "b8a67bf88bb5878f",
+  "pricing_sha256": "dab32299cbcb2300",
   "status_sha256": "43cb70a3078a9aba"
  },
  "aiapi.hk": {
@@ -44408,7 +44420,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:28:44+00:00",
   "models_count": 4,
-  "pricing_sha256": "0cc40064706f87e9",
+  "pricing_sha256": "35831232296bc843",
   "status_sha256": "a439b4785a4ae44d"
  },
  "aiapi.liyouli.com": {
@@ -44712,11 +44724,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://aiapi.realwaytec.com",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "37ec4665a8102d11",
-  "status_sha256": "37ec4665a8102d11"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "aiapi.satoharakumi.com": {
   "consecutive_failures": 0,
@@ -47012,8 +47024,8 @@
   "last_status_http": null,
   "last_success_at": "2026-12-24T22:41:32+00:00",
   "models_count": 6,
-  "pricing_sha256": null,
-  "status_sha256": null
+  "pricing_sha256": "00e5cec4158ab5f6",
+  "status_sha256": "ad718123430d2b7e"
  },
  "aifamily.online": {
   "consecutive_failures": 0,
@@ -47857,7 +47869,7 @@
   "last_success_at": "2026-12-26T06:28:53+00:00",
   "last_system": "new-api",
   "models_count": 3,
-  "pricing_sha256": "dc32241f095b3ac8",
+  "pricing_sha256": "49a012de3652b49d",
   "site_name": "PopuMusic AI网关",
   "status_sha256": "d623901bec865655"
  },
@@ -48051,12 +48063,12 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://aigateway.topmax.cn",
   "last_http_status": 401,
-  "last_pricing_http": 401,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "9d921d0d0830b398",
+  "pricing_sha256": null,
   "site_name": "TOPMAX AI Gateway",
-  "status_sha256": "85a731af24742c11"
+  "status_sha256": null
  },
  "aigateway.v6.army": {
   "consecutive_failures": 12,
@@ -48167,7 +48179,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:28:54+00:00",
   "models_count": 3,
-  "pricing_sha256": "90bbf1667151f75f",
+  "pricing_sha256": "8ef694c4cbfece21",
   "status_sha256": "dc1f2a0e947e7a58"
  },
  "aigateway365.com": {
@@ -48190,7 +48202,7 @@
   "last_success_at": "2026-12-26T06:28:52+00:00",
   "last_system": "new-api",
   "models_count": 1,
-  "pricing_sha256": "17c72f08be46e049",
+  "pricing_sha256": "4e7632d045b6fa6f",
   "site_name": "NB",
   "status_sha256": "9fab8b7a88dba25a"
  },
@@ -49934,7 +49946,7 @@
   "last_gateway_url": "https://aiii.doyo.icu",
   "last_pricing_http": 401,
   "last_site_name": "DOYOai",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_success_at": "2026-12-16T06:09:03+00:00",
   "last_system": "sub2api",
   "models_count": 43,
@@ -52128,11 +52140,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://aiproxy.zzqiaokeli.cn",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "b16e15764b8bc06c",
-  "status_sha256": "b16e15764b8bc06c"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "aiproxycode.com": {
   "consecutive_failures": 0,
@@ -52467,13 +52479,13 @@
   "last_attempt_at": "2026-12-26T06:29:50+00:00",
   "last_error": "TimeoutError",
   "last_gateway_url": "https://api.airgt.cc",
-  "last_pricing_http": null,
+  "last_pricing_http": 523,
   "last_site_name": "AirgtAPI",
   "last_status_http": null,
   "last_success_at": "2026-12-16T06:09:13+00:00",
   "last_system": "sub2api",
   "models_count": 209,
-  "pricing_sha256": null,
+  "pricing_sha256": "b622d587cceee001",
   "status_sha256": null
  },
  "airiver.cn": {
@@ -54215,7 +54227,7 @@
   "last_success_at": "2026-12-26T06:51:09+00:00",
   "last_system": "sub2api",
   "models_count": 70,
-  "pricing_sha256": "e5011331b6c034d9",
+  "pricing_sha256": "6ac4f4c44068f94e",
   "status_sha256": "99eb12f2ab3c4866"
  },
  "aivvip.cc": {
@@ -57912,7 +57924,7 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://anyrouter.kp1801.cc.cd",
   "last_http_status": 401,
-  "last_pricing_http": 401,
+  "last_pricing_http": 200,
   "last_site_name": "Any Router",
   "last_status_http": 200,
   "last_system": "new-api",
@@ -59515,8 +59527,8 @@
   "last_success_at": "2026-12-26T06:29:27+00:00",
   "last_system": "sub2api",
   "models_count": 64,
-  "pricing_sha256": "0137db98e359ac49",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "api-cn.gaoyc2025.xyz": {
   "consecutive_failures": 0,
@@ -64201,10 +64213,10 @@
   "last_gateway_url": "https://api.336736.xyz",
   "last_pricing_http": 401,
   "last_site_name": "New API",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_system": "new-api",
   "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "2c05cc7f9eaa34d8"
+  "status_sha256": null
  },
  "api.34ku.com": {
   "consecutive_failures": 0,
@@ -66046,11 +66058,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.8le.me",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "55f7d9e99b8e2d4e",
-  "status_sha256": "55f7d9e99b8e2d4e"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "api.8stoken.com": {
   "consecutive_failures": 0,
@@ -70368,7 +70380,7 @@
   "last_system": "new-api",
   "pricing_sha256": "906f2bbece07ef88",
   "site_name": "AinoWork",
-  "status_sha256": "0f716b332c332fb5"
+  "status_sha256": "eb1364530bd7b850"
  },
  "api.ainstant.pro": {
   "consecutive_failures": 0,
@@ -71318,11 +71330,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.aitill.icu",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "AI到死",
   "last_status_http": 404,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "AI到死",
   "status_sha256": "99eb12f2ab3c4866"
  },
@@ -73103,11 +73115,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.aodex.cn",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "Aodx",
   "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "Aodx",
   "status_sha256": null
  },
@@ -73799,7 +73811,7 @@
   "last_success_at": "2026-12-26T06:29:33+00:00",
   "last_system": "new-api",
   "models_count": 38,
-  "pricing_sha256": "dba15f67ddedcdb4",
+  "pricing_sha256": "ca881f3340ac2c73",
   "site_name": "APIMart",
   "status_sha256": "447b96f5df9ad8ac"
  },
@@ -75470,8 +75482,8 @@
   "last_success_at": "2026-12-26T06:29:36+00:00",
   "last_system": "new-api",
   "models_count": 179,
-  "pricing_sha256": "32233f37f397a8d6",
-  "status_sha256": "54a1ade232005a58"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "api.avantassessment.com": {
   "consecutive_failures": 13,
@@ -77532,7 +77544,7 @@
   "last_site_name": "小小思路API",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "b8a67bf88bb5878f",
+  "pricing_sha256": "db65062561fb958d",
   "status_sha256": "bf4d12de480e8865"
  },
  "api.bitpanda.com": {
@@ -82933,7 +82945,7 @@
   "last_pricing_http": 200,
   "last_status_http": 200,
   "last_success_at": "2026-11-26T12:16:40+00:00",
-  "pricing_sha256": "ea5ec3b91c18b483",
+  "pricing_sha256": "b92105ba64416b1f",
   "status_sha256": "603c518d946885dc"
  },
  "api.codenebula666.cc.cd": {
@@ -84923,7 +84935,7 @@
   "last_success_at": "2026-12-26T06:29:46+00:00",
   "last_system": "new-api",
   "models_count": 3,
-  "pricing_sha256": "9c8e91f2f1bb3cd3",
+  "pricing_sha256": "11d7667f41cb7474",
   "status_sha256": "c6432d21f1eef683"
  },
  "api.daboluo-ai.top": {
@@ -85936,11 +85948,11 @@
   "last_http_status": 502,
   "last_pricing_http": 502,
   "last_site_name": "顺风车透明监督",
-  "last_status_http": 502,
+  "last_status_http": 404,
   "last_system": "sub2api",
   "pricing_sha256": "61b30d408583991f",
   "site_name": "顺风车透明监督",
-  "status_sha256": "61b30d408583991f"
+  "status_sha256": "99eb12f2ab3c4866"
  },
  "api.deepsync.com": {
   "consecutive_failures": 13,
@@ -86805,12 +86817,12 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.docode.cc",
   "last_http_status": 401,
-  "last_pricing_http": 401,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "4f505c881b4d7cd5",
+  "pricing_sha256": null,
   "site_name": "DoCode",
-  "status_sha256": "299c7f38a91594c0"
+  "status_sha256": null
  },
  "api.dodatki.pro": {
   "consecutive_failures": 13,
@@ -86961,7 +86973,7 @@
   "last_success_at": "2026-12-26T06:50:51+00:00",
   "last_system": "new-api",
   "models_count": 7,
-  "pricing_sha256": "c6eb17aa32d61a2d",
+  "pricing_sha256": "f88dd9f0a022ec56",
   "status_sha256": "a50e5cbb961c4532"
  },
  "api.domain-forward.com": {
@@ -87188,11 +87200,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.doveli.top",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "鸽子中转站",
   "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "鸽子中转站",
   "status_sha256": null
  },
@@ -88961,13 +88973,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.ermao.ink",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "二毛API",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "二毛API",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "api.esfaery.com": {
   "consecutive_failures": 13,
@@ -89028,11 +89040,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.etfbit.net",
   "last_http_status": 200,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": 530,
+  "last_status_http": 530,
   "last_system": "api-gateway",
-  "pricing_sha256": "ec99a93ce697cdcb",
-  "status_sha256": "ec99a93ce697cdcb"
+  "pricing_sha256": "125f308be3b82e92",
+  "status_sha256": "2221bbb3ad527d4e"
  },
  "api.ethancode.xyz": {
   "consecutive_failures": 0,
@@ -89674,11 +89686,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.fastaiapi.cn",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "0019dfc4b32d63c1",
-  "status_sha256": "0019dfc4b32d63c1"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "api.fastaiapi.com": {
   "consecutive_failures": 3,
@@ -90005,7 +90017,7 @@
   "last_error": "TimeoutError",
   "last_pricing_http": null,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:40:43+00:00",
+  "last_success_at": "2026-12-26T05:29:58+00:00",
   "models_count": 190,
   "pricing_sha256": null,
   "status_sha256": "49869331895d7b57"
@@ -91562,12 +91574,25 @@
   "last_attempt_at": "2026-12-26T06:29:54+00:00",
   "last_error": "HTTP 429",
   "last_gateway_ok": true,
-  "last_gateway_url": "https://api.freekeyapiopenai.com",
+  "last_gateway_url": "https://api.freekeyapiclaude.com",
   "last_http_status": 200,
   "last_pricing_http": 429,
   "last_status_http": 404,
   "last_system": "api-gateway",
   "pricing_sha256": "54c2e09fae464fab",
+  "status_sha256": "24e141ceb7c57ec6"
+ },
+ "api.freekeyapiopenai.com": {
+  "consecutive_failures": 12,
+  "last_attempt_at": "2026-12-26T05:29:58+00:00",
+  "last_error": "HTTP 404",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://api.freekeyapiopenai.com",
+  "last_http_status": 200,
+  "last_pricing_http": 404,
+  "last_status_http": 404,
+  "last_system": "api-gateway",
+  "pricing_sha256": "1d5fe10f233c5492",
   "status_sha256": "1d5fe10f233c5492"
  },
  "api.freelancehunt.com": {
@@ -91619,7 +91644,7 @@
   "pricing_sha256": null,
   "status_sha256": null
  },
- "api.freeshengtu.com": {
+ "api.freeshare.tech": {
   "consecutive_failures": 0,
   "last_attempt_at": "2026-12-26T06:51:29+00:00",
   "last_error": null,
@@ -92948,7 +92973,7 @@
   "models_count": 13,
   "pricing_sha256": "fa0e0ebf0b6b3845",
   "site_name": "New API",
-  "status_sha256": "f376cfc3c8a0617b"
+  "status_sha256": null
  },
  "api.gettoken.cn": {
   "consecutive_failures": 40,
@@ -94078,7 +94103,7 @@
   "last_system": "new-api",
   "pricing_sha256": null,
   "site_name": "Grandet",
-  "status_sha256": "eb77338134e48e3e"
+  "status_sha256": "5d8125221b976120"
  },
  "api.gravitex.ai": {
   "consecutive_failures": 5,
@@ -94260,8 +94285,8 @@
   "last_status_http": 404,
   "last_success_at": "2026-12-26T06:29:56+00:00",
   "last_system": "sub2api",
-  "models_count": 5,
-  "pricing_sha256": "fd01ee8c173d372f",
+  "models_count": 62,
+  "pricing_sha256": "7f78713bbfb13cba",
   "status_sha256": "99eb12f2ab3c4866"
  },
  "api.guantou.space": {
@@ -96291,7 +96316,7 @@
   "last_error": "HTTP 404",
   "last_pricing_http": 404,
   "last_status_http": 404,
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "status_sha256": "99eb12f2ab3c4866"
  },
  "api.hqbb.top": {
@@ -99027,11 +99052,11 @@
   "last_http_status": 404,
   "last_pricing_http": 404,
   "last_site_name": "VIP",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
   "pricing_sha256": "99eb12f2ab3c4866",
   "site_name": "VIP",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "api.jack153.cc": {
   "consecutive_failures": 14,
@@ -99530,7 +99555,7 @@
   "last_status_http": 200,
   "last_system": "new-api",
   "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "875f0612d4146c6a"
+  "status_sha256": "0cce409f52b01b07"
  },
  "api.jidog.net": {
   "consecutive_failures": 39,
@@ -100444,13 +100469,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.jyqxx.cn",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "极优擎API中转",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "极优擎API中转",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "api.jyuan.uk": {
   "consecutive_failures": 12,
@@ -101134,10 +101159,10 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.keyfreeapigroq.com",
   "last_http_status": 200,
-  "last_pricing_http": 404,
+  "last_pricing_http": 429,
   "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": "08f43d19a839e035",
+  "pricing_sha256": "54c2e09fae464fab",
   "status_sha256": "08f43d19a839e035"
  },
  "api.keykora.com": {
@@ -101406,11 +101431,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.kimitk.top",
   "last_http_status": 401,
-  "last_pricing_http": 405,
-  "last_status_http": 405,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "a4d6235e578b31f5",
-  "status_sha256": "a4d6235e578b31f5"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "api.kindo.ai": {
   "consecutive_failures": 13,
@@ -104268,11 +104293,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.lingxicloud.cc",
   "last_http_status": 404,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "api.lingxigateway.cn": {
   "consecutive_failures": 0,
@@ -104446,7 +104471,7 @@
   "last_status_http": 401,
   "last_system": "api-gateway",
   "pricing_sha256": "61f8d342a7b66567",
-  "status_sha256": "669afc03dd4f0927"
+  "status_sha256": "802cdd70da1be72c"
  },
  "api.link1data.com": {
   "consecutive_failures": 13,
@@ -106996,8 +107021,8 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.lzhrhq.cc.cd",
   "last_http_status": 200,
-  "last_pricing_http": 429,
-  "last_status_http": 429,
+  "last_pricing_http": 404,
+  "last_status_http": 404,
   "last_system": "api-gateway",
   "pricing_sha256": "f44583ca760d0932",
   "status_sha256": "19414f5525ef59a0"
@@ -107704,7 +107729,7 @@
   "last_gateway_ok": true,
   "last_pricing_http": 403,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:52:43+00:00",
+  "last_success_at": "2026-12-26T05:40:51+00:00",
   "models_count": 13,
   "pricing_sha256": "f5f0799ed520516b",
   "status_sha256": "e0c4d0109458ebb4"
@@ -108051,13 +108076,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.mc666.xyz",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "SCAPI",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "SCAPI",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "api.mcapple.top": {
   "consecutive_failures": 0,
@@ -108102,12 +108127,12 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.mchuang.xyz",
   "last_http_status": 401,
-  "last_pricing_http": 401,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "906f2bbece07ef88",
+  "pricing_sha256": null,
   "site_name": "MChuang",
-  "status_sha256": "11dcb78d00941cc1"
+  "status_sha256": null
  },
  "api.mcvvo.com": {
   "consecutive_failures": 13,
@@ -111451,7 +111476,7 @@
   "last_success_at": "2026-12-26T06:30:22+00:00",
   "last_system": "new-api",
   "models_count": 4,
-  "pricing_sha256": "038a31ba17552aa5",
+  "pricing_sha256": "694b304caf58c3db",
   "site_name": "New API",
   "status_sha256": "37dda4ed7b2d8710"
  },
@@ -111755,7 +111780,7 @@
   "last_success_at": "2026-12-26T06:30:21+00:00",
   "last_system": "new-api",
   "models_count": 2,
-  "pricing_sha256": "af3594f54f38b754",
+  "pricing_sha256": "8025a783b45ed82b",
   "site_name": "New API",
   "status_sha256": "3b17a623aab06758"
  },
@@ -113277,7 +113302,7 @@
   "last_pricing_http": 404,
   "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": "0d6d89e69e25d323",
+  "pricing_sha256": "df3cf60f43de81a6",
   "status_sha256": "b76d52c9338507fa"
  },
  "api.newtoken.cloud": {
@@ -116853,7 +116878,7 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.opai.pro",
   "last_http_status": 401,
-  "last_pricing_http": 404,
+  "last_pricing_http": 525,
   "last_site_name": "OPAi企业级Api",
   "last_status_http": 525,
   "last_system": "sub2api",
@@ -119110,10 +119135,10 @@
   "last_attempt_at": "2026-12-26T06:50:45+00:00",
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
-  "last_pricing_http": 401,
-  "last_status_http": 200,
-  "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "71d96a017087e098"
+  "last_pricing_http": null,
+  "last_status_http": null,
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "api.pcore.ai": {
   "consecutive_failures": 0,
@@ -119401,10 +119426,10 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.pgc8008.ai",
   "last_http_status": 403,
-  "last_pricing_http": 403,
+  "last_pricing_http": null,
   "last_status_http": 403,
   "last_system": "api-gateway",
-  "pricing_sha256": "3b3d1df466b7c550",
+  "pricing_sha256": null,
   "status_sha256": "3b3d1df466b7c550"
  },
  "api.ph-ai.cn": {
@@ -120001,12 +120026,12 @@
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.plinero.com",
-  "last_pricing_http": 401,
+  "last_pricing_http": null,
   "last_site_name": "Plinero API",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "25c4d0a3ba4588da"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "api.plixt.ai": {
   "consecutive_failures": 13,
@@ -122952,7 +122977,7 @@
   "last_site_name": "企元数智API",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "6a25c28a53550a3f",
+  "pricing_sha256": "b8a67bf88bb5878f",
   "status_sha256": "ca97606c20556a46"
  },
  "api.r2zb9by05ne1mdf3-a.com": {
@@ -126265,7 +126290,7 @@
   "models_count": 37,
   "pricing_sha256": "51c5169221289e40",
   "site_name": "Seemax 管理后台",
-  "status_sha256": "37374479866568a7"
+  "status_sha256": "8261c90aff4d8581"
  },
  "api.seep.cc.cd": {
   "consecutive_failures": 0,
@@ -128014,13 +128039,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.skyapi2026.com",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "skyapi",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "skyapi",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "api.skycore.pro": {
   "consecutive_failures": 13,
@@ -128740,11 +128765,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.soundcloud.com",
   "last_http_status": 401,
-  "last_pricing_http": 429,
-  "last_status_http": 429,
+  "last_pricing_http": 401,
+  "last_status_http": 401,
   "last_system": "api-gateway",
-  "pricing_sha256": "3c44003c4893e9b1",
-  "status_sha256": "3c44003c4893e9b1"
+  "pricing_sha256": "24985c387f94eca7",
+  "status_sha256": "24985c387f94eca7"
  },
  "api.sourcecraft.tech": {
   "consecutive_failures": 13,
@@ -129341,8 +129366,8 @@
   "last_success_at": "2026-12-26T06:30:46+00:00",
   "last_system": "sub2api",
   "models_count": 40,
-  "pricing_sha256": "ca2f3234d406fa33",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "api.sta1n.site": {
   "consecutive_failures": 0,
@@ -130678,6 +130703,20 @@
   "last_http_status": 401,
   "last_pricing_http": 404,
   "last_site_name": "Supe Ai 超级Ai 源头中转",
+  "last_status_http": null,
+  "last_system": "sub2api",
+  "pricing_sha256": "99eb12f2ab3c4866",
+  "status_sha256": null
+ },
+ "api.supeai.top": {
+  "consecutive_failures": 12,
+  "last_attempt_at": "2026-12-26T05:30:41+00:00",
+  "last_error": "HTTP 404",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://api.supeai.top",
+  "last_http_status": 401,
+  "last_pricing_http": 404,
+  "last_site_name": "Supe Ai 超级Ai 源头中转",
   "last_status_http": 404,
   "last_system": "sub2api",
   "pricing_sha256": "99eb12f2ab3c4866",
@@ -131097,8 +131136,8 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.syberflow.cn",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
   "pricing_sha256": null,
   "status_sha256": null
@@ -137047,12 +137086,12 @@
   "last_attempt_at": "2026-12-26T06:31:21+00:00",
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
-  "last_pricing_http": 401,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_success_at": "2026-12-25T05:34:20+00:00",
   "models_count": 216,
-  "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "cef8f6c80a8d8280"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "api.vangularcode.asia": {
   "consecutive_failures": 14,
@@ -138022,13 +138061,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.vip1129.cc",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "Codex 直连中转",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "Codex 直连中转",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "api.vip8ai.com": {
   "consecutive_failures": 0,
@@ -138471,13 +138510,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.vostuo.com",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "Vostuo",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "Vostuo",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "api.vovoapi.com": {
   "consecutive_failures": 13,
@@ -138615,13 +138654,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.vst110.cn",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "比比AI中转",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "比比AI中转",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "api.vst666.cn": {
   "consecutive_failures": 14,
@@ -139690,11 +139729,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.wencker.top",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "温科API",
   "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "温科2API",
   "status_sha256": null
  },
@@ -141028,7 +141067,7 @@
   "last_error": "未支持的价格格式",
   "last_pricing_http": 200,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:41:41+00:00",
+  "last_success_at": "2026-12-26T05:30:52+00:00",
   "last_system": "one-api-legacy",
   "models_count": 55,
   "pricing_sha256": "bd9f5824e80adbfd",
@@ -141059,7 +141098,7 @@
   "last_system": "new-api",
   "pricing_sha256": "4f505c881b4d7cd5",
   "site_name": "XApex",
-  "status_sha256": "03e5626debf0289d"
+  "status_sha256": "84e5155889ea319a"
  },
  "api.x-apikey.com": {
   "consecutive_failures": 0,
@@ -143513,7 +143552,7 @@
   "last_site_name": "XUEAI",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "b8a67bf88bb5878f",
+  "pricing_sha256": "db65062561fb958d",
   "status_sha256": "44ed2da0868d5be7"
  },
  "api.xuemusipy.com": {
@@ -143547,11 +143586,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.xufupeng.cn",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "37ec4665a8102d11",
-  "status_sha256": "37ec4665a8102d11"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "api.xunkecloud.cn": {
   "consecutive_failures": 0,
@@ -143862,7 +143901,7 @@
   "last_system": "new-api",
   "pricing_sha256": "14cea47de5465a46",
   "site_name": "XY API",
-  "status_sha256": "628a9c2a81332aba"
+  "status_sha256": "063c284a87f3b47f"
  },
  "api.xyusec.com": {
   "consecutive_failures": 0,
@@ -145811,12 +145850,12 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.yuniversity.cc",
   "last_http_status": 401,
-  "last_pricing_http": 401,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "906f2bbece07ef88",
+  "pricing_sha256": null,
   "site_name": "YUNiversity API",
-  "status_sha256": "c95c245082ee41c6"
+  "status_sha256": null
  },
  "api.yunjingapi.top": {
   "consecutive_failures": 14,
@@ -146044,11 +146083,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.yunshux.xyz",
   "last_http_status": 401,
-  "last_pricing_http": 401,
-  "last_status_http": 401,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "aa7273b59bfa7845",
-  "status_sha256": "aa7273b59bfa7845"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "api.yunsimka.com": {
   "consecutive_failures": 0,
@@ -146426,7 +146465,7 @@
   "last_error": "TimeoutError",
   "last_pricing_http": null,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:41:49+00:00",
+  "last_success_at": "2026-12-26T05:30:59+00:00",
   "last_system": "new-api",
   "models_count": 104,
   "pricing_sha256": null,
@@ -147095,7 +147134,7 @@
   "models_count": 63,
   "pricing_sha256": "68d484ff70e83838",
   "site_name": "聚合api",
-  "status_sha256": "e4825f4774346520"
+  "status_sha256": null
  },
  "api.zforge.xyz": {
   "consecutive_failures": 12,
@@ -147117,7 +147156,7 @@
   "last_success_at": "2026-12-26T06:31:09+00:00",
   "last_system": "new-api",
   "models_count": 5,
-  "pricing_sha256": "511db8a99fc7ad0c",
+  "pricing_sha256": "1fa0df9b696a8324",
   "site_name": "Let AI",
   "status_sha256": "ac6e2068e750e7fc"
  },
@@ -148810,7 +148849,7 @@
   "last_success_at": "2026-12-26T06:50:53+00:00",
   "last_system": "new-api",
   "models_count": 8,
-  "pricing_sha256": "b13d6afdb390ca1c",
+  "pricing_sha256": "a3133559f94dbacc",
   "status_sha256": "736f53a40cf423bb"
  },
  "api01.modelservice.top": {
@@ -148871,7 +148910,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:50:53+00:00",
   "models_count": 8,
-  "pricing_sha256": "b13d6afdb390ca1c",
+  "pricing_sha256": "a3133559f94dbacc",
   "status_sha256": "736f53a40cf423bb"
  },
  "api04.jojatoken.com": {
@@ -151061,7 +151100,7 @@
   "last_system": "new-api",
   "pricing_sha256": "9fca76ff9ec59b02",
   "site_name": "V-API",
-  "status_sha256": "68bb239ef9fe41f8"
+  "status_sha256": "010e914af9413f63"
  },
  "api1.v3.v2.bbbb.serv00.net": {
   "consecutive_failures": 13,
@@ -153514,7 +153553,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:51:16+00:00",
   "models_count": 5,
-  "pricing_sha256": "0b258c42c4a9d815",
+  "pricing_sha256": "b32f1067b10cc1e5",
   "status_sha256": "d681af303373783d"
  },
  "api2.laozhang.ai": {
@@ -158403,11 +158442,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://api91.cn",
   "last_http_status": 401,
-  "last_pricing_http": 200,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "90966f936061808f",
-  "status_sha256": "bee944a0ad0f5d05"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "api99.top": {
   "consecutive_failures": 0,
@@ -158461,7 +158500,7 @@
   "last_attempt_at": "2026-12-26T06:32:39+00:00",
   "last_error": "HTTP 404",
   "last_gateway_url": "https://apiai.cyou",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "万象API",
   "last_status_http": null,
   "last_success_at": "2026-12-16T06:09:31+00:00",
@@ -158709,12 +158748,12 @@
   "last_attempt_at": "2026-12-26T06:32:40+00:00",
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
-  "last_pricing_http": 401,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_success_at": "2026-12-03T06:38:00+00:00",
   "models_count": 58,
-  "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "f64f712967230d33"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "apibest.ai": {
   "consecutive_failures": 0,
@@ -160314,7 +160353,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:51:16+00:00",
   "models_count": 4,
-  "pricing_sha256": "75e296b263efba83",
+  "pricing_sha256": "78aa88f513e792ca",
   "status_sha256": "2c2e2b281faaef92"
  },
  "apilatencytest.com": {
@@ -160825,9 +160864,9 @@
   "last_site_name": "apinetwork",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "1c8ea4ed597f4f8f",
+  "pricing_sha256": "8c17b7182ff75166",
   "site_name": "apinetwork",
-  "status_sha256": "3be50f91604a6b73"
+  "status_sha256": "66904cd01f804644"
  },
  "apinew.eu.cc": {
   "consecutive_failures": 54,
@@ -163702,7 +163741,7 @@
   "last_error": "URLError",
   "last_pricing_http": null,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:42:10+00:00",
+  "last_success_at": "2026-12-26T05:31:19+00:00",
   "last_system": "new-api",
   "models_count": 19,
   "pricing_sha256": null,
@@ -169563,12 +169602,12 @@
   "last_attempt_at": "2026-12-26T06:32:55+00:00",
   "last_error": "HTTP 404",
   "last_gateway_url": "https://api.bcplus.cc",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "北辰API",
   "last_status_http": 404,
   "last_success_at": "2026-12-04T11:16:16+00:00",
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "status_sha256": "99eb12f2ab3c4866"
  },
  "bdbd.xyz": {
@@ -176723,7 +176762,7 @@
   "last_success_at": "2026-12-26T06:32:57+00:00",
   "last_system": "new-api",
   "models_count": 6,
-  "pricing_sha256": "8381dbdeee9a29d9",
+  "pricing_sha256": "5257a5fc4c6e8318",
   "status_sha256": "dd36318e33040980"
  },
  "cc.cc-coder.com": {
@@ -177100,14 +177139,14 @@
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
   "last_gateway_url": "https://cc.cwapi.vip",
-  "last_pricing_http": 401,
+  "last_pricing_http": null,
   "last_site_name": "🦔",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_success_at": "2026-12-16T06:09:37+00:00",
   "last_system": "new-api",
   "models_count": 157,
-  "pricing_sha256": "906f2bbece07ef88",
-  "status_sha256": "2e4d3ae47df08891"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "cc.dash.dash.relay.api.89-125-25-106.sslip.io": {
   "consecutive_failures": 14,
@@ -179409,7 +179448,7 @@
   "last_system": "new-api",
   "pricing_sha256": "9d921d0d0830b398",
   "site_name": "Old API",
-  "status_sha256": "4555e0a362e52c88"
+  "status_sha256": "d20a1e7d2b00734d"
  },
  "ccapi.10000router.com": {
   "consecutive_failures": 11,
@@ -179728,7 +179767,7 @@
   "last_site_name": "New API",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "315cebb70717fe34",
+  "pricing_sha256": "331df7de35c5d6db",
   "site_name": "New API",
   "status_sha256": "7e10096d1bb0b92d"
  },
@@ -180616,11 +180655,11 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://cdn-api.anti2077.xyz",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "Anti2077 API",
   "last_status_http": 404,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "status_sha256": "99eb12f2ab3c4866"
  },
  "cdn-ggm-api-prod.mntprod.net": {
@@ -181918,9 +181957,9 @@
   "last_error": "TimeoutError",
   "last_pricing_http": null,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T12:55:12+00:00",
+  "last_success_at": "2026-12-26T05:40:45+00:00",
   "models_count": 45,
-  "pricing_sha256": null,
+  "pricing_sha256": "b7d0fb864aa70ee2",
   "status_sha256": "90f5d8703d3635f8"
  },
  "cf.dash.relay.api.89-125-25-106.sslip.io": {
@@ -185549,11 +185588,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://chatgpt-aq3.pages.dev",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": 429,
+  "last_status_http": 429,
   "last_system": "api-gateway",
-  "pricing_sha256": null,
-  "status_sha256": null
+  "pricing_sha256": "ccd33756439d375d",
+  "status_sha256": "ccd33756439d375d"
  },
  "chatgpt-b67.pages.dev": {
   "consecutive_failures": 13,
@@ -186405,11 +186444,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://chatgpt.2665235383lzy.workers.dev",
   "last_http_status": 401,
-  "last_pricing_http": 429,
-  "last_status_http": 429,
+  "last_pricing_http": 404,
+  "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": "ccd33756439d375d",
-  "status_sha256": "ccd33756439d375d"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "chatgpt.271349404.workers.dev": {
   "consecutive_failures": 13,
@@ -186418,11 +186457,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://chatgpt.271349404.workers.dev",
   "last_http_status": 401,
-  "last_pricing_http": 429,
-  "last_status_http": 429,
+  "last_pricing_http": 404,
+  "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": "ccd33756439d375d",
-  "status_sha256": "ccd33756439d375d"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "chatgpt.312533430.workers.dev": {
   "consecutive_failures": 13,
@@ -186431,11 +186470,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://chatgpt.312533430.workers.dev",
   "last_http_status": 401,
-  "last_pricing_http": 429,
-  "last_status_http": 429,
+  "last_pricing_http": 404,
+  "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": "ccd33756439d375d",
-  "status_sha256": "ccd33756439d375d"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "chatgpt.3696853495434.workers.dev": {
   "consecutive_failures": 13,
@@ -186444,11 +186483,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://chatgpt.3696853495434.workers.dev",
   "last_http_status": 401,
-  "last_pricing_http": 429,
-  "last_status_http": 429,
+  "last_pricing_http": 404,
+  "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": "ccd33756439d375d",
-  "status_sha256": "ccd33756439d375d"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "chatgpt.37924495.workers.dev": {
   "consecutive_failures": 13,
@@ -186457,11 +186496,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://chatgpt.37924495.workers.dev",
   "last_http_status": 401,
-  "last_pricing_http": 429,
-  "last_status_http": 429,
+  "last_pricing_http": 404,
+  "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": "ccd33756439d375d",
-  "status_sha256": "ccd33756439d375d"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "chatgpt.4workonly.workers.dev": {
   "consecutive_failures": 13,
@@ -186470,11 +186509,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://chatgpt.4workonly.workers.dev",
   "last_http_status": 401,
-  "last_pricing_http": 429,
-  "last_status_http": 429,
+  "last_pricing_http": 404,
+  "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": "ccd33756439d375d",
-  "status_sha256": "ccd33756439d375d"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "chatgpt.531028558.workers.dev": {
   "consecutive_failures": 13,
@@ -186483,11 +186522,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://chatgpt.531028558.workers.dev",
   "last_http_status": 401,
-  "last_pricing_http": 429,
-  "last_status_http": 429,
+  "last_pricing_http": 404,
+  "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": "ccd33756439d375d",
-  "status_sha256": "ccd33756439d375d"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "chatgpt.721pc.workers.dev": {
   "consecutive_failures": 13,
@@ -188968,13 +189007,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://chengshuai6.icu",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "haogeai",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "haogeai",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "chengxuji.space": {
   "consecutive_failures": 0,
@@ -189559,8 +189598,8 @@
   "last_status_http": 404,
   "last_success_at": "2026-12-26T06:33:40+00:00",
   "models_count": 50,
-  "pricing_sha256": "1386cecf64b52df4",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "chiyi.org": {
   "consecutive_failures": 0,
@@ -189789,8 +189828,8 @@
   "last_status_http": 404,
   "last_success_at": "2026-12-26T06:51:42+00:00",
   "models_count": 30,
-  "pricing_sha256": "18f553250b660f87",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "chuan.sylu.cc": {
   "consecutive_failures": 14,
@@ -189977,7 +190016,7 @@
   "last_attempt_at": "2026-12-26T06:33:41+00:00",
   "last_error": null,
   "last_gateway_url": "https://api.chutibe.com",
-  "last_pricing_http": 200,
+  "last_pricing_http": null,
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:33:41+00:00",
   "last_system": "new-api",
@@ -196870,7 +196909,7 @@
   "last_pricing_http": 404,
   "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": "312b05fedb45bf78",
+  "pricing_sha256": "eecc7e82e85ac31d",
   "status_sha256": "b3b87a85d7196963"
  },
  "claudellm.cn": {
@@ -197181,13 +197220,13 @@
   "last_attempt_at": "2026-12-26T06:34:24+00:00",
   "last_error": "TimeoutError",
   "last_gateway_url": "https://api.claudv.com",
-  "last_pricing_http": null,
-  "last_status_http": null,
-  "last_success_at": "2026-12-24T22:44:57+00:00",
+  "last_pricing_http": 200,
+  "last_status_http": 200,
+  "last_success_at": "2026-12-26T05:32:07+00:00",
   "last_system": "new-api",
   "models_count": 228,
-  "pricing_sha256": null,
-  "status_sha256": null
+  "pricing_sha256": "40fc844db9dc1387",
+  "status_sha256": "a39b794becf0bca9"
  },
  "claudwcode.com": {
   "consecutive_failures": 16,
@@ -201551,7 +201590,7 @@
   "last_status_http": 200,
   "last_system": "new-api",
   "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "a10d9a8eafb61bd2"
+  "status_sha256": "013261f33ca47e85"
  },
  "cloud.elkjop.no": {
   "consecutive_failures": 13,
@@ -206301,8 +206340,8 @@
   "last_status_http": 404,
   "last_success_at": "2026-12-26T06:51:05+00:00",
   "last_system": "sub2api",
-  "models_count": 135,
-  "pricing_sha256": "87e5b92eaf028c30",
+  "models_count": 142,
+  "pricing_sha256": "60df8c68069efeb5",
   "status_sha256": "99eb12f2ab3c4866"
  },
  "code.hahacode.top": {
@@ -207289,10 +207328,10 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://code.redspace.io",
   "last_http_status": 401,
-  "last_pricing_http": null,
+  "last_pricing_http": 404,
   "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": null,
+  "pricing_sha256": "9488d7b2903f3911",
   "status_sha256": "323883218db8c3f5"
  },
  "code.relay.api.89-125-25-106.sslip.io": {
@@ -210362,8 +210401,8 @@
   "last_success_at": "2026-12-26T06:35:11+00:00",
   "last_system": "sub2api",
   "models_count": 39,
-  "pricing_sha256": "05b5374000ef156b",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "codex.alinnikov.ru": {
   "consecutive_failures": 13,
@@ -210886,13 +210925,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://codex.chaotoken.tech",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "Tech Codex",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "Tech Codex",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "codex.chat1.v2.bbbb.serv00.net": {
   "consecutive_failures": 14,
@@ -211886,8 +211925,8 @@
   "last_status_http": 404,
   "last_success_at": "2026-12-26T06:35:05+00:00",
   "last_system": "sub2api",
-  "models_count": 135,
-  "pricing_sha256": "87e5b92eaf028c30",
+  "models_count": 142,
+  "pricing_sha256": "60df8c68069efeb5",
   "status_sha256": "99eb12f2ab3c4866"
  },
  "codex.halinx.me": {
@@ -212234,7 +212273,7 @@
   "last_success_at": "2026-12-26T06:35:06+00:00",
   "last_system": "new-api",
   "models_count": 8,
-  "pricing_sha256": "e23b855267928890",
+  "pricing_sha256": "7e0ba4408d9a13b7",
   "status_sha256": "48a7469b83478cb6"
  },
  "codex.kn-cy.com": {
@@ -212283,7 +212322,7 @@
   "last_error": "TimeoutError",
   "last_pricing_http": null,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:52:26+00:00",
+  "last_success_at": "2026-12-26T05:40:36+00:00",
   "models_count": 134,
   "pricing_sha256": null,
   "status_sha256": "0d32c8cb9c56189f"
@@ -214746,8 +214785,8 @@
   "last_success_at": "2026-12-26T06:51:21+00:00",
   "last_system": "sub2api",
   "models_count": 39,
-  "pricing_sha256": "05b5374000ef156b",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "codex2.avtookaa.ru": {
   "consecutive_failures": 13,
@@ -216345,12 +216384,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://coiapi.cc",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "CoAPI",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "cokiai.online": {
   "consecutive_failures": 12,
@@ -217016,8 +217055,8 @@
   "last_status_http": 404,
   "last_success_at": "2026-12-26T06:35:37+00:00",
   "last_system": "sub2api",
-  "models_count": 78,
-  "pricing_sha256": "fd497be6c7ee039e",
+  "models_count": 75,
+  "pricing_sha256": "dabbbb3296c57a6a",
   "status_sha256": "99eb12f2ab3c4866"
  },
  "console.anyrouters.com": {
@@ -218293,7 +218332,7 @@
   "last_success_at": "2026-12-26T06:35:36+00:00",
   "last_system": "new-api",
   "models_count": 7,
-  "pricing_sha256": "407267f9184fd46c",
+  "pricing_sha256": "5dc3da03012f23e3",
   "status_sha256": "38c2d881edc0cdab"
  },
  "console.swiftapi.top": {
@@ -221256,10 +221295,23 @@
   "last_attempt_at": "2026-12-26T06:35:51+00:00",
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
-  "last_gateway_url": "https://cpa.axisapi.cn",
+  "last_gateway_url": "https://cpa.axak.de",
   "last_http_status": 401,
   "last_pricing_http": 404,
   "last_status_http": 404,
+  "last_system": "api-gateway",
+  "pricing_sha256": null,
+  "status_sha256": null
+ },
+ "cpa.axisapi.cn": {
+  "consecutive_failures": 13,
+  "last_attempt_at": "2026-12-26T05:33:36+00:00",
+  "last_error": "URLError",
+  "last_gateway_ok": true,
+  "last_gateway_url": "https://cpa.axisapi.cn",
+  "last_http_status": 401,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
   "pricing_sha256": null,
   "status_sha256": null
@@ -221536,11 +221588,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://cpa.caikh.com",
   "last_http_status": 404,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "cpa.carrotbot.store": {
   "consecutive_failures": 13,
@@ -225916,7 +225968,7 @@
   "last_success_at": "2026-12-26T06:35:58+00:00",
   "last_system": "new-api",
   "models_count": 3,
-  "pricing_sha256": "052ff255d45019b4",
+  "pricing_sha256": "3eb6c43cbf8527a0",
   "status_sha256": "743a2b7247077a60"
  },
  "cpa.zhikit.com": {
@@ -227327,7 +227379,7 @@
   "last_http_status": 200,
   "last_pricing_http": 200,
   "last_site_name": "CubeRouter",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_system": "new-api",
   "pricing_sha256": "05626953b7fef4a0",
   "site_name": "CubeRouter",
@@ -227726,7 +227778,7 @@
   "last_success_at": "2026-12-26T06:36:03+00:00",
   "last_system": "new-api",
   "models_count": 16,
-  "pricing_sha256": "8c68523908454ef0",
+  "pricing_sha256": "c8020e307be0f057",
   "status_sha256": "823d9b457964870e"
  },
  "cyai.club": {
@@ -228477,7 +228529,7 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://dajiangai.vip",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "DajiangAPI",
   "last_status_http": null,
   "last_system": "sub2api",
@@ -229525,12 +229577,12 @@
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
   "last_gateway_url": "https://datalinkcn.com",
-  "last_pricing_http": 401,
+  "last_pricing_http": null,
   "last_site_name": "数联节点",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "9713343b7672298f"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "datamatrix.bot": {
   "consecutive_failures": 0,
@@ -230155,11 +230207,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://ddapi.top",
   "last_http_status": 401,
-  "last_pricing_http": 403,
-  "last_status_http": 403,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "2de2499f4e5f8969",
-  "status_sha256": "2de2499f4e5f8969"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "ddd.lrical.com": {
   "consecutive_failures": 56,
@@ -232889,9 +232941,9 @@
   "last_error": "HTTP 502",
   "last_gateway_url": "https://dickapi.cc",
   "last_http_status": 401,
-  "last_pricing_http": 502,
-  "last_status_http": 502,
-  "last_success_at": "2026-12-25T11:51:49+00:00",
+  "last_pricing_http": 200,
+  "last_status_http": 200,
+  "last_success_at": "2026-12-26T05:32:55+00:00",
   "last_system": "api-gateway",
   "models_count": 96,
   "pricing_sha256": "0b43e04dc20b25e1",
@@ -236396,13 +236448,13 @@
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.docode.cc",
-  "last_pricing_http": 401,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_success_at": "2026-12-16T06:09:39+00:00",
   "last_system": "new-api",
   "models_count": 16,
-  "pricing_sha256": "4f505c881b4d7cd5",
-  "status_sha256": "299c7f38a91594c0"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "docomo.yciqwtn.cn": {
   "consecutive_failures": 3,
@@ -239614,7 +239666,7 @@
   "last_success_at": "2026-12-20T14:12:13+00:00",
   "last_system": "new-api",
   "models_count": 3,
-  "pricing_sha256": null,
+  "pricing_sha256": "76440d13ed742192",
   "status_sha256": "76440d13ed742192"
  },
  "edge.lingsuan.org": {
@@ -246384,9 +246436,9 @@
   "last_error": "价格表为空",
   "last_gateway_ok": true,
   "last_gateway_url": "https://foxi-api.com",
-  "last_pricing_http": 200,
+  "last_pricing_http": null,
   "last_site_name": "佛系API",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_system": "new-api",
   "pricing_sha256": "b9357b6d86ca0378",
   "status_sha256": "77e6dac6ff925b56"
@@ -249136,7 +249188,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:36:44+00:00",
   "models_count": 4,
-  "pricing_sha256": "fc29a47d584ae5a6",
+  "pricing_sha256": "6406452a44ccbbfb",
   "status_sha256": "b182d54db27b8af1"
  },
  "freecode.cc": {
@@ -250518,12 +250570,12 @@
   "last_attempt_at": "2026-12-26T06:37:03+00:00",
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
-  "last_pricing_http": 401,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_success_at": "2026-12-09T19:02:50+00:00",
   "models_count": 20,
-  "pricing_sha256": "36e1b296d46fa3b4",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "fvtt.dragons-cave.ru": {
   "consecutive_failures": 12,
@@ -251981,7 +252033,7 @@
   "last_system": "new-api",
   "pricing_sha256": "a27243fa4028ebf2",
   "site_name": "One API",
-  "status_sha256": "ef084b78ab14d5b5"
+  "status_sha256": "14dd37b9d635c9a9"
  },
  "gateway.apishop.ai": {
   "consecutive_failures": 3,
@@ -253037,7 +253089,7 @@
   "last_status_http": 200,
   "last_system": "new-api",
   "pricing_sha256": "a27243fa4028ebf2",
-  "status_sha256": "757b4135407f9464"
+  "status_sha256": "823cbc6c9720c0d1"
  },
  "gateway.internal.afyaflow.com": {
   "consecutive_failures": 13,
@@ -259485,7 +259537,7 @@
   "last_success_at": "2026-12-26T06:37:23+00:00",
   "last_system": "new-api",
   "models_count": 6,
-  "pricing_sha256": "6cc93eb84bac7703",
+  "pricing_sha256": "e4ff5886aa1d3361",
   "site_name": "冠凯API",
   "status_sha256": "6c926554d0cc525c"
  },
@@ -260770,7 +260822,7 @@
   "last_system": "new-api",
   "pricing_sha256": "9d921d0d0830b398",
   "site_name": "GoEasyAPI",
-  "status_sha256": "bf9e85670fe197b6"
+  "status_sha256": "f24669cf1bf4e760"
  },
  "goforai.top": {
   "consecutive_failures": 0,
@@ -262120,7 +262172,7 @@
   "last_success_at": "2026-12-26T06:37:28+00:00",
   "last_system": "new-api",
   "models_count": 3,
-  "pricing_sha256": "4db65a1c343595fb",
+  "pricing_sha256": "d0127d93ecabab63",
   "status_sha256": "863759823a312b9e"
  },
  "gpt.bob-api.com": {
@@ -263416,7 +263468,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:51:35+00:00",
   "models_count": 8,
-  "pricing_sha256": "9ec851753178d472",
+  "pricing_sha256": "835806424bfcb1b1",
   "status_sha256": "8694cd2c0aaa4647"
  },
  "gpt101.cf-cdn.site": {
@@ -266742,7 +266794,7 @@
   "last_success_at": "2026-12-26T06:37:41+00:00",
   "last_system": "new-api",
   "models_count": 7,
-  "pricing_sha256": "986102f3b856be3d",
+  "pricing_sha256": "00c3342593e84eaf",
   "status_sha256": "36651941679dd31c"
  },
  "grok.xbyjs.top": {
@@ -268774,7 +268826,7 @@
   "last_attempt_at": "2026-12-26T06:37:44+00:00",
   "last_error": null,
   "last_gateway_url": "https://api.guicore.top",
-  "last_pricing_http": 200,
+  "last_pricing_http": null,
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:37:44+00:00",
   "last_system": "new-api",
@@ -271026,8 +271078,8 @@
   "last_success_at": "2026-12-26T06:38:09+00:00",
   "last_system": "new-api",
   "models_count": 4,
-  "pricing_sha256": "b2101689161b2b64",
-  "status_sha256": "1422e2cfedc6907d"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "gw.sub.cc2.proxy.bbbb.serv00.net": {
   "consecutive_failures": 14,
@@ -271872,11 +271924,11 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.hackerone.com",
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": 403,
+  "last_status_http": 403,
   "last_system": "api-gateway",
-  "pricing_sha256": "3b830281ce3538e0",
-  "status_sha256": "3b830281ce3538e0"
+  "pricing_sha256": "d06da551cf4a6f25",
+  "status_sha256": "46c22f0d52e12fd8"
  },
  "hacoding.cyou": {
   "consecutive_failures": 0,
@@ -272142,7 +272194,7 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://hanabiai.cn",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "HanaBiai",
   "last_status_http": null,
   "last_system": "sub2api",
@@ -272156,13 +272208,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://hanabiai.xyz",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "HanaBiai",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "HanaBiai",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "hanbao.party": {
   "consecutive_failures": 54,
@@ -273406,12 +273458,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://helloapi.cc",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "九州API",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "helloapi.de5.net": {
   "auth_required": true,
@@ -274399,8 +274451,8 @@
   "last_success_at": "2026-12-26T06:38:17+00:00",
   "last_system": "sub2api",
   "models_count": 40,
-  "pricing_sha256": "0ed88be43c3b7313",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "hhapi.cc": {
   "consecutive_failures": 13,
@@ -277517,7 +277569,7 @@
   "last_success_at": "2026-12-26T06:38:15+00:00",
   "last_system": "sub2api",
   "models_count": 78,
-  "pricing_sha256": "0845769dc557a8c4",
+  "pricing_sha256": "33e000d5937dba8e",
   "status_sha256": "99eb12f2ab3c4866"
  },
  "holysheep.ai": {
@@ -277773,11 +277825,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://hopeapi.top",
   "last_http_status": 401,
-  "last_pricing_http": 401,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "aff7ff0f2b3e3732",
-  "status_sha256": "2b831045c5e4dc22"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "hopeplay.online": {
   "consecutive_failures": 61,
@@ -278513,11 +278565,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://huanlingqitong-newapi.hf.space",
   "last_http_status": 200,
-  "last_pricing_http": 200,
+  "last_pricing_http": 503,
   "last_site_name": "New API",
-  "last_status_http": 200,
+  "last_status_http": 503,
   "last_system": "new-api",
-  "pricing_sha256": "1460d2aaf37b6ac7",
+  "pricing_sha256": null,
   "site_name": "New API",
   "status_sha256": "397bab52e835aeda"
  },
@@ -283062,7 +283114,7 @@
   "last_site_name": "爱酷Ai",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "b8a67bf88bb5878f",
+  "pricing_sha256": "6a25c28a53550a3f",
   "status_sha256": "89a59f73b529d480"
  },
  "ikun.date": {
@@ -283207,12 +283259,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://ikuntoken.xyz",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "ikun小站",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "il-bench-09.test.l-gator.ai": {
   "consecutive_failures": 46,
@@ -284768,7 +284820,7 @@
   "last_system": "new-api",
   "pricing_sha256": "f5eee66d13a701f5",
   "site_name": "Infron",
-  "status_sha256": "51faed54b27a3a6b"
+  "status_sha256": "8fc5f5d955dde03e"
  },
  "ingress.lfans.cn": {
   "consecutive_failures": 54,
@@ -287569,14 +287621,14 @@
   "last_attempt_at": "2026-12-26T06:39:03+00:00",
   "last_error": null,
   "last_gateway_url": "https://jiuhe.du4s.com",
-  "last_pricing_http": 200,
+  "last_pricing_http": null,
   "last_site_name": "abc",
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:39:03+00:00",
   "last_system": "new-api",
   "models_count": 1,
-  "pricing_sha256": "9fd1a4703cba8636",
-  "status_sha256": "4a1b99f2f132df98"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "jiujiuapi.com": {
   "consecutive_failures": 0,
@@ -289326,7 +289378,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:51:38+00:00",
   "models_count": 5,
-  "pricing_sha256": "b0f0dc388fdbe5cb",
+  "pricing_sha256": "8e211f6dd3cf8713",
   "status_sha256": "eab046811b36e5fe"
  },
  "julongkj.top": {
@@ -290248,12 +290300,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://kakai.icu",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "KaKa API",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "kakarot-ai.cc.cd": {
   "consecutive_failures": 13,
@@ -292281,7 +292333,7 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://kiro2api.ace-ozer.tech",
   "last_http_status": 401,
-  "last_pricing_http": null,
+  "last_pricing_http": 404,
   "last_status_http": null,
   "last_system": "api-gateway",
   "pricing_sha256": null,
@@ -297460,13 +297512,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://lingshuapi.cn",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "灵枢",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "灵枢",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "lingshuapi.com": {
   "consecutive_failures": 87,
@@ -297663,8 +297715,8 @@
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
   "last_gateway_url": "https://lingxicloud.cc",
-  "last_pricing_http": 401,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "new-api",
   "pricing_sha256": "c5cbd5cc429ac55c",
   "status_sha256": "48fb7727c5b8a87c"
@@ -304693,7 +304745,7 @@
   "last_system": "new-api",
   "pricing_sha256": "c996c0469ef05ff6",
   "site_name": "New API",
-  "status_sha256": "0e0726a79974c148"
+  "status_sha256": "cea40630040febdc"
  },
  "llm-api.unipus.cn": {
   "consecutive_failures": 12,
@@ -305113,11 +305165,11 @@
   "last_gateway_url": "https://llm-gateway.minggui98.vip",
   "last_http_status": 403,
   "last_pricing_http": 403,
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_system": "new-api",
   "pricing_sha256": "d8b5a0b1a37e59d5",
   "site_name": "New API",
-  "status_sha256": "7ab3978af4086f26"
+  "status_sha256": null
  },
  "llm-gateway.msf-gis-centre.org": {
   "consecutive_failures": 13,
@@ -305336,7 +305388,7 @@
   "last_success_at": "2026-12-26T06:39:35+00:00",
   "last_system": "new-api",
   "models_count": 3,
-  "pricing_sha256": "0ee29bcb28f69651",
+  "pricing_sha256": "7689f9d9f3bdacac",
   "status_sha256": "bd38bb40a7a8f9e5"
  },
  "llm-gateway.z-code.ai": {
@@ -309492,9 +309544,9 @@
   "last_error": "价格表为空",
   "last_gateway_ok": true,
   "last_gateway_url": "https://llm.lyggykj.cn",
-  "last_pricing_http": 200,
+  "last_pricing_http": null,
   "last_site_name": "我的算力",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_system": "new-api",
   "pricing_sha256": "440fb2c4c4fc6823",
   "status_sha256": "0aa0f781739381b3"
@@ -312960,8 +313012,8 @@
   "last_success_at": "2026-12-25T05:39:25+00:00",
   "last_system": "new-api",
   "models_count": 47,
-  "pricing_sha256": null,
-  "status_sha256": null
+  "pricing_sha256": "fff77eb9cfbab616",
+  "status_sha256": "ce9349fc107e6b4f"
  },
  "llmapi.2390901.xyz": {
   "consecutive_failures": 12,
@@ -313736,11 +313788,11 @@
   "last_http_status": 401,
   "last_pricing_http": 401,
   "last_site_name": "xftech",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_system": "new-api",
   "pricing_sha256": "9d921d0d0830b398",
   "site_name": "xftech",
-  "status_sha256": "2535486a470070aa"
+  "status_sha256": null
  },
  "llmapi.xmcraft.cn": {
   "consecutive_failures": 13,
@@ -313973,7 +314025,7 @@
   "last_site_name": "LLM Code",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "a260dc4fdeed5dbd",
+  "pricing_sha256": "56eb470bfee3e75c",
   "site_name": "LLM Code",
   "status_sha256": "06d7e47ad3eec0b4"
  },
@@ -315128,7 +315180,7 @@
   "last_system": "new-api",
   "pricing_sha256": "f20ec599bcbefbc8",
   "site_name": "hoyoo",
-  "status_sha256": "99a57e74a4041def"
+  "status_sha256": "1216b0eaeca963d6"
  },
  "llmoverwatch.com": {
   "consecutive_failures": 45,
@@ -316517,12 +316569,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://lmyanyu.com",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "LuMing",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "lmzxxg.cn": {
   "consecutive_failures": 3,
@@ -318292,14 +318344,14 @@
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
   "last_gateway_url": "https://lun.pw",
-  "last_pricing_http": 401,
+  "last_pricing_http": null,
   "last_site_name": "阳光中转站",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_success_at": "2026-12-16T06:10:09+00:00",
   "last_system": "new-api",
   "models_count": 29,
-  "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "7860cc9778bcd236"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "luna-ai.shop": {
   "consecutive_failures": 46,
@@ -321237,7 +321289,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:51:32+00:00",
   "models_count": 4,
-  "pricing_sha256": "c21967204be0e77d",
+  "pricing_sha256": "5daf3be3ed247e6f",
   "status_sha256": "32a16b15e47af7a1"
  },
  "matrixapi.online": {
@@ -322580,10 +322632,10 @@
   "last_gateway_url": "https://mcp.daylyfintech.cn",
   "last_http_status": 401,
   "last_pricing_http": 401,
-  "last_status_http": 401,
+  "last_status_http": null,
   "last_system": "api-gateway",
   "pricing_sha256": "3be5b8e53fdc8b0a",
-  "status_sha256": "3be5b8e53fdc8b0a"
+  "status_sha256": null
  },
  "mcp.diaconu.online": {
   "consecutive_failures": 13,
@@ -326629,7 +326681,7 @@
   "last_site_name": "New API",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "b353f018c3c91855",
+  "pricing_sha256": "4549793e1dc3b05f",
   "site_name": "New API",
   "status_sha256": "deaf42f4c08eacf1"
  },
@@ -327527,7 +327579,7 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://model.kimitk.top",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "八戒API",
   "last_status_http": null,
   "last_system": "sub2api",
@@ -328047,7 +328099,7 @@
   "last_status_http": 200,
   "last_system": "new-api",
   "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "1e0ed2a78972ad9e"
+  "status_sha256": "fbb990083c67f142"
  },
  "modeldispatch.com": {
   "consecutive_failures": 0,
@@ -332895,7 +332947,7 @@
   "last_error": "TimeoutError",
   "last_pricing_http": null,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:46:47+00:00",
+  "last_success_at": "2026-12-26T05:35:37+00:00",
   "last_system": "new-api",
   "models_count": 309,
   "pricing_sha256": null,
@@ -334150,8 +334202,8 @@
   "last_success_at": "2026-12-26T06:40:43+00:00",
   "last_system": "new-api",
   "models_count": 248,
-  "pricing_sha256": "395b98ff3fdaf8cc",
-  "status_sha256": "46286ef454817ea2"
+  "pricing_sha256": "61362c62b243e395",
+  "status_sha256": "fa6ca3ab816dd10d"
  },
  "neoapi.site": {
   "consecutive_failures": 3,
@@ -335115,7 +335167,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:51:20+00:00",
   "models_count": 3,
-  "pricing_sha256": "76139175661df86a",
+  "pricing_sha256": "ae59514731875cb2",
   "status_sha256": "51967202cab70165"
  },
  "new-api.jieguangai.com": {
@@ -335322,7 +335374,7 @@
   "last_success_at": "2026-12-26T06:40:46+00:00",
   "last_system": "new-api",
   "models_count": 4,
-  "pricing_sha256": "be8266fd60318429",
+  "pricing_sha256": "dfe39aad3813bdca",
   "site_name": "New API",
   "status_sha256": "e5b26dbe9206a871"
  },
@@ -337477,7 +337529,7 @@
   "last_success_at": "2026-12-26T06:40:48+00:00",
   "last_system": "new-api",
   "models_count": 3,
-  "pricing_sha256": "44d9b83e09b08ece",
+  "pricing_sha256": "e1a7af6ebe0e40e9",
   "status_sha256": "a2a148f642390458"
  },
  "new.g-aisc.com": {
@@ -339147,7 +339199,7 @@
   "last_site_name": "ManyTokens",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "a9938ee8c8565440",
+  "pricing_sha256": "5ed0936ec21797bf",
   "site_name": "ManyTokens",
   "status_sha256": "78ec35b2dbf3c920"
  },
@@ -342382,7 +342434,7 @@
   "last_success_at": "2026-12-26T06:40:58+00:00",
   "last_system": "new-api",
   "models_count": 3,
-  "pricing_sha256": "ce7d5d96f48edb36",
+  "pricing_sha256": "81237c3f85bfc230",
   "site_name": "New API",
   "status_sha256": "0bf54d1f627e8dfb"
  },
@@ -344078,7 +344130,7 @@
   "last_site_name": "DMS-模型调用平台（研发团队）",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "ad8956f32a1f3c32",
+  "pricing_sha256": "7229e8945887e1a4",
   "site_name": "DMS-模型调用平台（研发团队）",
   "status_sha256": "c9e5084fabbb3649"
  },
@@ -346005,7 +346057,7 @@
   "last_success_at": "2026-12-26T06:41:10+00:00",
   "last_system": "new-api",
   "models_count": 4,
-  "pricing_sha256": "8d851b66fb57f6bc",
+  "pricing_sha256": "99c2a950b894fa1e",
   "status_sha256": "41fe23ffc33d9d51"
  },
  "newapi.jingkaoyan.xin": {
@@ -346614,7 +346666,7 @@
   "last_success_at": "2026-12-26T06:41:14+00:00",
   "last_system": "new-api",
   "models_count": 3,
-  "pricing_sha256": "d8cc5b4946a6a254",
+  "pricing_sha256": "dbdf417af468f8f3",
   "status_sha256": "ed6d51288f15fce8"
  },
  "newapi.loopcrafts.app": {
@@ -347397,11 +347449,11 @@
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
   "last_gateway_url": "https://newapi.nki.pw",
-  "last_pricing_http": 401,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "782eeaa7f1915f67",
-  "status_sha256": "d5558cd419c8d46b"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "newapi.nmgwide.com": {
   "consecutive_failures": 11,
@@ -348472,12 +348524,12 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://newapi.renxing.icu",
   "last_http_status": 401,
-  "last_pricing_http": 401,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "9d921d0d0830b398",
+  "pricing_sha256": null,
   "site_name": "呆呆API",
-  "status_sha256": "4ef368d616515869"
+  "status_sha256": null
  },
  "newapi.resumegenkk.xyz": {
   "consecutive_failures": 4,
@@ -348930,7 +348982,7 @@
   "last_success_at": "2026-12-26T06:41:26+00:00",
   "last_system": "new-api",
   "models_count": 1,
-  "pricing_sha256": "55ba785a55979731",
+  "pricing_sha256": "cdb76c058797e5c6",
   "site_name": "New API",
   "status_sha256": "145f91f9d8395742"
  },
@@ -350197,7 +350249,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:51:22+00:00",
   "models_count": 1,
-  "pricing_sha256": "a294994678099363",
+  "pricing_sha256": "0f2dbfb8c8457f11",
   "status_sha256": "8b47c6e9f652504c"
  },
  "newapi.wangxuyan.top": {
@@ -350420,7 +350472,7 @@
   "last_error": "TimeoutError",
   "last_pricing_http": null,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:47:13+00:00",
+  "last_success_at": "2026-12-26T05:35:55+00:00",
   "last_system": "new-api",
   "models_count": 4,
   "pricing_sha256": null,
@@ -351047,12 +351099,12 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://newapi.yulesha.com",
   "last_http_status": 403,
-  "last_pricing_http": 403,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "d8b5a0b1a37e59d5",
+  "pricing_sha256": null,
   "site_name": "New API",
-  "status_sha256": "b4e9f1cf0c899a07"
+  "status_sha256": null
  },
  "newapi.yuluocloud.com": {
   "consecutive_failures": 0,
@@ -351357,7 +351409,7 @@
   "last_success_at": "2026-12-26T06:41:38+00:00",
   "last_system": "new-api",
   "models_count": 4,
-  "pricing_sha256": "747d13fddff2e393",
+  "pricing_sha256": "4e2cbfb59162e329",
   "site_name": "New API",
   "status_sha256": "326a60e2719c3b32"
  },
@@ -353032,12 +353084,12 @@
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
   "last_gateway_url": "https://niccom.com.cn",
-  "last_pricing_http": 401,
+  "last_pricing_http": null,
   "last_site_name": "Niccom API",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "27a03af4383ceadd"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "niceai.dev": {
   "consecutive_failures": 0,
@@ -356379,12 +356431,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://oapi.xtpanel.com",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "AI Token",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "oarel.com": {
   "consecutive_failures": 0,
@@ -358792,8 +358844,8 @@
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
   "last_gateway_url": "https://one.iflytek.com",
-  "last_pricing_http": 401,
-  "last_status_http": 401,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "waf-or-closed",
   "pricing_sha256": "73925954771004b1",
   "status_sha256": "73925954771004b1"
@@ -360312,7 +360364,7 @@
   "last_success_at": "2026-12-26T06:42:06+00:00",
   "last_system": "new-api",
   "models_count": 3,
-  "pricing_sha256": "e137b8bb1ff6542c",
+  "pricing_sha256": "de88160cf9ab29a3",
   "site_name": "New API",
   "status_sha256": "28e559f7858d8b1c"
  },
@@ -362294,7 +362346,7 @@
   "last_success_at": "2026-12-20T07:19:53+00:00",
   "last_system": "new-api",
   "models_count": 7,
-  "pricing_sha256": "bcd27b0be4dea801",
+  "pricing_sha256": "beb7a4d51a81e97e",
   "status_sha256": "dca95289afa9eff5"
  },
  "onetoken.asia": {
@@ -374111,8 +374163,8 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://openai.5minute.cn",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
   "pricing_sha256": null,
   "status_sha256": null
@@ -374668,10 +374720,10 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://openai.anemone.top",
   "last_http_status": 401,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": "448490bffbc4769d",
+  "pricing_sha256": null,
   "status_sha256": "2ab85f90156d423c"
  },
  "openai.api-token.services": {
@@ -374796,10 +374848,10 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://openai.baiwan.com.cn",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_status_http": 404,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "status_sha256": "99eb12f2ab3c4866"
  },
  "openai.bayred77.top": {
@@ -374861,10 +374913,10 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://openai.bing-worker-dev.workers.dev",
   "last_http_status": 401,
-  "last_pricing_http": 429,
+  "last_pricing_http": null,
   "last_status_http": 429,
   "last_system": "api-gateway",
-  "pricing_sha256": "ccd33756439d375d",
+  "pricing_sha256": null,
   "status_sha256": "ccd33756439d375d"
  },
  "openai.bingqian196.workers.dev": {
@@ -374900,10 +374952,10 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://openai.bjllqq2796.workers.dev",
   "last_http_status": 401,
-  "last_pricing_http": 429,
+  "last_pricing_http": null,
   "last_status_http": 429,
   "last_system": "api-gateway",
-  "pricing_sha256": "ccd33756439d375d",
+  "pricing_sha256": null,
   "status_sha256": "ccd33756439d375d"
  },
  "openai.blockbind.workers.dev": {
@@ -374926,10 +374978,10 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://openai.bluestart.work",
   "last_http_status": 401,
-  "last_pricing_http": 429,
+  "last_pricing_http": null,
   "last_status_http": 429,
   "last_system": "api-gateway",
-  "pricing_sha256": "ccd33756439d375d",
+  "pricing_sha256": null,
   "status_sha256": "ccd33756439d375d"
  },
  "openai.bobofamily.space": {
@@ -374939,10 +374991,10 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://openai.bobofamily.space",
   "last_http_status": 401,
-  "last_pricing_http": 429,
+  "last_pricing_http": null,
   "last_status_http": 429,
   "last_system": "api-gateway",
-  "pricing_sha256": "ccd33756439d375d",
+  "pricing_sha256": null,
   "status_sha256": "ccd33756439d375d"
  },
  "openai.bobsunjack.workers.dev": {
@@ -374952,10 +375004,10 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://openai.bobsunjack.workers.dev",
   "last_http_status": 401,
-  "last_pricing_http": 429,
+  "last_pricing_http": null,
   "last_status_http": 429,
   "last_system": "api-gateway",
-  "pricing_sha256": "ccd33756439d375d",
+  "pricing_sha256": null,
   "status_sha256": "ccd33756439d375d"
  },
  "openai.boo666.com": {
@@ -375005,10 +375057,10 @@
   "last_gateway_url": "https://openai.bothub.chat",
   "last_http_status": 401,
   "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "api-gateway",
   "pricing_sha256": "d9e9fa68e7b18ce1",
-  "status_sha256": "7cf9a4619d07d275"
+  "status_sha256": null
  },
  "openai.bowong.cc": {
   "consecutive_failures": 13,
@@ -375018,10 +375070,10 @@
   "last_gateway_url": "https://openai.bowong.cc",
   "last_http_status": 200,
   "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "api-gateway",
   "pricing_sha256": "7d04f7431bbfa41a",
-  "status_sha256": "7d04f7431bbfa41a"
+  "status_sha256": null
  },
  "openai.brief-rf.workers.dev": {
   "consecutive_failures": 13,
@@ -378806,11 +378858,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://openai.sunmaotool.com",
   "last_http_status": 401,
-  "last_pricing_http": 429,
-  "last_status_http": 429,
+  "last_pricing_http": 404,
+  "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": "ccd33756439d375d",
-  "status_sha256": "ccd33756439d375d"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "openai.swordchime.workers.dev": {
   "consecutive_failures": 13,
@@ -381607,7 +381659,7 @@
   "last_status_http": 404,
   "last_success_at": "2026-12-26T06:51:25+00:00",
   "models_count": 94,
-  "pricing_sha256": "afa757240f9ff1b2",
+  "pricing_sha256": "d01851ad928376a3",
   "status_sha256": "99eb12f2ab3c4866"
  },
  "openapi-chatgpt.maoluanjuan.workers.dev": {
@@ -382199,11 +382251,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://openclaw.feinian.net",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "0019dfc4b32d63c1",
-  "status_sha256": "0019dfc4b32d63c1"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "openclaw.iamklaus.org": {
   "consecutive_failures": 13,
@@ -382290,11 +382342,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://openclaw.l1n.ru",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "0019dfc4b32d63c1",
-  "status_sha256": "0019dfc4b32d63c1"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "openclaw.myndkor.fr": {
   "consecutive_failures": 13,
@@ -388423,7 +388475,7 @@
   "last_success_at": "2026-12-26T06:43:24+00:00",
   "last_system": "new-api",
   "models_count": 24,
-  "pricing_sha256": "7163572da66fb215",
+  "pricing_sha256": "a89c48362561931d",
   "site_name": "PingToken",
   "status_sha256": "fef1139335a80221"
  },
@@ -388976,12 +389028,12 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://platform.fkzone.com",
   "last_http_status": 401,
-  "last_pricing_http": 200,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "cd65abf9fc3de854",
+  "pricing_sha256": null,
   "site_name": "Fkzone AI 内部平台",
-  "status_sha256": "cd65abf9fc3de854"
+  "status_sha256": null
  },
  "platform.frimodel.com": {
   "consecutive_failures": 0,
@@ -389162,12 +389214,12 @@
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
   "last_gateway_url": "https://plinero.com",
-  "last_pricing_http": 401,
+  "last_pricing_http": null,
   "last_site_name": "Plinero API",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "25c4d0a3ba4588da"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "plinnovations.com": {
   "consecutive_failures": 3,
@@ -401614,10 +401666,10 @@
   "last_gateway_url": "https://relaxai.top",
   "last_pricing_http": null,
   "last_site_name": "RelaxAI",
-  "last_status_http": null,
+  "last_status_http": 404,
   "last_system": "sub2api",
   "pricing_sha256": null,
-  "status_sha256": null
+  "status_sha256": "99eb12f2ab3c4866"
  },
  "relaxlink.fun": {
   "consecutive_failures": 13,
@@ -404521,11 +404573,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://relay.wuapi.cn",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "55f7d9e99b8e2d4e",
-  "status_sha256": "55f7d9e99b8e2d4e"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "relay.wuxian999.ccwu.cc": {
   "consecutive_failures": 13,
@@ -408501,7 +408553,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:44:47+00:00",
   "models_count": 8,
-  "pricing_sha256": "286f61c82c624d12",
+  "pricing_sha256": "1a6fa0118c3426a2",
   "status_sha256": "953005f29d5ada25"
  },
  "router.lueckert.ch": {
@@ -410821,12 +410873,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://rsupai.top",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "RSUP AI",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "rsxermu666.cn": {
   "consecutive_failures": 46,
@@ -415296,7 +415348,7 @@
   "last_success_at": "2026-12-26T06:45:30+00:00",
   "last_system": "new-api",
   "models_count": 2,
-  "pricing_sha256": "3bf3ab044c4ce1b5",
+  "pricing_sha256": "34c1956d99967702",
   "status_sha256": "7cc895d2ec0f8422"
  },
  "share.vopenai.top": {
@@ -416009,7 +416061,7 @@
   "last_attempt_at": "2026-12-26T06:45:37+00:00",
   "last_error": null,
   "last_gateway_url": "https://api.shiro.uno",
-  "last_pricing_http": 200,
+  "last_pricing_http": null,
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:45:37+00:00",
   "last_system": "new-api",
@@ -417681,10 +417733,10 @@
   "last_gateway_url": "https://skyapi2026.com",
   "last_pricing_http": 404,
   "last_site_name": "skyapi",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
   "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "skyapi2518.com": {
   "consecutive_failures": 60,
@@ -417692,12 +417744,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://skyapi2518.com",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "Sub2API",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "skyapilink.com": {
   "consecutive_failures": 62,
@@ -417705,12 +417757,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://skyapilink.com",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "Sub2API",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "skybridge-api.com": {
   "consecutive_failures": 62,
@@ -418715,12 +418767,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://soul.mixiaoxiao.com",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "DingHuiAI",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "soullens.org": {
   "consecutive_failures": 55,
@@ -420371,8 +420423,8 @@
   "last_status_http": 404,
   "last_success_at": "2026-12-26T06:51:46+00:00",
   "models_count": 3,
-  "pricing_sha256": "8026550f06067369",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "ssstoken.net": {
   "consecutive_failures": 61,
@@ -420929,8 +420981,8 @@
   "last_success_at": "2026-12-26T06:45:48+00:00",
   "last_system": "new-api",
   "models_count": 60,
-  "pricing_sha256": "606a4194306abc94",
-  "status_sha256": "d2a110d3635a6509"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "starapi.io": {
   "consecutive_failures": 3,
@@ -421271,7 +421323,7 @@
   "last_site_name": "StartAPI",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "b8a67bf88bb5878f",
+  "pricing_sha256": "6a25c28a53550a3f",
   "status_sha256": "f89fcae566164e8d"
  },
  "startoken.ai": {
@@ -426136,13 +426188,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://sub.lansekafei.cn",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "布丁云",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "布丁云",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "sub.lanueva.top": {
   "consecutive_failures": 0,
@@ -427248,8 +427300,8 @@
   "last_success_at": "2026-12-26T06:46:01+00:00",
   "last_system": "sub2api",
   "models_count": 81,
-  "pricing_sha256": "a1d063e7562a367d",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "sub.pinpig.top": {
   "consecutive_failures": 12,
@@ -431787,11 +431839,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://sub2.mawt.cc",
   "last_http_status": 404,
-  "last_pricing_http": 502,
-  "last_status_http": 502,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "bf4d0c2fe5252a3e",
-  "status_sha256": "bf4d0c2fe5252a3e"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "sub2.max.claude-api.proxy.bbbb.serv00.net": {
   "consecutive_failures": 14,
@@ -432238,11 +432290,11 @@
   "last_http_status": 404,
   "last_pricing_http": 404,
   "last_site_name": "Pcode Sub",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
   "pricing_sha256": "99eb12f2ab3c4866",
   "site_name": "Pcode Sub",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "sub2.pigeonw.com": {
   "consecutive_failures": 13,
@@ -435620,7 +435672,7 @@
   "last_gateway_url": "https://sub2api.ai-gateway.getkin.cn",
   "last_pricing_http": 404,
   "last_site_name": "RRRRRRAI",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
   "pricing_sha256": "99eb12f2ab3c4866",
   "status_sha256": "99eb12f2ab3c4866"
@@ -435828,11 +435880,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://sub2api.airseachain.com",
   "last_http_status": 404,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": 503,
+  "last_status_http": 503,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": "7c92b4541725a7c9",
+  "status_sha256": "7c92b4541725a7c9"
  },
  "sub2api.aitu.art": {
   "consecutive_failures": 12,
@@ -439099,10 +439151,10 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://sub2api.gouzill.com",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_status_http": 404,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "status_sha256": "99eb12f2ab3c4866"
  },
  "sub2api.gpt.pro.lmsai.duckdns.org": {
@@ -439527,13 +439579,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://sub2api.hetapet.com",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "和它Sub2API",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "和它Sub2API",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "sub2api.hey.box": {
   "consecutive_failures": 12,
@@ -440943,10 +440995,10 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://sub2api.lflo.cn",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_status_http": 404,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "status_sha256": "99eb12f2ab3c4866"
  },
  "sub2api.lienoo.cn": {
@@ -441446,9 +441498,9 @@
   "last_status_http": null,
   "last_success_at": "2026-12-25T13:49:59+00:00",
   "last_system": "sub2api",
-  "models_count": 98,
-  "pricing_sha256": null,
-  "status_sha256": null
+  "models_count": 85,
+  "pricing_sha256": "d6edcb3cc3f171ba",
+  "status_sha256": "55c4f3a1173fdcdc"
  },
  "sub2api.luchikey.cn": {
   "consecutive_failures": 1,
@@ -441466,14 +441518,14 @@
   "last_attempt_at": "2026-12-26T06:47:10+00:00",
   "last_error": "RemoteDisconnected",
   "last_gateway_url": "https://sub2api.luchikey.com",
-  "last_pricing_http": null,
+  "last_pricing_http": 200,
   "last_site_name": "luchikey",
   "last_status_http": null,
   "last_success_at": "2026-12-25T13:49:59+00:00",
   "last_system": "sub2api",
-  "models_count": 98,
-  "pricing_sha256": null,
-  "status_sha256": null
+  "models_count": 85,
+  "pricing_sha256": "d6edcb3cc3f171ba",
+  "status_sha256": "55c4f3a1173fdcdc"
  },
  "sub2api.luciferai.cc": {
   "consecutive_failures": 0,
@@ -446367,8 +446419,8 @@
   "last_pricing_http": null,
   "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": null,
-  "status_sha256": null
+  "pricing_sha256": "99eb12f2ab3c4866",
+  "status_sha256": "99eb12f2ab3c4866"
  },
  "sub2api.xckjj.com": {
   "consecutive_failures": 13,
@@ -446743,13 +446795,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://sub2api.xxqnet.cn",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "api.xxqnet.cn",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "api.xxqnet.cn",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "sub2api.xybbz.xyz": {
   "consecutive_failures": 0,
@@ -447233,11 +447285,11 @@
   "last_http_status": 502,
   "last_pricing_http": 502,
   "last_site_name": "Zaneliu Sub2api",
-  "last_status_http": 404,
+  "last_status_http": 502,
   "last_system": "sub2api",
   "pricing_sha256": "61b30d408583991f",
   "site_name": "Zaneliu Sub2api",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": "61b30d408583991f"
  },
  "sub2api.zapro.su": {
   "consecutive_failures": 12,
@@ -448235,13 +448287,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://subapi.imc4.com",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "JadeX API",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "JadeX API",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "subapi.ishuhang.top": {
   "consecutive_failures": 0,
@@ -449243,11 +449295,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://sugarapi.top",
   "last_http_status": 401,
-  "last_pricing_http": 401,
-  "last_status_http": 401,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "bbde22c639173a66",
-  "status_sha256": "bbde22c639173a66"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "suguangapi.cc": {
   "consecutive_failures": 46,
@@ -453012,13 +453064,13 @@
   "last_attempt_at": "2026-12-26T06:47:43+00:00",
   "last_error": "HTTP 502",
   "last_gateway_url": "https://test.clpude.top",
-  "last_pricing_http": 502,
-  "last_status_http": 502,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_success_at": "2026-12-09T19:07:10+00:00",
   "last_system": "api-gateway",
   "models_count": 93,
-  "pricing_sha256": "61b30d408583991f",
-  "status_sha256": "61b30d408583991f"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "test.cscd.me": {
   "consecutive_failures": 13,
@@ -454045,7 +454097,7 @@
   "last_error": "URLError",
   "last_pricing_http": null,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:52:54+00:00",
+  "last_success_at": "2026-12-26T05:41:03+00:00",
   "models_count": 2,
   "pricing_sha256": null,
   "status_sha256": "582f0f0041d1186f"
@@ -458892,13 +458944,13 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://tokenapi.yiwangsoft.com",
   "last_http_status": 200,
-  "last_pricing_http": 200,
+  "last_pricing_http": null,
   "last_site_name": "易网---API",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "4b3bc32d343fbfc1",
+  "pricing_sha256": null,
   "site_name": "易网---API",
-  "status_sha256": "d91038e8ee85be02"
+  "status_sha256": null
  },
  "tokenapi.zjmjdl.com": {
   "consecutive_failures": 13,
@@ -459189,7 +459241,7 @@
   "last_system": "new-api",
   "pricing_sha256": "9b7a892b17aa82f9",
   "site_name": "TokenBus",
-  "status_sha256": "3f3c9b3718ee0f43"
+  "status_sha256": "2c4cd51915cb6aaa"
  },
  "tokenbuy.shop": {
   "consecutive_failures": 0,
@@ -461805,7 +461857,7 @@
   "last_error": null,
   "last_gateway_url": "https://www.tokens1688.com",
   "last_http_status": 200,
-  "last_pricing_http": 200,
+  "last_pricing_http": null,
   "last_site_name": "派云AI|tokens1688",
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:48:12+00:00",
@@ -461813,7 +461865,7 @@
   "models_count": 69,
   "pricing_sha256": "093be5c13b4e5da7",
   "site_name": "派云AI|tokens1688",
-  "status_sha256": "c70dc222a8f7a567"
+  "status_sha256": null
  },
  "tokens1688.cn": {
   "consecutive_failures": 0,
@@ -462587,7 +462639,7 @@
   "last_success_at": "2026-12-26T06:48:05+00:00",
   "last_system": "new-api",
   "models_count": 1,
-  "pricing_sha256": "c1842f7c4af1a654",
+  "pricing_sha256": "796a2a8bea8cb11a",
   "status_sha256": "afaf862f7fcc83a3"
  },
  "tokhub.ai": {
@@ -466448,7 +466500,7 @@
   "last_success_at": "2026-12-26T06:48:11+00:00",
   "last_system": "new-api",
   "models_count": 8,
-  "pricing_sha256": "123af3abcf7780c6",
+  "pricing_sha256": "4f7dc0c71f8523ad",
   "status_sha256": "1aeff2f6ef51156c"
  },
  "uniapi.ymfsing.com": {
@@ -466869,12 +466921,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://upsoftai.com",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "UP Soft",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "upstage.ai": {
   "consecutive_failures": 46,
@@ -469474,12 +469526,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.usezyla.com",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "usezyla",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "usfans.com": {
   "consecutive_failures": 3,
@@ -474622,7 +474674,7 @@
   "last_status_http": 200,
   "last_success_at": "2026-12-25T05:44:32+00:00",
   "models_count": 6,
-  "pricing_sha256": "50b256acb2b86f03",
+  "pricing_sha256": "8afecedc80257460",
   "status_sha256": "210995fadf710f18"
  },
  "v3.deepseek.x.proxy.bbbb.serv00.net": {
@@ -475966,13 +476018,13 @@
   "last_attempt_at": "2026-12-26T06:49:22+00:00",
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
-  "last_pricing_http": 401,
-  "last_status_http": 200,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_success_at": "2026-12-25T05:44:37+00:00",
   "last_system": "new-api",
   "models_count": 216,
-  "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "cef8f6c80a8d8280"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "valeclouds.com": {
   "consecutive_failures": 0,
@@ -476332,7 +476384,7 @@
   "last_pricing_http": 200,
   "last_status_http": 200,
   "last_success_at": "2026-11-26T12:18:29+00:00",
-  "pricing_sha256": "db65062561fb958d",
+  "pricing_sha256": "b9357b6d86ca0378",
   "status_sha256": "f4aad8798a8c8395"
  },
  "vectorengine.online": {
@@ -477115,7 +477167,7 @@
   "last_status_http": 200,
   "last_system": "new-api",
   "pricing_sha256": "fab7055aa6ffdf68",
-  "status_sha256": "f8e5aa40a2c52def"
+  "status_sha256": "10ad5dc01fde9b61"
  },
  "vfzhi.cn": {
   "consecutive_failures": 0,
@@ -477210,7 +477262,7 @@
   "last_success_at": "2026-12-26T06:49:24+00:00",
   "last_system": "new-api",
   "models_count": 4,
-  "pricing_sha256": "bc65a5dc0ed64c67",
+  "pricing_sha256": "961f98b2176e61c5",
   "status_sha256": "24da64036b230646"
  },
  "viapi.cc": {
@@ -479018,7 +479070,7 @@
   "last_pricing_http": 403,
   "last_status_http": 200,
   "pricing_sha256": "d8b5a0b1a37e59d5",
-  "status_sha256": "1a86a6846e588b67"
+  "status_sha256": "2dbdf040dab45069"
  },
  "vip.gemini.v2.lmsai.duckdns.org": {
   "consecutive_failures": 14,
@@ -481805,9 +481857,9 @@
   "last_error": "价格表为空",
   "last_gateway_ok": true,
   "last_gateway_url": "https://vlo007-newapi.hf.space",
-  "last_pricing_http": 200,
+  "last_pricing_http": 503,
   "last_site_name": "New API",
-  "last_status_http": 200,
+  "last_status_http": 503,
   "last_system": "new-api",
   "pricing_sha256": "da8c8dad47fd9290",
   "status_sha256": "2fab4bd0fdda09be"
@@ -482556,11 +482608,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://vs8.cn",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "api-gateway",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "vsa.vopenai.top": {
   "consecutive_failures": 46,
@@ -487486,7 +487538,7 @@
   "last_attempt_at": "2026-12-26T06:50:08+00:00",
   "last_error": null,
   "last_gateway_url": "https://api.wuju.love",
-  "last_pricing_http": 200,
+  "last_pricing_http": null,
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:50:08+00:00",
   "last_system": "new-api",
@@ -487780,9 +487832,9 @@
   "last_attempt_at": "2026-12-26T06:52:05+00:00",
   "last_error": "鉴权/错误 JSON",
   "last_pricing_http": 200,
-  "last_status_http": null,
+  "last_status_http": 200,
   "pricing_sha256": "da63cefaece95ca4",
-  "status_sha256": null
+  "status_sha256": "da63cefaece95ca4"
  },
  "www.aiaimark.com": {
   "consecutive_failures": 0,
@@ -488188,12 +488240,12 @@
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
   "last_gateway_url": "https://wxls.ccwu.cc",
-  "last_pricing_http": 401,
+  "last_pricing_http": null,
   "last_site_name": "万象灵算",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "d1cdc72b1d092f84"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "wy.aiwangyou.cc": {
   "consecutive_failures": 0,
@@ -488222,11 +488274,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://wyai.xyz",
   "last_http_status": 404,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": null,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "wyatt-happy.cc.cd": {
   "consecutive_failures": 0,
@@ -488894,11 +488946,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://x1api.cn",
   "last_http_status": 404,
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "KK·API",
   "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
+  "pricing_sha256": null,
   "site_name": "KK·API",
   "status_sha256": null
  },
@@ -489119,7 +489171,7 @@
   "last_pricing_http": 401,
   "last_status_http": 200,
   "pricing_sha256": "4f505c881b4d7cd5",
-  "status_sha256": "81675582b2cc1481"
+  "status_sha256": "1b4c8a325876cac8"
  },
  "xapi-key.net": {
   "consecutive_failures": 55,
@@ -489268,11 +489320,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://xcai.pages.dev",
   "last_http_status": 401,
-  "last_pricing_http": 404,
-  "last_status_http": 404,
+  "last_pricing_http": 401,
+  "last_status_http": 401,
   "last_system": "api-gateway",
-  "pricing_sha256": "8aaee6bbb0c9727a",
-  "status_sha256": "8aaee6bbb0c9727a"
+  "pricing_sha256": "e72b510ba718ac0c",
+  "status_sha256": "e72b510ba718ac0c"
  },
  "xcapi.online": {
   "consecutive_failures": 12,
@@ -489547,11 +489599,11 @@
   "last_gateway_ok": true,
   "last_gateway_url": "https://xcompute.dualseason.com",
   "last_http_status": 401,
-  "last_pricing_http": 401,
+  "last_pricing_http": null,
   "last_site_name": "Xcompute 国际站",
   "last_status_http": null,
   "last_system": "new-api",
-  "pricing_sha256": "9d921d0d0830b398",
+  "pricing_sha256": null,
   "site_name": "Xcompute 国际站",
   "status_sha256": null
  },
@@ -490043,7 +490095,7 @@
   "last_attempt_at": "2026-12-26T06:51:05+00:00",
   "last_error": null,
   "last_gateway_url": "https://xgent.me",
-  "last_pricing_http": 200,
+  "last_pricing_http": null,
   "last_site_name": "LuFei",
   "last_status_http": 200,
   "last_success_at": "2026-12-26T06:51:05+00:00",
@@ -490998,12 +491050,12 @@
   "last_error": "HTTP 404",
   "last_gateway_ok": true,
   "last_gateway_url": "https://xiaoshi.yifeiapi.com",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "XiaoShiAPI",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_system": "sub2api",
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "xiaoshi888.top": {
   "consecutive_failures": 54,
@@ -491035,14 +491087,14 @@
   "last_attempt_at": "2026-12-26T06:50:39+00:00",
   "last_error": "HTTP 404",
   "last_gateway_url": "https://xiaoting.ink",
-  "last_pricing_http": 404,
+  "last_pricing_http": null,
   "last_site_name": "XiaotingAPI",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_success_at": "2026-12-16T06:10:56+00:00",
   "last_system": "sub2api",
   "models_count": 29,
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "xiaoverse.com": {
   "consecutive_failures": 0,
@@ -492127,8 +492179,8 @@
   "last_success_at": "2026-12-26T06:50:30+00:00",
   "last_system": "sub2api",
   "models_count": 15,
-  "pricing_sha256": "91d848fd4774aa55",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "xingyi888.com": {
   "consecutive_failures": 0,
@@ -493536,11 +493588,11 @@
   "last_error": "TimeoutError",
   "last_gateway_ok": true,
   "last_gateway_url": "https://api.xpiki.com",
-  "last_pricing_http": null,
-  "last_status_http": null,
+  "last_pricing_http": 404,
+  "last_status_http": 404,
   "last_system": "api-gateway",
-  "pricing_sha256": null,
-  "status_sha256": null
+  "pricing_sha256": "8669f389bc5908cb",
+  "status_sha256": "8669f389bc5908cb"
  },
  "xpivot.cc": {
   "consecutive_failures": 0,
@@ -493969,7 +494021,7 @@
   "last_gateway_url": "https://api.xuancat.cn",
   "last_pricing_http": null,
   "last_status_http": null,
-  "last_success_at": "2026-12-25T13:51:37+00:00",
+  "last_success_at": "2026-12-26T05:39:56+00:00",
   "last_system": "new-api",
   "models_count": 222,
   "pricing_sha256": null,
@@ -494623,8 +494675,8 @@
   "last_success_at": "2026-12-20T15:48:30+00:00",
   "last_system": "new-api",
   "models_count": 35,
-  "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "xyai.sk880.cn": {
   "consecutive_failures": 8,
@@ -494950,7 +495002,7 @@
   "last_site_name": "小诸葛AI研习社",
   "last_status_http": 200,
   "last_system": "new-api",
-  "pricing_sha256": "709b660b43427ea7",
+  "pricing_sha256": "8526b92985db086b",
   "status_sha256": "ffd17eafa18ef0d9"
  },
  "xzgc.asia": {
@@ -496984,14 +497036,14 @@
   "last_error": "HTTP 401",
   "last_gateway_ok": true,
   "last_gateway_url": "https://yoct.cn",
-  "last_pricing_http": 401,
+  "last_pricing_http": null,
   "last_site_name": "艾可——企业级API管理平台",
-  "last_status_http": 200,
+  "last_status_http": null,
   "last_success_at": "2026-12-16T06:10:53+00:00",
   "last_system": "new-api",
   "models_count": 84,
-  "pricing_sha256": "9d921d0d0830b398",
-  "status_sha256": "cb1c7d5a63bcf201"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "yohohoho.online": {
   "consecutive_failures": 60,
@@ -498466,7 +498518,7 @@
   "last_error": "TimeoutError",
   "last_pricing_http": null,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:51:38+00:00",
+  "last_success_at": "2026-12-26T05:39:47+00:00",
   "last_system": "new-api",
   "models_count": 291,
   "pricing_sha256": null,
@@ -499887,12 +499939,12 @@
   "last_gateway_url": "https://yuzhiapi.xyz",
   "last_pricing_http": 404,
   "last_site_name": "宇智API",
-  "last_status_http": 404,
+  "last_status_http": null,
   "last_success_at": "2026-12-16T06:11:00+00:00",
   "last_system": "sub2api",
   "models_count": 24,
   "pricing_sha256": "99eb12f2ab3c4866",
-  "status_sha256": "99eb12f2ab3c4866"
+  "status_sha256": null
  },
  "yuzhiblue-newapi.hf.space": {
   "consecutive_failures": 0,
@@ -500463,8 +500515,8 @@
   "last_success_at": "2026-12-26T06:50:39+00:00",
   "last_system": "sub2api",
   "models_count": 112,
-  "pricing_sha256": "e58085efd4b59cd5",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "yzware.com": {
   "consecutive_failures": 0,
@@ -500923,8 +500975,8 @@
   "last_success_at": "2026-12-26T06:50:43+00:00",
   "last_system": "new-api",
   "models_count": 118,
-  "pricing_sha256": "86dc10b2162eb64d",
-  "status_sha256": "99eb12f2ab3c4866"
+  "pricing_sha256": null,
+  "status_sha256": null
  },
  "zdzui.xyz": {
   "consecutive_failures": 62,
@@ -504565,7 +504617,7 @@
   "last_gateway_url": "https://api.zyuo.cn",
   "last_pricing_http": null,
   "last_status_http": 200,
-  "last_success_at": "2026-12-25T13:51:43+00:00",
+  "last_success_at": "2026-12-26T05:39:58+00:00",
   "last_system": "new-api",
   "models_count": 6,
   "pricing_sha256": null,
