@@ -1,42 +1,42 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-26T22:29:46Z",
+  "generated_at": "2026-12-27T22:45:23Z",
   "tiers": {
     "t0_size": 150,
     "t1_only_size": 850,
     "t01_size": 1000,
-    "full_corpus_size": 39828
+    "full_corpus_size": 42308
   },
   "slos": {
     "gate1_iframe_coverage_t01": {
-      "value": 99.9,
+      "value": 100.0,
       "unit": "%",
       "target": ">= 90%",
       "status": "pass",
-      "numerator": 999,
+      "numerator": 1000,
       "denominator": 1000,
       "t0_pct": 100.0,
       "t0_hit": 150
     },
     "gate3_rate_verified_coverage_t01": {
-      "value": 25.2,
+      "value": 25.3,
       "unit": "%",
       "target": ">= 60%",
       "status": "warn",
-      "numerator": 252,
+      "numerator": 253,
       "denominator": 1000,
       "t0_pct": 16.0,
       "t0_hit": 24
     },
     "gate6_topup_known_coverage_t01": {
-      "value": 4.0,
+      "value": 4.3,
       "unit": "%",
       "target": ">= 40%",
       "status": "breach",
-      "numerator": 40,
+      "numerator": 43,
       "denominator": 1000,
-      "t0_pct": 1.33,
-      "t0_hit": 2
+      "t0_pct": 2.0,
+      "t0_hit": 3
     },
     "freshness_stale_pct": {
       "value": 100.0,
@@ -49,15 +49,15 @@
       "window_hours": 72.0
     },
     "rate_conflict_pct": {
-      "value": 1.4,
+      "value": 1.5,
       "unit": "%",
       "target": "<= 10%",
       "status": "pass",
-      "numerator": 14,
+      "numerator": 15,
       "denominator": 1000
     },
     "verified_pool_count": {
-      "value": 363,
+      "value": 372,
       "unit": "stations",
       "target": ">= 300",
       "status": "pass",
@@ -79,8 +79,8 @@
     "t0": {
       "DISCOVERED": 0,
       "ACTIVE_LIGHT": 0,
-      "ACTIVE_ENRICHED": 145,
-      "ACTIVE_VERIFIED": 5,
+      "ACTIVE_ENRICHED": 146,
+      "ACTIVE_VERIFIED": 4,
       "DEGRADED": 0,
       "ISOLATED": 0,
       "ARCHIVED": 0,
@@ -89,8 +89,8 @@
     "t1": {
       "DISCOVERED": 0,
       "ACTIVE_LIGHT": 0,
-      "ACTIVE_ENRICHED": 831,
-      "ACTIVE_VERIFIED": 19,
+      "ACTIVE_ENRICHED": 829,
+      "ACTIVE_VERIFIED": 21,
       "DEGRADED": 0,
       "ISOLATED": 0,
       "ARCHIVED": 0,
@@ -99,22 +99,22 @@
     "t01": {
       "DISCOVERED": 0,
       "ACTIVE_LIGHT": 0,
-      "ACTIVE_ENRICHED": 976,
-      "ACTIVE_VERIFIED": 24,
+      "ACTIVE_ENRICHED": 975,
+      "ACTIVE_VERIFIED": 25,
       "DEGRADED": 0,
       "ISOLATED": 0,
       "ARCHIVED": 0,
       "FLAGGED": 0
     },
     "full_corpus": {
-      "DISCOVERED": 212,
+      "DISCOVERED": 207,
       "ACTIVE_LIGHT": 13,
-      "ACTIVE_ENRICHED": 11404,
-      "ACTIVE_VERIFIED": 363,
-      "DEGRADED": 27608,
+      "ACTIVE_ENRICHED": 12189,
+      "ACTIVE_VERIFIED": 372,
+      "DEGRADED": 29293,
       "ISOLATED": 0,
       "ARCHIVED": 0,
-      "FLAGGED": 228
+      "FLAGGED": 234
     }
   },
   "circuit_breaker": {
