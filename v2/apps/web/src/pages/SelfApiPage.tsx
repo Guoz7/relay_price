@@ -1634,9 +1634,6 @@ export function SelfApiPage() {
                             {formatCardTelemetryLatency(m.telemetry.avgTtftMs24h) && (
                               <> · {formatCardTelemetryLatency(m.telemetry.avgTtftMs24h)}</>
                             )}
-                            {m.telemetry.cacheHitRate7dPct != null && (
-                              <> · 实测缓存 {m.telemetry.cacheHitRate7dPct}%</>
-                            )}
                           </span>
                         ) : m.telemetry && m.telemetry.recentBuckets.length > 0 ? (
                           <span className="truncate text-muted-foreground">
@@ -2019,7 +2016,7 @@ export function SelfApiPage() {
                   典型入驻 · AI SaaS / Agent 生产业务
                 </div>
                 <div className="mt-0.5 text-[13px] font-bold text-foreground">
-                  多上游自动容灾与 54%~71% 实测缓存命中
+                  9 路同规格热备切换与报错 100% 零扣费
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                   主力模型具备最高 9 路同规格通道热备切换，原生透传 Prompt 缓存大幅压降长上下文成本，上游报错或断流 100% 零扣费。
