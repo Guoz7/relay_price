@@ -181,27 +181,52 @@ def harvest_hunter(api_key: str, max_per_query: int = 100) -> dict[str, set[str]
     return found
 
 
-def harvest_quake(api_key: str, max_per_query: int = 200) -> dict[str, set[str]]:
+def harvest_quake(api_key: str, max_per_query: int = 120) -> dict[str, set[str]]:
+    """Harvest real HTTPS relay domains from 360 Quake using verified field names & domain:<tld> slices."""
     found: dict[str, set[str]] = {}
     queries = [
-        'title:"New API" AND service:http',
-        'title:"Sub2API" AND service:http',
-        'title:"Done Hub" OR title:"One Hub" OR title:"Veloera"',
+        'title:"New API" AND port:443 AND domain:ai',
+        'title:"New API" AND port:443 AND domain:top',
+        'title:"New API" AND port:443 AND domain:cc',
+        'title:"New API" AND port:443 AND domain:xyz',
+        'title:"New API" AND port:443 AND domain:cn',
+        'title:"Sub2API" AND port:443 AND domain:top',
+        'title:"Sub2API" AND port:443 AND domain:xyz',
+        'title:"Sub2API" AND port:443 AND domain:cc',
+        'title:"VoAPI" AND port:443',
+        'title:"Done Hub" AND port:443',
+        'title:"Veloera" AND port:443',
     ]
     for q in queries:
-        code, doc = _http_json(
-            "https://quake.360.net/api/v3/search/quake_service",
-            method="POST",
-            headers={"X-QuakeToken": api_key},
-            payload={"query": q, "start": 0, "size": max_per_query, "include": ["domain", "service.http.host"]},
-        )
-        if code == 200 and isinstance(doc, dict):
+        doc = None
+        for attempt in range(3):
+            code, res = _http_json(
+                "https://quake.360.net/api/v3/search/quake_service",
+                method="POST",
+                headers={"X-QuakeToken": api_key},
+                payload={
+                    "query": q,
+                    "start": 0,
+                    "size": max_per_query,
+                    "latest": True,
+                    "ignore_cache": False,
+                    "include": ["ip", "port", "hostname", "service.http.host", "service.http.title"],
+                },
+            )
+            if code == 200 and isinstance(res, dict) and res.get("code") == "q3005":
+                time.sleep(4.0 * (attempt + 1))
+                continue
+            if code == 200 and isinstance(res, dict) and res.get("code") == 0:
+                doc = res
+            break
+        if isinstance(doc, dict):
             for item in doc.get("data") or []:
-                for raw in (item.get("domain"), ((item.get("service") or {}).get("http") or {}).get("host")):
+                http = (item.get("service") or {}).get("http") or {}
+                for raw in (http.get("host"), item.get("hostname")):
                     h = _extract_host(raw or "")
                     if h:
                         found.setdefault(h, set()).add("quake")
-        time.sleep(1.0)
+        time.sleep(3.0)
     return found
 
 
