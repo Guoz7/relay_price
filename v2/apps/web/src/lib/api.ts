@@ -195,7 +195,7 @@ export interface TrustCapabilitySummary {
   source?: string | null;
 }
 
-export type MarketRowTruthed = MarketRow & RowTruth & { curation?: RowTruth; truth?: RowTruth };
+export type MarketRowTruthed = MarketRow & RowTruth & { curation?: RowTruth; truth?: RowTruth; liveBench?: LiveBenchStationRecord | null };
 
 export type MarketResponseTruthed = Omit<MarketResponse, "rows" | "model" | "corpus"> & {
   model: MarketResponse["model"] & { officialMonthlyCny?: number | null; traffic?: ModelTrafficMetrics | null };

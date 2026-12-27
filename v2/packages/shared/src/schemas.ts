@@ -399,6 +399,57 @@ export const MarketIntelSignalsSchema = z.object({
 });
 export type MarketIntelSignals = z.infer<typeof MarketIntelSignalsSchema>;
 
+export const LiveBenchGroupRepSchema = z.object({
+  prefR: z.number(),
+  prefG: z.string(),
+  minR: z.number(),
+  maxR: z.number(),
+});
+
+export const LiveBenchParrotRoundSchema = z.tuple([
+  z.string(),
+  z.string(),
+  z.string(),
+  z.number(),
+  z.string(),
+  z.number().nullable(),
+  z.number().nullable(),
+]);
+
+export const LiveBenchParrotFamilySchema = z.object({
+  pass: z.number(),
+  tot: z.number(),
+  slots: z.string(),
+  model: z.string(),
+  rounds: z.array(LiveBenchParrotRoundSchema),
+});
+
+export const LiveBenchProbeMetricsSchema = z.object({
+  n7d: z.number(),
+  sr7d: z.number(),
+  bars: z.string(),
+  ttftLast: z.number().nullable(),
+  ttftAvg: z.number().nullable(),
+  tps: z.number().nullable(),
+  hhmm: z.string(),
+  lastAt: z.string(),
+  cacheGpt: z.number().nullable(),
+  cacheClaude: z.number().nullable(),
+  pGpt: LiveBenchParrotFamilySchema.nullable().optional(),
+  pClaude: LiveBenchParrotFamilySchema.nullable().optional(),
+});
+
+export const LiveBenchStationRecordSchema = z.object({
+  sys: z.string().optional(),
+  gpt: LiveBenchGroupRepSchema.optional(),
+  claude: LiveBenchGroupRepSchema.optional(),
+  lowR: z.number().optional(),
+  fxTxt: z.string().optional(),
+  ent: z.string().optional(),
+  inv: z.boolean().optional(),
+  probe: LiveBenchProbeMetricsSchema.optional(),
+});
+
 export const MarketRowSchema = z.object({
   domain: z.string(),
   siteToken: z.string().optional(),
@@ -470,6 +521,7 @@ export const MarketRowSchema = z.object({
   verifTps: z.number().nullable(),
   verifTtftMs: z.number().nullable(),
   verifCacheRate: z.number().nullable(),
+  liveBench: LiveBenchStationRecordSchema.nullable().optional(),
   dims: z.array(z.number()),
   reviewCount: z.number(),
   reviewAvg: z.number().nullable(),

@@ -2148,7 +2148,7 @@ export async function queryMarketFromSnapshot(
   ]);
   if (!stations || !mSnap) return null;
 
-  const [partnerMap, evidenceStations, evidenceModel, publicTelemetryByDomain, modelTraffic, dossierExtraMap, trustMap, charityProofSnap] = await Promise.all([
+  const [partnerMap, evidenceStations, evidenceModel, publicTelemetryByDomain, modelTraffic, dossierExtraMap, trustMap, charityProofSnap, liveBenchSnap] = await Promise.all([
     loadPartnerRegistry(env),
     loadEvidenceStations(env),
     loadEvidenceModel(env, activeFlagship.slug),
@@ -2157,6 +2157,7 @@ export async function queryMarketFromSnapshot(
     loadStationDossierExtraSnapshot(env),
     loadMarketTrustMap(env).catch(() => new Map<string, EnterpriseDeliveryRecord>()),
     loadCharityProofSnapshot(env),
+    loadLiveBenchSnapshot(env),
   ]);
   const hasCharityProofLoaded = charityProofSnap.byDomain.size > 0;
   const resolveMarketHasFree = (s: SnapStation, evSt: EvidenceStationRecord | null): boolean => {
@@ -2393,7 +2394,11 @@ export async function queryMarketFromSnapshot(
     }
     const rowTrustLayer = getTrustLayer(s.domainLower);
     if (onlyAntiDowngrade && rowTrustLayer?.antiDowngradeStatus !== "pass") continue;
-    if (onlyLiveProbed && (rowTrustLayer?.tierLevel ?? 0) < 2) continue;
+    const hasQualLiveBench = Boolean(
+      (liveBenchSnap.byDomain.get(s.domainLower)?.probe?.n7d ?? 0) >= 6 &&
+        (liveBenchSnap.byDomain.get(s.domainLower)?.probe?.sr7d ?? 0) >= 85,
+    );
+    if (onlyLiveProbed && (rowTrustLayer?.tierLevel ?? 0) < 2 && !hasQualLiveBench) continue;
     if (hideTrapGroups) {
       const evModRow = lookupEvidenceModel(evidenceModel, s.domainLower);
       if (isWholesaleTrap(row[1], evModRow?.[0] ?? "")) continue;
@@ -2831,6 +2836,7 @@ export async function queryMarketFromSnapshot(
           verifTps: r.s.verifTps,
           verifTtftMs: r.s.verifTtftMs,
           verifCacheRate: r.s.verifCacheRate,
+          liveBench: liveBenchSnap.byDomain.get(r.s.domainLower) ?? null,
           dims,
           reviewCount: r.s.reviewCount,
           reviewAvg: r.s.reviewAvg,
