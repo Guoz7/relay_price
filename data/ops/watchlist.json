@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-27T09:57:18+00:00",
+  "generated_at": "2026-12-27T11:18:16+00:00",
   "passed": true,
   "resnap_domains": [
     "1.19848845.xyz",
@@ -211,7 +211,7 @@
       "domain": "aixim.cc",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 50.0% · 首字 9.2s · 70 tok/s · 7d 智商 2/3 · 真缓存命中 29%"
+      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 80.0% · 首字 9.3s · 66 tok/s · 7d 智商 3/4 · 真缓存命中 29%"
     },
     {
       "domain": "anmory.com",
@@ -499,7 +499,7 @@
       "domain": "api.opens.chat",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 100.0% · 首字 10.3s · 47 tok/s · 7d 智商 3/3 · 真缓存命中 64%"
+      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 100.0% · 首字 10.5s · 63 tok/s · 7d 智商 4/4 · 真缓存命中 29%"
     },
     {
       "domain": "api.orangellm.xyz",
@@ -757,7 +757,7 @@
       "domain": "cdkapi.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 57.1% · 首字 5.4s · 68 tok/s · 7d 智商 2/3 · 真缓存命中 97%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 60.0% · 首字 4.5s · 66 tok/s · 7d 智商 3/4 · 真缓存命中 88%"
     },
     {
       "domain": "cf.ebondai.com",
@@ -1045,7 +1045,7 @@
       "domain": "hooxi.co",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.3-astra）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 57.1% · 首字 54.4s · 96 tok/s · 7d 智商 2/3 · 真缓存命中 98%"
+      "summary": "AIAPIPK 盲测（gpt-6.3-astra）：检出计费/虚报Token异常（24h 异常 1 次） · 24h 可用率 60.0% · 首字 53.9s · 94 tok/s · 7d 智商 3/4 · 真缓存命中 90%"
     },
     {
       "domain": "huablog.org",
@@ -1562,12 +1562,6 @@
       "verdict": "downgraded",
       "source": "aisuce",
       "summary": "Ai速测综合 43.2 分（最快首字 2.90s，均延迟 21.66s）"
-    },
-    {
-      "domain": "sub-fox.aiw520.com",
-      "verdict": "fake",
-      "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 100.0% · 首字 39.6s · 49 tok/s · 7d 智商 1/2 · 真缓存命中 50%"
     },
     {
       "domain": "sub.beibeihai.xyz",
