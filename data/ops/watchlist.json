@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-27T11:18:16+00:00",
+  "generated_at": "2026-12-27T12:22:17+00:00",
   "passed": true,
   "resnap_domains": [
     "1.19848845.xyz",
@@ -766,12 +766,6 @@
       "summary": "Ai速测综合 44.0 分（最快首字 0.99s，均延迟 16.80s）"
     },
     {
-      "domain": "cheaprouter.cc",
-      "verdict": "fake",
-      "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 100.0% · 首字 26.6s · 50 tok/s · 7d 智商 3/4 · 真缓存命中 77%"
-    },
-    {
       "domain": "ciyuan1688.ai",
       "verdict": "fake",
       "source": "aiapipk",
@@ -1466,6 +1460,12 @@
       "verdict": "downgraded",
       "source": "aisuce",
       "summary": "Ai速测综合 0.0 分"
+    },
+    {
+      "domain": "ramofio.com",
+      "verdict": "fake",
+      "source": "aiapipk",
+      "summary": "AIAPIPK 盲测（gemini-4-carbon）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 100.0% · 首字 9.7s · 74 tok/s · 7d 智商 2/2 · 真缓存命中 75%"
     },
     {
       "domain": "rapidapi.cc",
