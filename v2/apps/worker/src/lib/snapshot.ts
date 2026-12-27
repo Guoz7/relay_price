@@ -3355,12 +3355,28 @@ export async function queryLeaderboardFromSnapshot(
       if (aLive && bLive) {
         const aLb = liveBenchSnap.byDomain.get(a.domainLower);
         const bLb = liveBenchSnap.byDomain.get(b.domainLower);
-        const aDual = aLb?.probe?.pGpt && aLb?.probe?.pClaude ? 0 : 1;
-        const bDual = bLb?.probe?.pGpt && bLb?.probe?.pClaude ? 0 : 1;
-        if (aDual !== bDual) return aDual - bDual;
-        const aHasCache = maxLiveCachePct(a.domainLower) != null ? 0 : 1;
-        const bHasCache = maxLiveCachePct(b.domainLower) != null ? 0 : 1;
-        if (aHasCache !== bHasCache) return aHasCache - bHasCache;
+        const aDualProbe = aLb?.probe?.pGpt && aLb?.probe?.pClaude ? 0 : 1;
+        const bDualProbe = bLb?.probe?.pGpt && bLb?.probe?.pClaude ? 0 : 1;
+        if (aDualProbe !== bDualProbe) return aDualProbe - bDualProbe;
+        const aDualGrp = aLb?.gpt && aLb?.claude ? 0 : 1;
+        const bDualGrp = bLb?.gpt && bLb?.claude ? 0 : 1;
+        if (aDualGrp !== bDualGrp) return aDualGrp - bDualGrp;
+        const aCleanPass =
+          (aLb?.probe?.sr7d ?? 0) >= 99 &&
+          (!aLb?.probe?.pGpt || aLb.probe.pGpt.pass === aLb.probe.pGpt.tot) &&
+          (!aLb?.probe?.pClaude || aLb.probe.pClaude.pass === aLb.probe.pClaude.tot)
+            ? 0
+            : 1;
+        const bCleanPass =
+          (bLb?.probe?.sr7d ?? 0) >= 99 &&
+          (!bLb?.probe?.pGpt || bLb.probe.pGpt.pass === bLb.probe.pGpt.tot) &&
+          (!bLb?.probe?.pClaude || bLb.probe.pClaude.pass === bLb.probe.pClaude.tot)
+            ? 0
+            : 1;
+        if (aCleanPass !== bCleanPass) return aCleanPass - bCleanPass;
+        const aCacheCnt = (aLb?.probe?.cacheGpt != null ? 1 : 0) + (aLb?.probe?.cacheClaude != null ? 1 : 0);
+        const bCacheCnt = (bLb?.probe?.cacheGpt != null ? 1 : 0) + (bLb?.probe?.cacheClaude != null ? 1 : 0);
+        if (aCacheCnt !== bCacheCnt) return bCacheCnt - aCacheCnt;
       }
     }
     const ta = lbRecommendTier(a);
@@ -3558,7 +3574,7 @@ export async function queryLeaderboardFromSnapshot(
       gatewayOnlyCount,
       gatewayWithGroupsCount,
       flaggedCount: core.corpus.flaggedStations,
-      totalStations: pricedTotal || core.corpus.pricedStations,
+      totalStations: core.corpus.pricedStations || pricedTotal,
       verifiedCount: core.corpus.verifiedStations,
       liveProbedCount: liveBenchSnap.probedCount,
       rankedScaleCount: rankedScaleCnt,

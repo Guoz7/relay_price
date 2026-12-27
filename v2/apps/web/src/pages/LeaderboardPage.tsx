@@ -283,7 +283,7 @@ function RepGroupRatioCell({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[11px]">
+        <div className="flex items-center gap-1 pt-0.5 text-[11px] whitespace-nowrap">
           <span className="text-slate-400">区间</span>
           {gptRep && (
             <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -380,8 +380,8 @@ function RatioBreakdownCell({
   return (
     <div className={`${compact ? "space-y-1" : "space-y-1.5"} text-[11.5px] leading-tight tnum`}>
       {/* Row 1: 充值倍率 */}
-      <div className="flex items-center gap-1.5">
-        <span className="w-14 shrink-0 text-slate-400 dark:text-slate-500">充值倍率</span>
+      <div className="flex items-center gap-1.5 whitespace-nowrap">
+        <span className="w-[62px] shrink-0 whitespace-nowrap text-slate-400 dark:text-slate-500">充值倍率</span>
         {fxText ? (
           <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
             {fxText}
@@ -395,8 +395,8 @@ function RatioBreakdownCell({
 
       {/* Row 2: 模型倍率 */}
       {(lb?.gpt || lb?.claude) ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="w-14 shrink-0 text-slate-400 dark:text-slate-500">模型倍率</span>
+        <div className="flex items-center gap-1.5 whitespace-nowrap">
+          <span className="w-[62px] shrink-0 whitespace-nowrap text-slate-400 dark:text-slate-500">模型倍率</span>
           {lb?.gpt && (
             <span className="rounded bg-amber-50/90 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
               GPT {fmtRatioX(lb.gpt.prefR)}
@@ -409,8 +409,8 @@ function RatioBreakdownCell({
           )}
         </div>
       ) : (row.gpt || row.claude || row.deepseek) ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="w-14 shrink-0 text-slate-400 dark:text-slate-500">折算单价</span>
+        <div className="flex items-center gap-1.5 whitespace-nowrap">
+          <span className="w-[62px] shrink-0 whitespace-nowrap text-slate-400 dark:text-slate-500">折算单价</span>
           {row.claude && (
             <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-200">
               C {fmtMoney(row.claude.inCny)}
@@ -431,8 +431,8 @@ function RatioBreakdownCell({
 
       {/* Conditional Row 3: 待核验低价 */}
       {lb?.lowR != null && (
-        <div className="flex items-center gap-1.5">
-          <span className="w-14 shrink-0 text-slate-400 dark:text-slate-500">待核验低价</span>
+        <div className="flex items-center gap-1.5 whitespace-nowrap">
+          <span className="w-[62px] shrink-0 whitespace-nowrap text-slate-400 dark:text-slate-500">待核验低价</span>
           <span
             className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-500 dark:bg-slate-800 dark:text-slate-400"
             title="检出逆向、福利或超低特惠渠道，未纳入主力优选排序"
@@ -443,8 +443,8 @@ function RatioBreakdownCell({
       )}
 
       {/* Row 4: 缓存命中率 */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="w-14 shrink-0 text-slate-400 dark:text-slate-500">缓存命中率</span>
+      <div className="flex items-center gap-1.5 whitespace-nowrap">
+        <span className="w-[62px] shrink-0 whitespace-nowrap text-slate-400 dark:text-slate-500">缓存命中率</span>
         {p ? (
           <>
             {p.cacheGpt != null ? (
@@ -514,7 +514,7 @@ function StationMonitorCell({
         <div>
           <MiniStatusBarStrip bars={p.bars} totalSlots={18} mode="heartbeat" />
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <div className="flex items-center gap-1.5 whitespace-nowrap text-[11px]">
           <span className="rounded bg-emerald-50/80 px-1.5 py-0.5 font-medium text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
             首字 最近 {fmtLatency(p.ttftLast)} · 7日均 {fmtLatency(p.ttftAvg)}
           </span>
@@ -1475,7 +1475,7 @@ export function LeaderboardPage() {
             </div>
           )}
 
-          {!isLoading && !isError && data?.priceShield && (
+          {!isLoading && !isError && data?.priceShield && (data.priceShield.shieldedCount ?? 0) > 0 && (
             <div className="bg-slate-50/40 px-3 py-2 dark:bg-slate-950/30">
               <PriceShieldBanner priceShield={data.priceShield} compact contextLabel={`leaderboard:${tier}`} />
             </div>
@@ -1704,7 +1704,7 @@ export function LeaderboardPage() {
                   </td>
                 </tr>
               )}
-              {!isLoading && !isError && data?.priceShield && (
+              {!isLoading && !isError && data?.priceShield && (data.priceShield.shieldedCount ?? 0) > 0 && (
                 <tr className="bg-slate-50/40 dark:bg-slate-950/30">
                   <td colSpan={6} className="px-4 py-2">
                     <PriceShieldBanner priceShield={data.priceShield} compact contextLabel={`leaderboard:${tier}`} />
