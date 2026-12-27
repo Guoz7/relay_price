@@ -42164,3 +42164,24 @@ ykc.xiaoluflyk.com
 yp-new-api.oanue.com
 yszmt.com
 yuejiejzh.com
+# --- discover-100x 2026-12-27T18:33Z ---
+api.987xyz.com
+api.lifeup.top
+api.psmp.top
+api.quorabit.shop
+api.vanyospace.com
+cc.verifyrelay.shop
+chenshuoai.com
+freeeapi.dpdns.org
+hksub.vpnzyy.top
+lifeup.top
+no.nocares.cc
+opai.oxsovo.com
+opengateway.online
+origin.odys.work
+q3s.de5.net
+relay.ichangzuo.com
+sub2api.aiceo.biz
+sub2api.moneyhome.club
+test-api.jdongparts.com
+wtodeliveryai.com
