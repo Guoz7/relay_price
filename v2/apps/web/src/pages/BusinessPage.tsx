@@ -234,13 +234,13 @@ export function BusinessPage() {
   });
 
   const marketQ = useQuery({
-    queryKey: ["business-enterprise-market", selectedModel],
+    queryKey: ["business-enterprise-market", selectedModel, onlyRegisteredQual],
     queryFn: () =>
       fetchMarket({
         model: selectedModel,
         sort: "value",
-        scene: "enterprise",
-        pageSize: 10,
+        ...(onlyRegisteredQual ? { scene: "enterprise" as const } : {}),
+        pageSize: 12,
       }),
     staleTime: 120_000,
     retry: 1,
