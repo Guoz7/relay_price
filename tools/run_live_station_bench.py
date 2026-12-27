@@ -82,8 +82,9 @@ def build_deterministic_prefix(target_words: int) -> str:
     return header + "\n".join(blocks)
 
 
-# ~1,750 BPE tokens (crosses OpenAI o200k_base 1024-token cache threshold with huge margin)
+# ~1,750 BPE tokens (crosses OpenAI o200k_base & DeepSeek 64-token/1024-token cache thresholds with huge margin)
 PREFIX_GPT_1350 = build_deterministic_prefix(1480)
+PREFIX_DS_1200 = build_deterministic_prefix(1150)
 # ~2,350 BPE tokens (crosses both Claude Sonnet 1024-token & Claude Haiku 2048-token cache thresholds!)
 PREFIX_CLAUDE_2350 = build_deterministic_prefix(1720)
 
@@ -185,6 +186,13 @@ def pick_best_models(model_ids: list[str]) -> dict[str, list[str]]:
         "claude-haiku-5-5",
         "claude-3-5-haiku-20241022",
     ]
+    ds_prefs = [
+        "deepseek-v4.1-flash",
+        "deepseek-v3.2",
+        "deepseek-v3",
+        "deepseek-chat",
+        "deepseek-ai/DeepSeek-V3".lower(),
+    ]
 
     gpt_cands: list[str] = []
     for p in gpt_prefs:
@@ -204,7 +212,16 @@ def pick_best_models(model_ids: list[str]) -> dict[str, list[str]]:
         if "claude" in ml and "thinking" not in ml and m not in claude_cands:
             claude_cands.append(m)
 
-    return {"gpt": gpt_cands[:4], "claude": claude_cands[:4]}
+    ds_cands: list[str] = []
+    for p in ds_prefs:
+        if p in by_low and by_low[p] not in ds_cands:
+            ds_cands.append(by_low[p])
+    for m in clean:
+        ml = m.lower()
+        if "deepseek" in ml and "r1" not in ml and "reasoner" not in ml and "thinking" not in ml and m not in ds_cands:
+            ds_cands.append(m)
+
+    return {"gpt": gpt_cands[:4], "claude": claude_cands[:4], "deepseek": ds_cands[:4]}
 
 
 def check_family_echo(family: str, echoed_model: str) -> tuple[bool, str]:
@@ -215,6 +232,7 @@ def check_family_echo(family: str, echoed_model: str) -> tuple[bool, str]:
     wrong_Cross = {
         "gpt": ("deepseek", "qwen", "glm", "moonshot", "kimi", "yi-", "claude", "Doubao".lower(), "llama", "mistral"),
         "claude": ("deepseek", "qwen", "glm", "moonshot", "kimi", "yi-", "gpt-", "o1-", "o3-", "doubao", "llama", "mistral"),
+        "deepseek": ("qwen", "glm", "yi-", "doubao", "llama", "mistral", "gemma"),
     }
     for bad in wrong_Cross.get(family, ()):
         if bad in em:
@@ -414,7 +432,7 @@ def probe_two_turn_cache(
                     }
 
     # OpenAI /v1/chat/completions 2-turn prefix probe
-    prefix = PREFIX_CLAUDE_2350 if family == "claude" else PREFIX_GPT_1350
+    prefix = PREFIX_CLAUDE_2350 if family == "claude" else (PREFIX_DS_1200 if family == "deepseek" else PREFIX_GPT_1350)
     oai_url = f"{base_url.rstrip('/')}/v1/chat/completions"
     oai_hdrs = {"Authorization": f"Bearer {api_key}"}
     p1 = {
@@ -508,7 +526,13 @@ def resolve_working_origin(domain: str, vault_origin: str, ep_map: dict[str, str
     return None, [], False
 
 
-def probe_one_station(target: dict[str, Any], ep_map: dict[str, str], rounds: int, run_cache: bool) -> dict[str, Any]:
+def probe_one_station(
+    target: dict[str, Any],
+    ep_map: dict[str, str],
+    rounds: int,
+    run_cache: bool,
+    families: tuple[str, ...] = ("gpt", "claude", "deepseek"),
+) -> dict[str, Any]:
     dom = target["domain"]
     key = target["api_key"]
     base, mids, use_p = resolve_working_origin(dom, target["origin"], ep_map, key)
@@ -518,7 +542,7 @@ def probe_one_station(target: dict[str, Any], ep_map: dict[str, str], rounds: in
     picked = pick_best_models(mids)
     events: list[dict[str, Any]] = []
 
-    for fam in ("gpt", "claude"):
+    for fam in families:
         cands = picked.get(fam) or []
         if not cands:
             continue
@@ -635,10 +659,13 @@ def main() -> int:
     ap.add_argument("--rounds", type=int, default=12, help="Parrot/streaming rounds per family (GPT & Claude)")
     ap.add_argument("--workers", type=int, default=14)
     ap.add_argument("--no-cache", action="store_true")
+    ap.add_argument("--families", type=str, default="gpt,claude,deepseek", help="Comma-separated families to probe")
+    ap.add_argument("--probed-only", action="store_true", help="Only probe domains already present in live-bench-runs.jsonl")
     ap.add_argument("--single-domain", type=str, default="", help="Optional single domain override (reads PROBE_API_KEY env)")
     ap.add_argument("--single-origin", type=str, default="", help="Optional single origin override")
     args = ap.parse_args()
 
+    fams = tuple(f.strip().lower() for f in args.families.split(",") if f.strip().lower() in ("gpt", "claude", "deepseek"))
     ep_map = json.loads(ENDPOINTS_JSON.read_text(encoding="utf-8")) if ENDPOINTS_JSON.exists() else {}
     if args.single_domain:
         env_key = os.environ.get("PROBE_API_KEY", "").strip()
@@ -647,13 +674,21 @@ def main() -> int:
         targets = [{"domain": args.single_domain.lower().strip(), "origin": args.single_origin or f"https://{args.single_domain}", "api_key": env_key}]
     else:
         all_cands = load_candidates(args.vault_db, args.offset + args.limit)
-        targets = all_cands[args.offset : args.offset + args.limit]
-    print(f"Loaded {len(targets)} funded priced station candidates (rounds={args.rounds}, workers={args.workers})", flush=True)
+        if args.probed_only and OUT_JSONL.exists():
+            known = {
+                str(json.loads(ln).get("domain") or "").lower().strip()
+                for ln in OUT_JSONL.read_text(encoding="utf-8", errors="ignore").splitlines()
+                if ln.strip()
+            }
+            targets = [c for c in all_cands if c["domain"] in known][: args.limit]
+        else:
+            targets = all_cands[args.offset : args.offset + args.limit]
+    print(f"Loaded {len(targets)} funded priced station candidates (rounds={args.rounds}, workers={args.workers}, families={fams})", flush=True)
 
     t0 = time.perf_counter()
     ok_stations = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
-        futs = {ex.submit(probe_one_station, t, ep_map, args.rounds, not args.no_cache): t["domain"] for t in targets}
+        futs = {ex.submit(probe_one_station, t, ep_map, args.rounds, not args.no_cache, fams): t["domain"] for t in targets}
         for idx, fut in enumerate(concurrent.futures.as_completed(futs), start=1):
             dom = futs[fut]
             try:

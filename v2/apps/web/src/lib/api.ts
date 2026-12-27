@@ -1256,14 +1256,17 @@ export interface LiveBenchProbeMetrics {
   lastAt: string;
   cacheGpt: number | null;
   cacheClaude: number | null;
+  cacheDs?: number | null;
   pGpt?: LiveBenchParrotFamily | null;
   pClaude?: LiveBenchParrotFamily | null;
+  pDs?: LiveBenchParrotFamily | null;
 }
 
 export interface LiveBenchStationRecord {
   sys?: string;
   gpt?: LiveBenchGroupRep;
   claude?: LiveBenchGroupRep;
+  ds?: LiveBenchGroupRep;
   lowR?: number;
   fxTxt?: string;
   ent?: string;

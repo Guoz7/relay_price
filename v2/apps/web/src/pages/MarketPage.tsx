@@ -67,10 +67,13 @@ import {
 } from "../lib/api";
 import {
   ParrotEvidenceDrawer,
+  MiniBenchStatusStrip,
   fmtBenchRatioX,
   fmtBenchRatioRange,
+  fmtBenchLatency,
   fmtBenchPct,
   type ParrotDrawerTarget,
+  type ParrotFamilyTab,
 } from "../components/ParrotEvidenceDrawer";
 import {
   fetchMarketWithTrust,
@@ -481,14 +484,35 @@ function RowPriceCell({
 
   const lb = row.liveBench;
   const slugLow = (row.quote.modelSlug || "").toLowerCase();
-  const curFam: "gpt" | "claude" | null = slugLow.includes("claude")
-    ? "claude"
-    : slugLow.includes("gpt") || slugLow.includes("codex")
-      ? "gpt"
-      : null;
-  const curRep = curFam === "gpt" ? lb?.gpt : curFam === "claude" ? lb?.claude : undefined;
+  const curFam: ParrotFamilyTab | null = slugLow.includes("deepseek")
+    ? "ds"
+    : slugLow.includes("claude")
+      ? "claude"
+      : slugLow.includes("gpt") || slugLow.includes("codex")
+        ? "gpt"
+        : null;
+  const curRep =
+    curFam === "ds" ? lb?.ds : curFam === "gpt" ? lb?.gpt : curFam === "claude" ? lb?.claude : undefined;
+  const curFamShort = curFam === "ds" ? "DS" : curFam === "gpt" ? "GPT" : curFam === "claude" ? "Claude" : "";
+  const p = lb?.probe;
   const curCache =
-    curFam === "gpt" ? lb?.probe?.cacheGpt : curFam === "claude" ? lb?.probe?.cacheClaude : undefined;
+    curFam === "ds"
+      ? p?.cacheDs
+      : curFam === "gpt"
+        ? p?.cacheGpt
+        : curFam === "claude"
+          ? p?.cacheClaude
+          : undefined;
+  const fallbackCachePair =
+    curCache == null && p
+      ? p.cacheClaude != null
+        ? { lbl: "C", val: p.cacheClaude }
+        : p.cacheGpt != null
+          ? { lbl: "G", val: p.cacheGpt }
+          : p.cacheDs != null
+            ? { lbl: "DS", val: p.cacheDs }
+            : null
+      : null;
 
   return (
     <div>
@@ -514,40 +538,65 @@ function RowPriceCell({
         variant={variant}
         trailingTag={trailingTag}
       />
-      {(curRep || (lb?.probe && curFam) || (!curFam && (lb?.gpt || lb?.claude))) && (
-        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] leading-tight text-slate-500 tnum dark:text-slate-400">
-          {curRep && (
+      {(curRep || lb?.gpt || lb?.claude || lb?.ds || p) && (
+        <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] leading-tight tnum">
+          {curRep ? (
             <span
-              className="inline-flex items-center gap-0.5 rounded bg-emerald-50/85 px-1 py-px font-mono font-semibold text-emerald-700 dark:bg-emerald-950/55 dark:text-emerald-300"
-              title={`代表分组 ${curRep.prefG} · 倍率区间 ${fmtBenchRatioRange(curRep)}${lb?.fxTxt ? ` · 充值 ${lb.fxTxt}` : ""}`}
+              className="inline-flex max-w-[155px] items-center gap-0.5 rounded bg-emerald-50/90 px-1 py-px font-mono font-semibold text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/60"
+              title={`优选 ${curFamShort} 代表分组：${curRep.prefG} · 倍率区间 ${fmtBenchRatioRange(curRep)}${lb?.fxTxt ? ` · 充值 ${lb.fxTxt}` : ""}`}
             >
-              优选 {fmtBenchRatioX(curRep.prefR)}
+              <span>优选 {fmtBenchRatioX(curRep.prefR)}</span>
+              {curRep.prefG && curRep.prefG.toLowerCase() !== "default" && (
+                <span className="truncate font-sans font-normal text-emerald-600/85 dark:text-emerald-300/80">
+                  ·{curRep.prefG}
+                </span>
+              )}
             </span>
-          )}
-          {!curFam && (lb?.gpt || lb?.claude) && (
+          ) : (lb?.gpt || lb?.claude || lb?.ds) ? (
             <span
-              className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-500 dark:text-slate-400"
+              className="inline-flex items-center gap-1 rounded bg-slate-100/90 px-1 py-px font-mono font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
               title={[
+                lb?.ds ? `DS优选 ${fmtBenchRatioX(lb.ds.prefR)} (${lb.ds.prefG})` : "",
                 lb?.gpt ? `GPT优选 ${fmtBenchRatioX(lb.gpt.prefR)} (${lb.gpt.prefG})` : "",
                 lb?.claude ? `Claude优选 ${fmtBenchRatioX(lb.claude.prefR)} (${lb.claude.prefG})` : "",
               ]
                 .filter(Boolean)
                 .join(" · ")}
             >
+              {lb?.ds && <span>DS {fmtBenchRatioX(lb.ds.prefR)}</span>}
               {lb?.gpt && <span>G {fmtBenchRatioX(lb.gpt.prefR)}</span>}
               {lb?.claude && <span>C {fmtBenchRatioX(lb.claude.prefR)}</span>}
             </span>
+          ) : null}
+
+          {lb?.lowR != null && (
+            <span
+              className="inline-flex items-center rounded bg-slate-100 px-1 py-px font-mono text-[9.5px] text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+              title="检出逆向、福利或超低特惠渠道，未纳入主力优选排序"
+            >
+              待核{fmtBenchRatioX(lb.lowR)}·不排
+            </span>
           )}
-          {lb?.probe && curFam && (
+
+          {p && (
             curCache != null ? (
               <span
-                className="inline-flex items-center rounded bg-emerald-50/85 px-1 py-px font-mono font-semibold text-emerald-700 dark:bg-emerald-950/55 dark:text-emerald-300"
-                title="双轮同前缀第 2 轮实测缓存命中率"
+                className="inline-flex items-center rounded bg-emerald-50/90 px-1 py-px font-mono font-semibold text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/60"
+                title={`本模型家族双轮同前缀第 2 轮实测缓存命中率 ${curCache.toFixed(1)}%`}
               >
-                双轮缓存 {curCache.toFixed(1)}%
+                实测缓存 {curCache.toFixed(1)}%
+              </span>
+            ) : fallbackCachePair ? (
+              <span
+                className="inline-flex items-center rounded bg-emerald-50/80 px-1 py-px font-mono font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                title="该站双轮同前缀第 2 轮实测缓存命中率"
+              >
+                缓存 {fallbackCachePair.lbl} {fallbackCachePair.val.toFixed(1)}%
               </span>
             ) : (
-              <span className="text-slate-400 dark:text-slate-500">缓存样本不足</span>
+              <span className="inline-flex items-center rounded bg-slate-100/85 px-1 py-px text-slate-400 dark:bg-slate-800/75 dark:text-slate-500">
+                缓存样本不足
+              </span>
             )
           )}
         </div>
@@ -3179,41 +3228,60 @@ export function MarketPage({
           {expanded ? "收起" : "详情"} <ChevronDown className={`h-3 w-3 ${expanded ? "rotate-180" : ""}`} />
         </button>
       ),
-      stability: (
-        <div className="min-w-0">
-          <StabilityMeter
-            scope="model"
-            marketObservation
-            compact
-            modelSlug={modelSlug}
-            modelVerifLevel={row.modelVerif?.level}
-            modelVerdict={row.modelVerif?.verdict}
-            uptime30d={row.uptime30d}
-            uptime7d={row.dossier?.overallStability?.uptime7d}
-            stableDays={row.dossier?.overallStability?.stableDays}
-            medianMs={row.medianMs}
-            p90Ms={row.p90Ms}
-            hbStrip={row.hbStrip}
-            fetchedAt={row.quote.fetchedAt}
-            cacheCoverage={row.cacheCoverage}
-            verifReports={row.verifReports}
-            hasStatusPage={row.passport?.hasStatusPage}
-            statusPageMeta={row.dossier?.statusPageMeta}
-            publicTelemetry={row.publicTelemetry}
-            activity24h={row.activity24h}
-            peakHint={resolveStabilityPeakHint(row.intelSignals)}
-            capability={row.intelSignals?.capability}
-            onOpenVerifReport={() => toggleExpand(siteId, "verif")}
-            truth={truth}
-          />
-          {(trustBadge || row.liveBench?.probe) && (
-            <div className="mt-1 flex flex-wrap items-center gap-1">
-              {row.liveBench?.probe && (() => {
-                const p = row.liveBench.probe;
-                const pf = modelSlug.toLowerCase().includes("claude")
-                  ? p.pClaude ?? p.pGpt
-                  : p.pGpt ?? p.pClaude;
-                return (
+      stability: (() => {
+        const p = row.liveBench?.probe;
+        const slugL = modelSlug.toLowerCase();
+        const prefFam: ParrotFamilyTab | null = slugL.includes("deepseek")
+          ? "ds"
+          : slugL.includes("claude")
+            ? "claude"
+            : slugL.includes("gpt") || slugL.includes("codex")
+              ? "gpt"
+              : null;
+        if (p && p.n7d >= 6) {
+          const pCur =
+            prefFam === "ds" ? p.pDs : prefFam === "claude" ? p.pClaude : prefFam === "gpt" ? p.pGpt : null;
+          const parrotBadges: Array<{ lbl: string; pass: number; tot: number }> = [];
+          if (pCur) {
+            parrotBadges.push({
+              lbl: prefFam === "ds" ? "DS" : prefFam === "claude" ? "C" : "G",
+              pass: pCur.pass,
+              tot: pCur.tot,
+            });
+          }
+          if (p.pGpt && prefFam !== "gpt") parrotBadges.push({ lbl: "G", pass: p.pGpt.pass, tot: p.pGpt.tot });
+          if (p.pClaude && prefFam !== "claude") parrotBadges.push({ lbl: "C", pass: p.pClaude.pass, tot: p.pClaude.tot });
+          if (p.pDs && prefFam !== "ds" && parrotBadges.length < 2) {
+            parrotBadges.push({ lbl: "DS", pass: p.pDs.pass, tot: p.pDs.tot });
+          }
+
+          return (
+            <div className="min-w-0 space-y-1 text-[10.5px] leading-tight tnum">
+              {/* Line 1: 7d success rate + count + 本站实测 + 14-bar strip */}
+              <div className="flex items-center gap-1 whitespace-nowrap">
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  7日 {fmtBenchPct(p.sr7d)}%·{p.n7d}次
+                </span>
+                <span className="rounded bg-emerald-50 px-1 py-px text-[9.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/70">
+                  本站实测
+                </span>
+                <MiniBenchStatusStrip bars={p.bars} totalSlots={12} mode="heartbeat" barClassName="h-2.5 w-[2.5px]" />
+              </div>
+
+              {/* Line 2: First token recent & 7d avg + TPS + HH:MM */}
+              <div className="flex items-center gap-1 whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">
+                <span>
+                  首字 {fmtBenchLatency(p.ttftLast)}·均{fmtBenchLatency(p.ttftAvg)}
+                </span>
+                {p.tps != null && (
+                  <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{p.tps} TPS</span>
+                )}
+                {p.hhmm && <span className="font-mono text-slate-400">{p.hhmm}</span>}
+              </div>
+
+              {/* Line 3: Clickable Model Fingerprint · Parrot Test button */}
+              {parrotBadges.length > 0 && (
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -3224,21 +3292,56 @@ export function MarketPage({
                         domainMasked: row.domainMasked,
                         siteToken: row.siteToken,
                         liveBench: row.liveBench!,
+                        preferredFamily: prefFam,
                       });
                     }}
-                    title="点击查看真 Key 多轮流式实测与 12 轮鹦鹉测试逐轮回执"
-                    className="inline-flex max-w-full items-center gap-0.5 truncate rounded bg-emerald-50 px-1.5 py-[0.5px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/85 transition-colors hover:bg-emerald-100 tnum dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/75"
+                    title="点击滑出 12 轮模型指纹·鹦鹉测试逐轮采样回执"
+                    className="inline-flex max-w-full items-center gap-1 truncate rounded bg-emerald-50/90 px-1.5 py-[1px] text-[10px] font-semibold text-emerald-800 ring-1 ring-emerald-200/80 transition-colors hover:bg-emerald-100 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/75"
                   >
-                    <ShieldCheck className="h-2.5 w-2.5 shrink-0" />
-                    <span className="truncate">
-                      7日{fmtBenchPct(p.sr7d)}%({p.n7d}次)
-                      {p.tps != null ? `·${p.tps}TPS` : ""}
-                      {pf ? `·鹦鹉${pf.pass}/${pf.tot}` : ""}
+                    <span>鹦鹉测试</span>
+                    <span className="font-mono">
+                      {parrotBadges
+                        .slice(0, 2)
+                        .map((b) => `${b.lbl} ${b.pass}/${b.tot}`)
+                        .join(" · ")}
                     </span>
+                    <ChevronRight className="h-2.5 w-2.5 shrink-0" />
                   </button>
-                );
-              })()}
-              {trustBadge && (
+                </div>
+              )}
+            </div>
+          );
+        }
+
+        return (
+          <div className="min-w-0">
+            <StabilityMeter
+              scope="model"
+              marketObservation
+              compact
+              modelSlug={modelSlug}
+              modelVerifLevel={row.modelVerif?.level}
+              modelVerdict={row.modelVerif?.verdict}
+              uptime30d={row.uptime30d}
+              uptime7d={row.dossier?.overallStability?.uptime7d}
+              stableDays={row.dossier?.overallStability?.stableDays}
+              medianMs={row.medianMs}
+              p90Ms={row.p90Ms}
+              hbStrip={row.hbStrip}
+              fetchedAt={row.quote.fetchedAt}
+              cacheCoverage={row.cacheCoverage}
+              verifReports={row.verifReports}
+              hasStatusPage={row.passport?.hasStatusPage}
+              statusPageMeta={row.dossier?.statusPageMeta}
+              publicTelemetry={row.publicTelemetry}
+              activity24h={row.activity24h}
+              peakHint={resolveStabilityPeakHint(row.intelSignals)}
+              capability={row.intelSignals?.capability}
+              onOpenVerifReport={() => toggleExpand(siteId, "verif")}
+              truth={truth}
+            />
+            {trustBadge && (
+              <div className="mt-1 flex items-center">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -3261,11 +3364,11 @@ export function MarketPage({
                   ) : null}
                   <span className="truncate">{trustBadge.label}</span>
                 </button>
-              )}
-            </div>
-          )}
-        </div>
-      ),
+              </div>
+            )}
+          </div>
+        );
+      })(),
       evidence: (
         <P0TrialAndPitfallCell
           row={row}
@@ -5404,21 +5507,21 @@ export function MarketPage({
                         混池/逆向
                       </span>
                     ) : undefined;
-                    const sysChip =
-                      !groupChip && !trapChip && row.liveBench?.sys ? (
-                        <span className="inline-flex shrink-0 items-center rounded bg-slate-100 px-1 py-px text-[9.5px] font-medium whitespace-nowrap text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                          {row.liveBench.sys}
-                        </span>
-                      ) : undefined;
+                    const sysChip = row.liveBench?.sys ? (
+                      <span className="inline-flex shrink-0 items-center rounded bg-slate-100 px-1 py-px text-[9.5px] font-medium whitespace-nowrap text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                        {row.liveBench.sys}
+                      </span>
+                    ) : undefined;
+                    const entChip = row.liveBench?.ent ? (
+                      <span className="inline-flex shrink-0 items-center rounded bg-emerald-50 px-1 py-px text-[9.5px] font-medium whitespace-nowrap text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        {row.liveBench.ent}
+                      </span>
+                    ) : undefined;
+                    const suffixChips = [sysChip, entChip, groupChip, trapChip].filter(Boolean);
                     const domainSuffixNode =
-                      groupChip && trapChip ? (
-                        <span className="inline-flex min-w-0 items-center gap-1">
-                          {groupChip}
-                          {trapChip}
-                        </span>
-                      ) : (
-                        groupChip || trapChip || sysChip
-                      );
+                      suffixChips.length > 0 ? (
+                        <span className="inline-flex min-w-0 items-center gap-1">{suffixChips}</span>
+                      ) : undefined;
 
                     const partnerTier = resolvePartnerTier(row);
                     const tierRowCls = partnerTierRowClass(partnerTier);

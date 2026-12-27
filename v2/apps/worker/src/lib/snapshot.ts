@@ -372,14 +372,17 @@ export interface LiveBenchProbeMetrics {
   lastAt: string;
   cacheGpt: number | null;
   cacheClaude: number | null;
+  cacheDs?: number | null;
   pGpt?: LiveBenchParrotFamily | null;
   pClaude?: LiveBenchParrotFamily | null;
+  pDs?: LiveBenchParrotFamily | null;
 }
 
 export interface LiveBenchStationRecord {
   sys?: string;
   gpt?: LiveBenchGroupRep;
   claude?: LiveBenchGroupRep;
+  ds?: LiveBenchGroupRep;
   lowR?: number;
   fxTxt?: string;
   ent?: string;
@@ -2621,6 +2624,11 @@ export async function queryMarketFromSnapshot(
   // `sort=value` always isolates L-D rows after valid quotes (both directions).
   const isolateLd = isPriceAsc || sort === "value";
   const isDefaultTrustSort = sort === "recommend" || sort === "score" || sort === "value";
+  const isLiveBenchPrioritySort = isDefaultTrustSort && dir !== "ASC";
+  const isQualifiedMarketLive = (domLow: string): boolean => {
+    const p = liveBenchSnap.byDomain.get(domLow)?.probe;
+    return Boolean(p && p.n7d >= 6 && p.sr7d >= 85);
+  };
   ranked.sort((a, b) => {
     if (isDefaultTrustSort) {
       const aRed = isHardRedFlagTrustLayer(a.trustLayer) ? 1 : 0;
@@ -2631,6 +2639,11 @@ export async function queryMarketFromSnapshot(
       const aLd = a.curation.passport.rateGrade === "L-D" ? 1 : 0;
       const bLd = b.curation.passport.rateGrade === "L-D" ? 1 : 0;
       if (aLd !== bLd) return aLd - bLd;
+    }
+    if (isLiveBenchPrioritySort) {
+      const aLive = isQualifiedMarketLive(a.cand.s.domainLower) && !a.isTrapGroup ? 0 : 1;
+      const bLive = isQualifiedMarketLive(b.cand.s.domainLower) && !b.isTrapGroup ? 0 : 1;
+      if (aLive !== bLive) return aLive - bLive;
     }
     return compareMarketCandidates(a.cand, b.cand, sort, dir);
   });

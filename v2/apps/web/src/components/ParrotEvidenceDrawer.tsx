@@ -76,12 +76,15 @@ export function MiniBenchStatusStrip({
   );
 }
 
+export type ParrotFamilyTab = "ds" | "gpt" | "claude";
+
 export interface ParrotDrawerTarget {
   name: string;
   domain: string;
   domainMasked?: string;
   siteToken?: string;
   liveBench: LiveBenchStationRecord;
+  preferredFamily?: ParrotFamilyTab | null;
 }
 
 export function ParrotEvidenceDrawer({
@@ -92,23 +95,38 @@ export function ParrotEvidenceDrawer({
   onClose: () => void;
 }) {
   const p = target?.liveBench?.probe;
-  const hasGpt = Boolean(p?.pGpt);
-  const [activeTab, setActiveTab] = useState<"gpt" | "claude">(hasGpt ? "gpt" : "claude");
+  const pickInitialTab = (): ParrotFamilyTab => {
+    const pref = target?.preferredFamily;
+    if (pref === "ds" && p?.pDs) return "ds";
+    if (pref === "claude" && p?.pClaude) return "claude";
+    if (pref === "gpt" && p?.pGpt) return "gpt";
+    if (p?.pDs) return "ds";
+    if (p?.pGpt) return "gpt";
+    return "claude";
+  };
+
+  const [activeTab, setActiveTab] = useState<ParrotFamilyTab>(pickInitialTab);
 
   useEffect(() => {
-    setActiveTab(hasGpt ? "gpt" : "claude");
-  }, [target?.siteToken, target?.domain, hasGpt]);
+    setActiveTab(pickInitialTab());
+  }, [target?.siteToken, target?.domain, target?.preferredFamily, Boolean(p?.pDs), Boolean(p?.pGpt), Boolean(p?.pClaude)]);
 
   if (!target || !p) return null;
   const lb = target.liveBench;
   const displayDomain = target.domainMasked || target.domain;
   const siteId = target.siteToken || target.domain;
   const detailHref = `/s/${encodeURIComponent(siteId)}`;
-  const activeFam = activeTab === "gpt" ? p.pGpt : p.pClaude;
+  const activeFam = activeTab === "ds" ? p.pDs : activeTab === "gpt" ? p.pGpt : p.pClaude;
 
-  const tabItems: Array<readonly ["gpt" | "claude", string]> = [];
+  const tabItems: Array<readonly [ParrotFamilyTab, string]> = [];
+  if (p.pDs) tabItems.push(["ds", `DeepSeek (${p.pDs.pass}/${p.pDs.tot} 一致)`]);
   if (p.pGpt) tabItems.push(["gpt", `GPT (${p.pGpt.pass}/${p.pGpt.tot} 一致)`]);
   if (p.pClaude) tabItems.push(["claude", `Claude (${p.pClaude.pass}/${p.pClaude.tot} 一致)`]);
+
+  const cacheBits: string[] = [];
+  if (p.cacheDs != null) cacheBits.push(`DS ${p.cacheDs.toFixed(1)}%`);
+  if (p.cacheGpt != null) cacheBits.push(`G ${p.cacheGpt.toFixed(1)}%`);
+  if (p.cacheClaude != null) cacheBits.push(`C ${p.cacheClaude.toFixed(1)}%`);
 
   return (
     <SideDrawer
@@ -163,14 +181,13 @@ export function ParrotEvidenceDrawer({
           <div className={`${DRAWER_CARD} px-3 py-2.5`}>
             <div className={DRAWER_MUTED}>双轮同前缀缓存</div>
             <div className={`mt-1 text-xs ${DRAWER_INK}`}>
-              G {p.cacheGpt != null ? `${p.cacheGpt.toFixed(1)}%` : "样本不足"} · C{" "}
-              {p.cacheClaude != null ? `${p.cacheClaude.toFixed(1)}%` : "样本不足"}
+              {cacheBits.length > 0 ? cacheBits.join(" · ") : "样本不足"}
             </div>
           </div>
         </div>
 
         {/* Group Multiplier & Ratio Breakdown Strip */}
-        {(lb.gpt || lb.claude || lb.fxTxt || lb.sys) && (
+        {(lb.ds || lb.gpt || lb.claude || lb.fxTxt || lb.sys) && (
           <div className={`${DRAWER_CARD} flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-3.5 py-2.5 text-xs`}>
             {lb.sys && (
               <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
@@ -180,6 +197,12 @@ export function ParrotEvidenceDrawer({
             {lb.fxTxt && (
               <span className="text-slate-600 dark:text-slate-300">
                 充值 <strong className="font-mono">{lb.fxTxt}</strong>
+              </span>
+            )}
+            {lb.ds && (
+              <span className="text-slate-600 dark:text-slate-300">
+                优选 DS <strong className="font-mono text-emerald-700 dark:text-emerald-400">{fmtBenchRatioX(lb.ds.prefR)}</strong>{" "}
+                <span className="text-slate-400">({lb.ds.prefG}，区间 {fmtBenchRatioRange(lb.ds)})</span>
               </span>
             )}
             {lb.gpt && (

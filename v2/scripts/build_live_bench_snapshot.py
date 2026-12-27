@@ -39,6 +39,10 @@ _CLAUDE_FLAGSHIP_RE = re.compile(
     r"^(?:anthropic/)?claude-(?:sonnet-(?:4|5)|opus-(?:4|5)|3-[57]-sonnet|fable-5)(?:[-._0-9a-z]*)$",
     re.I,
 )
+_DS_FLAGSHIP_RE = re.compile(
+    r"^(?:deepseek-ai/)?deepseek-(?:v4(?:\.[0-9]+)?(?:-flash|-pro)?|v3(?:\.[0-9]+)?|chat|r1|reasoner)(?:[-._0-9a-z]*)$",
+    re.I,
+)
 _SKIP_GROUP_RE = re.compile(
     r"(?:测试|调试|禁用|停用|勿用|废弃|下线|内部|管理员|admin|debug|disabled|deprecated|free|免费|公益|白嫖|签到|按次|生图|视频|image|video|mj|midjourney|embedding|tts|audio)",
     re.I,
@@ -103,20 +107,22 @@ def extract_raw_station_groups(domain: str) -> tuple[str, dict[str, Any]]:
     if not isinstance(data_list, list):
         return domain, {"sys": sys_tag} if sys_tag else {}
 
-    fam_groups: dict[str, dict[str, float]] = {"gpt": {}, "claude": {}}
+    fam_groups: dict[str, dict[str, float]] = {"gpt": {}, "claude": {}, "ds": {}}
     for it in data_list:
         if not isinstance(it, dict):
             continue
         if it.get("quota_type") not in (0, None):
             continue
         mname = str(it.get("model_name") or "").strip()
-        if not mname or "thinking" in mname.lower() and ":" in mname:
-            pass
+        if not mname:
+            continue
         fam: str | None = None
         if _GPT_FLAGSHIP_RE.match(mname) and "mini" not in mname.lower() and "nano" not in mname.lower():
             fam = "gpt"
         elif _CLAUDE_FLAGSHIP_RE.match(mname) and "haiku" not in mname.lower():
             fam = "claude"
+        elif _DS_FLAGSHIP_RE.match(mname) and "free" not in mname.lower() and "distill" not in mname.lower():
+            fam = "ds"
         if not fam:
             continue
 
@@ -151,8 +157,8 @@ def extract_raw_station_groups(domain: str) -> tuple[str, dict[str, Any]]:
                             r_val = cand_z
             # Single-group station where group_ratio=1.0 but model_ratio itself reflects discount vs official baseline
             if (r_val is None or r_val == 1.0) and len(group_ratios) == 1 and mr_val is not None:
-                # Official New API baseline: GPT-5/4o ~$2.5/1M => model_ratio 1.25; Claude Sonnet ~$3/1M => model_ratio 1.5
-                base_mr = 1.25 if fam == "gpt" else 1.5
+                # Official New API baseline: GPT ~$2.5/1M => 1.25; Claude ~$3/1M => 1.5; DeepSeek ~$0.28/1M => 0.14
+                base_mr = 1.25 if fam == "gpt" else (1.5 if fam == "claude" else 0.14)
                 eff = round(mr_val / base_mr, 3)
                 if 0.02 <= eff <= 3.0:
                     r_val = eff
@@ -170,7 +176,7 @@ def extract_raw_station_groups(domain: str) -> tuple[str, dict[str, Any]]:
     for fam, gmap in fam_groups.items():
         if not gmap:
             continue
-        min_floor = 0.05 if fam == "gpt" else 0.14
+        min_floor = 0.05 if fam == "gpt" else (0.14 if fam == "claude" else 0.04)
         clean_items: list[tuple[str, float]] = []
         all_ratios: list[float] = []
         for gname, r_val in gmap.items():
@@ -199,6 +205,8 @@ def extract_raw_station_groups(domain: str) -> tuple[str, dict[str, Any]]:
                 if fam == "gpt" and any(k in gn_l for k in ("gpt", "codex", "openai", "pro", "plus")):
                     fam_match = -1
                 elif fam == "claude" and any(k in gn_l for k in ("claude", "cc", "anthropic", "max", "sonnet")):
+                    fam_match = -1
+                elif fam == "ds" and any(k in gn_l for k in ("ds", "deepseek", "国模")):
                     fam_match = -1
                 return (rv, fam_match)
 
@@ -245,7 +253,7 @@ def aggregate_live_probes() -> dict[str, dict[str, Any]]:
         return {}
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)
     by_dom_streams: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    by_dom_caches: dict[str, dict[str, list[float]]] = defaultdict(lambda: {"gpt": [], "claude": []})
+    by_dom_caches: dict[str, dict[str, list[float]]] = defaultdict(lambda: {"gpt": [], "claude": [], "deepseek": []})
 
     for line in RUNS_JSONL.read_text(encoding="utf-8", errors="ignore").splitlines():
         line = line.strip()
@@ -273,7 +281,7 @@ def aggregate_live_probes() -> dict[str, dict[str, Any]]:
         elif kind == "cache_2turn" and ev.get("ok"):
             fam = str(ev.get("family") or "")
             pct = ev.get("cache_hit_pct")
-            if fam in ("gpt", "claude") and isinstance(pct, (int, float)) and pct >= 15.0:
+            if fam in ("gpt", "claude", "deepseek") and isinstance(pct, (int, float)) and pct >= 15.0:
                 by_dom_caches[dom][fam].append(float(pct))
 
     probe_map: dict[str, dict[str, Any]] = {}
@@ -313,10 +321,11 @@ def aggregate_live_probes() -> dict[str, dict[str, Any]]:
             "lastAt": last_ok["_dt"].isoformat(),
             "cacheGpt": round(max(by_dom_caches[dom]["gpt"]), 1) if by_dom_caches[dom]["gpt"] else None,
             "cacheClaude": round(max(by_dom_caches[dom]["claude"]), 1) if by_dom_caches[dom]["claude"] else None,
+            "cacheDs": round(max(by_dom_caches[dom]["deepseek"]), 1) if by_dom_caches[dom]["deepseek"] else None,
         }
 
         # Per-family 12-round Model Fingerprint · Parrot consistency summary
-        for fam, key_name in (("gpt", "pGpt"), ("claude", "pClaude")):
+        for fam, key_name in (("gpt", "pGpt"), ("claude", "pClaude"), ("deepseek", "pDs")):
             f_runs = [s for s in streams if s.get("family") == fam]
             if not f_runs:
                 continue

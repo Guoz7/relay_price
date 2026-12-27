@@ -435,14 +435,17 @@ export const LiveBenchProbeMetricsSchema = z.object({
   lastAt: z.string(),
   cacheGpt: z.number().nullable(),
   cacheClaude: z.number().nullable(),
+  cacheDs: z.number().nullable().optional(),
   pGpt: LiveBenchParrotFamilySchema.nullable().optional(),
   pClaude: LiveBenchParrotFamilySchema.nullable().optional(),
+  pDs: LiveBenchParrotFamilySchema.nullable().optional(),
 });
 
 export const LiveBenchStationRecordSchema = z.object({
   sys: z.string().optional(),
   gpt: LiveBenchGroupRepSchema.optional(),
   claude: LiveBenchGroupRepSchema.optional(),
+  ds: LiveBenchGroupRepSchema.optional(),
   lowR: z.number().optional(),
   fxTxt: z.string().optional(),
   ent: z.string().optional(),

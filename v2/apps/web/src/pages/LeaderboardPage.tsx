@@ -460,7 +460,7 @@ function UnifiedRatingCell({
 
   const ur = getUnifiedRating(row.score, row.verifLevel, row.grade);
   const p = row.liveBench?.probe;
-  const hasParrot = Boolean(p?.pGpt || p?.pClaude);
+  const hasParrot = Boolean(p?.pGpt || p?.pClaude || p?.pDs);
   return (
     <div className="space-y-1">
       <button type="button" onClick={() => onInspect(row)} title={ur.tooltip} className="inline-flex items-center gap-1.5 text-xs">
@@ -486,6 +486,14 @@ function UnifiedRatingCell({
               <span className="font-mono font-semibold">
                 C {p.pClaude.pass}/{p.pClaude.tot}
               </span>
+            )}
+            {(!p?.pGpt || !p?.pClaude) && p?.pDs && (
+              <>
+                {(p?.pGpt || p?.pClaude) && <span className="text-emerald-400">·</span>}
+                <span className="font-mono font-semibold">
+                  DS {p.pDs.pass}/{p.pDs.tot}
+                </span>
+              </>
             )}
             <ChevronRight className="h-3 w-3 shrink-0" />
           </button>
@@ -566,6 +574,13 @@ function CacheRateCell({
             >
               GPT {p.cacheGpt.toFixed(1)}%
             </span>
+          ) : p.cacheDs != null && p.cacheClaude != null ? (
+            <span
+              className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 font-mono font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+              title="DeepSeek 双轮同前缀第 2 轮实测缓存命中率"
+            >
+              DS {p.cacheDs.toFixed(1)}%
+            </span>
           ) : (
             <span className="inline-flex items-center rounded bg-slate-100/90 px-1.5 py-0.5 text-slate-400 dark:bg-slate-800/80 dark:text-slate-500">
               GPT 样本不足
@@ -579,6 +594,13 @@ function CacheRateCell({
               title="双轮同前缀（~2,350 Token）第 2 轮实测缓存命中率"
             >
               Claude {p.cacheClaude.toFixed(1)}%
+            </span>
+          ) : p.cacheDs != null ? (
+            <span
+              className="inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 font-mono font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+              title="DeepSeek 双轮同前缀第 2 轮实测缓存命中率"
+            >
+              DS {p.cacheDs.toFixed(1)}%
             </span>
           ) : (
             <span className="inline-flex items-center rounded bg-slate-100/90 px-1.5 py-0.5 text-slate-400 dark:bg-slate-800/80 dark:text-slate-500">
