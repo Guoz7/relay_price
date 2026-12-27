@@ -33,10 +33,11 @@ jobs:
           restore-keys: |
             ct-radar-ckpt-
 
-      - name: Run Pack A — 100x Zero-Key Discovery (Dirs + GitHub Code/Issues + V2EX/NodeSeek/TG)
+      - name: Run Pack A — 100x Zero-Key Discovery (Dirs + tokenprice/md + GitHub Code/Issues + URLScan Strict + V2EX/NodeSeek/TG)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python tools/discover_100x.py --workers 64 --deadline 720 --max-verify 4000 --merge-seeds
+          URLSCAN_API_KEY: ${{ secrets.URLSCAN_API_KEY }}
+        run: python tools/discover_100x.py --workers 96 --deadline 1200 --max-verify 8000 --urlscan-deadline 360 --merge-seeds
 
       - name: Run Pack B — Cyberspace Icon-Hash Harvester (activates automatically when any key secret is set)
         env:
