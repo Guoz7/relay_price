@@ -33,6 +33,7 @@ const MerchantPage = lazyWithRecovery(() => import("./pages/MerchantPage").then(
 const AboutPage = lazyWithRecovery(() => import("./pages/AboutPage").then((m) => ({ default: m.AboutPage })));
 const GovernancePage = lazyWithRecovery(() => import("./pages/GovernancePage").then((m) => ({ default: m.GovernancePage })));
 const BusinessPage = lazyWithRecovery(() => import("./pages/BusinessPage").then((m) => ({ default: m.BusinessPage })));
+const PartnerPage = lazyWithRecovery(() => import("./pages/PartnerPage").then((m) => ({ default: m.PartnerPage })));
 const AdvertisePage = lazyWithRecovery(() => import("./pages/AdvertisePage").then((m) => ({ default: m.AdvertisePage })));
 const AdminDataPage = lazyWithRecovery(() => import("./pages/AdminDataPage").then((m) => ({ default: m.AdminDataPage })));
 
@@ -117,9 +118,14 @@ const ROUTE_SEO_DEFAULTS: Record<string, { title: string; description: string; n
       "公开评分公式、数据来源、利益披露、零加权中立承诺与站点申诉纠错流程。",
   },
   "/business": {
-    title: "AI 中转站企业采购与开票说明 | AI中转站比价",
+    title: "企业采购与可复算比价单 · 同负载对比与规范开票 | AI中转站比价",
     description:
-      "企业用户了解 AI API 中转站采购对比、合同与开票支持信息，以及本站提供的商务询价入口。",
+      "按团队真实月用量同屏复算自营与全网候选差价，支持免留资导出比价采购单、规范对公签约与开票咨询。",
+  },
+  "/partner": {
+    title: "自营 API 合伙人计划 · 审核制推广与净消费返佣 | AI中转站比价",
+    description:
+      "面向技术博主、开源作者与开发者社群的审核制自营 API 推广计划，与比价公榜严格隔离，仅按有效付费消耗结算。",
   },
   "/advertise": {
     title: "广告与推广合作披露 | AI中转站比价",
@@ -217,6 +223,8 @@ function PageRoutes() {
         <Route path="/governance/" component={GovernancePage} />
         <Route path="/business" component={BusinessPage} />
         <Route path="/business/" component={BusinessPage} />
+        <Route path="/partner" component={PartnerPage} />
+        <Route path="/partner/" component={PartnerPage} />
         <Route path="/sla">{() => <LegacyRedirect to="/business" />}</Route>
         <Route path="/sla/">{() => <LegacyRedirect to="/business" />}</Route>
         <Route path="/advertise" component={AdvertisePage} />

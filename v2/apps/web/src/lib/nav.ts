@@ -97,7 +97,8 @@ const SECONDARY_LINKS: readonly SecondaryLink[] = [
   ...TOOLS_TABS.filter((t) => t.href !== "/verify").map(({ href, label }) => ({ href, label })),
   // 降级的证据流与团队对接入口
   { href: "/community", label: "实测证据流" },
-  { href: "/business", label: "团队采购与开票" },
+  { href: "/business", label: "企业采购" },
+  { href: "/partner", label: "合伙人计划" },
   // 治理与合作
   { href: "/governance", label: "治理与透明度" },
   { href: "/merchant", label: "商家认领" },
@@ -112,6 +113,8 @@ export const FOOTER_LINKS: readonly SecondaryLink[] = [
   { href: "/models", label: "全模型库" },
   { href: "/uncensored", label: "无审查模型" },
   { href: "/trust", label: "避坑红黑榜" },
+  { href: "/business", label: "企业采购" },
+  { href: "/partner", label: "合伙人计划" },
   { href: "/setup", label: "10秒配置" },
   { href: "/about", label: "评分方法" },
   { href: "/advertise", label: "认证与合作" },

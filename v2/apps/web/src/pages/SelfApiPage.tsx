@@ -104,8 +104,6 @@ function formatLatencyShort(ms: number | null | undefined): string | null {
 }
 
 function formatCardTelemetryLatency(ms: number | null | undefined): string | null {
-  if (ms == null || !Number.isFinite(ms) || ms <= 0) return null;
-  if (ms > 3600) return "含深度思考";
   return formatLatencyShort(ms);
 }
 
@@ -244,12 +242,12 @@ function computeOfficialDiscount(
   ) {
     const equiv = Math.floor((walletBalanceCny * officialInputCnyPerM) / inputCnyPerM);
     if (equiv > Math.floor(walletBalanceCny)) {
-      powerHint = `当前余额约抵官方 ¥${equiv.toLocaleString()}`;
+      powerHint = `输入约抵官方 ¥${equiv.toLocaleString()}`;
     }
   } else {
     const equiv = Math.floor((10 * officialInputCnyPerM) / inputCnyPerM);
     if (equiv > 10) {
-      powerHint = `¥10 约抵官方 ¥${equiv.toLocaleString()}`;
+      powerHint = `¥10 输入约抵官方 ¥${equiv.toLocaleString()}`;
     }
   }
 
@@ -2081,7 +2079,10 @@ export function SelfApiPage() {
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <Link href="/business" className="hover:text-foreground hover:underline">
-              对公流程 →
+              企业采购与比价单 →
+            </Link>
+            <Link href="/partner" className="hover:text-foreground hover:underline">
+              合伙人计划 →
             </Link>
             <Link href="/governance" className="hover:text-foreground hover:underline">
               透明度说明

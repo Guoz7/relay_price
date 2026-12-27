@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { fetchPublicShieldPolicy, submitBusinessInquiry, type InquiryKind } from "../lib/api";
+import { copyTextHonestly } from "../lib/gatewayClient";
 import { appStore, useAppStore } from "../lib/store";
 
 /** 仅保留三个 Tab；旧的本地状态或历史调用传入其他值时一律落到企业采购。 */
@@ -27,16 +28,24 @@ function normalizeTab(raw: string): InquiryKind {
 
 const TAB_ORDER: readonly InquiryKind[] = ["enterprise", "business", "whitelist"];
 
+const INTENT_MODEL_OPTIONS = [
+  "DeepSeek",
+  "Claude Code",
+  "Codex / GPT",
+  "GPT 图片与视频",
+  "Gemini",
+] as const;
+
 const BUDGET_OPTIONS = [
+  "暂不确定，先领一份采购方案与对账流程说明",
   "¥1千–1万/月（标准对公）",
   "¥1万–5万/月（季度协议）",
-  "¥5万+/月（定制与代理）",
-  "暂不确定，先领一份对账单与开票流程说明",
+  "¥5万+/月（定制与主备）",
 ];
 
 const INVOICE_OPTIONS = [
-  "需要增值税专用发票（开票主体以正式书面协议为准）",
-  "需要增值税普通发票 + 月度 PDF/Excel 对账单",
+  "暂不确定，签约前书面确认票种与税点",
+  "需要规范对公发票 + 月度明细对账单（具体票种以书面协议为准）",
   "需要采购合同 + 对公银行转账结算",
   "先小额按量试跑，暂不需开票",
 ];
@@ -53,38 +62,38 @@ const TAB_META: Record<
   }
 > = {
   enterprise: {
-    shortLabel: "团队账单 / 开票",
-    title: "三档按月采购量洽谈 · 规范对公签约与开票对接",
-    desc: "按月采购量分标准对公 / 季度协议 / 定制与代理三档洽谈：统一对公充值、月度对账单、规范对公签约（收款与开票三流一致）。具体开票主体与含税报价表以正式书面协议为准，工作日内专人响应。",
+    shortLabel: "企业采购 / 开票",
+    title: "获取企业采购方案与规范对公对接",
+    desc: "告诉我们团队意向模型、大致月用量与开票诉求，工作日内专人整理可落地的选型、报价与对账方案（合同、收款与开票三流一致，具体票种与税点以签约前书面确认为准）。",
     placeholderMsg:
-      "例如：8 人研发团队，月耗约 ¥4,000（主要用 DeepSeek / Claude / GPT），希望统一账单管理程序员用量并开增值税专票…",
+      "补充说明：例如团队人数、主力客户端（Claude Code / Cursor / Codex）或是否需要按线路约定隐私范围…",
     showDomain: false,
     showEnterpriseFields: true,
   },
   business: {
     shortLabel: "认证 / 合作",
-    title: "第三方站点免费认领、技术认证入驻与透明合作",
-    desc: "面向高稳合规的第三方中转站：支持免费认领、可开票/书面合同资质技术认证入驻（进入企业合规对比池），以及严格独立于自然排序的透明展示合作。",
+    title: "第三方站点免费认领、技术认证与透明合作",
+    desc: "面向高稳第三方中转站：支持免费认领、票据/合同资质核验登记，以及与自然排序完全物理隔离的透明展示合作。",
     placeholderMsg:
-      "例如：申请「可开票 / 企业合规」资质认证入驻，或咨询透明标注的展示与返佣合作说明…",
+      "例如：说明站点域名、拟核验的资质材料范围或透明展示合作咨询（请勿填写任何 API Key）…",
     showDomain: true,
     showEnterpriseFields: false,
   },
   whitelist: {
     shortLabel: "申诉 / 验真",
     title: "站点申诉、实测验真与规则复核",
-    desc: "若贵站因计费分组口径差异被误标风险、已整改历史故障或希望申请中立实测验真，请提交域名与核验材料，我们将按治理宪章复核并公示审计记录。",
+    desc: "若贵站因计费分组口径差异被误标风险、已整改历史故障或希望申请中立实测复核，请提交域名与公开依据，我们将按治理宪章复核。",
     placeholderMsg:
-      "例如：说明贵站域名、计费口径或稳定性整改记录，申请重新抓价与中立实测复核…",
+      "例如：说明贵站域名、计费口径或稳定性整改记录，申请重新抓价与中立复核（请勿填写 API Key）…",
     showDomain: true,
     showEnterpriseFields: false,
   },
 };
 
 const BUDGET_TIER_MAP: Record<"standard" | "quarter" | "custom", string> = {
-  standard: BUDGET_OPTIONS[0]!,
-  quarter: BUDGET_OPTIONS[1]!,
-  custom: BUDGET_OPTIONS[2]!,
+  standard: BUDGET_OPTIONS[1]!,
+  quarter: BUDGET_OPTIONS[2]!,
+  custom: BUDGET_OPTIONS[3]!,
 };
 
 export function BusinessInquiryModal() {
@@ -93,13 +102,28 @@ export function BusinessInquiryModal() {
   const [contact, setContact] = useState("");
   const [organization, setOrganization] = useState("");
   const [domain, setDomain] = useState("");
+  const [selectedModels, setSelectedModels] = useState<string[]>(["DeepSeek", "Claude Code"]);
+  const [expectedUsage, setExpectedUsage] = useState("");
   const [budget, setBudget] = useState(BUDGET_OPTIONS[0]!);
   const [invoiceType, setInvoiceType] = useState(INVOICE_OPTIONS[0]!);
-  const [message, setMessage] = useState("");
+  const [draftsByTab, setDraftsByTab] = useState<Record<InquiryKind, string>>({
+    enterprise: "",
+    business: "",
+    whitelist: "",
+  });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [doneId, setDoneId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const message = draftsByTab[tab];
+  const setMessage = (next: string) =>
+    setDraftsByTab((prev) => ({ ...prev, [tab]: next }));
+
+  const toggleIntentModel = (name: string) =>
+    setSelectedModels((prev) =>
+      prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name],
+    );
 
   const policyQ = useQuery({
     queryKey: ["public-shield-policy"],
@@ -110,7 +134,8 @@ export function BusinessInquiryModal() {
 
   useEffect(() => {
     if (inquiryModalOpen) {
-      setTab(normalizeTab(inquiryModalTab));
+      const nextTab = normalizeTab(inquiryModalTab);
+      setTab(nextTab);
       setBudget(inquiryModalBudgetTier ? BUDGET_TIER_MAP[inquiryModalBudgetTier] : BUDGET_OPTIONS[0]!);
       setErr(null);
       setDoneId(null);
@@ -133,29 +158,37 @@ export function BusinessInquiryModal() {
   const meta = isSupplierRecruit
     ? {
         ...TAB_META.business,
-        title: "上游源头供货自荐 · 高并发一手号池直连招商",
-        desc: "面向拥有官方企业大客户折扣、AWS Bedrock / GCP Vertex / Azure / 火山百炼直签或高稳一手号池的源头供应商（拒收二道转卖与逆向混池）。通过探针首字、防降智与并发压测后即可接入自营主干按量结算。",
+        title: "上游源头供货自荐 · 高并发一手直连对接",
+        desc: "面向拥有官方企业折扣、云厂商直签或高稳一手号池的源头供应商（拒收二道混池）。先提交渠道来源与报价口径，获邀后通过受控凭据通道验真，请勿在普通表单填写 API Key。",
         placeholderMsg:
-          "请说明：1. 供货模型与渠道来源（如 GCP Vertex / 官方企业号池直连）；2. 可供并发 RPM/TPM 与人民币底价（每 1M）；3. 测试接口与测试 Key（可选，供探针自动验真）…",
+          "请说明：1. 供货模型与渠道来源（如云厂商直签 / 官方企业直连）；2. 可供并发 RPM/TPM 与人民币底价（每 1M）；3. 发票与对公结算条件（请勿在此粘贴任何 API Key）…",
       }
     : TAB_META[tab];
 
   const copyVal = async (key: string, value: string) => {
-    if (!value || !navigator.clipboard?.writeText) return;
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 1600);
-    } catch {
-      // Clipboard permission denied; do not show false success state.
-    }
+    if (!value) return;
+    const ok = await copyTextHonestly(value);
+    if (!ok) return;
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 1600);
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmedMessage = message.trim();
-    if (trimmedMessage.length < 4) {
-      setErr("请填写至少 4 个字的需求说明，方便对接专员准确回复。");
+    const enterpriseSummaryParts = meta.showEnterpriseFields
+      ? [
+          selectedModels.length > 0 ? `意向模型：${selectedModels.join(" / ")}` : "",
+          expectedUsage.trim() ? `预期用量：${expectedUsage.trim()}` : "",
+        ].filter(Boolean)
+      : [];
+    const composedBody = [...enterpriseSummaryParts, trimmedMessage].filter(Boolean).join("\n");
+    if (composedBody.length < 4) {
+      setErr("请勾选意向模型或填写至少 4 个字的需求说明，方便对接专员准确回复。");
+      return;
+    }
+    if (/\b(?:sk|rk|pk|ak)-[A-Za-z0-9._-]{16,}/.test(composedBody)) {
+      setErr("检测到疑似 API 密钥，请先移除密钥再提交；如需实测验真将在获邀后走受控通道。");
       return;
     }
     setErr(null);
@@ -169,10 +202,11 @@ export function BusinessInquiryModal() {
         budget: meta.showEnterpriseFields ? budget : undefined,
         invoiceType: meta.showEnterpriseFields ? invoiceType : undefined,
         sourcePage: typeof window !== "undefined" ? window.location.pathname : undefined,
-        message: (inquiryModalContext ? `[来源: ${inquiryModalContext}] ` : "") + trimmedMessage,
+        message: (inquiryModalContext ? `[来源: ${inquiryModalContext}] ` : "") + composedBody,
       });
       setDoneId(res.id);
       setMessage("");
+      setExpectedUsage("");
     } catch (e2: unknown) {
       setErr(e2 instanceof Error ? e2.message : "提交失败，请直接通过邮箱或 QQ 群联系对接");
     } finally {
@@ -403,8 +437,7 @@ export function BusinessInquiryModal() {
                 提交成功！我们已收到你的对接请求
               </div>
               <p className="mt-1 text-[12px] text-emerald-700 dark:text-emerald-300">
-                工单编号：<span className="font-mono font-semibold">{doneId}</span> · 对接专员将在 24
-                小时内通过你留下的联系方式核对细则并回复。
+                工单编号：<span className="font-mono font-semibold">{doneId}</span> · 我们将在工作日内通过你留下的联系方式核对细则并回复。
               </p>
               <button
                 type="button"
@@ -447,40 +480,89 @@ export function BusinessInquiryModal() {
               </div>
 
               {meta.showEnterpriseFields && (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <>
+                  <div>
+                    <label className="mb-1.5 block text-[12px] font-semibold text-slate-700 dark:text-slate-300">
+                      意向模型与使用场景（可多选）
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {INTENT_MODEL_OPTIONS.map((modelName) => {
+                        const checked = selectedModels.includes(modelName);
+                        return (
+                          <button
+                            key={modelName}
+                            type="button"
+                            onClick={() => toggleIntentModel(modelName)}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                              checked
+                                ? "border-emerald-500 bg-emerald-50 text-emerald-800 dark:border-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-200"
+                                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+                            }`}
+                          >
+                            <span
+                              className={`grid h-3.5 w-3.5 place-items-center rounded border text-[10px] ${
+                                checked
+                                  ? "border-emerald-600 bg-emerald-600 text-white"
+                                  : "border-slate-300 dark:border-slate-600"
+                              }`}
+                            >
+                              {checked ? "✓" : ""}
+                            </span>
+                            {modelName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div>
                     <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-300">
-                      预计团队月消耗规模
+                      预期月用量（选填）
                     </label>
-                    <select
-                      value={budget}
-                      onChange={(e) => setBudget(e.target.value)}
+                    <input
+                      type="text"
+                      value={expectedUsage}
+                      onChange={(e) => setExpectedUsage(e.target.value)}
+                      placeholder="例如：月预算 ¥5,000 或月耗 1 亿 Token（可先填待评估）"
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12.5px] text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                    >
-                      {BUDGET_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
-                  <div>
-                    <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-300">
-                      开票与统一账单需求
-                    </label>
-                    <select
-                      value={invoiceType}
-                      onChange={(e) => setInvoiceType(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12.5px] text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                    >
-                      {INVOICE_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-300">
+                        预计月消耗档位
+                      </label>
+                      <select
+                        value={budget}
+                        onChange={(e) => setBudget(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12.5px] text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                      >
+                        {BUDGET_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-300">
+                        开票与对账需求
+                      </label>
+                      <select
+                        value={invoiceType}
+                        onChange={(e) => setInvoiceType(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12.5px] text-slate-900 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                      >
+                        {INVOICE_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
-                </div>
+                </>
               )}
 
               {meta.showDomain && (
@@ -500,10 +582,10 @@ export function BusinessInquiryModal() {
 
               <div>
                 <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-300">
-                  需求说明 <span className="text-rose-500">*</span>
+                  {meta.showEnterpriseFields ? "补充说明（选填）" : "需求说明"} {!meta.showEnterpriseFields && <span className="text-rose-500">*</span>}
                 </label>
                 <textarea
-                  required
+                  required={!meta.showEnterpriseFields}
                   rows={3}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
