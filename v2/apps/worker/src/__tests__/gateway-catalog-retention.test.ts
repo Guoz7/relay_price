@@ -33,6 +33,10 @@ const MIGRATION_0020_SQL = readFileSync(
   new URL("../../migrations/0020_agentied_top_catalog_sync.sql", import.meta.url),
   "utf8",
 );
+const MIGRATION_0021_SQL = readFileSync(
+  new URL("../../migrations/0021_full_market_catalog_and_recruitment.sql", import.meta.url),
+  "utf8",
+);
 
 const nodeRequire = createRequire(import.meta.url);
 const { DatabaseSync } = nodeRequire("node:sqlite") as {
@@ -58,9 +62,11 @@ function createTestDb() {
   sqlite.exec(MIGRATION_0017_SQL);
   sqlite.exec(MIGRATION_0018_SQL);
   sqlite.exec(MIGRATION_0019_SQL);
-  // Apply 0020 twice to verify idempotency
+  // Apply 0020 & 0021 twice to verify idempotency
   sqlite.exec(MIGRATION_0020_SQL);
   sqlite.exec(MIGRATION_0020_SQL);
+  sqlite.exec(MIGRATION_0021_SQL);
+  sqlite.exec(MIGRATION_0021_SQL);
 
   const runSingle = (sql: string, bound: unknown[]) => {
     const trimmed = sql.trim().toUpperCase();
@@ -256,6 +262,9 @@ describe("0020 agentied.top catalog sync, tiered long-context billing & telemetr
       models: Array<{
         id: string;
         family: string;
+        supplyStatus: "available" | "recruiting";
+        recruitNote: string | null;
+        officialInputCnyPerM: number | null;
         longContextTier: { thresholdTokens: number } | null;
         telemetry: {
           calls24h: number;
@@ -267,9 +276,70 @@ describe("0020 agentied.top catalog sync, tiered long-context billing & telemetr
       }>;
     };
     expect(json.ok).toBe(true);
-    expect(json.models).toHaveLength(16);
+    expect(json.models).toHaveLength(52);
+    const available = json.models.filter((m) => m.supplyStatus === "available");
+    const recruiting = json.models.filter((m) => m.supplyStatus === "recruiting");
+    expect(available).toHaveLength(35);
+    expect(recruiting).toHaveLength(17);
+
     const families = new Set(json.models.map((m) => m.family));
-    expect(families).toEqual(new Set(["DeepSeek", "GPT", "Claude", "Gemini"]));
+    expect(families.has("DeepSeek")).toBe(true);
+    expect(families.has("GPT")).toBe(true);
+    expect(families.has("Claude")).toBe(true);
+    expect(families.has("Gemini")).toBe(true);
+    expect(families.has("Qwen")).toBe(true);
+    expect(families.has("GLM")).toBe(true);
+    expect(families.has("Kimi")).toBe(true);
+    expect(families.has("MiniMax")).toBe(true);
+    expect(families.has("Grok")).toBe(true);
+    expect(families.has("Doubao")).toBe(true);
+
+    // Calibrated Anthropic official benchmark on Claude Sonnet 5.6 ($3 * 7.3 = ¥21.9)
+    const sonnet56 = json.models.find((m) => m.id === "claude-sonnet-5-6");
+    expect(sonnet56?.officialInputCnyPerM).toBe(21.9);
+
+    // Recruiting model has telemetry=null and recruitNote present, and is NOT exposed on /v1/models
+    const grok47 = json.models.find((m) => m.id === "grok-4.7");
+    expect(grok47?.supplyStatus).toBe("recruiting");
+    expect(grok47?.telemetry).toBeNull();
+    expect(grok47?.recruitNote).toContain("xAI");
+
+    const testKey = "sk-rp-aabbccddeeff00112233445566778899aabbccddeeff0011";
+    const testKeyHash = await sha256Hex(testKey);
+    dbCtx.sqlite
+      .prepare(
+        "INSERT INTO api_keys (username, name, key_hash, key_prefix, status, unlimited_quota) VALUES ('u1', 'k1', ?, 'sk-rp-aabb...0011', 'active', 1)",
+      )
+      .run(testKeyHash);
+
+    const v1ModelsRes = await app.fetch(
+      new Request(`${SITE_ORIGIN}/v1/models`, {
+        headers: { Authorization: `Bearer ${testKey}` },
+      }),
+      env,
+    );
+    expect(v1ModelsRes.status).toBe(200);
+    const v1ModelsJson = (await v1ModelsRes.json()) as { data: Array<{ id: string }> };
+    expect(v1ModelsJson.data).toHaveLength(35);
+    expect(v1ModelsJson.data.some((m) => m.id === "grok-4.7")).toBe(false);
+    expect(v1ModelsJson.data.some((m) => m.id === "gemini-4-carbon")).toBe(false);
+
+    // Recruiting models cannot be invoked through /v1/chat/completions
+    const blockedRecruitRes = await app.fetch(
+      new Request(`${SITE_ORIGIN}/v1/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${testKey}`,
+        },
+        body: JSON.stringify({
+          model: "grok-4.7",
+          messages: [{ role: "user", content: "hi" }],
+        }),
+      }),
+      env,
+    );
+    expect(blockedRecruitRes.status).toBe(404);
 
     const astra = json.models.find((m) => m.id === "gpt-6.3-astra");
     expect(astra?.longContextTier?.thresholdTokens).toBe(272000);

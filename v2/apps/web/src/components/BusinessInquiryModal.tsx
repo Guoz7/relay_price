@@ -128,7 +128,17 @@ export function BusinessInquiryModal() {
   const qqGroup = bc?.qqGroup || "132871458";
   const wechat = bc?.wechat || "";
   const telegram = bc?.telegram || "";
-  const meta = TAB_META[tab];
+  const isSupplierRecruit =
+    tab === "business" && Boolean(inquiryModalContext && inquiryModalContext.includes("源头供货"));
+  const meta = isSupplierRecruit
+    ? {
+        ...TAB_META.business,
+        title: "上游源头供货自荐 · 高并发一手号池直连招商",
+        desc: "面向拥有官方企业大客户折扣、AWS Bedrock / GCP Vertex / Azure / 火山百炼直签或高稳一手号池的源头供应商（拒收二道转卖与逆向混池）。通过探针首字、防降智与并发压测后即可接入自营主干按量结算。",
+        placeholderMsg:
+          "请说明：1. 供货模型与渠道来源（如 GCP Vertex / 官方企业号池直连）；2. 可供并发 RPM/TPM 与人民币底价（每 1M）；3. 测试接口与测试 Key（可选，供探针自动验真）…",
+      }
+    : TAB_META[tab];
 
   const copyVal = async (key: string, value: string) => {
     if (!value || !navigator.clipboard?.writeText) return;
@@ -476,13 +486,13 @@ export function BusinessInquiryModal() {
               {meta.showDomain && (
                 <div>
                   <label className="mb-1 block text-[12px] font-semibold text-slate-700 dark:text-slate-300">
-                    站点域名
+                    {isSupplierRecruit ? "测试网关地址 / 源头站点域名（选填）" : "站点域名"}
                   </label>
                   <input
                     type="text"
                     value={domain}
                     onChange={(e) => setDomain(e.target.value)}
-                    placeholder="例如 api.example.com"
+                    placeholder={isSupplierRecruit ? "例如 https://api.supplier.example/v1" : "例如 api.example.com"}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-[13px] text-slate-900 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   />
                 </div>
@@ -525,7 +535,9 @@ export function BusinessInquiryModal() {
                     ? "预约对公采购洽谈"
                     : tab === "whitelist"
                       ? "提交申诉与复核"
-                      : "提交认证 / 合作咨询"}
+                      : isSupplierRecruit
+                        ? "提交源头供货自荐"
+                        : "提交认证 / 合作咨询"}
                 </button>
               </div>
             </form>

@@ -27,7 +27,21 @@ export type LedgerKind =
   | "usage_hold"
   | "usage_settle"
   | "usage_refund";
-export type ModelFamily = "DeepSeek" | "Claude" | "GPT" | "Gemini" | "Other";
+export type ModelFamily =
+  | "DeepSeek"
+  | "Claude"
+  | "GPT"
+  | "Gemini"
+  | "Qwen"
+  | "GLM"
+  | "Kimi"
+  | "MiniMax"
+  | "Grok"
+  | "Doubao"
+  | "Llama"
+  | "Mistral"
+  | "Other";
+export type ModelSupplyStatus = "available" | "recruiting";
 export type ModelProtocol = "chat" | "responses" | "messages";
 export type UpstreamProtocol = "openai" | "anthropic" | "both";
 export type UpstreamChannelStatus = "active" | "paused" | "degraded";
@@ -36,7 +50,22 @@ export type ChannelQualityTier = "verified" | "standard" | "economy";
 export type HealthEventOutcome = "ok" | "attributable_fail" | "client_error";
 export type CircuitState = "closed" | "open" | "half_open";
 
-const VALID_FAMILIES = new Set<ModelFamily>(["DeepSeek", "Claude", "GPT", "Gemini", "Other"]);
+const CORE_DB_FAMILIES = new Set<string>(["DeepSeek", "Claude", "GPT", "Gemini", "Other"]);
+const VALID_FAMILIES = new Set<ModelFamily>([
+  "DeepSeek",
+  "Claude",
+  "GPT",
+  "Gemini",
+  "Qwen",
+  "GLM",
+  "Kimi",
+  "MiniMax",
+  "Grok",
+  "Doubao",
+  "Llama",
+  "Mistral",
+  "Other",
+]);
 const VALID_MODEL_PROTOCOLS = new Set<ModelProtocol>(["chat", "responses", "messages"]);
 const VALID_UPSTREAM_PROTOCOLS = new Set<UpstreamProtocol>(["openai", "anthropic", "both"]);
 const VALID_CHANNEL_STATUSES = new Set<UpstreamChannelStatus>(["active", "paused", "degraded"]);
@@ -142,6 +171,8 @@ export interface ApiModel {
   officialInputCnyPerM: number | null;
   officialOutputCnyPerM: number | null;
   longContextTier?: ApiModelLongContextTier | null;
+  supplyStatus?: ModelSupplyStatus;
+  recruitNote?: string | null;
   contextWindow: number;
   enabled: boolean;
   sortOrder: number;
@@ -440,6 +471,9 @@ interface ApiModelDbRow {
   tier_long_output_cny_per_m?: number | null;
   tier_long_cache_read_cny_per_m?: number | null;
   tier_long_cache_write_cny_per_m?: number | null;
+  supply_vendor_family?: string | null;
+  supply_status?: string | null;
+  supply_recruit_note?: string | null;
   context_window: number;
   enabled: number;
   sort_order: number;
@@ -1217,9 +1251,23 @@ function mapApiModelRow(row: ApiModelDbRow): ApiModel {
   const protocols = rawProtocols.filter((p): p is ModelProtocol =>
     VALID_MODEL_PROTOCOLS.has(p as ModelProtocol),
   );
-  const family: ModelFamily = VALID_FAMILIES.has(row.family as ModelFamily)
-    ? (row.family as ModelFamily)
+  const rawFamily = (row.supply_vendor_family || row.family || "").trim();
+  const family: ModelFamily = VALID_FAMILIES.has(rawFamily as ModelFamily)
+    ? (rawFamily as ModelFamily)
     : "Other";
+  const enabled = Boolean(row.enabled);
+  const supplyStatus: ModelSupplyStatus =
+    row.supply_status === "recruiting" || (!enabled && row.supply_status !== "available")
+      ? row.supply_status === "recruiting"
+        ? "recruiting"
+        : enabled
+          ? "available"
+          : "recruiting"
+      : "available";
+  const recruitNote =
+    typeof row.supply_recruit_note === "string" && row.supply_recruit_note.trim()
+      ? row.supply_recruit_note.trim()
+      : null;
   const tierThreshold =
     row.tier_threshold_tokens !== null && row.tier_threshold_tokens !== undefined
       ? Math.trunc(Number(row.tier_threshold_tokens))
@@ -1270,6 +1318,8 @@ function mapApiModelRow(row: ApiModelDbRow): ApiModel {
         ? Number(row.official_output_cny_per_m)
         : null,
     longContextTier,
+    supplyStatus,
+    recruitNote,
     contextWindow: Math.max(1024, Math.trunc(Number(row.context_window) || 128000)),
     enabled: Boolean(row.enabled),
     sortOrder: Math.trunc(Number(row.sort_order) || 100),
@@ -3030,9 +3080,43 @@ export async function revokeUserApiKey(
 
 export async function listModels(
   db: D1Database,
-  opts?: { includeDisabled?: boolean },
+  opts?: { includeDisabled?: boolean; includeRecruiting?: boolean },
 ): Promise<ApiModel[]> {
+  const supplyWhere = opts?.includeDisabled
+    ? ""
+    : opts?.includeRecruiting
+      ? "WHERE (m.enabled = 1 OR s.supply_status = 'recruiting')"
+      : "WHERE m.enabled = 1";
   const where = opts?.includeDisabled ? "" : "WHERE m.enabled = 1";
+  try {
+    const res = await db
+      .prepare(
+        `SELECT m.id, m.display_name, m.family, m.protocols_json,
+                m.input_cny_per_m, m.output_cny_per_m, m.cache_read_cny_per_m,
+                r.cache_write_cny_per_m,
+                m.official_input_cny_per_m, r.official_output_cny_per_m,
+                t.threshold_tokens AS tier_threshold_tokens,
+                t.long_input_cny_per_m AS tier_long_input_cny_per_m,
+                t.long_output_cny_per_m AS tier_long_output_cny_per_m,
+                t.long_cache_read_cny_per_m AS tier_long_cache_read_cny_per_m,
+                t.long_cache_write_cny_per_m AS tier_long_cache_write_cny_per_m,
+                s.vendor_family AS supply_vendor_family,
+                s.supply_status AS supply_status,
+                s.recruit_note AS supply_recruit_note,
+                m.context_window, m.enabled, m.sort_order,
+                m.description, m.updated_at
+         FROM api_models m
+         LEFT JOIN gw_model_refs r ON r.model_id = m.id
+         LEFT JOIN gw_model_tiers t ON t.model_id = m.id
+         LEFT JOIN gw_model_supply s ON s.model_id = m.id
+         ${supplyWhere}
+         ORDER BY CASE WHEN m.enabled = 1 THEN 0 ELSE 1 END ASC, m.sort_order ASC, m.id ASC`,
+      )
+      .all<ApiModelDbRow>();
+    return (res.results ?? []).map(mapApiModelRow);
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
   try {
     const res = await db
       .prepare(
@@ -3112,11 +3196,15 @@ export async function getModelById(
                 t.long_output_cny_per_m AS tier_long_output_cny_per_m,
                 t.long_cache_read_cny_per_m AS tier_long_cache_read_cny_per_m,
                 t.long_cache_write_cny_per_m AS tier_long_cache_write_cny_per_m,
+                s.vendor_family AS supply_vendor_family,
+                s.supply_status AS supply_status,
+                s.recruit_note AS supply_recruit_note,
                 m.context_window, m.enabled, m.sort_order,
                 m.description, m.updated_at
          FROM api_models m
          LEFT JOIN gw_model_refs r ON r.model_id = m.id
          LEFT JOIN gw_model_tiers t ON t.model_id = m.id
+         LEFT JOIN gw_model_supply s ON s.model_id = m.id
          ${where}
          LIMIT 1`,
       )
@@ -3307,6 +3395,7 @@ export async function upsertModel(
     description = body.description === null ? "" : sanitizeText(body.description, 300);
   }
 
+  const dbCoreFamily = CORE_DB_FAMILIES.has(family) ? family : "Other";
   await db
     .prepare(
       `INSERT INTO api_models (
@@ -3332,7 +3421,7 @@ export async function upsertModel(
     .bind(
       id,
       displayName,
-      family,
+      dbCoreFamily,
       JSON.stringify(protocols),
       inputCnyPerM,
       outputCnyPerM,
@@ -3344,6 +3433,31 @@ export async function upsertModel(
       description,
     )
     .run();
+
+  if (dbCoreFamily !== family || body.supplyStatus !== undefined || body.recruitNote !== undefined) {
+    const supplyStatus: ModelSupplyStatus =
+      body.supplyStatus === "recruiting" ? "recruiting" : "available";
+    const recruitNote =
+      typeof body.recruitNote === "string" && body.recruitNote.trim()
+        ? sanitizeText(body.recruitNote, 160)
+        : null;
+    try {
+      await db
+        .prepare(
+          `INSERT INTO gw_model_supply (model_id, vendor_family, supply_status, recruit_note, updated_at)
+           VALUES (?, ?, ?, ?, datetime('now'))
+           ON CONFLICT(model_id) DO UPDATE SET
+             vendor_family = excluded.vendor_family,
+             supply_status = excluded.supply_status,
+             recruit_note = excluded.recruit_note,
+             updated_at = datetime('now')`,
+        )
+        .bind(id, family, supplyStatus, recruitNote)
+        .run();
+    } catch (err) {
+      if (!isMissingTableError(err)) throw err;
+    }
+  }
 
   if (hasModelRefField) {
     try {
@@ -5323,6 +5437,27 @@ export async function getGatewayPublicStatus(
       avgTtftMs24h = Math.round(chosenTtft);
     }
 
+    // Use P50 median across recent successful requests so multi-second silent thinking models
+    // do not skew the gateway's baseline responsiveness KPI.
+    const recentTtftRes = await db
+      .prepare(
+        `SELECT ttft_ms
+         FROM gw_channel_health_events
+         WHERE created_at >= ? AND outcome = 'ok' AND ttft_ms IS NOT NULL AND ttft_ms > 0
+         ORDER BY id DESC
+         LIMIT 60`,
+      )
+      .bind(since24h)
+      .all<{ ttft_ms: number }>();
+    const samples = (recentTtftRes.results ?? [])
+      .map((r) => Math.trunc(Number(r.ttft_ms) || 0))
+      .filter((v) => v > 0)
+      .sort((a, b) => a - b);
+    if (samples.length >= 3) {
+      const p50 = samples[Math.floor((samples.length - 1) / 2)]!;
+      avgTtftMs24h = Math.round(p50);
+    }
+
     const openRow = await db
       .prepare(
         `SELECT COUNT(DISTINCT channel_id) AS cnt
@@ -5367,7 +5502,7 @@ export async function getGatewayPublicStatus(
 
 export async function getGatewayPerModelTelemetry(
   db: D1Database,
-  models: ReadonlyArray<Pick<ApiModel, "id">>,
+  models: ReadonlyArray<Pick<ApiModel, "id" | "enabled">>,
   nowMs = Date.now(),
 ): Promise<Map<string, GatewayModelTelemetryPublic>> {
   const out = new Map<string, GatewayModelTelemetryPublic>();
@@ -5396,6 +5531,7 @@ export async function getGatewayPerModelTelemetry(
       const wildcard = list.includes("*");
       const supported = new Set<string>([...list, ...mappingKeys]);
       for (const m of models) {
+        if (!m.enabled) continue;
         if (wildcard || supported.has(m.id)) {
           routeCountMap.set(m.id, (routeCountMap.get(m.id) ?? 0) + 1);
         }
@@ -5408,6 +5544,7 @@ export async function getGatewayPerModelTelemetry(
   // 2. 24h per-model health aggregates & recent 12 buckets
   const aggMap = new Map<string, { ok: number; fail: number; avgTtft: number | null }>();
   const bucketsMap = new Map<string, GatewayModelHeartbeatBucket[]>();
+  const ttftSamplesMap = new Map<string, number[]>();
   try {
     const [aggRes, recentRes] = await Promise.all([
       db
@@ -5436,7 +5573,7 @@ export async function getGatewayPerModelTelemetry(
            WHERE outcome IN ('ok', 'attributable_fail')
              AND created_at >= ?
            ORDER BY id DESC
-           LIMIT 320`,
+           LIMIT 640`,
         )
         .bind(nowMs - 7 * 86_400_000)
         .all<{
@@ -5459,6 +5596,13 @@ export async function getGatewayPerModelTelemetry(
     }
 
     for (const r of recentRes.results ?? []) {
+      if (r.outcome === "ok" && r.ttft_ms != null && Number(r.ttft_ms) > 0) {
+        const sArr = ttftSamplesMap.get(r.model_id) ?? [];
+        if (sArr.length < 15) {
+          sArr.push(Math.round(Number(r.ttft_ms)));
+          ttftSamplesMap.set(r.model_id, sArr);
+        }
+      }
       const arr = bucketsMap.get(r.model_id) ?? [];
       if (arr.length >= 12) continue;
       let bucket: GatewayModelHeartbeatBucket = "ok";
@@ -5509,10 +5653,15 @@ export async function getGatewayPerModelTelemetry(
     const calls24h = agg ? agg.ok + agg.fail : 0;
     const successRate24hPct =
       agg && calls24h > 0 ? Number(((agg.ok / calls24h) * 100).toFixed(1)) : null;
+    const samples = (ttftSamplesMap.get(m.id) ?? []).slice().sort((a, b) => a - b);
+    const medianTtft =
+      samples.length >= 2
+        ? samples[Math.floor((samples.length - 1) / 2)]!
+        : agg?.avgTtft ?? samples[0] ?? null;
     out.set(m.id, {
       calls24h,
       successRate24hPct,
-      avgTtftMs24h: agg?.avgTtft ?? null,
+      avgTtftMs24h: medianTtft,
       cacheHitRate7dPct: cacheMap.get(m.id) ?? null,
       recentBuckets: bucketsMap.get(m.id) ?? [],
       activeRouteCount: routeCountMap.get(m.id) ?? 0,
