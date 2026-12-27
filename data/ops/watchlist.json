@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-26T22:31:23+00:00",
+  "generated_at": "2026-12-27T06:48:25+00:00",
   "passed": true,
   "resnap_domains": [
     "1.19848845.xyz",
@@ -33,7 +33,6 @@
     "aixim.cc",
     "anmory.com",
     "anyaigc.ai",
-    "anytime.us.ci",
     "api-cn.aicatstudios.com",
     "api-direct.moxcloud.top",
     "api-inference.modelscope.cn",
@@ -42,7 +41,8 @@
     "api.a6api.com",
     "api.a77ai.cn",
     "api.ablai.top",
-    "api.agnes-ai.cn"
+    "api.agnes-ai.cn",
+    "api.aicatstudios.com"
   ],
   "verdict_alerts": [
     {
@@ -139,7 +139,7 @@
       "domain": "ai.image.mohuajz.eu.org",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 0.0 分"
+      "summary": "Ai速测综合 20.1 分（最快首字 8.76s，均延迟 0.94s）"
     },
     {
       "domain": "ai.kdysite.cloud",
@@ -151,7 +151,7 @@
       "domain": "ai.modelzoo.tech",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 48.5 分（最快首字 1.08s，均延迟 4.84s）"
+      "summary": "Ai速测综合 49.5 分（最快首字 0.93s，均延迟 3.91s）"
     },
     {
       "domain": "ai.musecz.xyz",
@@ -169,7 +169,7 @@
       "domain": "ai.xem8k5.top",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 46.0 分（最快首字 3.19s，均延迟 4.00s）"
+      "summary": "Ai速测综合 47.1 分（最快首字 1.86s，均延迟 3.11s）"
     },
     {
       "domain": "ai.xiaochena.online",
@@ -205,7 +205,7 @@
       "domain": "aidjapi.top",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 49.6 分（最快首字 0.64s，均延迟 1.15s）"
+      "summary": "Ai速测综合 41.2 分（最快首字 3.99s，均延迟 15.00s）"
     },
     {
       "domain": "aixim.cc",
@@ -226,22 +226,16 @@
       "summary": "AIAPIPK 盲测（deepseek-v4.1-flash）：疑似降智/缩水 · 24h 可用率 100.0% · 首字 3.2s · 223 tok/s · 7d 智商 2/4 · 真缓存命中 94%"
     },
     {
-      "domain": "anytime.us.ci",
-      "verdict": "fake",
-      "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（claude-opus-5-5）：检出计费/虚报Token异常（24h 异常 2 次） · 24h 可用率 100.0% · 首字 5.5s · 181 tok/s · 7d 智商 1/2 · 真缓存命中 95%"
-    },
-    {
       "domain": "api-cn.aicatstudios.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 49.4 分（最快首字 1.17s，均延迟 1.30s）"
+      "summary": "Ai速测综合 32.3 分（最快首字 11.09s，均延迟 24.52s）"
     },
     {
       "domain": "api-direct.moxcloud.top",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 30.7 分（最快首字 2.42s，均延迟 16.32s）"
+      "summary": "Ai速测综合 44.7 分（最快首字 1.12s，均延迟 3.75s）"
     },
     {
       "domain": "api-inference.modelscope.cn",
@@ -253,7 +247,7 @@
       "domain": "api.12300.top",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 45.0 分（最快首字 5.37s，均延迟 20.63s）"
+      "summary": "Ai速测综合 37.5 分（最快首字 4.63s，均延迟 18.56s）"
     },
     {
       "domain": "api.8le.me",
@@ -265,7 +259,7 @@
       "domain": "api.a6api.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 45.0 分（最快首字 0.82s，均延迟 4.78s）"
+      "summary": "Ai速测综合 47.1 分（最快首字 2.07s，均延迟 12.34s）"
     },
     {
       "domain": "api.a77ai.cn",
@@ -289,7 +283,7 @@
       "domain": "api.aicatstudios.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 49.6 分（最快首字 0.93s，均延迟 1.10s）"
+      "summary": "Ai速测综合 33.4 分（最快首字 0.96s，均延迟 9.63s）"
     },
     {
       "domain": "api.akane.win",
@@ -301,7 +295,7 @@
       "domain": "api.b.ai",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 32.0 分（最快首字 1.51s，均延迟 1.73s）"
+      "summary": "Ai速测综合 31.5 分（最快首字 0.64s，均延迟 1.36s）"
     },
     {
       "domain": "api.bblabu.ai",
@@ -349,13 +343,13 @@
       "domain": "api.cynics.site",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 40.2 分（最快首字 2.22s，均延迟 11.26s）"
+      "summary": "Ai速测综合 20.0 分"
     },
     {
       "domain": "api.deepseek.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 41.5 分（最快首字 0.16s，均延迟 4.15s）"
+      "summary": "Ai速测综合 46.6 分（最快首字 0.17s，均延迟 3.53s）"
     },
     {
       "domain": "api.denxio.com",
@@ -391,7 +385,7 @@
       "domain": "api.ginka.cloud",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 38.0 分（最快首字 3.07s，均延迟 23.46s）"
+      "summary": "Ai速测综合 42.8 分（最快首字 0.20s，均延迟 0.30s）"
     },
     {
       "domain": "api.gptgod.online",
@@ -409,13 +403,13 @@
       "domain": "api.hcnsec.cn",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 45.0 分（最快首字 3.53s，均延迟 6.06s）"
+      "summary": "Ai速测综合 29.9 分（最快首字 5.35s，均延迟 4.64s）"
     },
     {
       "domain": "api.ikuncode.cc",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 935ms"
+      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 916ms"
     },
     {
       "domain": "api.inferera.com",
@@ -427,13 +421,13 @@
       "domain": "api.justwoker.icu",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 47.6 分（最快首字 2.00s，均延迟 23.73s）"
+      "summary": "Ai速测综合 48.2 分（最快首字 1.69s，均延迟 21.77s）"
     },
     {
       "domain": "api.linkapi.ai",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 796ms"
+      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 579ms"
     },
     {
       "domain": "api.linkapi.org",
@@ -445,7 +439,7 @@
       "domain": "api.lk888.ai",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 28.5 分（最快首字 3.07s，均延迟 15.98s）"
+      "summary": "Ai速测综合 49.2 分（最快首字 0.82s，均延迟 11.58s）"
     },
     {
       "domain": "api.llm-token.cn",
@@ -463,31 +457,31 @@
       "domain": "api.morecode.top",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 44.4 分（最快首字 2.75s，均延迟 8.33s）"
+      "summary": "Ai速测综合 43.6 分（最快首字 0.90s，均延迟 8.49s）"
     },
     {
       "domain": "api.nassaapi.xyz",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 43.4 分（最快首字 1.77s，均延迟 9.11s）"
+      "summary": "Ai速测综合 49.0 分（最快首字 1.49s，均延迟 6.37s）"
     },
     {
       "domain": "api.nexacode.dpdns.org",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 18.9 分（最快首字 1.69s，均延迟 2.63s）"
+      "summary": "Ai速测综合 35.1 分（最快首字 1.50s，均延迟 2.17s）"
     },
     {
       "domain": "api.ofapp.cn",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 47.8 分（最快首字 1.75s，均延迟 11.89s）"
+      "summary": "Ai速测综合 36.0 分（最快首字 22.28s，均延迟 22.99s）"
     },
     {
       "domain": "api.openclawplan.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 47.1 分（最快首字 5.22s，均延迟 23.65s）"
+      "summary": "Ai速测综合 44.6 分（最快首字 1.91s，均延迟 5.03s）"
     },
     {
       "domain": "api.openox.tech",
@@ -505,7 +499,7 @@
       "domain": "api.orangellm.xyz",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 49.5 分（最快首字 0.15s，均延迟 1.24s）"
+      "summary": "Ai速测综合 49.4 分（最快首字 0.15s，均延迟 1.25s）"
     },
     {
       "domain": "api.ourzhishi.top",
@@ -517,7 +511,7 @@
       "domain": "api.owlai.tech",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 0.0%（24 时段），延迟 703ms"
+      "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 0.0%（24 时段），延迟 498ms"
     },
     {
       "domain": "api.pateway.ai",
@@ -529,7 +523,7 @@
       "domain": "api.pinaic.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 41.1 分（最快首字 1.17s，均延迟 14.96s）"
+      "summary": "Ai速测综合 46.0 分（最快首字 1.18s，均延迟 9.95s）"
     },
     {
       "domain": "api.pro63184.ccwu.cc",
@@ -559,7 +553,7 @@
       "domain": "api.site",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 0.0%（24 时段），延迟 882ms"
+      "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 0.0%（24 时段），延迟 877ms"
     },
     {
       "domain": "api.sld.lol",
@@ -577,13 +571,13 @@
       "domain": "api.spi.lol",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 42.3 分（最快首字 0.45s，均延迟 20.90s）"
+      "summary": "Ai速测综合 32.4 分（最快首字 1.65s，均延迟 9.67s）"
     },
     {
       "domain": "api.sublyx.org",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 31.2 分（最快首字 1.06s，均延迟 3.80s）"
+      "summary": "Ai速测综合 41.9 分（最快首字 1.25s，均延迟 21.76s）"
     },
     {
       "domain": "api.supermoxi.cn",
@@ -601,7 +595,7 @@
       "domain": "api.teamorouter.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 41.1 分（最快首字 1.96s，均延迟 21.42s）"
+      "summary": "Ai速测综合 25.8 分（最快首字 3.21s，均延迟 26.40s）"
     },
     {
       "domain": "api.tmlab.store",
@@ -631,7 +625,7 @@
       "domain": "api.vietapi.tech",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 0.0 分"
+      "summary": "Ai速测综合 44.3 分（最快首字 5.09s，均延迟 21.90s）"
     },
     {
       "domain": "api.whatai.cc",
@@ -655,7 +649,7 @@
       "domain": "api.xmirai.top",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 22.9 分（最快首字 9.72s，均延迟 29.22s）"
+      "summary": "Ai速测综合 16.8 分（最快首字 11.77s，均延迟 29.23s）"
     },
     {
       "domain": "api.xn--o8z274c.top",
@@ -691,7 +685,7 @@
       "domain": "api.yjs.im",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 39.3 分（最快首字 1.09s，均延迟 19.60s）"
+      "summary": "Ai速测综合 13.4 分"
     },
     {
       "domain": "api.yqiai.ai",
@@ -715,13 +709,13 @@
       "domain": "apidock.ai",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 23.1 分（最快首字 1.90s，均延迟 26.52s）"
+      "summary": "Ai速测综合 34.1 分（最快首字 1.42s，均延迟 25.16s）"
     },
     {
       "domain": "apinebula.ai",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 49.7 分（最快首字 0.41s，均延迟 1.10s）"
+      "summary": "Ai速测综合 49.7 分（最快首字 0.39s，均延迟 1.04s）"
     },
     {
       "domain": "apinexus.dpdns.org",
@@ -739,7 +733,7 @@
       "domain": "axonapi.xyz",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 27.1 分（最快首字 2.20s，均延迟 25.33s）"
+      "summary": "Ai速测综合 34.4 分（最快首字 3.55s，均延迟 22.70s）"
     },
     {
       "domain": "buddycode.cloud",
@@ -769,7 +763,7 @@
       "domain": "cheaprouter.cc",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 83.3% · 首字 3.7s · 50 tok/s · 7d 智商 3/4 · 真缓存命中 77%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-astra）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 100.0% · 首字 26.6s · 50 tok/s · 7d 智商 3/4 · 真缓存命中 77%"
     },
     {
       "domain": "ciyuan1688.ai",
@@ -787,7 +781,7 @@
       "domain": "cloud.yiyongai.cn",
       "verdict": "fake",
       "source": "agentied",
-      "summary": "本站探针实测（17 样本）：成功率 100% · 真伪 0% · 接受篡改签名 2 次 · 近 24h 篡改签名被接受 1 次；近 24h 真伪通过率 0%（低于 85%）"
+      "summary": "本站探针实测（18 样本）：成功率 100% · 真伪 0% · 接受篡改签名 2 次 · 近 24h 篡改签名被接受 1 次；近 24h 真伪通过率 0%（低于 85%）"
     },
     {
       "domain": "cn.jixiangai.xyz",
@@ -838,16 +832,10 @@
       "summary": "HvoyAI 满血实测（gpt-6.3-astra / ChatGPT-Pro【高速】）：通过/在线率 60%（43 次样本，延迟 5.8s）"
     },
     {
-      "domain": "codekey.ai",
-      "verdict": "downgraded",
-      "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 26.7%（24 时段），延迟 2052ms"
-    },
-    {
       "domain": "codex.ximuai.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 30.5 分（最快首字 1.08s，均延迟 18.36s）"
+      "summary": "Ai速测综合 49.8 分（最快首字 0.47s，均延迟 0.97s）"
     },
     {
       "domain": "crs.ruinique.com",
@@ -871,7 +859,7 @@
       "domain": "deepkey.top",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 31.9 分（最快首字 3.95s，均延迟 20.34s）"
+      "summary": "Ai速测综合 44.8 分（最快首字 3.59s，均延迟 16.00s）"
     },
     {
       "domain": "diegeai.com",
@@ -889,7 +877,7 @@
       "domain": "direct.cccode.pro",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 0.0 分"
+      "summary": "Ai速测综合 18.9 分（最快首字 1.98s，均延迟 3.51s）"
     },
     {
       "domain": "directapi.cn",
@@ -901,7 +889,7 @@
       "domain": "docode.cc",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 39.0 分（最快首字 1.72s，均延迟 19.06s）"
+      "summary": "Ai速测综合 34.4 分（最快首字 2.32s，均延迟 19.75s）"
     },
     {
       "domain": "downstream.jbbtoken.cn",
@@ -967,7 +955,7 @@
       "domain": "fhl.mom",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 48.7 分（最快首字 0.25s，均延迟 2.24s）"
+      "summary": "Ai速测综合 45.7 分（最快首字 0.25s，均延迟 0.91s）"
     },
     {
       "domain": "foxcode.hshwk.org",
@@ -985,7 +973,7 @@
       "domain": "fumin.ai",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 43.1 分（最快首字 6.47s，均延迟 20.65s）"
+      "summary": "Ai速测综合 31.1 分（最快首字 7.79s，均延迟 22.54s）"
     },
     {
       "domain": "gemai.huchan.cn",
@@ -997,7 +985,7 @@
       "domain": "gg.aivvip.cc",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 49.5 分（最快首字 0.69s，均延迟 1.23s）"
+      "summary": "Ai速测综合 48.9 分（最快首字 0.65s，均延迟 1.70s）"
     },
     {
       "domain": "gvmz.systems",
@@ -1021,7 +1009,7 @@
       "domain": "happycodeai.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 25.3 分（最快首字 0.97s，均延迟 11.98s）"
+      "summary": "Ai速测综合 34.5 分（最快首字 0.86s，均延迟 7.14s）"
     },
     {
       "domain": "hejuapi.com",
@@ -1045,7 +1033,7 @@
       "domain": "hk.ccplus.site",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 45.1 分（最快首字 1.59s，均延迟 4.70s）"
+      "summary": "Ai速测综合 40.2 分（最快首字 1.60s，均延迟 12.94s）"
     },
     {
       "domain": "hooxi.co",
@@ -1117,13 +1105,13 @@
       "domain": "jp.huablog.org",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 43.9 分（最快首字 1.52s，均延迟 3.82s）"
+      "summary": "Ai速测综合 26.0 分（最快首字 3.55s，均延迟 26.59s）"
     },
     {
       "domain": "k4y7.my",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 46.1 分（最快首字 0.03s，均延迟 2.37s）"
+      "summary": "Ai速测综合 46.8 分（最快首字 0.04s，均延迟 2.51s）"
     },
     {
       "domain": "kele520.com",
@@ -1141,25 +1129,25 @@
       "domain": "kk.kekecode.cc",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 40.7 分（最快首字 11.58s，均延迟 24.78s）"
+      "summary": "Ai速测综合 49.0 分（最快首字 9.38s，均延迟 23.65s）"
     },
     {
       "domain": "kuaiapi.net",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 42.7 分（最快首字 0.96s，均延迟 18.03s）"
+      "summary": "Ai速测综合 34.5 分（最快首字 1.87s，均延迟 18.21s）"
     },
     {
       "domain": "kxgapi.icu",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 0.4 分"
+      "summary": "Ai速测综合 39.9 分（最快首字 3.03s，均延迟 22.74s）"
     },
     {
       "domain": "laneai.dev",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 0.0 分"
+      "summary": "Ai速测综合 29.3 分（最快首字 10.73s，均延迟 27.47s）"
     },
     {
       "domain": "laoni.laonics.top",
@@ -1207,19 +1195,19 @@
       "domain": "llm.goaichat.top",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 48.5 分（最快首字 2.31s，均延迟 16.85s）"
+      "summary": "Ai速测综合 36.0 分（最快首字 3.07s，均延迟 10.18s）"
     },
     {
       "domain": "llmtoken.io",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 42.2 分（最快首字 1.33s，均延迟 18.12s）"
+      "summary": "Ai速测综合 20.6 分（最快首字 1.60s，均延迟 27.75s）"
     },
     {
       "domain": "lsm.ink",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 46.9 分（最快首字 1.20s，均延迟 7.23s）"
+      "summary": "Ai速测综合 35.6 分（最快首字 1.25s，均延迟 11.60s）"
     },
     {
       "domain": "ly.ai3322.site",
@@ -1231,7 +1219,7 @@
       "domain": "maitokens.top",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 21.3 分（最快首字 2.10s，均延迟 19.52s）"
+      "summary": "Ai速测综合 17.2 分（最快首字 1.43s，均延迟 20.59s）"
     },
     {
       "domain": "maplerouter.net",
@@ -1279,13 +1267,13 @@
       "domain": "mrouter.cn",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 27.7 分（最快首字 4.26s，均延迟 23.77s）"
+      "summary": "Ai速测综合 0.0 分"
     },
     {
       "domain": "mumuqiu.cyou",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 44.5 分（最快首字 1.78s，均延迟 3.99s）"
+      "summary": "Ai速测综合 48.5 分（最快首字 1.60s，均延迟 4.02s）"
     },
     {
       "domain": "myapi-ai.com",
@@ -1297,7 +1285,7 @@
       "domain": "nan.meta-api.vip",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 44.3 分（最快首字 1.89s，均延迟 13.88s）"
+      "summary": "Ai速测综合 33.4 分（最快首字 2.09s，均延迟 16.09s）"
     },
     {
       "domain": "nekoapi.math4.org",
@@ -1327,13 +1315,13 @@
       "domain": "newapi.omgteam.me",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 0.0 分"
+      "summary": "Ai速测综合 30.0 分（最快首字 1.69s，均延迟 1.95s）"
     },
     {
       "domain": "newapi.prorisehub.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 44.8 分（最快首字 0.60s，均延迟 3.08s）"
+      "summary": "Ai速测综合 45.3 分（最快首字 0.59s，均延迟 5.40s）"
     },
     {
       "domain": "newapi.yuzuojian.top",
@@ -1345,7 +1333,7 @@
       "domain": "nexotoken.net",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 0.0 分"
+      "summary": "Ai速测综合 41.1 分（最快首字 2.63s，均延迟 2.66s）"
     },
     {
       "domain": "nomissapi.com",
@@ -1393,7 +1381,7 @@
       "domain": "open.bigmodel.cn",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 39.2 分（最快首字 0.76s，均延迟 21.44s）"
+      "summary": "Ai速测综合 41.1 分（最快首字 0.62s，均延迟 8.96s）"
     },
     {
       "domain": "opencode.ai",
@@ -1459,7 +1447,7 @@
       "domain": "qi-token.qiekj.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 8.6 分（最快首字 5.23s，均延迟 29.38s）"
+      "summary": "Ai速测综合 41.5 分（最快首字 1.84s，均延迟 21.69s）"
     },
     {
       "domain": "quickaicode.com",
@@ -1471,13 +1459,13 @@
       "domain": "qwqzy.top",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 44.2 分（最快首字 1.76s，均延迟 19.30s）"
+      "summary": "Ai速测综合 0.0 分"
     },
     {
       "domain": "rapidapi.cc",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 43.3 分（最快首字 1.88s，均延迟 8.66s）"
+      "summary": "Ai速测综合 41.1 分（最快首字 1.78s，均延迟 12.09s）"
     },
     {
       "domain": "right.codes",
@@ -1495,7 +1483,7 @@
       "domain": "rivernexus.vip",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 0.0 分"
+      "summary": "Ai速测综合 2.0 分"
     },
     {
       "domain": "rkapi.com",
@@ -1531,7 +1519,7 @@
       "domain": "shushutoken.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 45.4 分（最快首字 2.30s，均延迟 22.28s）"
+      "summary": "Ai速测综合 0.0 分"
     },
     {
       "domain": "sjform.com",
@@ -1549,7 +1537,7 @@
       "domain": "speed.toter.me",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 42.9 分（最快首字 2.33s，均延迟 10.19s）"
+      "summary": "Ai速测综合 47.8 分（最快首字 1.94s，均延迟 11.86s）"
     },
     {
       "domain": "speed47.toter.me",
@@ -1573,19 +1561,19 @@
       "domain": "sub-fox.aiw520.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 100.0% · 首字 3.5s · 50 tok/s · 7d 智商 1/2 · 真缓存命中 50%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 100.0% · 首字 39.6s · 49 tok/s · 7d 智商 1/2 · 真缓存命中 50%"
     },
     {
       "domain": "sub.beibeihai.xyz",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 47.8 分（最快首字 0.74s，均延迟 6.14s）"
+      "summary": "Ai速测综合 47.8 分（最快首字 0.81s，均延迟 8.13s）"
     },
     {
       "domain": "sub.hncodeai.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 36.1 分（最快首字 1.25s，均延迟 2.77s）"
+      "summary": "Ai速测综合 48.3 分（最快首字 1.53s，均延迟 9.54s）"
     },
     {
       "domain": "sub.wanzhao.top",
@@ -1597,7 +1585,7 @@
       "domain": "suguangapi.cc",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 49.2 分（最快首字 0.99s，均延迟 1.42s）"
+      "summary": "Ai速测综合 49.1 分（最快首字 1.02s，均延迟 1.56s）"
     },
     {
       "domain": "t8api.com",
@@ -1639,7 +1627,7 @@
       "domain": "token.sensenova.cn",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 46.6 分（最快首字 1.26s，均延迟 5.79s）"
+      "summary": "Ai速测综合 47.5 分（最快首字 0.21s，均延迟 5.48s）"
     },
     {
       "domain": "tokendos.com",
@@ -1657,7 +1645,7 @@
       "domain": "tokenrhythm.studio",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 47.3 分（最快首字 1.11s，均延迟 19.16s）"
+      "summary": "Ai速测综合 37.0 分（最快首字 2.84s，均延迟 16.62s）"
     },
     {
       "domain": "tokenshop.dev",
@@ -1681,7 +1669,7 @@
       "domain": "usa0.top",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 41.1 分（最快首字 4.26s，均延迟 24.06s）"
+      "summary": "Ai速测综合 48.3 分（最快首字 1.06s，均延迟 21.31s）"
     },
     {
       "domain": "uuapi.net",
@@ -1705,7 +1693,7 @@
       "domain": "wangxiansheng.pp.ua",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 47.9 分（最快首字 0.79s，均延迟 4.71s）"
+      "summary": "Ai速测综合 47.8 分（最快首字 1.98s，均延迟 11.44s）"
     },
     {
       "domain": "wasdxx.xyz",
@@ -1717,7 +1705,7 @@
       "domain": "wawapii.com",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 46.5 分（最快首字 1.59s，均延迟 8.65s）"
+      "summary": "Ai速测综合 0.0 分"
     },
     {
       "domain": "wawazz.xyz",
@@ -1753,13 +1741,13 @@
       "domain": "xiaoqie.xyz",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 39.0 分（最快首字 1.94s，均延迟 12.38s）"
+      "summary": "Ai速测综合 24.8 分（最快首字 4.49s，均延迟 25.96s）"
     },
     {
       "domain": "xinhaoapi.top",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 48.8 分（最快首字 1.75s，均延迟 1.78s）"
+      "summary": "Ai速测综合 43.1 分（最快首字 2.97s，均延迟 19.59s）"
     },
     {
       "domain": "xpeach.codes",
@@ -1771,7 +1759,7 @@
       "domain": "xtapi.site",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 40.3 分（最快首字 1.34s，均延迟 3.94s）"
+      "summary": "Ai速测综合 40.7 分（最快首字 1.38s，均延迟 3.55s）"
     },
     {
       "domain": "yese.run",
@@ -1783,7 +1771,7 @@
       "domain": "yixiaomo.site",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 0.0 分"
+      "summary": "Ai速测综合 29.1 分（最快首字 3.91s，均延迟 24.87s）"
     },
     {
       "domain": "yomiapi.com",
@@ -1813,7 +1801,7 @@
       "domain": "zyrus.aitoken.credit",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 18.6 分（最快首字 2.85s，均延迟 23.98s）"
+      "summary": "Ai速测综合 19.9 分（最快首字 5.77s，均延迟 26.92s）"
     },
     {
       "domain": "zz.bangai.top",
@@ -1825,7 +1813,7 @@
       "domain": "zz.liulianggu.com.cn",
       "verdict": "downgraded",
       "source": "aisuce",
-      "summary": "Ai速测综合 35.2 分（最快首字 2.13s，均延迟 12.28s）"
+      "summary": "Ai速测综合 28.2 分（最快首字 1.05s，均延迟 7.67s）"
     },
     {
       "domain": "zz.liyao03.dpdns.org",
