@@ -6,10 +6,12 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/relay_price
-ExecStart=/usr/bin/python3 tools/ct_firehose_radar.py --daemon --batch-seconds 120 --max-entries-per-log 25000 --workers 16 --checkpoint /var/lib/ct-radar/checkpoint.json --out-file /var/lib/ct-radar/verified.jsonl
+ExecStart=/usr/bin/python3.11 /opt/relay_price/tools/ct_firehose_radar.py --daemon --logs trustasia_2026b trustasia_hetu2027 cf_nimbus2027 --batch-seconds 120 --max-entries-per-log 25000 --lookback 10000 --workers 10 --sleep-seconds 15 --checkpoint /var/lib/ct-radar/checkpoint.json --out-file /var/lib/ct-radar/verified.jsonl --merge-seeds
 Restart=always
-RestartSec=10
-Nice=10
+RestartSec=15
+Nice=15
+MemoryMax=512M
+CPUQuota=60%
 
 [Install]
 WantedBy=multi-user.target

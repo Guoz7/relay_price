@@ -34,10 +34,10 @@ DEFAULT_CKPT = ROOT / "data" / "ops" / "ct-radar-checkpoint.json"
 DEFAULT_REPORT = ROOT / "data" / "ops" / "ct-radar-last.json"
 
 CT_LOGS = (
-    ("cf_nimbus2026", "https://ct.cloudflare.com/logs/nimbus2026"),
-    ("google_argon2026h2", "https://ct.googleapis.com/logs/us1/argon2026h2"),
-    ("digicert_wyvern2026h2", "https://wyvern.ct.digicert.com/2026h2"),
-    ("sectigo_sabre2026h2", "https://sabre2026h2.ct.sectigo.com"),
+    ("trustasia_2026b", "https://ct2026-b.trustasia.com/log2026b"),
+    ("trustasia_hetu2027", "https://hetu2027.trustasia.com/hetu2027"),
+    ("cf_nimbus2027", "https://ct.cloudflare.com/logs/nimbus2027"),
+    ("digicert_wyvern2027h1", "https://wyvern.ct.digicert.com/2027h1"),
 )
 
 # High-precision AI relay hostname regex (balances recall vs noise across 10M+ certs/day)
