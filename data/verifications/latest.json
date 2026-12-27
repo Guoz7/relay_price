@@ -1,9 +1,9 @@
 {
- "reduced_at": "2026-12-27T06:48:46+00:00",
+ "reduced_at": "2026-12-27T07:08:52+00:00",
  "schema_version": 1,
  "source_station_counts": {
   "agentied": 266,
-  "aiapipk": 91,
+  "aiapipk": 92,
   "aisuce": 328,
   "apijiance": 15,
   "chunduai": 136,
@@ -36048,12 +36048,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 05:49",
-         7505,
-         40.3
-        ],
-        [
-         "ok",
          "2026-12-26 09:56",
          5427,
          38.5
@@ -36120,12 +36114,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.971,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:49",
-        7505,
-        40.3
-       ],
        [
         "ok",
         "2026-12-26 09:56",
@@ -36212,12 +36200,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.971,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:49",
-        7505,
-        40.3
-       ],
        [
         "ok",
         "2026-12-26 09:56",
@@ -42525,7 +42507,7 @@
    },
    "has_active_flag": true,
    "has_self_probe": false,
-   "history_count": 1,
+   "history_count": 2,
    "latest_external": [
     {
      "domain": "aiapi.52pojie.xyz",
@@ -42601,6 +42583,13 @@
     "auto": {
      "group": "default",
      "history": [
+      [
+       "verified_live",
+       "2026-12-26",
+       "aiapipk",
+       4053,
+       74.4
+      ],
       [
        "suspect",
        "2026-12-26",
@@ -42687,6 +42676,20 @@
      "uptime_24h": 83.3,
      "verdict": "suspect",
      "verified_at": "2026-12-26T10:35:11+00:00"
+    },
+    {
+     "cache_hit_rate": 0.0,
+     "group": "default",
+     "model": "auto",
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（auto）：额外上下文提示（非真实性背书） · 24h 可用率 100.0% · 首字 4.1s · 74 tok/s · 7d 智商 0/2 · 真缓存命中 0%",
+     "tps": 74.4,
+     "ttft_ms": 4053,
+     "uptime_24h": 100.0,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-26T10:35:11+00:00"
     }
    ],
    "self_routes": [],
@@ -42694,8 +42697,9 @@
    "source_type": "external_attestation",
    "summary": "AIAPIPK 盲测（auto）：额外上下文提示（非真实性背书） · 24h 可用率 83.3% · 首字 3.8s · 61 tok/s · 7d 智商 0/2 · 真缓存命中 0%",
    "verdict": "suspect",
-   "verdict_flipped": false,
+   "verdict_flipped": true,
    "verdict_timeline": [
+    "verified_live",
     "suspect"
    ],
    "verified_at": "2026-12-26T10:35:11+00:00"
@@ -48654,12 +48658,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 05:22",
-         4962,
-         57.4
-        ],
-        [
-         "ok",
          "2026-12-26 09:31",
          3850,
          56.5
@@ -48726,12 +48724,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.958,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:22",
-        4962,
-        57.4
-       ],
        [
         "ok",
         "2026-12-26 09:31",
@@ -49016,12 +49008,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.958,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:22",
-        4962,
-        57.4
-       ],
        [
         "ok",
         "2026-12-26 09:31",
@@ -56001,6 +55987,344 @@
    ],
    "verified_at": "2026-12-26T00:00:00+00:00"
   },
+  "aitrst.com": {
+   "domain": "aitrst.com",
+   "group_models": {
+    "GPT-新春活动": {
+     "gpt-6.1-sol": {
+      "domain": "aitrst.com",
+      "event_id": "ef1ca0111e8dea93",
+      "group": "GPT-新春活动",
+      "metrics": {
+       "arena_verdict": "recommended",
+       "billing_fraud_24h": 0,
+       "cache_hit_rate": 0.97,
+       "canvas_6h": [
+        [
+         "ok",
+         "2026-12-27 06:30",
+         10265,
+         64.7
+        ]
+       ],
+       "clean_rate_24h": 100.0,
+       "injection_tier": "zero",
+       "iq_passed": 1,
+       "iq_total": 1,
+       "stream_truncated_24h": 0,
+       "tools_status": "ok",
+       "tps": 64.7,
+       "ttft_ms": 10265,
+       "uptime_24h": 100.0,
+       "uptime_6h": 100.0
+      },
+      "model": "gpt-6.1-sol",
+      "proof_url": "https://aiapipk.com/",
+      "source_name": "aiapipk",
+      "source_type": "external_attestation",
+      "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 首字 10.3s · 65 tok/s · 7d 智商 1/1 · 真缓存命中 97%",
+      "tier": "external_codex",
+      "verdict": "authentic",
+      "verified_at": "2026-12-27T06:32:15+00:00"
+     },
+     "gpt-6.2-astra": {
+      "domain": "aitrst.com",
+      "event_id": "87fb771023de130b",
+      "group": "GPT-新春活动",
+      "metrics": {
+       "arena_verdict": "extra_context",
+       "billing_fraud_24h": 0,
+       "cache_hit_rate": 0.974,
+       "canvas_6h": [
+        [
+         "ok",
+         "2026-12-27 06:36",
+         14842,
+         76.9
+        ]
+       ],
+       "clean_rate_24h": 100.0,
+       "injection_tier": "conditional_toolkit",
+       "iq_passed": 0,
+       "iq_total": 1,
+       "stream_truncated_24h": 0,
+       "tools_status": "ok",
+       "tps": 76.9,
+       "ttft_ms": 14842,
+       "uptime_24h": 100.0,
+       "uptime_6h": 100.0
+      },
+      "model": "gpt-6.2-astra",
+      "proof_url": "https://aiapipk.com/",
+      "source_name": "aiapipk",
+      "source_type": "external_attestation",
+      "summary": "AIAPIPK 盲测（gpt-6.2-astra）：额外上下文提示（非真实性背书） · 24h 可用率 100.0% · 首字 14.8s · 77 tok/s · 7d 智商 0/1 · 真缓存命中 97%",
+      "tier": "external_codex",
+      "verdict": "verified_live",
+      "verified_at": "2026-12-27T06:37:29+00:00"
+     },
+     "gpt-6.2-sol": {
+      "domain": "aitrst.com",
+      "event_id": "aa93f09b8318e835",
+      "group": "GPT-新春活动",
+      "metrics": {
+       "arena_verdict": "recommended",
+       "billing_fraud_24h": 0,
+       "cache_hit_rate": 0.691,
+       "canvas_6h": [
+        [
+         "ok",
+         "2026-12-27 06:27",
+         2187,
+         49.2
+        ]
+       ],
+       "clean_rate_24h": 100.0,
+       "injection_tier": "zero",
+       "iq_passed": 0,
+       "iq_total": 1,
+       "stream_truncated_24h": 0,
+       "tools_status": "ok",
+       "tps": 49.2,
+       "ttft_ms": 2187,
+       "uptime_24h": 100.0,
+       "uptime_6h": 100.0
+      },
+      "model": "gpt-6.2-sol",
+      "proof_url": "https://aiapipk.com/",
+      "source_name": "aiapipk",
+      "source_type": "external_attestation",
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 首字 2.2s · 49 tok/s · 7d 智商 0/1 · 真缓存命中 69%",
+      "tier": "external_codex",
+      "verdict": "authentic",
+      "verified_at": "2026-12-27T06:28:23+00:00"
+     }
+    }
+   },
+   "has_active_flag": false,
+   "has_self_probe": false,
+   "history_count": 3,
+   "latest_external": [
+    {
+     "domain": "aitrst.com",
+     "event_id": "87fb771023de130b",
+     "group": "GPT-新春活动",
+     "metrics": {
+      "arena_verdict": "extra_context",
+      "billing_fraud_24h": 0,
+      "cache_hit_rate": 0.974,
+      "canvas_6h": [
+       [
+        "ok",
+        "2026-12-27 06:36",
+        14842,
+        76.9
+       ]
+      ],
+      "clean_rate_24h": 100.0,
+      "injection_tier": "conditional_toolkit",
+      "iq_passed": 0,
+      "iq_total": 1,
+      "stream_truncated_24h": 0,
+      "tools_status": "ok",
+      "tps": 76.9,
+      "ttft_ms": 14842,
+      "uptime_24h": 100.0,
+      "uptime_6h": 100.0
+     },
+     "model": "gpt-6.2-astra",
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（gpt-6.2-astra）：额外上下文提示（非真实性背书） · 24h 可用率 100.0% · 首字 14.8s · 77 tok/s · 7d 智商 0/1 · 真缓存命中 97%",
+     "tier": "external_codex",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-27T06:37:29+00:00"
+    }
+   ],
+   "latest_self": null,
+   "models": {
+    "gpt-6.1-sol": {
+     "group": "GPT-新春活动",
+     "history": [
+      [
+       "authentic",
+       "2026-12-27",
+       "aiapipk",
+       10265,
+       64.7
+      ]
+     ],
+     "metrics": {
+      "arena_verdict": "recommended",
+      "billing_fraud_24h": 0,
+      "cache_hit_rate": 0.97,
+      "canvas_6h": [
+       [
+        "ok",
+        "2026-12-27 06:30",
+        10265,
+        64.7
+       ]
+      ],
+      "clean_rate_24h": 100.0,
+      "injection_tier": "zero",
+      "iq_passed": 1,
+      "iq_total": 1,
+      "stream_truncated_24h": 0,
+      "tools_status": "ok",
+      "tps": 64.7,
+      "ttft_ms": 10265,
+      "uptime_24h": 100.0,
+      "uptime_6h": 100.0
+     },
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 首字 10.3s · 65 tok/s · 7d 智商 1/1 · 真缓存命中 97%",
+     "verdict": "authentic",
+     "verified_at": "2026-12-27T06:32:15+00:00"
+    },
+    "gpt-6.2-astra": {
+     "group": "GPT-新春活动",
+     "history": [
+      [
+       "verified_live",
+       "2026-12-27",
+       "aiapipk",
+       14842,
+       76.9
+      ]
+     ],
+     "metrics": {
+      "arena_verdict": "extra_context",
+      "billing_fraud_24h": 0,
+      "cache_hit_rate": 0.974,
+      "canvas_6h": [
+       [
+        "ok",
+        "2026-12-27 06:36",
+        14842,
+        76.9
+       ]
+      ],
+      "clean_rate_24h": 100.0,
+      "injection_tier": "conditional_toolkit",
+      "iq_passed": 0,
+      "iq_total": 1,
+      "stream_truncated_24h": 0,
+      "tools_status": "ok",
+      "tps": 76.9,
+      "ttft_ms": 14842,
+      "uptime_24h": 100.0,
+      "uptime_6h": 100.0
+     },
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（gpt-6.2-astra）：额外上下文提示（非真实性背书） · 24h 可用率 100.0% · 首字 14.8s · 77 tok/s · 7d 智商 0/1 · 真缓存命中 97%",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-27T06:37:29+00:00"
+    },
+    "gpt-6.2-sol": {
+     "group": "GPT-新春活动",
+     "history": [
+      [
+       "authentic",
+       "2026-12-27",
+       "aiapipk",
+       2187,
+       49.2
+      ]
+     ],
+     "metrics": {
+      "arena_verdict": "recommended",
+      "billing_fraud_24h": 0,
+      "cache_hit_rate": 0.691,
+      "canvas_6h": [
+       [
+        "ok",
+        "2026-12-27 06:27",
+        2187,
+        49.2
+       ]
+      ],
+      "clean_rate_24h": 100.0,
+      "injection_tier": "zero",
+      "iq_passed": 0,
+      "iq_total": 1,
+      "stream_truncated_24h": 0,
+      "tools_status": "ok",
+      "tps": 49.2,
+      "ttft_ms": 2187,
+      "uptime_24h": 100.0,
+      "uptime_6h": 100.0
+     },
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 首字 2.2s · 49 tok/s · 7d 智商 0/1 · 真缓存命中 69%",
+     "verdict": "authentic",
+     "verified_at": "2026-12-27T06:28:23+00:00"
+    }
+   },
+   "proof_url": "https://aiapipk.com/",
+   "recent_events": [
+    {
+     "cache_hit_rate": 0.974,
+     "group": "GPT-新春活动",
+     "model": "gpt-6.2-astra",
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（gpt-6.2-astra）：额外上下文提示（非真实性背书） · 24h 可用率 100.0% · 首字 14.8s · 77 tok/s · 7d 智商 0/1 · 真缓存命中 97%",
+     "tps": 76.9,
+     "ttft_ms": 14842,
+     "uptime_24h": 100.0,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-27T06:37:29+00:00"
+    },
+    {
+     "cache_hit_rate": 0.97,
+     "group": "GPT-新春活动",
+     "model": "gpt-6.1-sol",
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（gpt-6.1-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 首字 10.3s · 65 tok/s · 7d 智商 1/1 · 真缓存命中 97%",
+     "tps": 64.7,
+     "ttft_ms": 10265,
+     "uptime_24h": 100.0,
+     "verdict": "authentic",
+     "verified_at": "2026-12-27T06:32:15+00:00"
+    },
+    {
+     "cache_hit_rate": 0.691,
+     "group": "GPT-新春活动",
+     "model": "gpt-6.2-sol",
+     "proof_url": "https://aiapipk.com/",
+     "source_name": "aiapipk",
+     "source_type": "external_attestation",
+     "summary": "AIAPIPK 盲测（gpt-6.2-sol）：AIAPIPK 综合体检推荐可用 · 24h 可用率 100.0% · 首字 2.2s · 49 tok/s · 7d 智商 0/1 · 真缓存命中 69%",
+     "tps": 49.2,
+     "ttft_ms": 2187,
+     "uptime_24h": 100.0,
+     "verdict": "authentic",
+     "verified_at": "2026-12-27T06:28:23+00:00"
+    }
+   ],
+   "self_routes": [],
+   "source_name": "aiapipk",
+   "source_type": "external_attestation",
+   "summary": "AIAPIPK 盲测（gpt-6.2-astra）：额外上下文提示（非真实性背书） · 24h 可用率 100.0% · 首字 14.8s · 77 tok/s · 7d 智商 0/1 · 真缓存命中 97%",
+   "verdict": "verified_live",
+   "verdict_flipped": true,
+   "verdict_timeline": [
+    "authentic",
+    "verified_live"
+   ],
+   "verified_at": "2026-12-27T06:37:29+00:00"
+  },
   "aiwahaha.shop": {
    "domain": "aiwahaha.shop",
    "group_models": {
@@ -56531,12 +56855,6 @@
        "canvas_6h": [
         [
          "fail",
-         "2026-12-26 05:29",
-         25250,
-         42.9
-        ],
-        [
-         "fail",
          "2026-12-26 09:38",
          4716,
          44.7
@@ -56597,12 +56915,6 @@
        "billing_fraud_24h": 0,
        "cache_hit_rate": 0.291,
        "canvas_6h": [
-        [
-         "ok",
-         "2026-12-26 05:27",
-         12715,
-         40.1
-        ],
         [
          "ok",
          "2026-12-26 09:37",
@@ -56671,12 +56983,6 @@
       "billing_fraud_24h": 2,
       "cache_hit_rate": 0.291,
       "canvas_6h": [
-       [
-        "fail",
-        "2026-12-26 05:29",
-        25250,
-        42.9
-       ],
        [
         "fail",
         "2026-12-26 09:38",
@@ -56772,12 +57078,6 @@
       "canvas_6h": [
        [
         "fail",
-        "2026-12-26 05:29",
-        25250,
-        42.9
-       ],
-       [
-        "fail",
         "2026-12-26 09:38",
         4716,
         44.7
@@ -56857,12 +57157,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.291,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:27",
-        12715,
-        40.1
-       ],
        [
         "ok",
         "2026-12-26 09:37",
@@ -61224,12 +61518,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 06:33",
-         6426,
-         164.5
-        ],
-        [
-         "ok",
          "2026-12-26 10:28",
          5034,
          146.3
@@ -61296,12 +61584,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.951,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:33",
-        6426,
-        164.5
-       ],
        [
         "ok",
         "2026-12-26 10:28",
@@ -61388,12 +61670,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.951,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:33",
-        6426,
-        164.5
-       ],
        [
         "ok",
         "2026-12-26 10:28",
@@ -93637,12 +93913,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 05:27",
-         3767,
-         303.0
-        ],
-        [
-         "ok",
          "2026-12-26 09:35",
          3103,
          181.5
@@ -93709,12 +93979,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.663,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:27",
-        3767,
-        303.0
-       ],
        [
         "ok",
         "2026-12-26 09:35",
@@ -93794,12 +94058,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.663,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:27",
-        3767,
-        303.0
-       ],
        [
         "ok",
         "2026-12-26 09:35",
@@ -100606,12 +100864,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 06:15",
-         3753,
-         65.9
-        ],
-        [
-         "ok",
          "2026-12-26 10:20",
          5984,
          65.5
@@ -100674,12 +100926,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 06:10",
-         3814,
-         47.2
-        ],
-        [
-         "ok",
          "2026-12-26 10:18",
          2456,
          47.3
@@ -100740,12 +100986,6 @@
        "billing_fraud_24h": 0,
        "cache_hit_rate": 0.967,
        "canvas_6h": [
-        [
-         "ok",
-         "2026-12-26 06:06",
-         6180,
-         38.8
-        ],
         [
          "ok",
          "2026-12-26 10:14",
@@ -100814,12 +101054,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.967,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:06",
-        6180,
-        38.8
-       ],
        [
         "ok",
         "2026-12-26 10:14",
@@ -100901,12 +101135,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-26 06:15",
-        3753,
-        65.9
-       ],
-       [
-        "ok",
         "2026-12-26 10:20",
         5984,
         65.5
@@ -100979,12 +101207,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.966,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:10",
-        3814,
-        47.2
-       ],
        [
         "ok",
         "2026-12-26 10:18",
@@ -101066,12 +101288,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.967,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:06",
-        6180,
-        38.8
-       ],
        [
         "ok",
         "2026-12-26 10:14",
@@ -125049,12 +125265,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 05:43",
-         7875,
-         54.1
-        ],
-        [
-         "ok",
          "2026-12-26 09:52",
          7490,
          48.8
@@ -125583,12 +125793,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.972,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:43",
-        7875,
-        54.1
-       ],
        [
         "ok",
         "2026-12-26 09:52",
@@ -127571,12 +127775,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 05:24",
-         5154,
-         67.5
-        ],
-        [
-         "ok",
          "2026-12-26 09:32",
          3852,
          94.2
@@ -127643,12 +127841,6 @@
       "billing_fraud_24h": 2,
       "cache_hit_rate": 0.644,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:24",
-        5154,
-        67.5
-       ],
        [
         "ok",
         "2026-12-26 09:32",
@@ -127735,12 +127927,6 @@
       "billing_fraud_24h": 2,
       "cache_hit_rate": 0.644,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:24",
-        5154,
-        67.5
-       ],
        [
         "ok",
         "2026-12-26 09:32",
@@ -134921,45 +135107,47 @@
     "": {
      "": {
       "domain": "api.router.one",
-      "event_id": "8da89897f75297ab",
+      "event_id": "623879589ff74b4b",
       "group": "",
       "metrics": {
        "grade": "A+",
-       "purity_score": 96.8,
-       "samples": 31
+       "pass_rate": 1.0,
+       "purity_score": 96.2,
+       "samples": 33
       },
       "model": "",
       "proof_url": "https://chunduai.com/relay/api.router.one",
       "source_name": "chunduai",
       "source_type": "external_attestation",
-      "summary": "纯度AI 验真评级 A+（中位纯度 96.8，31 次检测，结论：通过）",
+      "summary": "纯度AI 评级 A+（中位纯度 96.2，33 次检测，通过率 100.0%）",
       "tier": "external_purity",
-      "verdict": "authentic",
-      "verified_at": "2026-12-24T00:00:00+00:00"
+      "verdict": "verified_live",
+      "verified_at": "2026-12-26T00:00:00+00:00"
      }
     }
    },
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 5,
+   "history_count": 6,
    "latest_external": [
     {
      "domain": "api.router.one",
-     "event_id": "8da89897f75297ab",
+     "event_id": "623879589ff74b4b",
      "group": "",
      "metrics": {
       "grade": "A+",
-      "purity_score": 96.8,
-      "samples": 31
+      "pass_rate": 1.0,
+      "purity_score": 96.2,
+      "samples": 33
      },
      "model": "",
      "proof_url": "https://chunduai.com/relay/api.router.one",
      "source_name": "chunduai",
      "source_type": "external_attestation",
-     "summary": "纯度AI 验真评级 A+（中位纯度 96.8，31 次检测，结论：通过）",
+     "summary": "纯度AI 评级 A+（中位纯度 96.2，33 次检测，通过率 100.0%）",
      "tier": "external_purity",
-     "verdict": "authentic",
-     "verified_at": "2026-12-24T00:00:00+00:00"
+     "verdict": "verified_live",
+     "verified_at": "2026-12-26T00:00:00+00:00"
     },
     {
      "domain": "api.router.one",
@@ -134989,6 +135177,20 @@
    "models": {},
    "proof_url": "https://chunduai.com/relay/api.router.one",
    "recent_events": [
+    {
+     "cache_hit_rate": null,
+     "group": "",
+     "model": "",
+     "proof_url": "https://chunduai.com/relay/api.router.one",
+     "source_name": "chunduai",
+     "source_type": "external_attestation",
+     "summary": "纯度AI 评级 A+（中位纯度 96.2，33 次检测，通过率 100.0%）",
+     "tps": null,
+     "ttft_ms": null,
+     "uptime_24h": null,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-26T00:00:00+00:00"
+    },
     {
      "cache_hit_rate": null,
      "group": "",
@@ -135063,15 +135265,16 @@
    "self_routes": [],
    "source_name": "chunduai",
    "source_type": "external_attestation",
-   "summary": "纯度AI 验真评级 A+（中位纯度 96.8，31 次检测，结论：通过）",
-   "verdict": "authentic",
+   "summary": "纯度AI 评级 A+（中位纯度 96.2，33 次检测，通过率 100.0%）",
+   "verdict": "verified_live",
    "verdict_flipped": true,
    "verdict_timeline": [
     "authentic",
     "suspect",
-    "authentic"
+    "authentic",
+    "verified_live"
    ],
-   "verified_at": "2026-12-24T00:00:00+00:00"
+   "verified_at": "2026-12-26T00:00:00+00:00"
   },
   "api.rpg8.cn": {
    "domain": "api.rpg8.cn",
@@ -140593,53 +140796,67 @@
     "": {
      "": {
       "domain": "api.supergpt.dev",
-      "event_id": "88a63118366875a8",
+      "event_id": "cf4b2d44956ef89d",
       "group": "",
       "metrics": {
        "grade": "A",
-       "pass_rate": 0.939,
-       "purity_score": 94.0,
-       "samples": 33
+       "pass_rate": 0.941,
+       "purity_score": 94.3,
+       "samples": 34
       },
       "model": "",
       "proof_url": "https://chunduai.com/relay/api.supergpt.dev",
       "source_name": "chunduai",
       "source_type": "external_attestation",
-      "summary": "纯度AI 评级 A（中位纯度 94.0，33 次检测，通过率 93.9%）",
+      "summary": "纯度AI 评级 A（中位纯度 94.3，34 次检测，通过率 94.1%）",
       "tier": "external_purity",
       "verdict": "verified_live",
-      "verified_at": "2026-12-18T00:00:00+00:00"
+      "verified_at": "2026-12-26T00:00:00+00:00"
      }
     }
    },
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 2,
+   "history_count": 3,
    "latest_external": [
     {
      "domain": "api.supergpt.dev",
-     "event_id": "88a63118366875a8",
+     "event_id": "cf4b2d44956ef89d",
      "group": "",
      "metrics": {
       "grade": "A",
-      "pass_rate": 0.939,
-      "purity_score": 94.0,
-      "samples": 33
+      "pass_rate": 0.941,
+      "purity_score": 94.3,
+      "samples": 34
      },
      "model": "",
      "proof_url": "https://chunduai.com/relay/api.supergpt.dev",
      "source_name": "chunduai",
      "source_type": "external_attestation",
-     "summary": "纯度AI 评级 A（中位纯度 94.0，33 次检测，通过率 93.9%）",
+     "summary": "纯度AI 评级 A（中位纯度 94.3，34 次检测，通过率 94.1%）",
      "tier": "external_purity",
      "verdict": "verified_live",
-     "verified_at": "2026-12-18T00:00:00+00:00"
+     "verified_at": "2026-12-26T00:00:00+00:00"
     }
    ],
    "latest_self": null,
    "models": {},
    "proof_url": "https://chunduai.com/relay/api.supergpt.dev",
    "recent_events": [
+    {
+     "cache_hit_rate": null,
+     "group": "",
+     "model": "",
+     "proof_url": "https://chunduai.com/relay/api.supergpt.dev",
+     "source_name": "chunduai",
+     "source_type": "external_attestation",
+     "summary": "纯度AI 评级 A（中位纯度 94.3，34 次检测，通过率 94.1%）",
+     "tps": null,
+     "ttft_ms": null,
+     "uptime_24h": null,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-26T00:00:00+00:00"
+    },
     {
      "cache_hit_rate": null,
      "group": "",
@@ -140672,14 +140889,14 @@
    "self_routes": [],
    "source_name": "chunduai",
    "source_type": "external_attestation",
-   "summary": "纯度AI 评级 A（中位纯度 94.0，33 次检测，通过率 93.9%）",
+   "summary": "纯度AI 评级 A（中位纯度 94.3，34 次检测，通过率 94.1%）",
    "verdict": "verified_live",
    "verdict_flipped": true,
    "verdict_timeline": [
     "authentic",
     "verified_live"
    ],
-   "verified_at": "2026-12-18T00:00:00+00:00"
+   "verified_at": "2026-12-26T00:00:00+00:00"
   },
   "api.supermoxi.cn": {
    "domain": "api.supermoxi.cn",
@@ -188944,12 +189161,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 05:52",
-         13240,
-         69.3
-        ],
-        [
-         "ok",
          "2026-12-26 10:00",
          5382,
          56.5
@@ -189214,12 +189425,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.967,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:52",
-        13240,
-        69.3
-       ],
        [
         "ok",
         "2026-12-26 10:00",
@@ -192977,12 +193182,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 06:03",
-         5875,
-         179.1
-        ],
-        [
-         "ok",
          "2026-12-26 10:07",
          3472,
          317.6
@@ -193043,12 +193242,6 @@
        "billing_fraud_24h": 0,
        "cache_hit_rate": 0.474,
        "canvas_6h": [
-        [
-         "ok",
-         "2026-12-26 06:06",
-         2374,
-         243.1
-        ],
         [
          "ok",
          "2026-12-26 10:11",
@@ -193117,12 +193310,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.475,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:03",
-        5875,
-        179.1
-       ],
        [
         "ok",
         "2026-12-26 10:07",
@@ -193211,12 +193398,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-26 06:03",
-        5875,
-        179.1
-       ],
-       [
-        "ok",
         "2026-12-26 10:07",
         3472,
         317.6
@@ -193289,12 +193470,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.474,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:06",
-        2374,
-        243.1
-       ],
        [
         "ok",
         "2026-12-26 10:11",
@@ -216795,23 +216970,23 @@
     "O-Max": {
      "claude-opus-5-5": {
       "domain": "codexauv.com",
-      "event_id": "2bc4d7d5e62b5957",
+      "event_id": "f4f7d01afd6af2a3",
       "group": "O-Max",
       "metrics": {
-       "current_status": 1,
-       "group_status": 1,
-       "latency_ms": 4760,
+       "current_status": 2,
+       "group_status": 2,
+       "latency_ms": 4849,
        "model_vendor": "anthropic",
        "samples": 24,
-       "uptime_24h": 96.67
+       "uptime_24h": 94.79
       },
       "model": "claude-opus-5-5",
       "proof_url": "https://relaypulse.top/",
       "source_name": "relaypulse",
       "source_type": "external_attestation",
-      "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 96.7%（24 时段），延迟 4760ms",
+      "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 94.8%（24 时段），延迟 4849ms",
       "tier": "external_hot",
-      "verdict": "authentic",
+      "verdict": "verified_live",
       "verified_at": "2026-12-27T00:00:00+00:00"
      }
     },
@@ -216971,27 +217146,27 @@
    },
    "has_active_flag": false,
    "has_self_probe": false,
-   "history_count": 36,
+   "history_count": 37,
    "latest_external": [
     {
      "domain": "codexauv.com",
-     "event_id": "ce56d1dfb7a42d6c",
-     "group": "O-Plus",
+     "event_id": "f4f7d01afd6af2a3",
+     "group": "O-Max",
      "metrics": {
-      "current_status": 1,
-      "group_status": 1,
-      "latency_ms": 3664,
-      "model_vendor": "openai",
+      "current_status": 2,
+      "group_status": 2,
+      "latency_ms": 4849,
+      "model_vendor": "anthropic",
       "samples": 24,
-      "uptime_24h": 98.54
+      "uptime_24h": 94.79
      },
-     "model": "gpt-5.6-sol",
+     "model": "claude-opus-5-5",
      "proof_url": "https://relaypulse.top/",
      "source_name": "relaypulse",
      "source_type": "external_attestation",
-     "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 98.5%（24 时段），延迟 3664ms",
+     "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 94.8%（24 时段），延迟 4849ms",
      "tier": "external_hot",
-     "verdict": "authentic",
+     "verdict": "verified_live",
      "verified_at": "2026-12-27T00:00:00+00:00"
     },
     {
@@ -217090,21 +217265,28 @@
        "relaypulse",
        4760,
        null
+      ],
+      [
+       "verified_live",
+       "2026-12-27",
+       "relaypulse",
+       4849,
+       null
       ]
      ],
      "metrics": {
-      "current_status": 1,
-      "group_status": 1,
-      "latency_ms": 4760,
+      "current_status": 2,
+      "group_status": 2,
+      "latency_ms": 4849,
       "model_vendor": "anthropic",
       "samples": 24,
-      "uptime_24h": 96.67
+      "uptime_24h": 94.79
      },
      "proof_url": "https://relaypulse.top/",
      "source_name": "relaypulse",
      "source_type": "external_attestation",
-     "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 96.7%（24 时段），延迟 4760ms",
-     "verdict": "authentic",
+     "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 94.8%（24 时段），延迟 4849ms",
+     "verdict": "verified_live",
      "verified_at": "2026-12-27T00:00:00+00:00"
     },
     "claude-sonnet-5-5": {
@@ -217432,6 +217614,20 @@
    "recent_events": [
     {
      "cache_hit_rate": null,
+     "group": "O-Max",
+     "model": "claude-opus-5-5",
+     "proof_url": "https://relaypulse.top/",
+     "source_name": "relaypulse",
+     "source_type": "external_attestation",
+     "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 94.8%（24 时段），延迟 4849ms",
+     "tps": null,
+     "ttft_ms": 4849,
+     "uptime_24h": 94.79,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-27T00:00:00+00:00"
+    },
+    {
+     "cache_hit_rate": null,
      "group": "O-Plus",
      "model": "gpt-5.6-sol",
      "proof_url": "https://relaypulse.top/",
@@ -217527,35 +217723,21 @@
      "uptime_24h": 91.6,
      "verdict": "verified_live",
      "verified_at": "2026-12-25T00:00:00+00:00"
-    },
-    {
-     "cache_hit_rate": null,
-     "group": "O-Max",
-     "model": "claude-opus-5-5",
-     "proof_url": "https://relaypulse.top/",
-     "source_name": "relaypulse",
-     "source_type": "external_attestation",
-     "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 87.8%（24 时段），延迟 4610ms",
-     "tps": null,
-     "ttft_ms": 4610,
-     "uptime_24h": 87.78,
-     "verdict": "verified_live",
-     "verified_at": "2026-12-25T00:00:00+00:00"
     }
    ],
    "self_routes": [],
    "source_name": "relaypulse",
    "source_type": "external_attestation",
-   "summary": "RelayPulse 真Token拨测（gpt-5.6-sol）：24h 可用率 98.5%（24 时段），延迟 3664ms",
-   "verdict": "authentic",
+   "summary": "RelayPulse 真Token拨测（claude-opus-5-5）：24h 可用率 94.8%（24 时段），延迟 4849ms",
+   "verdict": "verified_live",
    "verdict_flipped": true,
    "verdict_timeline": [
-    "downgraded",
     "authentic",
     "verified_live",
     "downgraded",
     "verified_live",
-    "authentic"
+    "authentic",
+    "verified_live"
    ],
    "verified_at": "2026-12-27T00:00:00+00:00"
   },
@@ -248872,6 +249054,12 @@
          "2026-12-26 23:57",
          1990,
          66.3
+        ],
+        [
+         "ok",
+         "2026-12-27 07:08",
+         4414,
+         65.3
         ]
        ],
        "clean_rate_24h": 100.0,
@@ -249136,6 +249324,12 @@
         "2026-12-26 23:57",
         1990,
         66.3
+       ],
+       [
+        "ok",
+        "2026-12-27 07:08",
+        4414,
+        65.3
        ]
       ],
       "clean_rate_24h": 100.0,
@@ -264824,12 +265018,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 06:18",
-         6657,
-         49.6
-        ],
-        [
-         "ok",
          "2026-12-26 10:18",
          16678,
          56.8
@@ -264896,12 +265084,6 @@
       "billing_fraud_24h": 1,
       "cache_hit_rate": 0.975,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:18",
-        6657,
-        49.6
-       ],
        [
         "ok",
         "2026-12-26 10:18",
@@ -264981,12 +265163,6 @@
       "billing_fraud_24h": 1,
       "cache_hit_rate": 0.975,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:18",
-        6657,
-        49.6
-       ],
        [
         "ok",
         "2026-12-26 10:18",
@@ -265344,12 +265520,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 06:31",
-         5840,
-         61.4
-        ],
-        [
-         "ok",
          "2026-12-26 10:25",
          5707,
          62.0
@@ -265434,12 +265604,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.97,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:31",
-        5840,
-        61.4
-       ],
        [
         "ok",
         "2026-12-26 10:25",
@@ -265967,12 +266131,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.97,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:31",
-        5840,
-        61.4
-       ],
        [
         "ok",
         "2026-12-26 10:25",
@@ -294774,12 +294932,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 06:27",
-         3780,
-         99.6
-        ],
-        [
-         "ok",
          "2026-12-26 10:22",
          3488,
          104.3
@@ -295566,12 +295718,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.948,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:27",
-        3780,
-        99.6
-       ],
        [
         "ok",
         "2026-12-26 10:22",
@@ -322801,12 +322947,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 06:29",
-         4471,
-         70.0
-        ],
-        [
-         "ok",
          "2026-12-26 10:27",
          6146,
          66.1
@@ -323173,12 +323313,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 06:41",
-         2532,
-         64.6
-        ],
-        [
-         "ok",
          "2026-12-26 10:42",
          3153,
          39.8
@@ -323305,12 +323439,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 06:33",
-         3684,
-         69.8
-        ],
-        [
-         "ok",
          "2026-12-26 10:30",
          2502,
          64.6
@@ -323371,12 +323499,6 @@
        "billing_fraud_24h": 0,
        "cache_hit_rate": 0.97,
        "canvas_6h": [
-        [
-         "ok",
-         "2026-12-26 06:37",
-         2174,
-         67.5
-        ],
         [
          "ok",
          "2026-12-26 10:36",
@@ -323489,12 +323611,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.982,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:41",
-        2532,
-        64.6
-       ],
        [
         "ok",
         "2026-12-26 10:42",
@@ -324341,12 +324457,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-26 06:29",
-        4471,
-        70.0
-       ],
-       [
-        "ok",
         "2026-12-26 10:27",
         6146,
         66.1
@@ -324491,12 +324601,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-26 06:33",
-        3684,
-        69.8
-       ],
-       [
-        "ok",
         "2026-12-26 10:30",
         2502,
         64.6
@@ -324632,12 +324736,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.982,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:41",
-        2532,
-        64.6
-       ],
        [
         "ok",
         "2026-12-26 10:42",
@@ -349900,6 +349998,12 @@
          "2026-12-26 23:54",
          18984,
          76.7
+        ],
+        [
+         "fail",
+         "2026-12-27 07:03",
+         null,
+         null
         ]
        ],
        "clean_rate_24h": 50.0,
@@ -349968,6 +350072,12 @@
         "2026-12-26 23:54",
         18984,
         76.7
+       ],
+       [
+        "fail",
+        "2026-12-27 07:03",
+        null,
+        null
        ]
       ],
       "clean_rate_24h": 50.0,
@@ -350117,6 +350227,12 @@
         "2026-12-26 23:54",
         18984,
         76.7
+       ],
+       [
+        "fail",
+        "2026-12-27 07:03",
+        null,
+        null
        ]
       ],
       "clean_rate_24h": 50.0,
@@ -404020,12 +404136,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 05:55",
-         21514,
-         54.4
-        ],
-        [
-         "ok",
          "2026-12-26 10:01",
          3566,
          63.2
@@ -404088,12 +404198,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 05:52",
-         9601,
-         82.7
-        ],
-        [
-         "ok",
          "2026-12-26 09:57",
          10527,
          72.4
@@ -404154,12 +404258,6 @@
        "billing_fraud_24h": 0,
        "cache_hit_rate": 0.968,
        "canvas_6h": [
-        [
-         "ok",
-         "2026-12-26 05:49",
-         8992,
-         38.0
-        ],
         [
          "ok",
          "2026-12-26 09:54",
@@ -404228,12 +404326,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.97,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:55",
-        21514,
-        54.4
-       ],
        [
         "ok",
         "2026-12-26 10:01",
@@ -404322,12 +404414,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-26 05:55",
-        21514,
-        54.4
-       ],
-       [
-        "ok",
         "2026-12-26 10:01",
         3566,
         63.2
@@ -404400,12 +404486,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.495,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:52",
-        9601,
-        82.7
-       ],
        [
         "ok",
         "2026-12-26 09:57",
@@ -404487,12 +404567,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.968,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:49",
-        8992,
-        38.0
-       ],
        [
         "ok",
         "2026-12-26 09:54",
@@ -407139,12 +407213,6 @@
        "billing_fraud_24h": 0,
        "cache_hit_rate": 0.974,
        "canvas_6h": [
-        [
-         "ok",
-         "2026-12-26 05:22",
-         4388,
-         61.5
-        ],
         [
          "ok",
          "2026-12-26 09:32",
@@ -429125,12 +429193,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 05:57",
-         4725,
-         247.6
-        ],
-        [
-         "ok",
          "2026-12-26 10:05",
          7245,
          229.0
@@ -429197,12 +429259,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.954,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:57",
-        4725,
-        247.6
-       ],
        [
         "ok",
         "2026-12-26 10:05",
@@ -429289,12 +429345,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.954,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:57",
-        4725,
-        247.6
-       ],
        [
         "ok",
         "2026-12-26 10:05",
@@ -434039,12 +434089,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 06:27",
-         4356,
-         63.5
-        ],
-        [
-         "ok",
          "2026-12-26 10:24",
          3854,
          59.5
@@ -434213,12 +434257,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.97,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:27",
-        4356,
-        63.5
-       ],
        [
         "ok",
         "2026-12-26 10:24",
@@ -434611,12 +434649,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.97,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:27",
-        4356,
-        63.5
-       ],
        [
         "ok",
         "2026-12-26 10:24",
@@ -440254,12 +440286,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 05:35",
-         9937,
-         138.9
-        ],
-        [
-         "ok",
          "2026-12-26 09:43",
          8860,
          136.3
@@ -440320,12 +440346,6 @@
        "billing_fraud_24h": 0,
        "cache_hit_rate": 0.958,
        "canvas_6h": [
-        [
-         "ok",
-         "2026-12-26 05:42",
-         12326,
-         72.2
-        ],
         [
          "ok",
          "2026-12-26 09:51",
@@ -440394,12 +440414,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.958,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:42",
-        12326,
-        72.2
-       ],
        [
         "ok",
         "2026-12-26 09:51",
@@ -440542,12 +440556,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-26 05:35",
-        9937,
-        138.9
-       ],
-       [
-        "ok",
         "2026-12-26 09:43",
         8860,
         136.3
@@ -440627,12 +440635,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.958,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:42",
-        12326,
-        72.2
-       ],
        [
         "ok",
         "2026-12-26 09:51",
@@ -455684,12 +455686,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 05:42",
-         3945,
-         30.8
-        ],
-        [
-         "ok",
          "2026-12-26 09:48",
          3381,
          114.1
@@ -455836,12 +455832,6 @@
        "billing_fraud_24h": 0,
        "cache_hit_rate": 0.915,
        "canvas_6h": [
-        [
-         "ok",
-         "2026-12-26 05:33",
-         22495,
-         72.1
-        ],
         [
          "ok",
          "2026-12-26 09:41",
@@ -456708,12 +456698,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-26 05:42",
-        3945,
-        30.8
-       ],
-       [
-        "ok",
         "2026-12-26 09:48",
         3381,
         114.1
@@ -457348,12 +457332,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.915,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:33",
-        22495,
-        72.1
-       ],
        [
         "ok",
         "2026-12-26 09:41",
@@ -480532,12 +480510,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 06:27",
-         6395,
-         45.5
-        ],
-        [
-         "ok",
          "2026-12-26 10:21",
          5811,
          70.1
@@ -480604,12 +480576,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.966,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:27",
-        6395,
-        45.5
-       ],
        [
         "ok",
         "2026-12-26 10:21",
@@ -480703,12 +480669,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.966,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 06:27",
-        6395,
-        45.5
-       ],
        [
         "ok",
         "2026-12-26 10:21",
@@ -490954,12 +490914,6 @@
        "canvas_6h": [
         [
          "ok",
-         "2026-12-26 05:33",
-         1932,
-         70.3
-        ],
-        [
-         "ok",
          "2026-12-26 09:43",
          2097,
          70.5
@@ -491020,12 +490974,6 @@
        "billing_fraud_24h": 0,
        "cache_hit_rate": 0.969,
        "canvas_6h": [
-        [
-         "ok",
-         "2026-12-26 05:30",
-         4557,
-         70.6
-        ],
         [
          "ok",
          "2026-12-26 09:40",
@@ -491135,12 +491083,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.969,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:33",
-        1932,
-        70.3
-       ],
        [
         "ok",
         "2026-12-26 09:43",
@@ -491318,12 +491260,6 @@
       "canvas_6h": [
        [
         "ok",
-        "2026-12-26 05:33",
-        1932,
-        70.3
-       ],
-       [
-        "ok",
         "2026-12-26 09:43",
         2097,
         70.5
@@ -491410,12 +491346,6 @@
       "billing_fraud_24h": 0,
       "cache_hit_rate": 0.969,
       "canvas_6h": [
-       [
-        "ok",
-        "2026-12-26 05:30",
-        4557,
-        70.6
-       ],
        [
         "ok",
         "2026-12-26 09:40",
@@ -496840,13 +496770,13 @@
    "verified_at": "2026-12-27T00:00:00+00:00"
   }
  },
- "total_events": 18364,
+ "total_events": 18371,
  "verdict_counts": {
-  "authentic": 191,
+  "authentic": 189,
   "downgraded": 274,
   "fake": 23,
   "suspect": 682,
-  "verified_live": 559
+  "verified_live": 562
  },
- "verified_stations": 1729
+ "verified_stations": 1730
 }

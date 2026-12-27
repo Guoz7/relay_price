@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-27T06:48:25+00:00",
+  "generated_at": "2026-12-27T07:40:48+00:00",
   "passed": true,
   "resnap_domains": [
     "1.19848845.xyz",
@@ -409,7 +409,7 @@
       "domain": "api.ikuncode.cc",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 916ms"
+      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 921ms"
     },
     {
       "domain": "api.inferera.com",
@@ -427,7 +427,7 @@
       "domain": "api.linkapi.ai",
       "verdict": "downgraded",
       "source": "relaypulse",
-      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 579ms"
+      "summary": "RelayPulse 真Token拨测（claude-haiku-4-5-20251001）：24h 可用率 0.0%（24 时段），延迟 578ms"
     },
     {
       "domain": "api.linkapi.org",
