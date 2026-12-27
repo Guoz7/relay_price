@@ -205,11 +205,11 @@ class DiscoveryAndCyberspaceTests(unittest.TestCase):
             found = d100.harvest_urlscan_strict(max_queries=1, max_pages_per_query=1, pace_s=0.0)
         self.assertEqual(set(found.keys()), {"relay-one.top", "sub2api.cool.xyz"})
 
-        # Stops immediately on HTTP 429 without crashing
-        with mock.patch.object(d100, "_get", return_value=(429, "")) as mget:
+        # Retries HTTP 429 politely up to 2 times then stops cleanly without crashing
+        with mock.patch.object(d100, "_get", return_value=(429, "")) as mget, mock.patch("discover_100x.time.sleep"):
             found429 = d100.harvest_urlscan_strict(max_queries=5, max_pages_per_query=2, pace_s=0.0)
         self.assertEqual(found429, {})
-        self.assertEqual(mget.call_count, 1)
+        self.assertEqual(mget.call_count, 3)
 
     def test_cyberspace_mmh3_and_graceful_no_keys(self) -> None:
         # Known MurmurHash3-32 vector on empty & small bytes

@@ -15,7 +15,7 @@ concurrency:
 jobs:
   discover-and-merge:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -37,7 +37,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           URLSCAN_API_KEY: ${{ secrets.URLSCAN_API_KEY }}
-        run: python tools/discover_100x.py --workers 96 --deadline 1200 --max-verify 8000 --urlscan-deadline 360 --merge-seeds
+        run: python tools/discover_100x.py --workers 96 --deadline 1800 --max-verify 10000 --urlscan-deadline 720 --merge-seeds
 
       - name: Run Pack B — Cyberspace Icon-Hash Harvester (activates automatically when any key secret is set)
         env:

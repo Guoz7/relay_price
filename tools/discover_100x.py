@@ -253,10 +253,11 @@ def harvest_directories() -> dict[str, set[str]]:
                 found.setdefault(nd, set()).add(src)
 
     # 1. Sitemap-based 2026 aggregators (+ real /md/llm-gateway/<slug>.md extraction for tokenprice)
-    unseen_tp_slugs: list[str] = []
+    tp_slugs: list[str] = []
     for src, url, marker in (
         ("apiranking", "https://apiranking.com/sitemap.xml", "/p/"),
         ("tokenprice", "https://tokenprice.cc/sitemap-gateway-sites.xml", "/llm-gateway/"),
+        ("openprice_club", "https://openprice.club/sitemap-relay.xml", "/relay/site/"),
     ):
         code, body = _get(url, timeout=20.0, max_bytes=3_000_000)
         if code == 200 and body:
@@ -264,18 +265,30 @@ def harvest_directories() -> dict[str, set[str]]:
                 if marker in loc:
                     slug = loc.rsplit(marker, 1)[-1].strip("/")
                     _add(decode_slug(slug), src)
-                    if src == "tokenprice" and slug and len(unseen_tp_slugs) < 600:
-                        unseen_tp_slugs.append(slug)
+                    if src == "tokenprice" and slug:
+                        tp_slugs.append(slug)
 
     # Fetch real external gateway URLs from tokenprice /md/llm-gateway/<slug>.md (allowed by robots.txt)
-    if unseen_tp_slugs:
-        for slug in unseen_tp_slugs[:200]:
+    if tp_slugs:
+        tp_target = tp_slugs[:2000]
+        stop_429 = False
+
+        def _fetch_tp(slug: str) -> set[str]:
+            if stop_429:
+                return set()
             code, body = _get(f"https://tokenprice.cc/md/llm-gateway/{slug}.md", timeout=8.0, max_bytes=80_000)
+            if code == 429:
+                return {"__429__"}
             if code == 200 and body:
-                _add(extract_hosts(body), "tokenprice_md")
-            elif code == 429:
-                break
-            time.sleep(0.15)
+                return extract_hosts(body)
+            return set()
+
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for res in ex.map(_fetch_tp, tp_target):
+                if "__429__" in res:
+                    stop_429 = True
+                    continue
+                _add(res, "tokenprice_md")
 
     # 2. Direct JSON / HTML directories & welfare hubs
     for src, url in (
@@ -292,7 +305,7 @@ def harvest_directories() -> dict[str, set[str]]:
     return found
 
 
-def harvest_urlscan_strict(*, max_queries: int = 30, max_pages_per_query: int = 3, pace_s: float = 2.6, deadline_s: float = 300.0) -> dict[str, set[str]]:
+def harvest_urlscan_strict(*, max_queries: int = 30, max_pages_per_query: int = 6, pace_s: float = 2.6, deadline_s: float = 900.0) -> dict[str, set[str]]:
     """Anonymous URLScan.io strict AI-gateway title-fingerprint harvest (never bare filename:api/pricing)."""
     found: dict[str, set[str]] = {}
     t0 = time.time()
@@ -300,6 +313,7 @@ def harvest_urlscan_strict(*, max_queries: int = 30, max_pages_per_query: int = 
     hdrs = {"Accept": "application/json"}
     if api_key:
         hdrs["API-Key"] = api_key
+    retries_429 = 0
     for q in URLSCAN_STRICT_QUERIES[:max_queries]:
         if time.time() - t0 >= deadline_s:
             break
@@ -312,8 +326,15 @@ def harvest_urlscan_strict(*, max_queries: int = 30, max_pages_per_query: int = 
                 params["search_after"] = search_after
             url = f"https://urlscan.io/api/v1/search/?{urllib.parse.urlencode(params)}"
             code, body = _get(url, timeout=15.0, headers=hdrs, max_bytes=3_000_000)
-            if code in (403, 429):
+            if code == 429:
+                retries_429 += 1
+                if retries_429 > 2 or time.time() - t0 + 12.0 >= deadline_s:
+                    return found
+                time.sleep(10.0)
+                continue
+            if code == 403:
                 return found
+            retries_429 = 0
             if code != 200 or not body:
                 break
             try:
