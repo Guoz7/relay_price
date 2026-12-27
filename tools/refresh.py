@@ -24,6 +24,7 @@ import time
 import urllib.error
 from urllib.parse import urlsplit
 import urllib.request
+import zlib
 import contextlib
 import os
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
@@ -643,7 +644,7 @@ def fetch_one(
             if gorig not in cand_origins:
                 cand_origins.append(gorig)
         for cand_orig in cand_origins:
-            for ep_path in ("/api/public/pricing", "/api/v1/model-plaza", "/api/v1/pricing/models", "/api/v1/channels/available"):
+            for ep_path in ("/api/public/pricing", "/api/v1/model-plaza", "/api/v1/pricing/models", "/api/v1/channels/available", "/api/ratio_config", "/api/available_model", "/api/pricing_new"):
                 cand_url = f"{cand_orig}{ep_path}"
                 if cand_url == pricing_url:
                     continue
@@ -1065,6 +1066,23 @@ def _fetch_one_with_gateway(
     return res
 
 
+def _parse_shard(spec: str | None) -> tuple[int, int] | None:
+    if not spec:
+        return None
+    parts = str(spec).strip().split("/")
+    if len(parts) != 2:
+        raise ValueError(f"invalid --shard {spec!r}; expected I/N (e.g. 0/8)")
+    idx, total = int(parts[0]), int(parts[1])
+    if total < 1 or not (0 <= idx < total):
+        raise ValueError(f"invalid --shard {spec!r}; require 0 <= I < N")
+    return idx, total
+
+
+def _select_shard_domains(domains: list[str], shard: tuple[int, int]) -> list[str]:
+    idx, total = shard
+    return [d for d in domains if int.from_bytes(hashlib.sha256(d.encode("utf-8")).digest()[:4], "big") % total == idx]
+
+
 def cmd_fetch(args: argparse.Namespace) -> None:
     cfg = load_config()
     ua = cfg.get("user_agent") or "Mozilla/5.0 (compatible; RelayPriceBot/0.1)"
@@ -1083,9 +1101,15 @@ def cmd_fetch(args: argparse.Namespace) -> None:
             if d in domains and d not in hot:
                 hot.append(d)
         domains = hot
+    shard = _parse_shard(getattr(args, "shard", None))
+    if shard is not None:
+        domains = _select_shard_domains(domains, shard)
+        print(f"shard {shard[0]}/{shard[1]}: selected {len(domains)} domains", flush=True)
     run_at = now_iso()
     ok = fail = 0
     log: list[dict[str, Any]] = []
+    updated_domains: dict[str, Any] = {}
+    written_raw: list[str] = []
     t0 = time.time()
     endpoints = load_endpoints()
     with nowait_pool(args.workers) as ex:
@@ -1141,6 +1165,7 @@ def cmd_fetch(args: argparse.Namespace) -> None:
                 }
                 with gzip.open(RAW / f"{d}.json.gz", "wt", encoding="utf-8") as fh:
                     json.dump(snap, fh, ensure_ascii=False, separators=(",", ":"))
+                written_raw.append(f"{d}.json.gz")
             else:
                 fail += 1
                 st["consecutive_failures"] = int(st.get("consecutive_failures") or 0) + 1
@@ -1155,14 +1180,71 @@ def cmd_fetch(args: argparse.Namespace) -> None:
                         st["last_gateway_url"] = gw.get("gateway_url") or st.get("last_gateway_url")
                         if gw.get("site_name"):
                             st["last_site_name"] = gw["site_name"]
+            updated_domains[d] = st
             log.append({k: res.get(k) for k in ("domain", "status_http", "pricing_http", "pricing_error", "elapsed_ms")} | {"ok": res.get("pricing") is not None})
             if i % 25 == 0 or i == len(domains):
                 print(f"  {i}/{len(domains)}  ok={ok} fail={fail}  {time.time() - t0:.0f}s", flush=True)
+    shard_out = getattr(args, "shard_state_out", "") or ""
+    if shard_out:
+        out_p = Path(shard_out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(
+            json.dumps(
+                {
+                    "run_at": run_at,
+                    "shard": getattr(args, "shard", None),
+                    "ok": ok,
+                    "fail": fail,
+                    "domains": len(domains),
+                    "written_raw": written_raw,
+                    "state_updates": updated_domains,
+                    "log": log,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+            encoding="utf-8",
+        )
+        print(f"shard done: ok={ok} fail={fail} of {len(domains)} in {time.time() - t0:.0f}s -> {out_p}")
+        return
     STATE.write_text(json.dumps(state, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
     run_file = RUNS / f"{run_at.replace(':', '').replace('-', '')[:15]}Z.json"
     run_file.write_text(json.dumps({"run_at": run_at, "ok": ok, "fail": fail, "domains": len(domains), "log": log}, ensure_ascii=False, indent=1), encoding="utf-8")
     (DATA / "last-run.json").write_text(json.dumps({"run_at": run_at, "ok": ok, "fail": fail, "domains": len(domains)}, ensure_ascii=False), encoding="utf-8")
     print(f"done: ok={ok} fail={fail} of {len(domains)} in {time.time() - t0:.0f}s -> {run_file.name}")
+
+
+def cmd_merge_shards(args: argparse.Namespace) -> None:
+    """Merge parallel shard state JSONs from `fetch --shard I/N --shard-state-out` into data/stations-state.json."""
+    sdir = Path(args.shards_dir)
+    files = sorted(sdir.rglob("state-*.json"))
+    if not files:
+        sys.exit(f"merge-shards: no state-*.json files found in {sdir}")
+    RUNS.mkdir(parents=True, exist_ok=True)
+    state: dict[str, Any] = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
+    total_ok = total_fail = total_domains = 0
+    combined_log: list[dict[str, Any]] = []
+    run_at = now_iso()
+    for p in files:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        total_ok += int(doc.get("ok") or 0)
+        total_fail += int(doc.get("fail") or 0)
+        total_domains += int(doc.get("domains") or 0)
+        if isinstance(doc.get("state_updates"), dict):
+            state.update(doc["state_updates"])
+        if isinstance(doc.get("log"), list):
+            combined_log.extend(doc["log"])
+    STATE.write_text(json.dumps(state, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    run_file = RUNS / f"{run_at.replace(':', '').replace('-', '')[:15]}Z.json"
+    run_file.write_text(
+        json.dumps({"run_at": run_at, "ok": total_ok, "fail": total_fail, "domains": total_domains, "shards": len(files), "log": combined_log}, ensure_ascii=False, indent=1),
+        encoding="utf-8",
+    )
+    (DATA / "last-run.json").write_text(
+        json.dumps({"run_at": run_at, "ok": total_ok, "fail": total_fail, "domains": total_domains}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    print(f"merge-shards done: {len(files)} shards -> ok={total_ok} fail={total_fail} of {total_domains} -> {run_file.name}")
 
 
 def cmd_discover(args: argparse.Namespace) -> None:
@@ -1265,9 +1347,14 @@ def main() -> None:
     f = sub.add_parser("fetch")
     f.add_argument("--only", nargs="*")
     f.add_argument("--top", type=int, default=0, help="refresh only top N active stations (fast hourly mode)")
+    f.add_argument("--shard", default="", help="deterministic shard I/N for parallel matrix refresh (e.g. 0/8)")
+    f.add_argument("--shard-state-out", default="", help="write shard delta JSON instead of global stations-state.json")
     f.add_argument("--workers", type=int, default=24)
     f.add_argument("--timeout", type=float, default=10.0)
     f.set_defaults(func=cmd_fetch)
+    ms = sub.add_parser("merge-shards")
+    ms.add_argument("--shards-dir", required=True, help="directory containing state-*.json shard outputs")
+    ms.set_defaults(func=cmd_merge_shards)
     al = sub.add_parser("adopt-alt")
     al.add_argument("--workers", type=int, default=24)
     al.add_argument("--timeout", type=float, default=15.0)

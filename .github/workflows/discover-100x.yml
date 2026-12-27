@@ -1,0 +1,60 @@
+name: 100x Automated Relay Discovery (Dirs + GitHub + Communities + Cyberspace + CT)
+
+on:
+  schedule:
+    - cron: "15 1,13 * * *" # Twice daily (09:15 & 21:15 BJT)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: discover-100x
+  cancel-in-progress: false
+
+jobs:
+  discover-and-merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Pack A — 100x Zero-Key Discovery (Dirs + GitHub Code/Issues + V2EX/NodeSeek/TG)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python tools/discover_100x.py --workers 64 --deadline 720 --max-verify 2000 --merge-seeds
+
+      - name: Run Pack B — Cyberspace Icon-Hash Harvester (activates automatically when any key secret is set)
+        env:
+          FOFA_EMAIL: ${{ secrets.FOFA_EMAIL }}
+          FOFA_KEY: ${{ secrets.FOFA_KEY }}
+          HUNTER_API_KEY: ${{ secrets.HUNTER_API_KEY }}
+          QUAKE_API_KEY: ${{ secrets.QUAKE_API_KEY }}
+          NETLAS_API_KEY: ${{ secrets.NETLAS_API_KEY }}
+          SHODAN_API_KEY: ${{ secrets.SHODAN_API_KEY }}
+        run: python tools/cyberspace_harvest.py --workers 64 --deadline 720 --max-verify 4000 --merge-seeds
+
+      - name: Run Pack C — Planetary CT Log Firehose Batch (Cloudflare Nimbus + Google Argon + DigiCert + Sectigo)
+        run: python tools/ct_firehose_radar.py --batch-seconds 300 --max-entries-per-log 30000 --workers 32 --merge-seeds
+
+      - name: Commit newly verified seeds & discovery reports
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add seeds.txt
+          for f in data/ops/discover-100x-last.json data/ops/cyberspace-harvest-last.json data/ops/ct-radar-last.json data/ops/ct-radar-checkpoint.json; do
+            [ -f "$f" ] && git add "$f"
+          done
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(discover-100x): add newly verified relay domains"
+            git pull --rebase --autostash origin main
+            git push origin HEAD:main
+          else
+            echo "No new verified domains found in this discovery cycle."
+          fi

@@ -24,7 +24,47 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  fetch-shards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run shard ${{ matrix.shard }}/8 public pricing refresh (read-only)
+        env:
+          RELAY_AUTH_TARGETS_JSON: ${{ secrets.RELAY_AUTH_TARGETS_JSON }}
+        run: |
+          mkdir -p shard-out
+          python tools/refresh.py fetch \
+            --shard ${{ matrix.shard }}/8 \
+            --shard-state-out shard-out/state-${{ matrix.shard }}.json \
+            --workers 160 \
+            --deadline 900
+          if ls data/raw/*.json.gz >/dev/null 2>&1; then
+            tar -cf shard-out/raw-${{ matrix.shard }}.tar -C data/raw .
+          fi
+
+      - name: Upload shard snapshot bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-shard-${{ matrix.shard }}
+          path: shard-out
+          retention-days: 1
+
   refresh-build-deploy:
+    needs: fetch-shards
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -60,10 +100,19 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
-      - name: Refresh public station pricing (read-only)
-        env:
-          RELAY_AUTH_TARGETS_JSON: ${{ secrets.RELAY_AUTH_TARGETS_JSON }}
-        run: python tools/refresh.py fetch --workers 200 --deadline 3600
+      - name: Download & merge 8-shard public station pricing (read-only)
+        uses: actions/download-artifact@v4
+        with:
+          pattern: refresh-shard-*
+          path: shard-in
+
+      - name: Unpack shard raw snapshots & merge state
+        run: |
+          mkdir -p data/raw
+          for f in shard-in/*/raw-*.tar; do
+            [ -f "$f" ] && tar -xf "$f" -C data/raw
+          done
+          python tools/refresh.py merge-shards --shards-dir shard-in
 
       - name: Refresh closed/Sub2API authenticated model catalogs (non-fatal, secret-free)
         env:
