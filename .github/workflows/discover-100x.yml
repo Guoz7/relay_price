@@ -25,10 +25,18 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Restore CT firehose checkpoint cache
+        uses: actions/cache@v4
+        with:
+          path: data/ops/ct-radar-checkpoint.json
+          key: ct-radar-ckpt-${{ github.run_id }}
+          restore-keys: |
+            ct-radar-ckpt-
+
       - name: Run Pack A — 100x Zero-Key Discovery (Dirs + GitHub Code/Issues + V2EX/NodeSeek/TG)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python tools/discover_100x.py --workers 64 --deadline 720 --max-verify 2000 --merge-seeds
+        run: python tools/discover_100x.py --workers 64 --deadline 720 --max-verify 4000 --merge-seeds
 
       - name: Run Pack B — Cyberspace Icon-Hash Harvester (activates automatically when any key secret is set)
         env:
@@ -41,20 +49,30 @@ jobs:
         run: python tools/cyberspace_harvest.py --workers 64 --deadline 720 --max-verify 4000 --merge-seeds
 
       - name: Run Pack C — Planetary CT Log Firehose Batch (Cloudflare Nimbus + Google Argon + DigiCert + Sectigo)
-        run: python tools/ct_firehose_radar.py --batch-seconds 300 --max-entries-per-log 30000 --workers 32 --merge-seeds
+        run: python tools/ct_firehose_radar.py --batch-seconds 360 --lookback 30000 --max-entries-per-log 30000 --workers 32 --merge-seeds
 
-      - name: Commit newly verified seeds & discovery reports
+      - name: Upload discovery reports artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: discover-100x-reports
+          path: data/ops/*-last.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Commit newly verified seeds
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add seeds.txt
-          for f in data/ops/discover-100x-last.json data/ops/cyberspace-harvest-last.json data/ops/ct-radar-last.json data/ops/ct-radar-checkpoint.json; do
-            [ -f "$f" ] && git add "$f"
-          done
           if ! git diff --cached --quiet; then
             git commit -m "chore(discover-100x): add newly verified relay domains"
-            git pull --rebase --autostash origin main
-            git push origin HEAD:main
+            for attempt in 1 2 3; do
+              if git pull --rebase --autostash origin main && git push origin HEAD:main; then
+                break
+              fi
+              git rebase --abort || true
+              sleep 3
+            done
           else
             echo "No new verified domains found in this discovery cycle."
           fi
