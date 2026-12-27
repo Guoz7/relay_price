@@ -2500,6 +2500,7 @@
   "rockapi.ai": "https://api.rockapi.ai/api/pricing",
   "roseofcrescent.info": "https://api.roseofcrescent.info/api/pricing",
   "rota.fans": "https://api.rota.fans/api/pricing",
+  "routara.ai": "https://api.routara.ai/v1/models/routing-catalog?lang=en",
   "routefast.ai": "https://routefast.ai/api/v1/model-plaza",
   "routellm.cn": "https://api.routellm.cn/api/pricing",
   "routemux.com": "https://routemux.com/api/public/pricing",

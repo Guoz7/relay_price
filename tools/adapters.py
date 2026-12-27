@@ -1260,119 +1260,61 @@ def adapt_poixe_price_v2(payload: Any) -> Result | None:
     return {"data": rows, "group_ratio": group_ratio, "usable_group": usable_group}, _direct_status("USD"), "poixe-price-v2"
 
 
-def price_cny_per_million(j: Any) -> Result | None:
-    """New API fork rows carrying explicit per-group CNY/1M dicts: `price_cny_per_million: {g: {input, output}}`."""
-    if not isinstance(j, dict):
-        return None
-    data = j.get("data")
-    if not isinstance(data, list) or not data:
-        return None
-    if not any(isinstance(m, dict) and isinstance(m.get("price_cny_per_million"), dict) for m in data):
-        return None
-    rows: list[dict[str, Any]] = []
-    gr: dict[str, float] = {}
-    for m in data:
-        if not isinstance(m, dict):
-            continue
-        name = str(m.get("model_name") or "").strip()
-        pcm = m.get("price_cny_per_million")
-        if not name or not isinstance(pcm, dict) or not pcm:
-            continue
-        gp: dict[str, Any] = {}
-        for g, vals in pcm.items():
-            if not isinstance(vals, dict):
-                continue
-            ip = _num(vals.get("input"))
-            if ip is None or ip <= 0:
-                continue
-            op = _num(vals.get("output"))
-            cp = _num(vals.get("cache")) if vals.get("cache") is not None else _num(vals.get("cache_read"))
-            gname = str(g).strip() or "default"
-            entry: dict[str, Any] = {
-                "type": 0,
-                "price": ip / 2.0,
-                "group_ratio": 1.0,
-                "completion_ratio": (op / ip) if (op is not None and op >= 0) else 1.0,
-            }
-            if cp is not None and cp > 0:
-                entry["cache_hits_ratio"] = cp / ip
-            gp[gname] = entry
-            gr.setdefault(gname, 1.0)
-        if not gp:
-            continue
-        rows.append({"model_name": name, "quota_type": 0, "enable_groups": list(gp), "group_price": gp})
-    if not rows:
-        return None
-    ug = j.get("usable_group") if isinstance(j.get("usable_group"), dict) else {}
-    return {"data": rows, "group_ratio": gr, "usable_group": ug}, _direct_status("CNY"), "new-api"
-
-
-def direct_token_prices(j: Any) -> Result | None:
-    """New API fork rows with `input_price`/`output_price` per 1M tokens when `model_ratio` is absent."""
-    if not isinstance(j, dict):
-        return None
-    data = j.get("data")
-    if not isinstance(data, list) or not data:
-        return None
-    if any(
-        isinstance(m, dict)
-        and (
-            m.get("rate_card") is not None
-            or ((_num(m.get("model_ratio")) or 0) > 0)
-            or ((_num(m.get("model_price")) or 0) > 0)
-            or (isinstance(m.get("group_price"), dict) and bool(m.get("group_price")))
-        )
-        for m in data
+def routara_routing_catalog(j: Any) -> Result | None:
+    """Routara public routing catalog: {"service_available": bool, "models": [{id, pricing_unit, input_price_1m, output_price_1m, unit_price_usd, route_available}]}."""
+    if not (
+        isinstance(j, dict)
+        and "service_available" in j
+        and isinstance(j.get("models"), list)
+        and j["models"]
+        and isinstance(j["models"][0], dict)
+        and "pricing_unit" in j["models"][0]
+        and "unit_price_usd" in j["models"][0]
     ):
         return None
-    if not any(
-        isinstance(m, dict)
-        and "model_name" in m
-        and "model_ratio" not in m
-        and _num(m.get("input_price")) is not None
-        and _num(m.get("output_price")) is not None
-        for m in data
-    ):
-        return None
-    raw_gr = j.get("group_ratio") if isinstance(j.get("group_ratio"), dict) else {}
-    gr = {g: float(r) for g, r in raw_gr.items() if _num(r) is not None}
-    ug = j.get("usable_group") if isinstance(j.get("usable_group"), dict) else {}
     rows: list[dict[str, Any]] = []
-    for m in data:
-        if not isinstance(m, dict) or m.get("configured") is False:
+    for it in j["models"]:
+        if not isinstance(it, dict) or it.get("route_available") is False:
             continue
-        name = str(m.get("model_name") or "").strip()
-        if not name or _num(m.get("model_ratio")) is not None:
+        mname = str(it.get("id") or "").strip()
+        if not mname:
             continue
-        qt = _num(m.get("quota_type"))
-        if qt is not None and qt != 0:
-            continue
-        ip = _num(m.get("input_price"))
-        op = _num(m.get("output_price"))
-        if ip is None or ip <= 0 or op is None or op < 0:
-            continue
-        cp = _num(m.get("cache_read_price")) if m.get("cache_read_price") is not None else _num(m.get("cache_price"))
-        cw = _num(m.get("cache_write_price"))
-        groups = [str(g).strip() for g in (m.get("enable_groups") or []) if isinstance(g, str) and str(g).strip()]
-        eps = [str(e) for e in (m.get("supported_endpoint_types") or []) if isinstance(e, str)]
-        row = _per_million_row(name, ip, op, cp, cw, groups=groups or ["default"], endpoints=eps)
-        if row is not None:
-            rows.append(row)
-            for g in groups or ["default"]:
-                gr.setdefault(g, 1.0)
+        punit = str(it.get("pricing_unit") or "").strip().lower()
+        if punit == "per_million_tokens":
+            row = _per_million_row(
+                mname,
+                _num(it.get("input_price_1m")),
+                _num(it.get("output_price_1m")),
+                _num(it.get("cache_read_price_1m") or it.get("cached_input_price_1m")),
+            )
+            if row:
+                rows.append(row)
+        elif punit in ("per_image", "per_request", "per_call"):
+            up = _num(it.get("unit_price_usd"))
+            if up is not None and up > 0:
+                rows.append(
+                    {
+                        "model_name": mname,
+                        "quota_type": 1,
+                        "model_price": up,
+                        "enable_groups": ["default"],
+                    }
+                )
     if not rows:
         return None
-    return {"data": rows, "group_ratio": gr, "usable_group": ug}, None, "new-api"
+    return (
+        {"data": rows, "group_ratio": {"default": 1.0}, "usable_group": {"default": "default"}},
+        _direct_status("USD"),
+        "routara-catalog",
+    )
 
 
 ADAPTERS = (
     pricing_feed,
     explicit_per_million,
-    price_cny_per_million,
     route_prices,
     direct_billing,
     rate_card,
-    direct_token_prices,
     newapi,
     voapi,
     sub2api,
@@ -1381,6 +1323,7 @@ ADAPTERS = (
     gateway_models,
     openrouter,
     adapt_poixe_price_v2,
+    routara_routing_catalog,
 )
 
 
