@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-27T07:40:48+00:00",
+  "generated_at": "2026-12-27T08:35:01+00:00",
   "passed": true,
   "resnap_domains": [
     "1.19848845.xyz",
@@ -460,6 +460,12 @@
       "summary": "Ai速测综合 43.6 分（最快首字 0.90s，均延迟 8.49s）"
     },
     {
+      "domain": "api.mysterys-ai.com",
+      "verdict": "downgraded",
+      "source": "aisuce",
+      "summary": "Ai速测综合 0.0 分"
+    },
+    {
       "domain": "api.nassaapi.xyz",
       "verdict": "downgraded",
       "source": "aisuce",
@@ -907,7 +913,7 @@
       "domain": "dunduntoken.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（gemini-4-neon）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 100.0% · 首字 11.8s · 86 tok/s · 7d 智商 4/5 · 真缓存命中 75%"
+      "summary": "AIAPIPK 盲测（gpt-6.2-sol）：检出计费/虚报Token异常（24h 异常 0 次） · 24h 可用率 100.0% · 首字 4.8s · 46 tok/s · 7d 智商 2/4 · 真缓存命中 100%"
     },
     {
       "domain": "eazyai.shop",
@@ -1633,7 +1639,7 @@
       "domain": "tokendos.com",
       "verdict": "fake",
       "source": "aiapipk",
-      "summary": "AIAPIPK 盲测（claude-opus-5-5）：检出计费/虚报Token异常（24h 异常 4 次） · 24h 可用率 50.0% · 首字 13.5s · 122 tok/s · 7d 智商 1/5 · 真缓存命中 51%"
+      "summary": "AIAPIPK 盲测（claude-opus-5-5）：检出计费/虚报Token异常（24h 异常 5 次） · 24h 可用率 66.7% · 首字 14.4s · 121 tok/s · 7d 智商 1/6 · 真缓存命中 51%"
     },
     {
       "domain": "tokenme.space",
