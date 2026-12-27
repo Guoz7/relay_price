@@ -89,10 +89,22 @@ COMMON_TLDS = {
 GITHUB_CODE_QUERIES = [
     '"ANTHROPIC_BASE_URL" "https://" NOT localhost NOT 127.0.0.1 NOT anthropic.com',
     '"OPENAI_BASE_URL" "new-api" OR "sub2api" OR "中转" NOT localhost',
+    '"OPENAI_API_BASE" "https://" "sk-" NOT openai.com NOT localhost',
     '"/api/pricing" "model_ratio" "enable_groups"',
     '"all-api-hub" "https://" site OR url',
     '"sub2api" "https://" "api_key" OR "base_url"',
     '"cc-switch" "base_url" "https://"',
+    '"claude_code" "ANTHROPIC_BASE_URL" "https://"',
+    '"cherry-studio" "apiHost" "https://"',
+    '"new-api" "base_url" "https://" NOT localhost NOT newapi.pro',
+    '"one-api" "base_url" "https://" NOT localhost NOT oneapi',
+    '"done-hub" OR "veloera" OR "rix-api" "https://"',
+    '"voapi" OR "gpt-load" OR "axonhub" "https://"',
+    '"codex" "base_url" "https://" "wire_api"',
+    '"opencode" "baseURL" "https://" "deepseek" OR "claude"',
+    '"cline" OR "roo-code" "openAiBaseUrl" "https://"',
+    '"lobechat" OR "nextchat" "OPENAI_PROXY_URL" "https://"',
+    '"newapi" "https://" "api." OR "ai."',
 ]
 GITHUB_ISSUE_REPOS = [
     "QuantumNous/new-api",
@@ -100,6 +112,17 @@ GITHUB_ISSUE_REPOS = [
     "qixing-jk/all-api-hub",
     "deanxv/done-hub",
     "Veloera/Veloera",
+    "songquanpeng/one-api",
+    "MartialBE/one-hub",
+    "Calcium-Ion/new-api-horizon",
+    "tbphp/gpt-load",
+    "looplj/axonhub",
+    "Wei-Shaw/claude-relay-service",
+    "musistudio/claude-code-router",
+    "farion1231/cc-switch",
+    "CherryHQ/cherry-studio",
+    "ChatGPTNextWeb/NextChat",
+    "lobehub/lobe-chat",
 ]
 TELEGRAM_CHANNELS = [
     "newapi_share",
@@ -107,6 +130,41 @@ TELEGRAM_CHANNELS = [
     "free_ai_api",
     "claude_api_share",
     "sub2api_share",
+    "oneapi_share",
+    "ai_api_zhongzhuan",
+    "chatgpt_api_share",
+]
+URLSCAN_STRICT_QUERIES = [
+    'page.title:"New API" AND date:>now-30d',
+    'page.title:"Sub2API" AND date:>now-30d',
+    'page.title:"One API" AND date:>now-30d',
+    'page.title:"VoAPI" AND date:>now-60d',
+    'page.title:"Done Hub" AND date:>now-60d',
+    'page.title:"One Hub" AND date:>now-60d',
+    'page.title:"Veloera" AND date:>now-60d',
+    'page.title:"Rix API" AND date:>now-60d',
+    'page.title:"New API" AND page.domain:top',
+    'page.title:"New API" AND page.domain:xyz',
+    'page.title:"New API" AND page.domain:cc',
+    'page.title:"New API" AND page.domain:cn',
+    'page.title:"New API" AND page.domain:ai',
+    'page.title:"New API" AND page.domain:cloud',
+    'page.title:"New API" AND page.domain:icu',
+    'page.title:"New API" AND page.domain:chat',
+    'page.title:"New API" AND page.domain:site',
+    'page.title:"New API" AND page.domain:vip',
+    'page.title:"Sub2API" AND page.domain:top',
+    'page.title:"Sub2API" AND page.domain:xyz',
+    'page.title:"Sub2API" AND page.domain:cc',
+    'page.title:"Sub2API" AND page.domain:cn',
+    'page.title:"Sub2API" AND page.domain:ai',
+    'page.title:"Sub2API" AND page.domain:cloud',
+    'page.title:"New API" AND page.domain:dev',
+    'page.title:"New API" AND page.domain:app',
+    'page.title:"New API" AND page.domain:me',
+    'page.title:"New API" AND page.domain:online',
+    'page.title:"New API" AND page.domain:fun',
+    'page.title:"New API" AND page.domain:shop',
 ]
 
 
@@ -194,7 +252,8 @@ def harvest_directories() -> dict[str, set[str]]:
             if nd:
                 found.setdefault(nd, set()).add(src)
 
-    # 1. Sitemap-based 2026 aggregators
+    # 1. Sitemap-based 2026 aggregators (+ real /md/llm-gateway/<slug>.md extraction for tokenprice)
+    unseen_tp_slugs: list[str] = []
     for src, url, marker in (
         ("apiranking", "https://apiranking.com/sitemap.xml", "/p/"),
         ("tokenprice", "https://tokenprice.cc/sitemap-gateway-sites.xml", "/llm-gateway/"),
@@ -205,6 +264,18 @@ def harvest_directories() -> dict[str, set[str]]:
                 if marker in loc:
                     slug = loc.rsplit(marker, 1)[-1].strip("/")
                     _add(decode_slug(slug), src)
+                    if src == "tokenprice" and slug and len(unseen_tp_slugs) < 600:
+                        unseen_tp_slugs.append(slug)
+
+    # Fetch real external gateway URLs from tokenprice /md/llm-gateway/<slug>.md (allowed by robots.txt)
+    if unseen_tp_slugs:
+        for slug in unseen_tp_slugs[:200]:
+            code, body = _get(f"https://tokenprice.cc/md/llm-gateway/{slug}.md", timeout=8.0, max_bytes=80_000)
+            if code == 200 and body:
+                _add(extract_hosts(body), "tokenprice_md")
+            elif code == 429:
+                break
+            time.sleep(0.15)
 
     # 2. Direct JSON / HTML directories & welfare hubs
     for src, url in (
@@ -213,10 +284,59 @@ def harvest_directories() -> dict[str, set[str]]:
         ("qshuang_welfare", "https://raw.githubusercontent.com/Q-shuang-dot/ai-coding-welfare/main/data/sites.json"),
         ("panxunying_welfare", "https://raw.githubusercontent.com/panxunying/ai-coding-welfare/main/data/sites.json"),
         ("wynx_welfare", "https://raw.githubusercontent.com/wynx1123/ai-welfare-hub/main/data/sites.json"),
+        ("1sh1ro_zhongzhuan", "https://raw.githubusercontent.com/1sh1ro/ai-api-zhongzhuan/main/data/sites.json"),
     ):
         code, body = _get(url, timeout=15.0)
         if code == 200 and body:
             _add(extract_hosts(body), src)
+    return found
+
+
+def harvest_urlscan_strict(*, max_queries: int = 30, max_pages_per_query: int = 3, pace_s: float = 2.6, deadline_s: float = 300.0) -> dict[str, set[str]]:
+    """Anonymous URLScan.io strict AI-gateway title-fingerprint harvest (never bare filename:api/pricing)."""
+    found: dict[str, set[str]] = {}
+    t0 = time.time()
+    api_key = os.environ.get("URLSCAN_API_KEY") or ""
+    hdrs = {"Accept": "application/json"}
+    if api_key:
+        hdrs["API-Key"] = api_key
+    for q in URLSCAN_STRICT_QUERIES[:max_queries]:
+        if time.time() - t0 >= deadline_s:
+            break
+        search_after: str | None = None
+        for _ in range(max_pages_per_query):
+            if time.time() - t0 >= deadline_s:
+                break
+            params: dict[str, Any] = {"q": q, "size": 100}
+            if search_after:
+                params["search_after"] = search_after
+            url = f"https://urlscan.io/api/v1/search/?{urllib.parse.urlencode(params)}"
+            code, body = _get(url, timeout=15.0, headers=hdrs, max_bytes=3_000_000)
+            if code in (403, 429):
+                return found
+            if code != 200 or not body:
+                break
+            try:
+                doc = json.loads(body)
+            except Exception:  # noqa: BLE001
+                break
+            results = doc.get("results") or []
+            if not results:
+                break
+            for item in results:
+                page = item.get("page") or {}
+                dom = normalize_domain(str(page.get("domain") or ""))
+                if dom:
+                    found.setdefault(dom, set()).add("urlscan_strict")
+            if not doc.get("has_more") or len(results) < 100:
+                break
+            sort_vals = results[-1].get("sort")
+            if isinstance(sort_vals, list) and sort_vals:
+                search_after = ",".join(str(x) for x in sort_vals)
+            else:
+                break
+            time.sleep(pace_s)
+        time.sleep(pace_s)
     return found
 
 
@@ -228,7 +348,7 @@ def harvest_github(token: str) -> dict[str, set[str]]:
 
     # 1. Fresh issues on top relay repos (works with or without token)
     for repo in GITHUB_ISSUE_REPOS:
-        code, body = _get(f"https://api.github.com/repos/{repo}/issues?state=all&per_page=30", timeout=12.0, headers=hdrs)
+        code, body = _get(f"https://api.github.com/repos/{repo}/issues?state=all&per_page=50", timeout=12.0, headers=hdrs)
         if code == 200 and body:
             try:
                 issues = json.loads(body)
@@ -241,13 +361,13 @@ def harvest_github(token: str) -> dict[str, set[str]]:
                 pass
         elif code == 403:
             break
-        time.sleep(0.5)
+        time.sleep(0.35)
 
     # 2. Global GitHub Code Search (requires GITHUB_TOKEN — standard in GitHub Actions)
     if token:
         code_hdrs = {**hdrs, "Accept": "application/vnd.github.text-match+json"}
         for q in GITHUB_CODE_QUERIES:
-            qs = urllib.parse.urlencode({"q": q, "per_page": 30})
+            qs = urllib.parse.urlencode({"q": q, "per_page": 100})
             code, body = _get(f"https://api.github.com/search/code?{qs}", timeout=12.0, headers=code_hdrs)
             if code == 200 and body:
                 try:
@@ -258,9 +378,9 @@ def harvest_github(token: str) -> dict[str, set[str]]:
                                 found.setdefault(h, set()).add("gh_code_search")
                 except Exception:  # noqa: BLE001
                     pass
-            elif code == 403:
+            elif code in (401, 403):
                 break
-            time.sleep(2.0)
+            time.sleep(2.2)
     return found
 
 
@@ -424,6 +544,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--skip-dirs", action="store_true")
     ap.add_argument("--skip-github", action="store_true")
     ap.add_argument("--skip-communities", action="store_true")
+    ap.add_argument("--skip-urlscan", action="store_true")
+    ap.add_argument("--urlscan-deadline", type=float, default=300.0)
     args = ap.parse_args(argv)
 
     t0 = time.time()
@@ -432,24 +554,32 @@ def main(argv: list[str] | None = None) -> int:
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
 
     cands: dict[str, set[str]] = {}
+    per_source_raw: Counter[str] = Counter()
+
+    def _merge_src(res: dict[str, set[str]]) -> None:
+        for d, srcs in res.items():
+            cands.setdefault(d, set()).update(srcs)
+            for s in srcs:
+                per_source_raw[s] += 1
+
     if not args.skip_dirs:
-        for d, srcs in harvest_directories().items():
-            cands.setdefault(d, set()).update(srcs)
+        _merge_src(harvest_directories())
     if not args.skip_github:
-        for d, srcs in harvest_github(token).items():
-            cands.setdefault(d, set()).update(srcs)
+        _merge_src(harvest_github(token))
     if not args.skip_communities:
-        for d, srcs in harvest_communities().items():
-            cands.setdefault(d, set()).update(srcs)
+        _merge_src(harvest_communities())
+    if not args.skip_urlscan:
+        _merge_src(harvest_urlscan_strict(deadline_s=args.urlscan_deadline))
 
     fresh = [d for d in sorted(cands) if d not in existing]
     fresh = filter_wildcard_floods(fresh, max_per_root=15)
     # Prioritize brand-new independent roots first
     fresh.sort(key=lambda d: (0 if root_of(d) not in known_roots else 1, d))
     targets = fresh[: args.max_verify]
-    print(f"discover_100x: raw_cands={len(cands)} fresh_dedup={len(fresh)} probing={len(targets)} (gh_token={'yes' if token else 'no'})", flush=True)
+    print(f"discover_100x: raw_cands={len(cands)} fresh_dedup={len(fresh)} probing={len(targets)} (gh_token={'yes' if token else 'no'}) top_srcs={per_source_raw.most_common(8)}", flush=True)
 
     verified: list[dict[str, Any]] = []
+    per_source_verified: Counter[str] = Counter()
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as ex:
         futs = {ex.submit(verify_relay, d, args.timeout): d for d in targets}
         for fut in as_completed(futs):
@@ -461,8 +591,11 @@ def main(argv: list[str] | None = None) -> int:
             except Exception:  # noqa: BLE001
                 res = None
             if res:
-                res["sources"] = sorted(cands.get(d, set()))
+                srcs = sorted(cands.get(d, set()))
+                res["sources"] = srcs
                 res["new_root"] = root_of(d) not in known_roots
+                for s in srcs:
+                    per_source_verified[s] += 1
                 verified.append(res)
 
     merged = merge_into_seeds([r["domain"] for r in verified], "discover-100x") if args.merge_seeds and verified else 0
@@ -477,6 +610,8 @@ def main(argv: list[str] | None = None) -> int:
         "verified_gateway": sum(1 for r in verified if r["tier"] == "tier_b_gateway"),
         "new_independent_roots": len({root_of(r["domain"]) for r in verified if r.get("new_root")}),
         "merged_into_seeds": merged,
+        "per_source_raw": dict(per_source_raw.most_common(20)),
+        "per_source_verified": dict(per_source_verified.most_common(20)),
         "top20": sorted(verified, key=lambda x: -x["real_models"])[:20],
     }
     OUT_REPORT.parent.mkdir(parents=True, exist_ok=True)

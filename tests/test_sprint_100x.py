@@ -192,6 +192,25 @@ class DiscoveryAndCyberspaceTests(unittest.TestCase):
         self.assertIn("api.good2.top", kept)
         self.assertEqual(len(kept), 3)
 
+    def test_harvest_urlscan_strict_mock_and_429_stop(self) -> None:
+        fake_page = json.dumps({
+            "results": [
+                {"page": {"domain": "relay-one.top"}, "sort": [1, "a"]},
+                {"page": {"domain": "api.openai.com"}, "sort": [2, "b"]},
+                {"page": {"domain": "sub2api.cool.xyz"}, "sort": [3, "c"]},
+            ],
+            "has_more": False,
+        })
+        with mock.patch.object(d100, "_get", return_value=(200, fake_page)):
+            found = d100.harvest_urlscan_strict(max_queries=1, max_pages_per_query=1, pace_s=0.0)
+        self.assertEqual(set(found.keys()), {"relay-one.top", "sub2api.cool.xyz"})
+
+        # Stops immediately on HTTP 429 without crashing
+        with mock.patch.object(d100, "_get", return_value=(429, "")) as mget:
+            found429 = d100.harvest_urlscan_strict(max_queries=5, max_pages_per_query=2, pace_s=0.0)
+        self.assertEqual(found429, {})
+        self.assertEqual(mget.call_count, 1)
+
     def test_cyberspace_mmh3_and_graceful_no_keys(self) -> None:
         # Known MurmurHash3-32 vector on empty & small bytes
         self.assertEqual(cyber.mmh3_32(b""), 0)

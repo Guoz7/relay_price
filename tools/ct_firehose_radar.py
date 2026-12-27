@@ -18,6 +18,7 @@ import ssl
 import struct
 import sys
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -34,10 +35,10 @@ DEFAULT_CKPT = ROOT / "data" / "ops" / "ct-radar-checkpoint.json"
 DEFAULT_REPORT = ROOT / "data" / "ops" / "ct-radar-last.json"
 
 CT_LOGS = (
-    ("cf_nimbus2026", "https://ct.cloudflare.com/logs/nimbus2026"),
-    ("google_argon2026h2", "https://ct.googleapis.com/logs/us1/argon2026h2"),
-    ("digicert_wyvern2026h2", "https://wyvern.ct.digicert.com/2026h2"),
-    ("sectigo_sabre2026h2", "https://sabre2026h2.ct.sectigo.com"),
+    ("trustasia_2026b", "https://ct2026-b.trustasia.com/log2026b"),
+    ("trustasia_hetu2027", "https://hetu2027.trustasia.com/hetu2027"),
+    ("cf_nimbus2027", "https://ct.cloudflare.com/logs/nimbus2027"),
+    ("digicert_wyvern2027h1", "https://wyvern.ct.digicert.com/2027h1"),
 )
 
 # High-precision AI relay hostname regex (balances recall vs noise across 10M+ certs/day)
@@ -138,13 +139,15 @@ def parse_ct_entry_sans(entry: dict[str, Any]) -> list[str]:
     return []
 
 
-def _fetch_json(url: str, timeout: float = 10.0) -> dict[str, Any] | None:
+def _fetch_json(url: str, timeout: float = 10.0) -> tuple[int, dict[str, Any] | None]:
     req = urllib.request.Request(url, headers={"User-Agent": "RelayPriceCTRadar/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as resp:
-            return json.loads(resp.read(4_000_000).decode("utf-8", "replace"))
+            return int(resp.status), json.loads(resp.read(4_000_000).decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        return int(e.code), None
     except Exception:  # noqa: BLE001
-        return None
+        return 0, None
 
 
 def scan_log_window(
@@ -156,19 +159,30 @@ def scan_log_window(
     lookback: int = 4000,
     deadline_ts: float = 0.0,
 ) -> tuple[int, int, set[str]]:
-    sth = _fetch_json(f"{base_url}/ct/v1/get-sth", timeout=8.0)
+    _, sth = _fetch_json(f"{base_url}/ct/v1/get-sth", timeout=8.0)
     if not sth or "tree_size" not in sth:
         return start_idx or 0, 0, set()
     tree_size = int(sth["tree_size"])
     cur = start_idx if (start_idx is not None and 0 < start_idx <= tree_size) else max(0, tree_size - lookback)
     end_limit = min(tree_size - 1, cur + max_entries - 1)
+    is_trustasia = "trustasia" in base_url
+    batch_sz = 64 if is_trustasia else 256
+    pace_s = 0.35 if is_trustasia else 0.0
     scanned = 0
+    retries_429 = 0
     hits: set[str] = set()
     while cur <= end_limit:
         if deadline_ts and time.time() >= deadline_ts:
             break
-        batch_end = min(cur + 255, end_limit)
-        doc = _fetch_json(f"{base_url}/ct/v1/get-entries?start={cur}&end={batch_end}", timeout=12.0)
+        batch_end = min(cur + batch_sz - 1, end_limit)
+        status, doc = _fetch_json(f"{base_url}/ct/v1/get-entries?start={cur}&end={batch_end}", timeout=12.0)
+        if status == 429:
+            retries_429 += 1
+            if retries_429 > 4 or (deadline_ts and time.time() + 2.0 >= deadline_ts):
+                break
+            time.sleep(min(4.0, 0.8 * retries_429))
+            continue
+        retries_429 = 0
         ents = (doc or {}).get("entries") or []
         if not ents:
             break
@@ -180,6 +194,8 @@ def scan_log_window(
                     if nd:
                         hits.add(nd)
         cur += len(ents)
+        if pace_s:
+            time.sleep(pace_s)
     return cur, scanned, hits
 
 

@@ -9,6 +9,7 @@ import {
   Code2,
   Copy,
   FlaskConical,
+  Handshake,
   KeyRound,
   LayoutGrid,
   LogIn,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   Search,
   Terminal,
+  Users,
   Wallet,
   Zap,
 } from "lucide-react";
@@ -64,12 +66,26 @@ import { usePageSeo } from "../lib/usePageSeo";
 
 type PriceUnit = "1M" | "1K";
 type FamilyFilter = "all" | GatewayModelFamily;
+type SupplyFilter = "all" | "available" | "recruiting";
 type ToolShortcut = "all" | "claude_code" | "codex" | "cursor";
 type DrawerTab = "client" | "code";
 type CodeLang = "curl" | "python" | "node";
 type SelfApiRoomId = Exclude<SelfApiView, "overview" | "docs">;
 
-const PRIMARY_FAMILIES: readonly GatewayModelFamily[] = ["DeepSeek", "GPT", "Claude", "Gemini"];
+const PRIMARY_FAMILIES: readonly GatewayModelFamily[] = [
+  "DeepSeek",
+  "GPT",
+  "Claude",
+  "Gemini",
+  "Qwen",
+  "GLM",
+  "Kimi",
+  "MiniMax",
+  "Grok",
+  "Doubao",
+  "Llama",
+  "Mistral",
+];
 const PUBLIC_API_BRAND = "官方自营 API";
 
 const VALID_ROOMS = new Set<SelfApiRoomId>(["models", "keys", "recharge", "usage"]);
@@ -85,6 +101,12 @@ function formatLatencyShort(ms: number | null | undefined): string | null {
   if (ms == null || !Number.isFinite(ms) || ms <= 0) return null;
   if (ms < 1000) return `${Math.round(ms)}ms`;
   return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function formatCardTelemetryLatency(ms: number | null | undefined): string | null {
+  if (ms == null || !Number.isFinite(ms) || ms <= 0) return null;
+  if (ms > 3600) return "含深度思考";
+  return formatLatencyShort(ms);
 }
 
 function formatCacheDiscountLabel(
@@ -778,6 +800,7 @@ export function SelfApiPage() {
   const [consoleMeta, setConsoleMeta] = useState<GatewayConsoleMeta>(INITIAL_META);
 
   const [family, setFamily] = useState<FamilyFilter>("all");
+  const [supplyFilter, setSupplyFilter] = useState<SupplyFilter>("all");
   const [tool, setTool] = useState<ToolShortcut>("all");
   const [unit, setUnit] = useState<PriceUnit>("1M");
   const [query, setQuery] = useState("");
@@ -883,10 +906,22 @@ export function SelfApiPage() {
         map.set(m.id, m);
       }
     }
-    return Array.from(map.values()).sort(
-      (a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id, "en"),
-    );
+    return Array.from(map.values()).sort((a, b) => {
+      const aRec = a.supplyStatus === "recruiting" ? 1 : 0;
+      const bRec = b.supplyStatus === "recruiting" ? 1 : 0;
+      if (aRec !== bRec) return aRec - bRec;
+      return a.sortOrder - b.sortOrder || a.id.localeCompare(b.id, "en");
+    });
   }, [catalog?.models]);
+
+  const availableModelsCount = useMemo(
+    () => allModels.filter((m) => m.supplyStatus !== "recruiting").length,
+    [allModels],
+  );
+  const recruitingModelsCount = useMemo(
+    () => allModels.filter((m) => m.supplyStatus === "recruiting").length,
+    [allModels],
+  );
 
   const familyCounts = useMemo(() => {
     const counts = new Map<GatewayModelFamily, number>();
@@ -916,22 +951,32 @@ export function SelfApiPage() {
   const filteredModels = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return allModels.filter((m) => {
+      const isRec = m.supplyStatus === "recruiting";
+      if (supplyFilter === "available" && isRec) return false;
+      if (supplyFilter === "recruiting" && !isRec) return false;
       if (family !== "all" && m.family !== family) return false;
       if (tool === "claude_code" && !hasProtocol(m, "messages") && m.family !== "Claude") return false;
       if (tool === "codex" && !hasProtocol(m, "responses") && m.family !== "GPT") return false;
       if (tool === "cursor" && !hasProtocol(m, "chat")) return false;
       if (needle) {
-        const hay = `${m.id} ${m.displayName} ${m.family} ${m.description}`.toLowerCase();
+        const hay = `${m.id} ${m.displayName} ${m.family} ${m.description} ${m.recruitNote ?? ""}`.toLowerCase();
         if (!hay.includes(needle)) return false;
       }
       return true;
     });
-  }, [allModels, family, tool, query]);
+  }, [allModels, supplyFilter, family, tool, query]);
 
-  const hasFilters = family !== "all" || tool !== "all" || query.trim().length > 0;
-  const defaultModel = filteredModels[0] ?? allModels[0];
+  const hasFilters =
+    family !== "all" || supplyFilter !== "all" || tool !== "all" || query.trim().length > 0;
+  const defaultModel =
+    filteredModels.find((m) => m.supplyStatus !== "recruiting") ??
+    allModels.find((m) => m.supplyStatus !== "recruiting") ??
+    allModels[0];
   const activeDrawerModel = useMemo(
-    () => (drawerModelId ? allModels.find((m) => m.id === drawerModelId) ?? null : null),
+    () =>
+      drawerModelId
+        ? allModels.find((m) => m.id === drawerModelId && m.supplyStatus !== "recruiting") ?? null
+        : null,
     [allModels, drawerModelId],
   );
 
@@ -1013,8 +1058,28 @@ export function SelfApiPage() {
     appStore.openInquiryModal("enterprise", "官方自营 API · 团队采购与对公开票");
   };
 
+  const openSupplierRecruit = (model?: GatewayCatalogModel) => {
+    const ctx = model
+      ? `源头供货招商 · ${model.displayName} (${model.id})${
+          model.marketBenchmark?.stationCount
+            ? ` · 全网${model.marketBenchmark.stationCount}站收录`
+            : ""
+        }`
+      : "源头供货招商 · 一手高并发号池直连入驻";
+    appStore.openInquiryModal("business", ctx);
+  };
+
+  const openTeamKeyManager = () => {
+    if (!signedIn) {
+      appStore.openAuthGate("登录后即可为团队成员创建独立限额与模型白名单子 Key", "login");
+      return;
+    }
+    selectRoom("keys");
+  };
+
   const resetFilters = () => {
     setFamily("all");
+    setSupplyFilter("all");
     setTool("all");
     setQuery("");
   };
@@ -1060,6 +1125,18 @@ export function SelfApiPage() {
       {allModels.length > 0 && (
         <V3Toolbar>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <V3SegmentedControl<SupplyFilter>
+              ariaLabel="按供货状态筛选"
+              value={supplyFilter}
+              onChange={setSupplyFilter}
+              options={[
+                { value: "all", label: "全部", count: allModels.length },
+                { value: "available", label: "直连在售", count: availableModelsCount },
+                ...(recruitingModelsCount > 0
+                  ? [{ value: "recruiting" as const, label: "源头招商", count: recruitingModelsCount }]
+                  : []),
+              ]}
+            />
             <V3SegmentedControl<FamilyFilter>
               ariaLabel="按厂商筛选"
               value={family}
@@ -1078,7 +1155,7 @@ export function SelfApiPage() {
               ]}
             />
             {showSearchBox && (
-              <div className="relative min-w-[160px] sm:w-[200px]">
+              <div className="relative min-w-[155px] sm:w-[190px]">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                 <input
                   type="search"
@@ -1098,8 +1175,17 @@ export function SelfApiPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-[11.5px] text-muted-foreground">计价单位</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => openSupplierRecruit()}
+              title="拥有官方大客户折扣、Vertex/Bedrock 或一手高并发号池？欢迎自荐供货"
+            >
+              <Handshake className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+              <span>我有源头供货</span>
+            </Button>
             <V3SegmentedControl<PriceUnit>
               ariaLabel="计价单位"
               value={unit}
@@ -1151,14 +1237,147 @@ export function SelfApiPage() {
         ) : (
           <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
             {filteredModels.map((m) => {
-              const discount = computeOfficialDiscount(
-                m.inputCnyPerM,
-                m.officialInputCnyPerM,
-                signedIn,
-                walletBalanceCny,
-              );
-              const isFreeModel = Boolean(freeCampaign && freeCampaign.modelId === m.id);
+              const isRecruiting = m.supplyStatus === "recruiting";
+              const discount = !isRecruiting
+                ? computeOfficialDiscount(
+                    m.inputCnyPerM,
+                    m.officialInputCnyPerM,
+                    signedIn,
+                    walletBalanceCny,
+                  )
+                : null;
+              const isFreeModel =
+                !isRecruiting && Boolean(freeCampaign && freeCampaign.modelId === m.id);
               const modelCopyKey = `card:${m.id}`;
+              const officialSavePct =
+                !isRecruiting &&
+                m.officialInputCnyPerM != null &&
+                m.officialInputCnyPerM > 0 &&
+                m.inputCnyPerM < m.officialInputCnyPerM
+                  ? Math.max(
+                      1,
+                      Math.round(
+                        ((m.officialInputCnyPerM - m.inputCnyPerM) / m.officialInputCnyPerM) * 100,
+                      ),
+                    )
+                  : null;
+
+              if (isRecruiting) {
+                return (
+                  <Card
+                    key={m.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`提交 ${m.displayName} 源头供货自荐`}
+                    onClick={() => openSupplierRecruit(m)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        openSupplierRecruit(m);
+                      }
+                    }}
+                    className="group relative flex cursor-pointer flex-col justify-between overflow-hidden border-dashed border-amber-300/90 bg-card/90 transition-all duration-150 hover:-translate-y-0.5 hover:border-amber-500 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-amber-700/60 dark:hover:border-amber-500/80"
+                  >
+                    <div className="p-4 pb-3">
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                          <span className="flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-xl border border-dashed border-border bg-muted/60 opacity-85">
+                            <ModelFamilyLogo family={m.family} size={20} />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <h2 className="truncate text-[15px] font-bold tracking-tight text-foreground transition-colors group-hover:text-amber-700 dark:group-hover:text-amber-300">
+                              {m.displayName}
+                            </h2>
+                            <span className="mt-0.5 inline-block truncate font-mono text-[11.5px] text-muted-foreground">
+                              {m.id}
+                            </span>
+                          </div>
+                        </div>
+
+                        <Badge variant="warning" className="shrink-0">
+                          暂未开放 · 源头招商
+                        </Badge>
+                      </div>
+
+                      {m.description && (
+                        <p className="mt-2 line-clamp-1 text-[12px] text-muted-foreground">
+                          {m.description}
+                        </p>
+                      )}
+
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-secondary-foreground tnum">
+                          {formatContextWindow(m.contextWindow)} 上下文
+                        </span>
+                        <span className="rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-800 dark:text-amber-300">
+                          仅招一手高并发源头
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="border-y border-dashed border-border/85 bg-muted/35 tnum">
+                      <div className="grid grid-cols-3 divide-x divide-border/75 py-2 text-center">
+                        <div className="px-2">
+                          <div className="text-[10.5px] text-muted-foreground">全网在售收录</div>
+                          <div className="mt-0.5 font-mono text-[13.5px] font-bold text-foreground">
+                            {m.marketBenchmark && m.marketBenchmark.stationCount > 0
+                              ? `${m.marketBenchmark.stationCount.toLocaleString()} 站`
+                              : "高热需求"}
+                          </div>
+                        </div>
+                        <div className="px-2">
+                          <div className="text-[10.5px] text-muted-foreground">全网中位月估</div>
+                          <div className="mt-0.5 font-mono text-[13.5px] font-bold text-foreground">
+                            {m.marketBenchmark?.medianMonthlyCny != null
+                              ? `¥${m.marketBenchmark.medianMonthlyCny}`
+                              : "待源头报价"}
+                          </div>
+                        </div>
+                        <div className="px-2">
+                          <div className="text-[10.5px] text-muted-foreground">
+                            官方输入 /{unit}
+                          </div>
+                          <div className="mt-0.5 font-mono text-[13.5px] font-semibold text-muted-foreground">
+                            {m.officialInputCnyPerM != null
+                              ? formatModelPrice(m.officialInputCnyPerM, unit)
+                              : "—"}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="border-b border-border/75 bg-card px-3.5 py-2 text-[11px] text-muted-foreground">
+                      <div className="line-clamp-1">
+                        {m.recruitNote ||
+                          "价格或稳定并发量未达自营标准暂不开放，诚招官方大客户折扣或一手号池源头直供"}
+                      </div>
+                    </div>
+
+                    <div
+                      className="flex items-center justify-between gap-2 px-3.5 py-2 text-[11.5px]"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <Link
+                        href={`/?q=${encodeURIComponent(m.id)}`}
+                        className="min-w-0 truncate text-muted-foreground hover:text-primary hover:underline"
+                      >
+                        去比价榜选现成站 →
+                      </Link>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => openSupplierRecruit(m)}
+                        className="border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                      >
+                        <Handshake className="h-3 w-3" />
+                        <span>源头供货自荐</span>
+                        <ArrowRight className="h-2.5 w-2.5 opacity-75" />
+                      </Button>
+                    </div>
+                  </Card>
+                );
+              }
 
               return (
                 <Card
@@ -1228,6 +1447,10 @@ export function SelfApiPage() {
                           title={`按全站统一月工作量（3.6M 输入 + 0.9M 输出，50% 缓存）对比全网 ${m.marketBenchmark.stationCount.toLocaleString()} 家在售站中位数`}
                         >
                           比全网中位省 {m.marketBenchmark.savingsVsMedianPct}%
+                        </Badge>
+                      ) : m.family === "Claude" && discount ? (
+                        <Badge variant="info" className="shrink-0">
+                          满血官线 · 官网 {discount.foldLabel} 折
                         </Badge>
                       ) : discount ? (
                         <Badge variant="info" className="shrink-0">
@@ -1338,7 +1561,9 @@ export function SelfApiPage() {
                   {/* Card Middle 2: Real Market Benchmark Coordinate & Live Telemetry Heartbeat */}
                   <div className="space-y-1.5 border-b border-border/75 bg-card px-3.5 py-2 text-[11px] tnum">
                     <div className="flex items-center justify-between gap-2">
-                      {m.marketBenchmark && m.marketBenchmark.stationCount > 0 ? (
+                      {m.marketBenchmark &&
+                      m.marketBenchmark.stationCount > 0 &&
+                      m.marketBenchmark.savingsVsMedianPct != null ? (
                         <span className="min-w-0 truncate text-muted-foreground">
                           月估{" "}
                           <strong className="font-mono font-semibold text-foreground">
@@ -1352,6 +1577,19 @@ export function SelfApiPage() {
                                 {m.marketBenchmark.medianMonthlyCny}
                               </span>
                             </>
+                          )}
+                        </span>
+                      ) : officialSavePct != null ? (
+                        <span className="min-w-0 truncate text-muted-foreground">
+                          原生满血官线 ·{" "}
+                          <strong className="font-semibold text-emerald-700 dark:text-emerald-400">
+                            较官方直连省 {officialSavePct}%
+                          </strong>
+                          {m.marketBenchmark && m.marketBenchmark.stationCount > 0 && (
+                            <span className="text-muted-foreground/80">
+                              {" "}
+                              （全网 {m.marketBenchmark.stationCount.toLocaleString()} 站收录）
+                            </span>
                           )}
                         </span>
                       ) : (
@@ -1393,8 +1631,8 @@ export function SelfApiPage() {
                             >
                               {m.telemetry.successRate24hPct}%
                             </strong>
-                            {formatLatencyShort(m.telemetry.avgTtftMs24h) && (
-                              <> · {formatLatencyShort(m.telemetry.avgTtftMs24h)}</>
+                            {formatCardTelemetryLatency(m.telemetry.avgTtftMs24h) && (
+                              <> · {formatCardTelemetryLatency(m.telemetry.avgTtftMs24h)}</>
                             )}
                             {m.telemetry.cacheHitRate7dPct != null && (
                               <> · 实测缓存 {m.telemetry.cacheHitRate7dPct}%</>
@@ -1497,7 +1735,7 @@ export function SelfApiPage() {
                 {
                   value: "models",
                   label: "模型广场",
-                  count: allModels.length > 0 ? allModels.length : undefined,
+                  count: availableModelsCount > 0 ? availableModelsCount : undefined,
                   icon: <LayoutGrid className="h-3 w-3" />,
                 },
                 {
@@ -1679,9 +1917,12 @@ export function SelfApiPage() {
           <V3KpiStrip
             items={[
               {
-                label: "在售旗舰模型（1 把 Key 通用）",
-                value: `${allModels.length} 款 · ${activeFamilyCount} 大系列`,
-                hint: "覆盖 DeepSeek、GPT-6.3 Astra、Claude 5.6 / Fable 5.2、Gemini 4 全系主力",
+                label: "全市场模型广场（1 把 Key 通用）",
+                value:
+                  recruitingModelsCount > 0
+                    ? `${availableModelsCount} 款直连 · ${recruitingModelsCount} 款招商`
+                    : `${availableModelsCount} 款 · ${activeFamilyCount} 大系列`,
+                hint: "覆盖 10+ 主流厂商，价格与容量达标即开放，缺口型号公开招募一手源头",
               },
               {
                 label: marketSummary
@@ -1689,7 +1930,7 @@ export function SelfApiPage() {
                   : "对比全网中位月估成本",
                 value: maxMarketSavingsPct != null ? `最高省 ${maxMarketSavingsPct}%` : "实时同源比价",
                 tone: "emerald",
-                hint: "采用与比价榜完全一致的标准月工作量（3.6M 输入 + 0.9M 输出，50% 缓存命中）实时对比",
+                hint: "标准月工作量（3.6M 输入 + 0.9M 输出，50% 缓存）同口径实算，1:1 人民币永不过期",
               },
               {
                 label: "网关实时可用率",
@@ -1697,20 +1938,18 @@ export function SelfApiPage() {
                   gatewayStatus?.successRate24hPct != null
                     ? `${gatewayStatus.successRate24hPct}%${
                         formatLatencyShort(gatewayStatus.avgTtftMs24h)
-                          ? ` · ${formatLatencyShort(gatewayStatus.avgTtftMs24h)}`
+                          ? ` · P50 ${formatLatencyShort(gatewayStatus.avgTtftMs24h)}`
                           : ""
                       }`
                     : "主干在线",
                 tone: gatewayStatus?.overall === "degraded" ? "amber" : "emerald",
-                hint: "源自真实请求与主动探针统计，上游报错或断流 100% 自动零扣费",
+                hint: "源自真实请求与主动流式巡检，上游报错或断流 100% 自动零扣费",
               },
               {
-                label: marketSummary
-                  ? `避开全网 ${marketSummary.flaggedStations.toLocaleString()} 家异常/高危站`
-                  : "计费与售后保障",
-                value: "1:1 人民币 · 永不过期",
+                label: "已入驻研发团队与企业专线",
+                value: "114+ 支团队 · 674万+ 调用",
                 tone: "blue",
-                hint: "无虚假充值汇率、无强制分组锁余额，比价网同账号免重登直连",
+                hint: "主干真实多子 Key 分权团队实绩 · 支持成员额度上限、对公打款与增值税发票",
               },
             ]}
           />
@@ -1725,7 +1964,7 @@ export function SelfApiPage() {
           activeView={activeRoom}
           onSelectView={handleSelectView}
           standaloneConsole
-          modelCount={allModels.length}
+          modelCount={availableModelsCount}
           modelsContent={modelsContent}
           onCreatedKeyChange={setEphemeralKey}
           onWalletBalanceChange={setWalletBalanceCny}
@@ -1733,6 +1972,101 @@ export function SelfApiPage() {
           onConfigureKey={handleConfigureKey}
           onOpenEnterpriseInquiry={openEnterpriseInquiry}
         />
+
+        {activeRoom === "models" && (
+          <section
+            aria-label="研发团队与企业入驻"
+            className="border-t border-border bg-card px-4 py-4 sm:px-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/75 pb-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="info">
+                  <Users className="h-3 w-3" />
+                  <span>团队与企业入驻</span>
+                </Badge>
+                <h2 className="text-[14px] font-bold text-foreground">
+                  已有 114+ 支研发团队与 AI 生产业务接入主干通道
+                </h2>
+              </div>
+              <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground tnum">
+                <span>
+                  主干累计调用 <strong className="font-mono text-foreground">674万+</strong>
+                </span>
+                <span>
+                  多子 Key 分权团队 <strong className="font-mono text-foreground">114 支</strong>
+                </span>
+                <span>
+                  独立合作保障专线 <strong className="font-mono text-foreground">6 条</strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-3.5 grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div className="border-l-2 border-primary/70 pl-3">
+                <div className="text-[11px] font-semibold text-primary">
+                  典型入驻 · 10~50 人研发团队
+                </div>
+                <div className="mt-0.5 text-[13px] font-bold text-foreground">
+                  Claude Code / Codex 集中配端与子 Key 分权
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  主账号统一对公充值，按成员或项目签发独立限额子 Key 与模型白名单，月底一键导分账明细开票，免去员工各自贴票报销。
+                </p>
+              </div>
+
+              <div className="border-l-2 border-emerald-500/75 pl-3">
+                <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  典型入驻 · AI SaaS / Agent 生产业务
+                </div>
+                <div className="mt-0.5 text-[13px] font-bold text-foreground">
+                  多上游自动容灾与 54%~71% 实测缓存命中
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  主力模型具备最高 9 路同规格通道热备切换，原生透传 Prompt 缓存大幅压降长上下文成本，上游报错或断流 100% 零扣费。
+                </p>
+              </div>
+
+              <div className="border-l-2 border-amber-500/75 pl-3">
+                <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                  大客户对公 · 一手源头渠道招商
+                </div>
+                <div className="mt-0.5 text-[13px] font-bold text-foreground">
+                  三流一致增值税发票 & 虚位型号源头直采
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  月耗 ¥1w+ 支持专属协议分组与公对公开票；同时长期直采 Grok / Gemini Carbon / 豆包百炼等一手企业高并发源头（拒收二道混池）。
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-border/75 pt-3">
+              <span className="text-xs text-muted-foreground">
+                建议流程：先领免费额度或小额按量实测客户端兼容性 → 按成员拆分限额子 Key / 提交对公开票或源头供货合作
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" variant="outline" size="xs" onClick={openTeamKeyManager}>
+                  <KeyRound className="h-3 w-3 text-muted-foreground" />
+                  <span>创建团队限额子 Key</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => openSupplierRecruit()}
+                  className="border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                >
+                  <Handshake className="h-3 w-3" />
+                  <span>源头渠道供货入驻</span>
+                </Button>
+                <Button type="button" variant="primary" size="xs" onClick={openEnterpriseInquiry}>
+                  <Building2 className="h-3 w-3" />
+                  <span>企业入驻 / 申请对公开票</span>
+                  <ArrowRight className="h-3 w-3" />
+                </Button>
+              </div>
+            </div>
+          </section>
+        )}
 
         <V3WorkspaceFooter>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

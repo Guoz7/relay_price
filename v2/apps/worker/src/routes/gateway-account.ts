@@ -151,7 +151,7 @@ gatewayAccountRoutes.get("/catalog", async (c) => {
   const origin = resolvePublicOrigin(c);
   const { primaryOrigin, endpoints } = buildGatewayApiEndpoints(c.env, origin);
   const [models, freeCampaign, activeChannelRow, coreSnap, modelsSnap] = await Promise.all([
-    listModels(c.env.DB, { includeDisabled: false }),
+    listModels(c.env.DB, { includeDisabled: false, includeRecruiting: true }),
     getPrimaryActiveFreeCampaign(c.env.DB),
     c.env.DB.prepare("SELECT COUNT(*) AS cnt FROM api_upstream_channels WHERE status = 'active'")
       .first<{ cnt: number }>()
@@ -184,13 +184,13 @@ gatewayAccountRoutes.get("/catalog", async (c) => {
         }
       : null,
     models: models.map((m) => {
+      const isRecruiting = m.supplyStatus === "recruiting" || !m.enabled;
       const key = m.id.toLowerCase();
       const snapModel = modelsSnap?.bySlug.get(key) ?? modelsSnap?.byCanonical.get(key) ?? null;
-      const selfMonthlyCny = monthlyEstimateCny(
-        m.inputCnyPerM,
-        m.outputCnyPerM,
-        m.cacheReadCnyPerM,
-      );
+      const selfMonthlyCny =
+        !isRecruiting && (m.inputCnyPerM > 0 || m.outputCnyPerM > 0)
+          ? monthlyEstimateCny(m.inputCnyPerM, m.outputCnyPerM, m.cacheReadCnyPerM)
+          : null;
       const medianMonthlyCny =
         snapModel && snapModel.medianMonthlyCny != null && snapModel.medianMonthlyCny > 0
           ? Number(snapModel.medianMonthlyCny.toFixed(2))
@@ -198,6 +198,7 @@ gatewayAccountRoutes.get("/catalog", async (c) => {
       const normalizedSelfMonthly =
         selfMonthlyCny != null ? Number(selfMonthlyCny.toFixed(2)) : null;
       const savingsVsMedianPct =
+        !isRecruiting &&
         medianMonthlyCny != null &&
         normalizedSelfMonthly != null &&
         normalizedSelfMonthly < medianMonthlyCny
@@ -211,6 +212,8 @@ gatewayAccountRoutes.get("/catalog", async (c) => {
         id: m.id,
         displayName: m.displayName,
         family: m.family,
+        supplyStatus: isRecruiting ? ("recruiting" as const) : ("available" as const),
+        recruitNote: m.recruitNote ?? null,
         protocols: m.protocols,
         inputCnyPerM: m.inputCnyPerM,
         outputCnyPerM: m.outputCnyPerM,
@@ -222,7 +225,7 @@ gatewayAccountRoutes.get("/catalog", async (c) => {
         contextWindow: m.contextWindow,
         sortOrder: m.sortOrder,
         description: m.description,
-        telemetry: telemetryMap.get(m.id) ?? null,
+        telemetry: isRecruiting ? null : (telemetryMap.get(m.id) ?? null),
         marketBenchmark:
           snapModel && snapModel.stationCount > 0
             ? {

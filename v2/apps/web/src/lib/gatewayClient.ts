@@ -14,7 +14,22 @@ export class GatewayApiError extends Error {
   }
 }
 
-export type GatewayModelFamily = "DeepSeek" | "Claude" | "GPT" | "Gemini" | "Other";
+export type GatewayModelFamily =
+  | "DeepSeek"
+  | "Claude"
+  | "GPT"
+  | "Gemini"
+  | "Qwen"
+  | "GLM"
+  | "Kimi"
+  | "MiniMax"
+  | "Grok"
+  | "Doubao"
+  | "Llama"
+  | "Mistral"
+  | "Other";
+
+export type GatewayModelSupplyStatus = "available" | "recruiting";
 
 export type GatewayRoutingProfile = "balanced" | "verified" | "economy" | "stable" | "fast";
 
@@ -77,6 +92,8 @@ export interface GatewayCatalogModel {
   id: string;
   displayName: string;
   family: GatewayModelFamily;
+  supplyStatus?: GatewayModelSupplyStatus;
+  recruitNote?: string | null;
   protocols: string[];
   inputCnyPerM: number;
   outputCnyPerM: number;
