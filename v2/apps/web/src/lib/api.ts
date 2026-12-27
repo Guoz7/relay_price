@@ -1220,6 +1220,57 @@ export interface CharityCategoryCounts {
   checkin: number;
 }
 
+export interface LiveBenchGroupRep {
+  prefR: number;
+  prefG: string;
+  minR: number;
+  maxR: number;
+}
+
+export type LiveBenchParrotRound = [
+  string,
+  string,
+  string,
+  number,
+  string,
+  number | null,
+  number | null,
+];
+
+export interface LiveBenchParrotFamily {
+  pass: number;
+  tot: number;
+  slots: string;
+  model: string;
+  rounds: LiveBenchParrotRound[];
+}
+
+export interface LiveBenchProbeMetrics {
+  n7d: number;
+  sr7d: number;
+  bars: string;
+  ttftLast: number | null;
+  ttftAvg: number | null;
+  tps: number | null;
+  hhmm: string;
+  lastAt: string;
+  cacheGpt: number | null;
+  cacheClaude: number | null;
+  pGpt?: LiveBenchParrotFamily | null;
+  pClaude?: LiveBenchParrotFamily | null;
+}
+
+export interface LiveBenchStationRecord {
+  sys?: string;
+  gpt?: LiveBenchGroupRep;
+  claude?: LiveBenchGroupRep;
+  lowR?: number;
+  fxTxt?: string;
+  ent?: string;
+  inv?: boolean;
+  probe?: LiveBenchProbeMetrics;
+}
+
 export interface LeaderboardRow {
   domain: string;
   siteToken?: string;
@@ -1235,6 +1286,7 @@ export interface LeaderboardRow {
   cacheCoverage: number | null;
   uptime30d: number | null;
   medianMs: number | null;
+  hbStrip?: string;
   stabilityScore: number;
   trafficRank: number | null;
   weekTokens?: number | null;
@@ -1263,6 +1315,7 @@ export interface LeaderboardRow {
   freeProof?: { freeModels: string[]; freeGroups: string[] } | null;
   charityTier?: CharityTierTag | null;
   charityCategories?: CharityTierTag[];
+  liveBench?: LiveBenchStationRecord | null;
 }
 
 export interface LeaderboardResponse {
@@ -1275,6 +1328,7 @@ export interface LeaderboardResponse {
     flaggedCount?: number;
     totalStations: number;
     verifiedCount: number;
+    liveProbedCount?: number;
     rankedScaleCount: number;
     cacheReadyCount: number;
     stableCount?: number;

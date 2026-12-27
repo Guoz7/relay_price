@@ -3361,6 +3361,17 @@ export function MarketPage({
               ? `对比 ${activeDisplayName} 在各站的输入/输出/缓存单价、稳定性与起充门槛`
               : "按模型对比真实输入/输出/缓存单价、稳定性与起充门槛"}
             {!corpus && data?.updatedAt ? ` · 快照入库 ${formatRelativeTime(data.updatedAt)}` : ""}
+            {!fromModelsCatalog && (
+              <>
+                {" · "}
+                <Link
+                  href="/stations"
+                  className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  查代表分组倍率、双轮缓存率与鹦鹉测试 →
+                </Link>
+              </>
+            )}
           </p>
         </div>
 

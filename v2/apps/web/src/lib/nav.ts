@@ -75,7 +75,7 @@ export const SELECTION_TABS: readonly SubNavTab[] = [
     label: "按模型选站",
     isActive: (loc) => loc === "/" || loc.startsWith("/model/"),
   },
-  { href: "/stations", label: "三旗舰横评", isActive: (loc) => loc.startsWith("/stations") },
+  { href: "/stations", label: "综合实测榜", isActive: (loc) => loc.startsWith("/stations") },
   { href: "/models", label: "全模型库", isActive: (loc) => loc.startsWith("/models") },
   { href: "/uncensored", label: "无审查模型", isActive: (loc) => loc.startsWith("/uncensored") },
   { href: "/trust", label: "避坑红黑榜", isActive: (loc) => loc.startsWith("/trust") },

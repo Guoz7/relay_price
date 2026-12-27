@@ -336,6 +336,64 @@ export interface CharityProofSnapshot {
   byDomain: Map<string, CharityFreeProof>;
 }
 
+export interface LiveBenchGroupRep {
+  prefR: number;
+  prefG: string;
+  minR: number;
+  maxR: number;
+}
+
+export type LiveBenchParrotRound = [
+  string,
+  string,
+  string,
+  number,
+  string,
+  number | null,
+  number | null,
+];
+
+export interface LiveBenchParrotFamily {
+  pass: number;
+  tot: number;
+  slots: string;
+  model: string;
+  rounds: LiveBenchParrotRound[];
+}
+
+export interface LiveBenchProbeMetrics {
+  n7d: number;
+  sr7d: number;
+  bars: string;
+  ttftLast: number | null;
+  ttftAvg: number | null;
+  tps: number | null;
+  hhmm: string;
+  lastAt: string;
+  cacheGpt: number | null;
+  cacheClaude: number | null;
+  pGpt?: LiveBenchParrotFamily | null;
+  pClaude?: LiveBenchParrotFamily | null;
+}
+
+export interface LiveBenchStationRecord {
+  sys?: string;
+  gpt?: LiveBenchGroupRep;
+  claude?: LiveBenchGroupRep;
+  lowR?: number;
+  fxTxt?: string;
+  ent?: string;
+  inv?: boolean;
+  probe?: LiveBenchProbeMetrics;
+}
+
+export interface LiveBenchSnapshot {
+  schema: number;
+  generatedAt: string;
+  probedCount: number;
+  byDomain: Map<string, LiveBenchStationRecord>;
+}
+
 export type CharityCategory =
   | "all"
   | "full_charity"
@@ -471,6 +529,7 @@ export interface RawStationDossierExtra extends StationDossierExtra {
 const cachedMarkets = new Map<string, MarketQuotesSnapshot>();
 const cachedSiteQuoteShards = new Map<string, SiteQuotesShardSnapshot>();
 let cachedCharityProof: CharityProofSnapshot | null = null;
+let cachedLiveBench: LiveBenchSnapshot | null = null;
 let cachedAssetsRef: Fetcher | null = null;
 let cachedModelTraffic: { loadedAt: number; bySlug: Record<string, ModelTrafficMetrics> } | null = null;
 let cachedStationDossierExtra: { loadedAt: number; byDomain: Record<string, RawStationDossierExtra> } | null = null;
@@ -485,6 +544,7 @@ function ensureAssetsContext(env: Env): Fetcher | null {
     cachedMarkets.clear();
     cachedSiteQuoteShards.clear();
     cachedCharityProof = null;
+    cachedLiveBench = null;
     cachedModelTraffic = null;
     cachedStationDossierExtra = null;
   }
@@ -499,10 +559,50 @@ export function resetSnapshotCacheForTests(): void {
   cachedMarkets.clear();
   cachedSiteQuoteShards.clear();
   cachedCharityProof = null;
+  cachedLiveBench = null;
   cachedAssetsRef = null;
   cachedModelTraffic = null;
   cachedStationDossierExtra = null;
   resetCurationCacheForTests();
+}
+
+/**
+ * Loads `live-bench.json` (representative GPT/Claude group multipliers + real multi-round streaming TTFT/TPS,
+ * 2-turn prefix cache hit rates, and 12-round Parrot/Fingerprint test receipts).
+ * Gracefully returns an empty map when absent (e.g. minimal unit test fixtures).
+ */
+export async function loadLiveBenchSnapshot(env: Env): Promise<LiveBenchSnapshot> {
+  const assets = ensureAssetsContext(env);
+  if (!assets) return { schema: 1, generatedAt: "", probedCount: 0, byDomain: new Map() };
+  if (cachedLiveBench) return cachedLiveBench;
+  const parsed = await fetchInternalJson<{
+    schema?: number;
+    generatedAt?: string;
+    probedCount?: number;
+    byDomain?: Record<string, LiveBenchStationRecord>;
+  }>(env, "live-bench.json");
+  const byDomain = new Map<string, LiveBenchStationRecord>();
+  if (parsed?.byDomain && typeof parsed.byDomain === "object" && !Array.isArray(parsed.byDomain)) {
+    let probedCnt = 0;
+    for (const [rawDom, rec] of Object.entries(parsed.byDomain)) {
+      if (!rec || typeof rec !== "object") continue;
+      const dom = rawDom.trim().toLowerCase();
+      if (!dom) continue;
+      if (rec.probe && typeof rec.probe.n7d === "number" && rec.probe.n7d > 0) probedCnt++;
+      byDomain.set(dom, rec);
+    }
+    const snap: LiveBenchSnapshot = {
+      schema: typeof parsed.schema === "number" ? parsed.schema : 1,
+      generatedAt: typeof parsed.generatedAt === "string" ? parsed.generatedAt : "",
+      probedCount: typeof parsed.probedCount === "number" ? parsed.probedCount : probedCnt,
+      byDomain,
+    };
+    if (cachedAssetsRef === assets) cachedLiveBench = snap;
+    return snap;
+  }
+  const emptySnap: LiveBenchSnapshot = { schema: 1, generatedAt: "", probedCount: 0, byDomain };
+  if (cachedAssetsRef === assets) cachedLiveBench = emptySnap;
+  return emptySnap;
 }
 
 /**
@@ -3084,15 +3184,27 @@ export async function queryLeaderboardFromSnapshot(
   pageSize: number,
   shieldCtx?: ShieldRequestContext,
 ): Promise<Record<string, unknown> | null> {
-  const [core, stations, evidenceStations, charityProofSnap, lbPartnerMap, publicTelemetryByDomain] = await Promise.all([
+  const [core, stations, evidenceStations, charityProofSnap, liveBenchSnap, lbPartnerMap, publicTelemetryByDomain] = await Promise.all([
     loadCoreSnapshot(env),
     loadStationsSnapshot(env),
     loadEvidenceStations(env),
     loadCharityProofSnapshot(env),
+    loadLiveBenchSnapshot(env),
     loadPartnerRegistry(env),
     loadPublicTelemetrySnapshot(env).catch(() => ({} as Record<string, never>)),
   ]);
   if (!core || !stations) return null;
+
+  const isQualifiedLiveBench = (domLow: string): boolean => {
+    const p = liveBenchSnap.byDomain.get(domLow)?.probe;
+    return Boolean(p && p.n7d >= 6 && p.sr7d >= 85);
+  };
+  const maxLiveCachePct = (domLow: string): number | null => {
+    const p = liveBenchSnap.byDomain.get(domLow)?.probe;
+    if (!p) return null;
+    const vals = [p.cacheGpt, p.cacheClaude].filter((v): v is number => typeof v === "number" && v > 0);
+    return vals.length > 0 ? Math.max(...vals) : null;
+  };
 
   const globalShield = shieldCtx?.active
     ? await getGlobalShieldedDomains(env, shieldCtx.policy)
@@ -3133,13 +3245,15 @@ export async function queryLeaderboardFromSnapshot(
     if (isPricedActive) {
       pricedTotal++;
       if (s.trafficRank != null) rankedScaleCnt++;
-      if ((s.cacheCoverage ?? 0) >= 60 || (s.verifCacheRate ?? 0) >= 0.5) cacheReadyCnt++;
+      if ((s.cacheCoverage ?? 0) >= 60 || (s.verifCacheRate ?? 0) >= 0.5 || (maxLiveCachePct(s.domainLower) ?? 0) >= 50) cacheReadyCnt++;
       if ((s.uptime30d ?? 0) >= 98 && (s.medianMs ?? 9999) <= 2500) stableCnt++;
     }
 
+    const hasLiveVerif = s.verifLevel === "L2+" || s.verifLevel === "L4+" || isQualifiedLiveBench(s.domainLower);
+
     if (tier === "verified") {
       if ((s.status !== "active" && s.status !== "gateway") || s.isFlagged) continue;
-      if (s.verifLevel !== "L2+" && s.verifLevel !== "L4+") continue;
+      if (!hasLiveVerif) continue;
     } else if (tier === "gateway") {
       if ((s.status !== "active" && s.status !== "gateway") || s.isFlagged) continue;
       if (s.claudeMon != null || s.gptMon != null || s.dsMon != null) continue;
@@ -3149,10 +3263,10 @@ export async function queryLeaderboardFromSnapshot(
       if (!isPricedActive) continue;
     }
 
-    if (onlyVerified && s.verifLevel !== "L2+" && s.verifLevel !== "L4+") continue;
+    if (onlyVerified && !hasLiveVerif) continue;
     if (onlyClean && s.hasCaveatGroups) continue;
     if (onlyClaudeCode && !s.hasAnthropic) continue;
-    if (onlyCache && !((s.verifCacheRate ?? 0) >= 0.5 || (s.cacheCoverage ?? 0) >= 60)) continue;
+    if (onlyCache && !((s.verifCacheRate ?? 0) >= 0.5 || (s.cacheCoverage ?? 0) >= 60 || (maxLiveCachePct(s.domainLower) ?? 0) >= 50)) continue;
     if (maxClaude !== null && (s.claudeMon == null || s.claudeMon > maxClaude)) continue;
     if (maxGpt !== null && (s.gptMon == null || s.gptMon > maxGpt)) continue;
     if (maxDs !== null && (s.dsMon == null || s.dsMon > maxDs)) continue;
@@ -3176,11 +3290,15 @@ export async function queryLeaderboardFromSnapshot(
     if (sort === "deepseek") return cmpNumNullsLast(a.dsMon, b.dsMon, dir) || tie();
     if (sort === "topup") return cmpNumNullsLast(a.topupPrice, b.topupPrice, dir) || tie();
     if (sort === "cache") {
-      const aHas = a.verifCacheRate != null || a.cacheCoverage != null;
-      const bHas = b.verifCacheRate != null || b.cacheCoverage != null;
+      const aLiveC = maxLiveCachePct(a.domainLower);
+      const bLiveC = maxLiveCachePct(b.domainLower);
+      const aEffC = aLiveC ?? (a.verifCacheRate != null ? a.verifCacheRate * 100 : null);
+      const bEffC = bLiveC ?? (b.verifCacheRate != null ? b.verifCacheRate * 100 : null);
+      const aHas = aEffC != null || a.cacheCoverage != null;
+      const bHas = bEffC != null || b.cacheCoverage != null;
       if (aHas !== bHas) return aHas ? -1 : 1;
       return (
-        cmpNumNullsLast(a.verifCacheRate != null ? a.verifCacheRate * 100 : -1, b.verifCacheRate != null ? b.verifCacheRate * 100 : -1, dir) ||
+        cmpNumNullsLast(aEffC ?? -1, bEffC ?? -1, dir) ||
         cmpNumNullsLast(a.cacheCoverage ?? -1, b.cacheCoverage ?? -1, dir) ||
         tie()
       );
@@ -3193,7 +3311,11 @@ export async function queryLeaderboardFromSnapshot(
         tie()
       );
     }
-    if (sort === "speed") return cmpNumNullsLast(a.verifTtftMs ?? a.medianMs, b.verifTtftMs ?? b.medianMs, dir) || tie();
+    if (sort === "speed") {
+      const aSpd = liveBenchSnap.byDomain.get(a.domainLower)?.probe?.ttftLast ?? a.verifTtftMs ?? a.medianMs;
+      const bSpd = liveBenchSnap.byDomain.get(b.domainLower)?.probe?.ttftLast ?? b.verifTtftMs ?? b.medianMs;
+      return cmpNumNullsLast(aSpd, bSpd, dir) || tie();
+    }
     if (sort === "score") {
       return (
         (dir === "ASC" ? a.score - b.score : b.score - a.score) ||
@@ -3202,14 +3324,19 @@ export async function queryLeaderboardFromSnapshot(
       );
     }
     if (sort === "verified") {
-      const aV = a.verifLevel === "L2+" || a.verifLevel === "L4+";
-      const bV = b.verifLevel === "L2+" || b.verifLevel === "L4+";
+      const aLive = isQualifiedLiveBench(a.domainLower);
+      const bLive = isQualifiedLiveBench(b.domainLower);
+      const aV = aLive || a.verifLevel === "L2+" || a.verifLevel === "L4+";
+      const bV = bLive || b.verifLevel === "L2+" || b.verifLevel === "L4+";
+      const aTps = liveBenchSnap.byDomain.get(a.domainLower)?.probe?.tps ?? a.verifTps ?? 0;
+      const bTps = liveBenchSnap.byDomain.get(b.domainLower)?.probe?.tps ?? b.verifTps ?? 0;
       if (dir === "ASC") {
-        return (aV ? 0 : 1) - (bV ? 0 : 1) || (a.verifTps ?? 0) - (b.verifTps ?? 0) || a.score - b.score || a.domain.localeCompare(b.domain);
+        return (aV ? 0 : 1) - (bV ? 0 : 1) || aTps - bTps || a.score - b.score || a.domain.localeCompare(b.domain);
       }
+      if (aLive !== bLive) return aLive ? -1 : 1;
       const aRank = aV && (a.medianMs ?? 1500) <= 3000 ? 0 : aV ? 1 : 2;
       const bRank = bV && (b.medianMs ?? 1500) <= 3000 ? 0 : bV ? 1 : 2;
-      return aRank - bRank || (b.verifTps ?? 0) - (a.verifTps ?? 0) || tie();
+      return aRank - bRank || bTps - aTps || tie();
     }
 
     // Default: recommend
@@ -3220,6 +3347,21 @@ export async function queryLeaderboardFromSnapshot(
         (b.trafficRank ?? 99999999) - (a.trafficRank ?? 99999999) ||
         a.domain.localeCompare(b.domain)
       );
+    }
+    if (!onlyFree && (tier === "priced" || tier === "verified")) {
+      const aLive = isQualifiedLiveBench(a.domainLower);
+      const bLive = isQualifiedLiveBench(b.domainLower);
+      if (aLive !== bLive) return aLive ? -1 : 1;
+      if (aLive && bLive) {
+        const aLb = liveBenchSnap.byDomain.get(a.domainLower);
+        const bLb = liveBenchSnap.byDomain.get(b.domainLower);
+        const aDual = aLb?.probe?.pGpt && aLb?.probe?.pClaude ? 0 : 1;
+        const bDual = bLb?.probe?.pGpt && bLb?.probe?.pClaude ? 0 : 1;
+        if (aDual !== bDual) return aDual - bDual;
+        const aHasCache = maxLiveCachePct(a.domainLower) != null ? 0 : 1;
+        const bHasCache = maxLiveCachePct(b.domainLower) != null ? 0 : 1;
+        if (aHasCache !== bHasCache) return aHasCache - bHasCache;
+      }
     }
     const ta = lbRecommendTier(a);
     const tb = lbRecommendTier(b);
@@ -3372,6 +3514,7 @@ export async function queryLeaderboardFromSnapshot(
         cacheCoverage: r.cacheCoverage,
         uptime30d: r.uptime30d,
         medianMs: r.medianMs,
+        hbStrip: r.hbStrip || "",
         stabilityScore: r.stabilityScore,
         trafficRank: r.trafficRank,
         topupPrice: effectiveTopup,
@@ -3401,6 +3544,7 @@ export async function queryLeaderboardFromSnapshot(
             }
           : {}),
         weekTokens: resolvePublicTelemetryForModel(publicTelemetryByDomain[r.domainLower], "")?.weekTokens ?? null,
+        liveBench: liveBenchSnap.byDomain.get(r.domainLower) ?? null,
       };
     }),
   );
@@ -3416,6 +3560,7 @@ export async function queryLeaderboardFromSnapshot(
       flaggedCount: core.corpus.flaggedStations,
       totalStations: pricedTotal || core.corpus.pricedStations,
       verifiedCount: core.corpus.verifiedStations,
+      liveProbedCount: liveBenchSnap.probedCount,
       rankedScaleCount: rankedScaleCnt,
       cacheReadyCount: cacheReadyCnt,
       stableCount: stableCnt,
