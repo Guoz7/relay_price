@@ -42185,3 +42185,21 @@ sub2api.aiceo.biz
 sub2api.moneyhome.club
 test-api.jdongparts.com
 wtodeliveryai.com
+# --- discover-100x 2026-12-28T08:10Z ---
+accounts3.dxpros.space
+ai.l4dol.com
+api.inter.19080309.xyz
+apireel.com
+credit.aicenter.net.cn
+free-model.test.xingqiaohui.cn
+gateway-loop.top
+mxwell.bwg.catech.cloud
+newapi-fda5e9.clankerstrike.com
+newapi.fda5e9.clankerstrike.com
+oneapi-568eae.clankerstrike.com
+oneapi.568eae.clankerstrike.com
+sub.39c5bb.me
+sub.manyimail.com
+us.draw.openai-next.com
+verisafe.live
+zmzai.cn
