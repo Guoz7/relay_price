@@ -68093,3 +68093,21 @@ zzztk.cloud
 zzztoken.cn
 zzzxin.xin
 zzzzz.dpdns.org
+# --- discover-100x 2026-12-28T23:26Z ---
+ai.94941.cyou
+api.anthr0pic.xyz
+api.cuimulan.com
+api.wlai.vip
+apis.yiqidc.com
+docode.pro
+gateway.ourship.win
+jpai-safe.spocel.de
+new-api.caisre.cn
+qwopenai.com
+sub.vpnzyy.top
+sub2api.canuco.de
+test.gemrouter.com
+wuyuapi.top
+zapi.zhenghechuhai.com
+# --- ct-radar 2026-12-28T23:29Z ---
+sub2api.dreamax.top
