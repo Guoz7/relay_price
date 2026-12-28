@@ -28,6 +28,7 @@ import { communityRoutes } from "./routes/community.js";
 import { intelRoutes } from "./routes/intel.js";
 import { leaderboardRoutes } from "./routes/leaderboard.js";
 import { marketRoutes } from "./routes/market.js";
+import { mcpRoutes } from "./routes/mcp.js";
 import { merchantRoutes } from "./routes/merchant.js";
 import { modelRoutes } from "./routes/models.js";
 import { playgroundRoutes } from "./routes/playground.js";
@@ -342,6 +343,9 @@ app.route("/api", merchantRoutes);
 
 // Signed 5-minute outbound redirect gateway
 app.route("/", goRedirectRoutes);
+
+// Hardened read-only Remote MCP endpoint (Streamable HTTP, isolated showcase pool)
+app.route("/", mcpRoutes);
 
 // Search engine discovery & verification endpoints
 app.get("/robots.txt", (c) => handleRobotsTxt(c.req.raw, c.env));

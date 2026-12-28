@@ -20,6 +20,8 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  Sparkles,
+  Terminal,
   UserCheck,
   Wrench,
   X,
@@ -121,6 +123,18 @@ function clipFreeModelName(raw: string): string {
 
 const OFFICIAL_SETUP_HREF =
   "/setup?baseUrl=https://free.agentied.top&name=Agentied+%E5%85%AC%E7%9B%8A%E9%BB%91%E5%8D%A1";
+
+const QWENGO_MCP_PROMPT = `请帮我创建一个「AI 免费算力防坑管家」应用，接入我配置好的 RelayPrice MCP 工具。
+界面做成极简的 3 个快捷按钮卡片，回复全用大白话、只给直接能用的结论：
+
+1. 按钮一【按软件领今日免费站】：
+   让用户选择正在用的软件（Cursor / Claude Code / Cherry Studio / 其他）和想用的模型（DeepSeek / Claude / GPT），调用 recommend_lazy_free_pack 筛出此刻探活在线、最省事可注册的前 2 家公益站，标注快捷登录/日签等要点，并给出回跳比价网一键配置的链接。站方赠额须写“站方公告称”，并提醒勿传隐私密钥。
+
+2. 按钮二【扔个网址 1 秒排雷】：
+   用户输入任意中转站/公益站网址，调用 check_station_health 给出红绿灯结论（在线状态、是否暂停注册、有无风险预警或近期调价），如不可用或高风险自动补 2 个活体平替。
+
+3. 按钮三【限流急救 / 算算花钱多便宜】：
+   用户反馈免费站限流或想对比付费成本时，用日常档位（轻度聊天 / 每天写代码 2 小时 / 重度任务）调用 estimate_lazy_api_cost 从精选比价橱窗算清同负载最低月费，给出可复算比价单链接，并提示可用站内多站防断流池。`;
 
 const NOTICE_REDEEM_RE = /(?:兑换码|cdk|加群|qq群|tg群|telegram|福利群|领码|兑换|邀请码|口令)/i;
 
@@ -825,6 +839,51 @@ export function FreeWelfarePage() {
   // Unified inline detail expansion (matches MarketPage's 详情 ∨ behavior)
   const [expandedSiteId, setExpandedSiteId] = useState<string | null>(null);
   const [copiedModelKey, setCopiedModelKey] = useState<string | null>(null);
+
+  // Collapsible Qwen Go / Remote MCP drawer (0px when closed; auto-opens on #mcp or ?mcp=1)
+  const [showMcpPanel, setShowMcpPanel] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return window.location.hash === "#mcp" || new URLSearchParams(window.location.search).get("mcp") === "1";
+  });
+  const [copiedMcpUrl, setCopiedMcpUrl] = useState<"idle" | "ok" | "fail">("idle");
+  const [copiedMcpPrompt, setCopiedMcpPrompt] = useState<"idle" | "ok" | "fail">("idle");
+  const [showPromptText, setShowPromptText] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncMcpPanelFromLocation = () => {
+      const wantsOpen =
+        window.location.hash === "#mcp" ||
+        new URLSearchParams(window.location.search).get("mcp") === "1";
+      if (wantsOpen) {
+        setShowMcpPanel(true);
+        requestAnimationFrame(() => {
+          document.getElementById("mcp")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+      }
+    };
+    syncMcpPanelFromLocation();
+    window.addEventListener("hashchange", syncMcpPanelFromLocation);
+    return () => window.removeEventListener("hashchange", syncMcpPanelFromLocation);
+  }, [searchStr]);
+
+  const mcpEndpointUrl =
+    typeof window !== "undefined" && window.location.origin
+      ? `${window.location.origin}/mcp`
+      : "https://agentied.work/mcp";
+
+  const handleCopyMcpUrl = async () => {
+    const ok = await copyTextSafe(mcpEndpointUrl);
+    setCopiedMcpUrl(ok ? "ok" : "fail");
+    setTimeout(() => setCopiedMcpUrl("idle"), 2000);
+  };
+
+  const handleCopyMcpPrompt = async () => {
+    const ok = await copyTextSafe(QWENGO_MCP_PROMPT);
+    setCopiedMcpPrompt(ok ? "ok" : "fail");
+    if (!ok) setShowPromptText(true);
+    setTimeout(() => setCopiedMcpPrompt("idle"), 2000);
+  };
 
   useEffect(() => {
     setExpandedSiteId(null);
@@ -1552,6 +1611,20 @@ export function FreeWelfarePage() {
           <>
             <button
               type="button"
+              onClick={() => setShowMcpPanel((v) => !v)}
+              aria-expanded={showMcpPanel}
+              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 text-[11.5px] font-semibold transition-colors ${
+                showMcpPanel
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  : "border-slate-200/90 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              }`}
+            >
+              <Sparkles className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span>接入千问 Go / MCP</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowIdentityPanel((v) => !v)}
               aria-expanded={showIdentityPanel}
               className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 text-[11.5px] font-medium transition-colors ${
@@ -1588,6 +1661,92 @@ export function FreeWelfarePage() {
           </>
         }
       />
+
+      {/* Collapsible Qwen Go / Remote MCP drawer (0px when closed) */}
+      {showMcpPanel && (
+        <section
+          id="mcp"
+          aria-label="接入千问 Go 与远程 MCP"
+          className="border-b border-slate-200/80 bg-emerald-50/35 px-3.5 py-2.5 text-[12px] dark:border-slate-800 dark:bg-emerald-950/20"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-white">
+                <Terminal className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                千问 Go / MCP 一句话查站
+              </span>
+              <code className="rounded bg-white px-2 py-0.5 font-mono text-[11.5px] text-slate-800 ring-1 ring-slate-200/90 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700">
+                {mcpEndpointUrl}
+              </code>
+              <button
+                type="button"
+                onClick={() => void handleCopyMcpUrl()}
+                className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-slate-900 px-2 text-[11px] font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+              >
+                {copiedMcpUrl === "ok" ? (
+                  <>
+                    <Check className="h-3 w-3" />
+                    <span>已复制地址</span>
+                  </>
+                ) : copiedMcpUrl === "fail" ? (
+                  <span>复制失败，请手动选</span>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    <span>复制 MCP 地址</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyMcpPrompt()}
+                className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-emerald-300/90 bg-white px-2 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/50"
+              >
+                {copiedMcpPrompt === "ok" ? (
+                  <>
+                    <Check className="h-3 w-3" />
+                    <span>已复制千问 Go 提示词</span>
+                  </>
+                ) : copiedMcpPrompt === "fail" ? (
+                  <span>复制失败</span>
+                ) : (
+                  <>
+                    <Sparkles className="h-3 w-3" />
+                    <span>复制千问 Go 应用提示词</span>
+                  </>
+                )}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowMcpPanel(false)}
+              aria-label="收起 MCP 接入面板"
+              className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
+            <span>按软件点菜（Claude Code / Cursor / Cherry Studio）</span>
+            <span>·</span>
+            <span>扔网址 1 秒排雷避坑</span>
+            <span>·</span>
+            <span>大白话算月费</span>
+            <span>·</span>
+            <span>只读精选，不收 Key，第三方域名脱敏回站核验</span>
+          </div>
+          {showPromptText && (
+            <textarea
+              readOnly
+              value={QWENGO_MCP_PROMPT}
+              aria-label="千问 Go 应用提示词"
+              rows={5}
+              onFocus={(e) => e.currentTarget.select()}
+              className="mt-2 w-full rounded-md border border-slate-200 bg-white p-2 font-mono text-[11px] text-slate-700 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            />
+          )}
+        </section>
+      )}
 
       {/* Collapsible Compact Identity Popover (0px when closed) */}
       {showIdentityPanel && (
