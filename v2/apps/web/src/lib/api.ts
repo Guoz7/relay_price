@@ -1212,6 +1212,7 @@ export type CharityCategory =
 export type CharityTierTag = Exclude<CharityCategory, "all">;
 export type CharityFreeFamily = "all" | "claude" | "gpt" | "deepseek" | "gemini" | "grok";
 export interface CharityFreeFamilyCounts {
+  all?: number;
   claude: number;
   gpt: number;
   deepseek: number;

@@ -1,4 +1,4 @@
-import { type FormEvent, Fragment, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, Fragment, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import {
@@ -612,16 +612,36 @@ function pickPrimaryModelFamilyIcon(slug: string) {
   return null;
 }
 
+function matchesFreeFamilySlug(slug: string, family: CharityFreeFamily): boolean {
+  if (family === "all") return true;
+  const s = slug.toLowerCase();
+  if (TINY_FREE_MODEL_UI_RE.test(s)) return false;
+  if (family === "claude") return s.includes("claude");
+  if (family === "gpt") return /gpt-6|gpt-5(?!-mini|-nano)|gpt-4o(?!-mini)/.test(s);
+  if (family === "deepseek") return /deepseek-(?:v4|v3|r1(?!-distill)|chat|reasoner|flash)/.test(s) || s.includes("deepseek/");
+  if (family === "gemini") return /gemini-(?:4|3\.[5-9]|2\.5)/.test(s);
+  if (family === "grok") return /grok-(?:4|3)/.test(s);
+  return true;
+}
+
 /**
  * Hero Focal-Point Cell ("能免费用什么"):
- * - Line 1: Bold dark headline free model(s) — unmistakable first-glance focal point!
- * - Line 2: Plain-Chinese claim rule ("切 [xxx] 组 0元直用 · 可日签"), zero boilerplate repetition.
+ * - Line 1: Bold dark headline free model(s) — when a specific family (e.g. Gemini) is selected,
+ *   ALWAYS promotes models matching that family to the very front!
+ * - Line 2: Plain-Chinese claim rule ("切 [xxx] 组 0元用 · 可日签"), zero boilerplate repetition.
  */
-function renderHeroFreeOffer(row: LeaderboardRow) {
+function renderHeroFreeOffer(row: LeaderboardRow, activeFamily: CharityFreeFamily = "all") {
   const gift = trialGift(row);
   const freeModels = row.freeProof?.freeModels ?? [];
   const freeGroups = row.freeProof?.freeGroups ?? [];
-  const nonTinyModels = freeModels.filter((m) => !TINY_FREE_MODEL_UI_RE.test(m));
+  const rawNonTiny = freeModels.filter((m) => !TINY_FREE_MODEL_UI_RE.test(m));
+  const nonTinyModels =
+    activeFamily === "all"
+      ? rawNonTiny
+      : [
+          ...rawNonTiny.filter((m) => matchesFreeFamilySlug(m, activeFamily)),
+          ...rawNonTiny.filter((m) => !matchesFreeFamilySlug(m, activeFamily)),
+        ];
   const tinyOnly = freeModels.length > 0 && nonTinyModels.length === 0;
   const checkinSupported = hasDailyCheckin(row.dossier);
   const noticeRedeem = hasNoticeRedeemHint(row);
@@ -856,7 +876,6 @@ export function FreeWelfarePage() {
         q: debouncedQ || undefined,
         page,
       }),
-    placeholderData: keepPreviousData,
     staleTime: 60_000,
     retry: (count, err) =>
       !(
@@ -873,9 +892,14 @@ export function FreeWelfarePage() {
   const pagination = data?.pagination;
   const totalMatched = pagination?.total ?? 0;
   const totalPages = Math.max(1, pagination?.totalPages ?? 1);
-  const categoryCounts = data?.freeCategoryCounts;
-  const familyCounts = data?.freeFamilyCounts;
-  const totalFreeCorpus = categoryCounts?.all ?? totalMatched;
+  const lastFamilyCountsRef = useRef(data?.freeFamilyCounts);
+  if (data?.freeFamilyCounts) lastFamilyCountsRef.current = data.freeFamilyCounts;
+  const lastCategoryCountsRef = useRef(data?.freeCategoryCounts);
+  if (data?.freeCategoryCounts) lastCategoryCountsRef.current = data.freeCategoryCounts;
+
+  const categoryCounts = data?.freeCategoryCounts ?? lastCategoryCountsRef.current;
+  const familyCounts = data?.freeFamilyCounts ?? lastFamilyCountsRef.current;
+  const totalFreeCorpus = familyCounts?.all ?? categoryCounts?.all ?? totalMatched;
 
   const vaultByDomain = useMemo(() => {
     const map = new Map<string, VaultEntry>();
@@ -2046,7 +2070,7 @@ export function FreeWelfarePage() {
 
                               {/* Col 1: HERO FOCAL POINT — What free model can I actually use? */}
                               <td className="max-w-[420px] py-3 px-2.5 align-middle">
-                                {renderHeroFreeOffer(row)}
+                                {renderHeroFreeOffer(row, freeFamily)}
                               </td>
 
                               {/* Col 2: Secondary — Site Name & Login Friction */}

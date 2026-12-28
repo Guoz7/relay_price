@@ -411,6 +411,7 @@ export type CharityFreeFamily = "all" | "claude" | "gpt" | "deepseek" | "gemini"
 export type CharityFreeFamilyKey = Exclude<CharityFreeFamily, "all">;
 
 export interface CharityFreeFamilyCounts {
+  all: number;
   claude: number;
   gpt: number;
   deepseek: number;
@@ -458,6 +459,7 @@ export function summarizeCharityFreeFamilyCounts(
   evals: ReadonlyArray<CharityEligibilityResult | null | undefined>,
 ): CharityFreeFamilyCounts {
   const counts: CharityFreeFamilyCounts = {
+    all: 0,
     claude: 0,
     gpt: 0,
     deepseek: 0,
@@ -466,6 +468,7 @@ export function summarizeCharityFreeFamilyCounts(
   };
   for (const ev of evals) {
     if (!ev || !ev.isDefaultCharity) continue;
+    counts.all++;
     for (const fam of ev.freeFamilies) {
       counts[fam]++;
     }
@@ -3551,11 +3554,39 @@ export async function queryLeaderboardFromSnapshot(
     : enrichedLb;
 
   if (onlyFree && sort === "recommend" && dir !== "ASC") {
-    const flagshipDesireRank = (x: (typeof charityEligibleLb)[number]): number => {
+    const familyFlagshipRank = (x: (typeof charityEligibleLb)[number]): number => {
       const fams = x.charityEval?.freeFamilies ?? [];
+      const models = (x.charityProof?.freeModels ?? []).map((m) => m.toLowerCase());
       const up = x.s.uptime30d;
       const healthy = up == null || up >= 90;
-      if (!healthy) return 3;
+      if (!healthy) return 4;
+      if (effectiveFreeFamily !== "all") {
+        // When user explicitly picks a family (e.g. Gemini), prioritize newer/stronger models of THAT family!
+        if (effectiveFreeFamily === "gemini") {
+          if (models.some((m) => /gemini-4/.test(m))) return 0;
+          if (models.some((m) => /gemini-3\.[789]/.test(m))) return 1;
+          return 2;
+        }
+        if (effectiveFreeFamily === "claude") {
+          if (models.some((m) => /claude-(?:opus|sonnet)-5/.test(m))) return 0;
+          if (models.some((m) => /claude-(?:opus|sonnet)/.test(m))) return 1;
+          return 2;
+        }
+        if (effectiveFreeFamily === "gpt") {
+          if (models.some((m) => /gpt-6(?:\.[12])?-(?:astra|sol)/.test(m))) return 0;
+          if (models.some((m) => /gpt-6/.test(m))) return 1;
+          return 2;
+        }
+        if (effectiveFreeFamily === "deepseek") {
+          if (models.some((m) => /deepseek-v4\.1|deepseek-v4-pro/.test(m))) return 0;
+          if (models.some((m) => /deepseek-(?:v4|r1|v3)/.test(m))) return 1;
+          return 2;
+        }
+        if (effectiveFreeFamily === "grok") {
+          if (models.some((m) => /grok-4\.[67]/.test(m))) return 0;
+          return 1;
+        }
+      }
       if (fams.includes("claude")) return 0;
       if (fams.includes("gpt")) return 1;
       if (fams.includes("deepseek") || fams.includes("gemini") || fams.includes("grok")) return 2;
@@ -3566,8 +3597,8 @@ export async function queryLeaderboardFromSnapshot(
       const pb = b.charityEval?.charityPriority ?? 4;
       if (pa !== pb) return pa - pb;
       if (a.charityEval?.hasFlagshipFreeModels && b.charityEval?.hasFlagshipFreeModels) {
-        const da = flagshipDesireRank(a);
-        const db = flagshipDesireRank(b);
+        const da = familyFlagshipRank(a);
+        const db = familyFlagshipRank(b);
         if (da !== db) return da - db;
       }
       return 0;
