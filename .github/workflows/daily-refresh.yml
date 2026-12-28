@@ -214,6 +214,7 @@ jobs:
           python tools/build_station_intel_dimensions.py
           python v2/scripts/build_model_evidence.py
           python tools/build_procurement_catalog.py --compile-only
+          python v2/scripts/build_live_bench_snapshot.py || true
           python tools/run_standard_pipeline.py --stage gate --skip-network --strict
           test -s v2/apps/web/public/_internal_snap/evidence-stations.json
           test -s v2/apps/web/public/_internal_snap/model-traffic.json
@@ -248,9 +249,10 @@ jobs:
             exit 0
           fi
           PRICED_STATIONS=$(python3 -c 'import json; d=json.load(open("apps/web/dist/_internal_snap/core.json")); print(int((d.get("corpus") or {}).get("pricedStations") or 0))' 2>/dev/null || echo 0)
-          echo "Snapshot pricedStations=${PRICED_STATIONS}"
-          if [ "${PRICED_STATIONS:-0}" -lt 8500 ]; then
-            echo "::warning::Snapshot pricedStations (${PRICED_STATIONS}) < 8500 regression floor; skipping Cloudflare Pages deploy to protect production."
+          TOTAL_INDEXED=$(python3 -c 'import json; d=json.load(open("apps/web/dist/_internal_snap/core.json")); print(int((d.get("corpus") or {}).get("totalIndexed") or 0))' 2>/dev/null || echo 0)
+          echo "Snapshot totalIndexed=${TOTAL_INDEXED} pricedStations=${PRICED_STATIONS}"
+          if [ "${PRICED_STATIONS:-0}" -lt 11500 ] || [ "${TOTAL_INDEXED:-0}" -lt 45000 ]; then
+            echo "::warning::Snapshot (totalIndexed=${TOTAL_INDEXED}, pricedStations=${PRICED_STATIONS}) below regression floor (45000 / 11500); skipping Cloudflare Pages deploy to protect production."
             exit 0
           fi
           cp wrangler.pages.jsonc wrangler.jsonc
@@ -264,6 +266,12 @@ jobs:
         run: |
           if [ -z "$INGEST_SECRET" ]; then
             echo "INGEST_SECRET not configured; skipping remote D1 delta sync (Pages _internal_snap is already live)."
+            exit 0
+          fi
+          PRICED_STATIONS=$(python3 -c 'import json; d=json.load(open("v2/apps/web/dist/_internal_snap/core.json")); print(int((d.get("corpus") or {}).get("pricedStations") or 0))' 2>/dev/null || echo 0)
+          TOTAL_INDEXED=$(python3 -c 'import json; d=json.load(open("v2/apps/web/dist/_internal_snap/core.json")); print(int((d.get("corpus") or {}).get("totalIndexed") or 0))' 2>/dev/null || echo 0)
+          if [ "${PRICED_STATIONS:-0}" -lt 11500 ] || [ "${TOTAL_INDEXED:-0}" -lt 45000 ]; then
+            echo "::warning::Skipping remote D1 delta sync because CI snapshot (${TOTAL_INDEXED}/${PRICED_STATIONS}) is below production floor (45000/11500)."
             exit 0
           fi
           python tools/ingest_d1.py --remote-url https://agentied.work --secret "$INGEST_SECRET" || true
