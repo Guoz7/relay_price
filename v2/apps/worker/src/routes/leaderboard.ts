@@ -12,11 +12,13 @@ import {
   evaluateCharityEligibility,
   listCharityCategories,
   loadCharityProofSnapshot,
+  parseCharityFreeFamily,
   queryLeaderboardFromSnapshot,
   resolveEffectiveCharityCategory,
   resolveStationGovernanceMeta,
   sanitizePassportForPublic,
   summarizeCharityCategoryCounts,
+  summarizeCharityFreeFamilyCounts,
 } from "../lib/snapshot.js";
 import { loadPartnerRegistry } from "../lib/partners.js";
 import {
@@ -568,6 +570,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       c.req.query("freeCategory"),
       channelFilters.onlyCheckin,
     );
+    const effectiveFreeFamily = onlyFree ? parseCharityFreeFamily(c.req.query("freeFamily")) : "all";
     const nonCheckinChannelFilters = { ...channelFilters, onlyCheckin: false };
     const requireCheckinIntersection = onlyFree && effectiveFreeCategory !== "checkin" && channelFilters.onlyCheckin;
 
@@ -590,19 +593,27 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       return { r, evSt, dossier, channelTags, charityProof, charityEval };
     });
 
+    const charityD1CountBase = onlyFree
+      ? enrichedD1Lb.filter((x) => {
+          if (requireCheckinIntersection && x.charityEval?.hasCheckin !== true) return false;
+          if (
+            hasAnyChannelFilter(nonCheckinChannelFilters) &&
+            !matchesChannelFilters(x.channelTags, x.dossier, nonCheckinChannelFilters)
+          ) {
+            return false;
+          }
+          return true;
+        })
+      : [];
+
+    const freeFamilyCounts = onlyFree
+      ? summarizeCharityFreeFamilyCounts(charityD1CountBase.map((x) => x.charityEval))
+      : undefined;
+
     const freeCategoryCounts = onlyFree
       ? summarizeCharityCategoryCounts(
-          enrichedD1Lb
-            .filter((x) => {
-              if (requireCheckinIntersection && x.charityEval?.hasCheckin !== true) return false;
-              if (
-                hasAnyChannelFilter(nonCheckinChannelFilters) &&
-                !matchesChannelFilters(x.channelTags, x.dossier, nonCheckinChannelFilters)
-              ) {
-                return false;
-              }
-              return true;
-            })
+          charityD1CountBase
+            .filter((x) => effectiveFreeFamily === "all" || x.charityEval?.freeFamilies.includes(effectiveFreeFamily))
             .map((x) => x.charityEval),
         )
       : undefined;
@@ -611,7 +622,8 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       ? enrichedD1Lb.filter(
           (x) =>
             x.charityEval?.eligible === true &&
-            (!requireCheckinIntersection || x.charityEval?.hasCheckin === true),
+            (!requireCheckinIntersection || x.charityEval?.hasCheckin === true) &&
+            (effectiveFreeFamily === "all" || x.charityEval?.freeFamilies.includes(effectiveFreeFamily)),
         )
       : enrichedD1Lb;
 
@@ -790,6 +802,7 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
       rows: maskedRows,
       channelTagCounts,
       ...(onlyFree && freeCategoryCounts ? { freeCategoryCounts } : {}),
+      ...(onlyFree && freeFamilyCounts ? { freeFamilyCounts } : {}),
       priceShield: buildPublicShieldMeta(shieldCtx, {
         shieldedCount,
         lowPriceWatchCount: watchDomains.size,

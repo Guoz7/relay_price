@@ -407,6 +407,72 @@ export type CharityCategory =
 
 export type CharityTierTag = Exclude<CharityCategory, "all">;
 
+export type CharityFreeFamily = "all" | "claude" | "gpt" | "deepseek" | "gemini" | "grok";
+export type CharityFreeFamilyKey = Exclude<CharityFreeFamily, "all">;
+
+export interface CharityFreeFamilyCounts {
+  claude: number;
+  gpt: number;
+  deepseek: number;
+  gemini: number;
+  grok: number;
+}
+
+const CHARITY_TINY_FREE_MODEL_RE =
+  /(?:glm-4(?:\.\d)?v?-flash|qwen.*-(?:0\.5|1\.5|3|4|7|8)b|gemma|llama-3\.[12]-[138]b|nemotron|(?<![a-z])(?:mini|lite|nano|embedding|bge|rerank)(?![a-z]))/i;
+
+const CHARITY_FLAGSHIP_FREE_MODEL_RE =
+  /(?:claude-(?:opus|sonnet|haiku)|claude|gpt-6|gpt-5(?!-mini|-nano)|gpt-4o(?!-mini)|deepseek-v4|deepseek-v3|deepseek-r1(?!-distill)|deepseek-chat|deepseek-reasoner|deepseek-flash|gemini-(?:4|3\.[5-9]|2\.5)|grok-(?:4|3)|glm-5|kimi-k3|minimax-m3)/i;
+
+export function isTinyOfficialFreeModel(slug: string): boolean {
+  return CHARITY_TINY_FREE_MODEL_RE.test(slug);
+}
+
+export function isFlagshipFreeModel(slug: string): boolean {
+  return CHARITY_FLAGSHIP_FREE_MODEL_RE.test(slug) && !CHARITY_TINY_FREE_MODEL_RE.test(slug);
+}
+
+export function detectFreeModelFamilies(freeModels: ReadonlyArray<string>): CharityFreeFamilyKey[] {
+  const out = new Set<CharityFreeFamilyKey>();
+  for (const raw of freeModels) {
+    const s = raw.toLowerCase();
+    if (CHARITY_TINY_FREE_MODEL_RE.test(s)) continue;
+    if (s.includes("claude")) out.add("claude");
+    if (/gpt-6|gpt-5(?!-mini|-nano)|gpt-4o(?!-mini)/.test(s)) out.add("gpt");
+    if (/deepseek-(?:v4|v3|r1(?!-distill)|chat|reasoner|flash)/.test(s) || s.includes("deepseek/")) out.add("deepseek");
+    if (/gemini-(?:4|3\.[5-9]|2\.5)/.test(s)) out.add("gemini");
+    if (/grok-(?:4|3)/.test(s)) out.add("grok");
+  }
+  return Array.from(out);
+}
+
+export function parseCharityFreeFamily(raw: string | undefined): CharityFreeFamily {
+  const s = (raw || "").trim().toLowerCase();
+  if (s === "claude" || s === "gpt" || s === "deepseek" || s === "gemini" || s === "grok") {
+    return s;
+  }
+  return "all";
+}
+
+export function summarizeCharityFreeFamilyCounts(
+  evals: ReadonlyArray<CharityEligibilityResult | null | undefined>,
+): CharityFreeFamilyCounts {
+  const counts: CharityFreeFamilyCounts = {
+    claude: 0,
+    gpt: 0,
+    deepseek: 0,
+    gemini: 0,
+    grok: 0,
+  };
+  for (const ev of evals) {
+    if (!ev || !ev.isDefaultCharity) continue;
+    for (const fam of ev.freeFamilies) {
+      counts[fam]++;
+    }
+  }
+  return counts;
+}
+
 export interface CharityCategoryCounts {
   all: number;
   full_charity: number;
@@ -430,6 +496,9 @@ export interface CharityEligibilityResult {
   hasDeclaredBonus: boolean;
   hasFreeModels: boolean;
   hasFreeGroups: boolean;
+  hasFlagshipFreeModels: boolean;
+  nonTinyFreeModelCount: number;
+  freeFamilies: CharityFreeFamilyKey[];
   hasCheckin: boolean;
   isDefaultCharity: boolean;
   categories: {
@@ -678,6 +747,9 @@ export function evaluateCharityEligibility(
       hasDeclaredBonus: false,
       hasFreeModels: false,
       hasFreeGroups: false,
+      hasFlagshipFreeModels: false,
+      nonTinyFreeModelCount: 0,
+      freeFamilies: [],
       hasCheckin: false,
       isDefaultCharity: false,
       categories: {
@@ -692,12 +764,17 @@ export function evaluateCharityEligibility(
   }
 
   const bonus = dossier?.signupBonus ?? evSt?.signupBonus ?? null;
-  const hasObservedBonus = (bonus?.observedUsd ?? 0) > 0;
+  const observedUsd = bonus?.observedUsd ?? 0;
+  const hasObservedBonus = observedUsd > 0;
   const hasDeclaredBonus = (bonus?.declaredUsd ?? 0) > 0;
-  const freeModelCount = charityProof?.freeModels?.length ?? 0;
+  const freeModels = charityProof?.freeModels ?? [];
+  const freeModelCount = freeModels.length;
   const freeGroupCount = charityProof?.freeGroups?.length ?? 0;
   const hasFreeModels = freeModelCount > 0;
   const hasFreeGroups = freeGroupCount > 0;
+  const nonTinyFreeModelCount = freeModels.filter((m) => !isTinyOfficialFreeModel(m)).length;
+  const hasFlagshipFreeModels = freeModels.some((m) => isFlagshipFreeModel(m));
+  const freeFamilies = detectFreeModelFamilies(freeModels);
   const hasCheckin =
     dossier?.checkinEnabled === true ||
     dossier?.signupBonus?.checkinEnabled === true ||
@@ -707,7 +784,7 @@ export function evaluateCharityEligibility(
   const isDefaultCharity = hasObservedBonus || hasDeclaredBonus || hasFreeModels || hasFreeGroups;
 
   const fullCharity =
-    hasFreeGroups || (freeModelCount >= 3 && (minTopupCny == null || minTopupCny === 0));
+    hasFreeGroups || (nonTinyFreeModelCount >= 3 && (minTopupCny == null || minTopupCny === 0));
   const modelFree = hasFreeModels;
   const signupBonus = hasObservedBonus || hasDeclaredBonus;
   const dsIn = pricing?.dsIn ?? null;
@@ -768,14 +845,15 @@ export function evaluateCharityEligibility(
       break;
   }
 
+  // Priority ladder puts real flagship $0 models & usable 0-ratio charity groups ABOVE small commercial trial credits or official-free tiny models.
   let charityPriority: 0 | 1 | 2 | 3 | 4 = 4;
-  if (hasObservedBonus && (hasFreeModels || hasFreeGroups)) {
+  if (hasFlagshipFreeModels && (hasFreeGroups || hasObservedBonus)) {
     charityPriority = 0;
-  } else if (hasObservedBonus) {
+  } else if (hasFlagshipFreeModels || hasFreeGroups || (nonTinyFreeModelCount > 0 && hasObservedBonus)) {
     charityPriority = 1;
-  } else if (hasFreeModels) {
+  } else if (nonTinyFreeModelCount > 0 || (hasObservedBonus && observedUsd >= 1)) {
     charityPriority = 2;
-  } else if (hasDeclaredBonus || hasFreeGroups) {
+  } else if (hasFreeModels || hasObservedBonus || hasDeclaredBonus) {
     charityPriority = 3;
   }
 
@@ -786,6 +864,9 @@ export function evaluateCharityEligibility(
     hasDeclaredBonus,
     hasFreeModels,
     hasFreeGroups,
+    hasFlagshipFreeModels,
+    nonTinyFreeModelCount,
+    freeFamilies,
     hasCheckin,
     isDefaultCharity,
     categories,
@@ -3413,6 +3494,7 @@ export async function queryLeaderboardFromSnapshot(
   });
 
   const effectiveFreeCategory = resolveEffectiveCharityCategory(query.freeCategory, channelFilters.onlyCheckin);
+  const effectiveFreeFamily = onlyFree ? parseCharityFreeFamily(query.freeFamily) : "all";
   const nonCheckinChannelFilters = { ...channelFilters, onlyCheckin: false };
   const requireCheckinIntersection = onlyFree && effectiveFreeCategory !== "checkin" && channelFilters.onlyCheckin;
 
@@ -3434,19 +3516,27 @@ export async function queryLeaderboardFromSnapshot(
     return { s, evSt, dossier, channelTags, charityProof, charityEval };
   });
 
+  const charityCountBase = onlyFree
+    ? enrichedLb.filter((x) => {
+        if (requireCheckinIntersection && x.charityEval?.hasCheckin !== true) return false;
+        if (
+          hasAnyChannelFilter(nonCheckinChannelFilters) &&
+          !matchesChannelFilters(x.channelTags, x.dossier, nonCheckinChannelFilters)
+        ) {
+          return false;
+        }
+        return true;
+      })
+    : [];
+
+  const freeFamilyCounts = onlyFree
+    ? summarizeCharityFreeFamilyCounts(charityCountBase.map((x) => x.charityEval))
+    : undefined;
+
   const freeCategoryCounts = onlyFree
     ? summarizeCharityCategoryCounts(
-        enrichedLb
-          .filter((x) => {
-            if (requireCheckinIntersection && x.charityEval?.hasCheckin !== true) return false;
-            if (
-              hasAnyChannelFilter(nonCheckinChannelFilters) &&
-              !matchesChannelFilters(x.channelTags, x.dossier, nonCheckinChannelFilters)
-            ) {
-              return false;
-            }
-            return true;
-          })
+        charityCountBase
+          .filter((x) => effectiveFreeFamily === "all" || x.charityEval?.freeFamilies.includes(effectiveFreeFamily))
           .map((x) => x.charityEval),
       )
     : undefined;
@@ -3455,7 +3545,8 @@ export async function queryLeaderboardFromSnapshot(
     ? enrichedLb.filter(
         (x) =>
           x.charityEval?.eligible === true &&
-          (!requireCheckinIntersection || x.charityEval?.hasCheckin === true),
+          (!requireCheckinIntersection || x.charityEval?.hasCheckin === true) &&
+          (effectiveFreeFamily === "all" || x.charityEval?.freeFamilies.includes(effectiveFreeFamily)),
       )
     : enrichedLb;
 
@@ -3604,6 +3695,7 @@ export async function queryLeaderboardFromSnapshot(
     rows: maskedRows,
     channelTagCounts,
     ...(onlyFree && freeCategoryCounts ? { freeCategoryCounts } : {}),
+    ...(onlyFree && freeFamilyCounts ? { freeFamilyCounts } : {}),
     ...(shieldCtx
       ? {
           priceShield: buildPublicShieldMeta(shieldCtx, {

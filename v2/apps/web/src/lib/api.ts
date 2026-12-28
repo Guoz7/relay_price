@@ -1210,6 +1210,14 @@ export type CharityCategory =
   | "checkin";
 
 export type CharityTierTag = Exclude<CharityCategory, "all">;
+export type CharityFreeFamily = "all" | "claude" | "gpt" | "deepseek" | "gemini" | "grok";
+export interface CharityFreeFamilyCounts {
+  claude: number;
+  gpt: number;
+  deepseek: number;
+  gemini: number;
+  grok: number;
+}
 
 export interface CharityCategoryCounts {
   all: number;
@@ -1339,6 +1347,7 @@ export interface LeaderboardResponse {
   tier?: string;
   channelTagCounts?: Record<string, number>;
   freeCategoryCounts?: CharityCategoryCounts;
+  freeFamilyCounts?: CharityFreeFamilyCounts;
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   rows: LeaderboardRow[];
   priceShield?: PriceShieldMeta;
@@ -1356,6 +1365,7 @@ export function fetchLeaderboard(opts: {
   onlyClean?: boolean;
   onlyFree?: boolean;
   freeCategory?: CharityCategory;
+  freeFamily?: CharityFreeFamily;
   onlyClaudeCode?: boolean;
   onlyCache?: boolean;
   channel?: ChannelTagId[];
@@ -1377,6 +1387,7 @@ export function fetchLeaderboard(opts: {
   if (opts.onlyClean) qs.set("onlyClean", "1");
   if (opts.onlyFree) qs.set("onlyFree", "1");
   if (opts.freeCategory && opts.freeCategory !== "all") qs.set("freeCategory", opts.freeCategory);
+  if (opts.freeFamily && opts.freeFamily !== "all") qs.set("freeFamily", opts.freeFamily);
   if (opts.onlyClaudeCode) qs.set("onlyClaudeCode", "1");
   if (opts.onlyCache) qs.set("onlyCache", "1");
   if (opts.channel && opts.channel.length > 0) qs.set("channel", opts.channel.join(","));

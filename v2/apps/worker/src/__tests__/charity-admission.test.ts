@@ -442,7 +442,7 @@ describe("Strict /free (公益站) admission & charity-proof enforcement", () =>
     expect(checkinTab.eligible).toBe(true);
     expect(checkinTab.charityPriority).toBe(4);
 
-    // Priorities 0..3
+    // Priorities 0..3: Flagship free + (group|bonus) = 0, Flagship/0-ratio-group = 1, Mid-tier or >=$1 bonus = 2, Tiny/small = 3
     const p0 = evaluateCharityEligibility(
       { ...baseDossier, signupBonus: { observedUsd: 1, declaredUsd: null, observedAt: null } },
       null,
@@ -453,21 +453,33 @@ describe("Strict /free (公益站) admission & charity-proof enforcement", () =>
     expect(p0.charityPriority).toBe(0);
 
     const p1 = evaluateCharityEligibility(
-      { ...baseDossier, signupBonus: { observedUsd: 1, declaredUsd: null, observedAt: null } },
+      baseDossier,
       null,
-      null,
+      { freeModels: ["deepseek-v4.1-flash"], freeGroups: [] },
       false,
     );
     expect(p1.eligible).toBe(true);
     expect(p1.charityPriority).toBe(1);
 
-    const p2 = evaluateCharityEligibility(baseDossier, null, { freeModels: ["qwen3.5-35b-a3b"], freeGroups: [] }, false);
+    const p2 = evaluateCharityEligibility(
+      { ...baseDossier, signupBonus: { observedUsd: 1, declaredUsd: null, observedAt: null } },
+      null,
+      null,
+      false,
+    );
     expect(p2.eligible).toBe(true);
     expect(p2.charityPriority).toBe(2);
 
-    const p3 = evaluateCharityEligibility(baseDossier, null, { freeModels: [], freeGroups: ["fairuse"] }, false);
+    const p3 = evaluateCharityEligibility(
+      baseDossier,
+      null,
+      { freeModels: ["glm-4-flash", "glm-4.5-flash", "qwen3-8b"], freeGroups: [] },
+      false,
+    );
     expect(p3.eligible).toBe(true);
     expect(p3.charityPriority).toBe(3);
+    // Tiny official-free models alone MUST NOT claim full_charity badge!
+    expect(p3.categories.full_charity).toBe(false);
   });
 
   it("enforces strict /free admission, priority ranking, freeProof payload, and onlyCheckin toggle on snapshot leaderboard", async () => {
@@ -492,28 +504,28 @@ describe("Strict /free (公益站) admission & charity-proof enforcement", () =>
     expect(body.ok).toBe(true);
     expect(body.pagination.total).toBe(4);
 
-    // Exact priority order: BothProof (0) > ObsBonusOnly (1) > FreeLlmOnly (2) > FreeGrpOnly (3)
+    // Exact priority order: BothProof (0) > Priority-1 [FreeGrpOnly, FreeLlmOnly by score] > ObsBonusOnly (2)
     // ClosedReg, SelfUse, CommercialTestGrp, and CheckinOnly MUST ALL be excluded!
     expect(body.rows.map((r) => r.name)).toEqual([
       "BothProof",
-      "ObsBonusOnly",
-      "FreeLlmOnly",
       "FreeGrpOnly",
+      "FreeLlmOnly",
+      "ObsBonusOnly",
     ]);
 
     expect(body.rows[0]?.freeProof).toEqual({
       freeModels: ["deepseek-v3.2", "qwen3.5-35b-a3b"],
       freeGroups: ["fairuse"],
     });
-    expect(body.rows[1]?.freeProof).toBeNull();
+    expect(body.rows[1]?.freeProof).toEqual({
+      freeModels: [],
+      freeGroups: ["公益免费"],
+    });
     expect(body.rows[2]?.freeProof).toEqual({
       freeModels: ["deepseek-v4.1-flash"],
       freeGroups: [],
     });
-    expect(body.rows[3]?.freeProof).toEqual({
-      freeModels: [],
-      freeGroups: ["公益免费"],
-    });
+    expect(body.rows[3]?.freeProof).toBeNull();
 
     // 2. onlyFree=1&onlyCheckin=1 includes open CheckinOnly + BothProof, still excludes ClosedReg & SelfUse!
     const resCheckin = await fetchLeaderboardApi(
@@ -554,9 +566,9 @@ describe("Strict /free (公益站) admission & charity-proof enforcement", () =>
     expect(body.pagination.total).toBe(4);
     expect(body.rows.map((r) => r.name)).toEqual([
       "BothProof",
-      "ObsBonusOnly",
-      "FreeLlmOnly",
       "FreeGrpOnly",
+      "FreeLlmOnly",
+      "ObsBonusOnly",
     ]);
     expect(body.rows[0]?.freeProof).toEqual({
       freeModels: ["deepseek-v3.2", "qwen3.5-35b-a3b"],
@@ -930,7 +942,7 @@ describe("Strict /free (公益站) admission & charity-proof enforcement", () =>
       const cookie = await getSessionCookie(env);
 
       const cases: Array<{ qs: string; expectedNames: string[] }> = [
-        { qs: "onlyFree=1", expectedNames: ["FullGrp", "BonusOnly", "ModelCheap", "Full3Models"] },
+        { qs: "onlyFree=1", expectedNames: ["FullGrp", "ModelCheap", "Full3Models", "BonusOnly"] },
         { qs: "onlyFree=1&freeCategory=full_charity", expectedNames: ["FullGrp", "Full3Models"] },
         { qs: "onlyFree=1&freeCategory=model_free", expectedNames: ["FullGrp", "ModelCheap", "Full3Models"] },
         { qs: "onlyFree=1&freeCategory=signup_bonus", expectedNames: ["FullGrp", "BonusOnly"] },

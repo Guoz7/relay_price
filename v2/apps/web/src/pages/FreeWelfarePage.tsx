@@ -33,6 +33,7 @@ import {
   isMaskedDomain,
   revealSite,
   type CharityCategory,
+  type CharityFreeFamily,
   type CharityTierTag,
   type LeaderboardRow,
 } from "../lib/api";
@@ -76,26 +77,47 @@ const SORT_OPTIONS: ReadonlyArray<{ id: FreeSortKey; label: string }> = [
   { id: "scale", label: "人气最旺" },
 ];
 
+const FREE_FAMILY_OPTIONS: ReadonlyArray<{
+  id: CharityFreeFamily;
+  label: string;
+}> = [
+  { id: "all", label: "全部免费模型" },
+  { id: "claude", label: "免费 Claude" },
+  { id: "gpt", label: "免费 GPT" },
+  { id: "deepseek", label: "免费 DeepSeek" },
+  { id: "gemini", label: "免费 Gemini" },
+  { id: "grok", label: "免费 Grok" },
+];
+
 const CHARITY_TIER_TABS: ReadonlyArray<{
   id: CharityCategory;
   label: string;
   hint: string;
 }> = [
-  { id: "all", label: "全部公益", hint: "具备注册赠金、真免费模型或 0 倍率公益组的开放站点" },
-  { id: "full_charity", label: "完全公益 · 0倍率组", hint: "提供 0 倍率公益分组，或 ≥3 款免费对话模型且 0 起充" },
-  { id: "model_free", label: "模型公益 · 免费模型", hint: "明确标注 $0 按量对话模型的站点" },
-  { id: "signup_bonus", label: "注册赠金 · 体验金", hint: "新用户注册即送实测或公开体验额度" },
-  { id: "low_price_deal", label: "超低价福利", hint: "免费/签到站同时提供超低单价或 ≤¥1 试水门槛" },
+  { id: "all", label: "全部公益", hint: "优先展示含主力 $0 模型与可用 0 倍率公益组的开放站点" },
+  { id: "full_charity", label: "真免费 · 0倍率组", hint: "提供普通用户可选的 0 倍率公益组，或 ≥3 款非玩具免费模型且 0 起充" },
+  { id: "model_free", label: "有 $0 免费模型", hint: "回源核实存在 $0 按量对话模型的站点（主力模型置顶）" },
+  { id: "signup_bonus", label: "注册体验金", hint: "新用户注册即送公开或实测体验额度（含商业试用站）" },
   { id: "checkin", label: "每日签到", hint: "开放注册且支持每日签到领额度的站点" },
+  { id: "low_price_deal", label: "低价福利", hint: "免费/签到站同时提供低单价或 ≤¥1 试水门槛" },
 ];
 
 const TIER_LABELS: Record<CharityTierTag, string> = {
-  full_charity: "完全公益",
-  model_free: "模型公益",
-  signup_bonus: "注册赠金",
-  low_price_deal: "超低价福利",
+  full_charity: "0倍率公益",
+  model_free: "$0 模型",
+  signup_bonus: "注册体验金",
+  low_price_deal: "低价福利",
   checkin: "每日签到",
 };
+
+const TINY_FREE_MODEL_UI_RE =
+  /(?:glm-4(?:\.\d)?v?-flash|qwen.*-(?:0\.5|1\.5|3|4|7|8)b|gemma|llama-3\.[12]-[138]b|nemotron|(?<![a-z])(?:mini|lite|nano|embedding|bge|rerank)(?![a-z]))/i;
+
+function clipFreeModelName(raw: string): string {
+  // Strip noisy vendor prefix like "deepseek-ai/" or "z-ai/" for crisp table scanning
+  const cleaned = raw.replace(/^[a-z0-9._-]+\//i, "");
+  return cleaned.length > 26 ? `${cleaned.slice(0, 25)}…` : cleaned;
+}
 
 const OFFICIAL_SETUP_HREF =
   "/setup?baseUrl=https://free.agentied.top&name=Agentied+%E5%85%AC%E7%9B%8A%E9%BB%91%E5%8D%A1";
@@ -158,10 +180,20 @@ function parseCategoryFromSearch(searchStr: string): CharityCategory {
   return "all";
 }
 
-function buildFreePageUrl(tab: FreePageTab, cat: CharityCategory): string {
+function parseFamilyFromSearch(searchStr: string): CharityFreeFamily {
+  const sp = new URLSearchParams(searchStr);
+  const raw = (sp.get("freeFamily") || sp.get("family") || "").trim().toLowerCase();
+  if (raw === "claude" || raw === "gpt" || raw === "deepseek" || raw === "gemini" || raw === "grok") {
+    return raw;
+  }
+  return "all";
+}
+
+function buildFreePageUrl(tab: FreePageTab, cat: CharityCategory, family: CharityFreeFamily = "all"): string {
   const sp = new URLSearchParams();
   if (tab === "invoke") sp.set("tab", "invoke");
   if (cat !== "all") sp.set("freeCategory", cat);
+  if (family !== "all") sp.set("freeFamily", family);
   const qs = sp.toString();
   return qs ? `/free?${qs}` : "/free";
 }
@@ -445,9 +477,11 @@ interface BenefitChip {
 }
 
 /**
- * Concise 2-line Col 2 builder:
- * - Line 1: max 2 crisp anchor chips (never dumps raw 80-char model slugs in the table cell).
- * - Line 2: quiet dot-separated plain metadata text (no bordered capsule wall).
+ * First-glance honest Col 2 builder:
+ * - Line 1: Shows ACTUAL free model names (up to 3 flagship/real models) instead of opaque "+5款免费模型".
+ *   If all $0 models are official-free tiny models (glm-4-flash/qwen-8b), explicitly labels "仅官免小模型".
+ *   If no $0 models exist, honestly labels "体验金 · 无 0 元模型".
+ * - Line 2: Signup bonus / verification truth ("本站实测可调" vs "公开标 $0·待实测") / claim requirements.
  */
 function buildFreeBenefitSummary(row: LeaderboardRow, activeCategory: CharityCategory): {
   chips: BenefitChip[];
@@ -457,122 +491,110 @@ function buildFreeBenefitSummary(row: LeaderboardRow, activeCategory: CharityCat
   const gift = trialGift(row);
   const freeModels = row.freeProof?.freeModels ?? [];
   const freeGroups = row.freeProof?.freeGroups ?? [];
+  const nonTinyModels = freeModels.filter((m) => !TINY_FREE_MODEL_UI_RE.test(m));
+  const tinyOnly = freeModels.length > 0 && nonTinyModels.length === 0;
   const checkinSupported = hasDailyCheckin(row.dossier);
   const minTopupCny = row.dossier?.minTopupCny ?? null;
-  const formattedOauth = (row.dossier?.oauthProviders ?? [])
-    .filter((p) => Boolean(p && p.trim()))
-    .map(formatOauthProvider);
   const noticeRedeem = hasNoticeRedeemHint(row);
+  const isLiveVerified =
+    row.verifLevel === "L2+" ||
+    row.verifLevel === "L4+" ||
+    Boolean(row.liveBench?.probe && row.liveBench.probe.n7d >= 6);
 
-  // Chip 1: Primary visual anchor
-  let primaryKind: "gift" | "group" | "models" | "checkin" | "zero" | null = null;
-  if (gift) {
-    primaryKind = "gift";
+  if (nonTinyModels.length > 0) {
+    // Surface actual free flagship/non-tiny model names directly!
+    const topModels = nonTinyModels.slice(0, 3);
+    topModels.forEach((slug, i) => {
+      chips.push({
+        key: `fm-${i}-${slug}`,
+        label: clipFreeModelName(slug),
+        title: `公开价表核实 $0 模型：${slug}（点击展开可一键复制）`,
+        cls: "font-mono bg-emerald-50 text-emerald-800 ring-emerald-200/90 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/80",
+      });
+    });
+    const extraCount = freeModels.length - topModels.length;
+    if (extraCount > 0) {
+      chips.push({
+        key: "fm-more",
+        label: `+${extraCount}款`,
+        title: `全部免费模型：${freeModels.join("、")}`,
+        cls: "bg-slate-100 text-slate-600 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
+      });
+    }
+  } else if (tinyOnly) {
     chips.push({
-      key: "gift",
+      key: "tiny-only",
+      label: `仅官免小模型 · ${clipFreeModelName(freeModels[0]!)}`,
+      title: `仅检出官方免费轻量模型：${freeModels.join("、")}（不含主力旗舰模型）`,
+      cls: "bg-slate-100 text-slate-600 ring-slate-200/90 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
+    });
+    if (gift) {
+      chips.push({
+        key: "gift-sec",
+        label: gift.label,
+        title: gift.title,
+        cls: `font-mono tnum ${gift.chipCls}`,
+        icon: "gift",
+      });
+    }
+  } else if (freeGroups.length > 0) {
+    chips.push({
+      key: "grp-only",
+      label: `0倍率组 · ${clipShort(freeGroups[0]!, 14)}`,
+      title: `已核实可用 0 倍率公益分组：${freeGroups.join("、")}`,
+      cls: "bg-teal-50 text-teal-800 ring-teal-200/90 dark:bg-teal-950/55 dark:text-teal-300 dark:ring-teal-800/80",
+    });
+    if (gift) {
+      chips.push({
+        key: "gift-sec",
+        label: gift.label,
+        title: gift.title,
+        cls: `font-mono tnum ${gift.chipCls}`,
+        icon: "gift",
+      });
+    }
+  } else if (gift) {
+    chips.push({
+      key: "gift-only",
       label: gift.label,
-      title: gift.title,
+      title: `${gift.title}（未检出 $0 永久免费模型，属注册体验金）`,
       cls: `font-mono tnum ${gift.chipCls}`,
       icon: "gift",
     });
-  } else if (freeGroups.length > 0) {
-    primaryKind = "group";
     chips.push({
-      key: "group",
-      label: `0倍率组: ${clipShort(freeGroups[0]!, 10)}`,
-      title: `已核对 0 倍率公益分组：${freeGroups.join("、")}`,
-      cls: "bg-teal-50 text-teal-700 ring-teal-200/85 dark:bg-teal-950/55 dark:text-teal-300 dark:ring-teal-800/80",
-    });
-  } else if (freeModels.length > 0) {
-    primaryKind = "models";
-    chips.push({
-      key: "models",
-      label: `免费模型 ${freeModels.length}款`,
-      title: `已核对 $0 按量对话模型：${freeModels.join("、")}`,
-      cls: "bg-emerald-50 text-emerald-700 ring-emerald-200/85 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/80",
+      key: "no-zero-model",
+      label: "无 $0 免费模型",
+      cls: "bg-slate-100 text-slate-500 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-700",
     });
   } else if (checkinSupported) {
-    primaryKind = "checkin";
     chips.push({
       key: "checkin",
-      label: "每日签到",
+      label: "每日签到领额度",
       title: CHECKIN_TIP,
       cls: "bg-slate-100 text-slate-700 ring-slate-200/85 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700",
       icon: "checkin",
     });
-  } else if (minTopupCny === 0) {
-    primaryKind = "zero";
-    chips.push({
-      key: "zero",
-      label: "0元起试",
-      cls: "bg-slate-100 text-slate-600 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
-    });
   }
 
-  // Chip 2: Distinct concise secondary perk (strictly capped at max 2 chips total)
-  if (primaryKind === "gift") {
-    if (freeModels.length > 0) {
-      chips.push({
-        key: "sec-models",
-        label: `+ ${freeModels.length}款免费模型`,
-        title: `免费对话模型：${freeModels.join("、")}`,
-        cls: "bg-emerald-50/90 text-emerald-700 ring-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/75",
-      });
-    } else if (freeGroups.length > 0) {
-      chips.push({
-        key: "sec-groups",
-        label: `+ 0倍率组`,
-        title: `0 倍率公益分组：${freeGroups.join("、")}`,
-        cls: "bg-teal-50/90 text-teal-700 ring-teal-200/80 dark:bg-teal-950/50 dark:text-teal-300 dark:ring-teal-800/75",
-      });
-    }
-  } else if (primaryKind === "group" && freeModels.length > 0) {
-    chips.push({
-      key: "sec-models",
-      label: `+ ${freeModels.length}款免费模型`,
-      title: `免费对话模型：${freeModels.join("、")}`,
-      cls: "bg-emerald-50/90 text-emerald-700 ring-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/75",
-    });
-  } else if (primaryKind === "models" && minTopupCny === 0) {
-    chips.push({
-      key: "sec-zero",
-      label: "0元起试",
-      cls: "bg-slate-100 text-slate-600 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
-    });
-  } else if (primaryKind === "checkin" && minTopupCny != null && minTopupCny > 0 && minTopupCny <= 1) {
-    chips.push({
-      key: "sec-lowtopup",
-      label: `起充 ¥${minTopupCny}`,
-      cls: "bg-amber-50 text-amber-800 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/75 tnum",
-    });
-  }
-
-  // Line 2: Quiet dot-separated plain text metadata
+  // Line 2: Honest claim & truth metadata
   const metaParts: string[] = [];
-  const primaryTier = resolvePrimaryTier(row);
-  if (primaryTier) {
-    metaParts.push(TIER_LABELS[primaryTier]);
+  if (nonTinyModels.length > 0 && gift) {
+    metaParts.push(gift.label);
   }
-  if (checkinSupported && primaryTier !== "checkin" && primaryKind !== "checkin") {
+  if (freeModels.length > 0 || freeGroups.length > 0) {
+    metaParts.push(isLiveVerified ? "本站实测过通" : "公开标 $0·防限流建议实测");
+  } else {
+    metaParts.push(isLiveVerified ? "体验金·已验真" : "体验金·公开抓取");
+  }
+  if (checkinSupported && activeCategory !== "checkin") {
     metaParts.push("可日签");
   }
-  if (formattedOauth.length > 0) {
-    metaParts.push(formattedOauth.slice(0, 2).join(" / "));
-  }
-  if (noticeRedeem && metaParts.length < 4) {
-    metaParts.push("含兑换码说明");
-  } else if (activeCategory === "low_price_deal" && metaParts.length < 4) {
-    const dsIn = fmtPricePerM(row.deepseek?.inCny);
-    const claudeIn = fmtPricePerM(row.claude?.inCny);
-    const gptIn = fmtPricePerM(row.gpt?.inCny);
-    if (dsIn) metaParts.push(`DS ${dsIn}`);
-    else if (claudeIn) metaParts.push(`Claude ${claudeIn}`);
-    else if (gptIn) metaParts.push(`GPT ${gptIn}`);
-    else if (minTopupCny != null && minTopupCny > 0 && minTopupCny <= 1) {
-      metaParts.push(`起充 ¥${minTopupCny}`);
-    }
-  } else if (metaParts.length < 3 && minTopupCny != null && minTopupCny > 0) {
-    metaParts.push(`起充 ¥${minTopupCny}`);
+  if (noticeRedeem) {
+    metaParts.push("需留意公告/领码");
+  } else if (minTopupCny != null && minTopupCny > 0) {
+    metaParts.push(`付费起充 ¥${minTopupCny}`);
+  } else if (minTopupCny === 0) {
+    metaParts.push("0元起试");
   }
 
   return {
@@ -593,22 +615,24 @@ export function FreeWelfarePage() {
   const searchStr = useSearch();
   const [, setLocation] = useLocation();
 
-  // Workspace tab & charity tier state synced with URL (?tab=invoke&freeCategory=...)
+  // Workspace tab, charity tier & free model family state synced with URL
   const [activeTab, setActiveTab] = useState<FreePageTab>(() => parseTabFromSearch(searchStr));
   const [freeCategory, setFreeCategory] = useState<CharityCategory>(() => parseCategoryFromSearch(searchStr));
+  const [freeFamily, setFreeFamily] = useState<CharityFreeFamily>(() => parseFamilyFromSearch(searchStr));
   const [quickAddSeed, setQuickAddSeed] = useState<FreePoolQuickAddSeed | null>(null);
 
   useEffect(() => {
     setActiveTab(parseTabFromSearch(searchStr));
     setFreeCategory(parseCategoryFromSearch(searchStr));
+    setFreeFamily(parseFamilyFromSearch(searchStr));
   }, [searchStr]);
 
   const switchTab = useCallback(
     (next: FreePageTab) => {
       setActiveTab(next);
-      setLocation(buildFreePageUrl(next, freeCategory), { replace: true });
+      setLocation(buildFreePageUrl(next, freeCategory, freeFamily), { replace: true });
     },
-    [setLocation, freeCategory],
+    [setLocation, freeCategory, freeFamily],
   );
 
   // Compact secondary filter & sort state
@@ -625,7 +649,7 @@ export function FreeWelfarePage() {
 
   useEffect(() => {
     setExpandedSiteId(null);
-  }, [page, freeCategory]);
+  }, [page, freeCategory, freeFamily]);
 
   // Compact identity popover state (closed by default)
   const hasUnifiedIdentity = Boolean(
@@ -652,6 +676,7 @@ export function FreeWelfarePage() {
     queryKey: [
       "free-welfare-stations",
       freeCategory,
+      freeFamily,
       sort,
       onlyOauth,
       onlyClaudeCode,
@@ -664,6 +689,7 @@ export function FreeWelfarePage() {
         tier: "priced",
         onlyFree: true,
         freeCategory,
+        freeFamily,
         onlyOauth: onlyOauth || undefined,
         onlyClaudeCode: onlyClaudeCode || undefined,
         onlyVerified: onlyVerified || undefined,
@@ -689,6 +715,7 @@ export function FreeWelfarePage() {
   const totalMatched = pagination?.total ?? 0;
   const totalPages = Math.max(1, pagination?.totalPages ?? 1);
   const categoryCounts = data?.freeCategoryCounts;
+  const familyCounts = data?.freeFamilyCounts;
   const totalFreeCorpus = categoryCounts?.all ?? totalMatched;
 
   const vaultByDomain = useMemo(() => {
@@ -724,9 +751,10 @@ export function FreeWelfarePage() {
 
   const resetAllFilters = () => {
     setFreeCategory("all");
+    setFreeFamily("all");
     resetSecondaryFilters();
     setSort("recommend");
-    setLocation(buildFreePageUrl(activeTab, "all"), { replace: true });
+    setLocation(buildFreePageUrl(activeTab, "all", "all"), { replace: true });
   };
 
   const handleSelectCategory = (next: CharityCategory) => {
@@ -734,7 +762,15 @@ export function FreeWelfarePage() {
     setFreeCategory(next);
     setPage(1);
     setExpandedSiteId(null);
-    setLocation(buildFreePageUrl(activeTab, next), { replace: true });
+    setLocation(buildFreePageUrl(activeTab, next, freeFamily), { replace: true });
+  };
+
+  const handleSelectFamily = (next: CharityFreeFamily) => {
+    if (next === freeFamily) return;
+    setFreeFamily(next);
+    setPage(1);
+    setExpandedSiteId(null);
+    setLocation(buildFreePageUrl(activeTab, freeCategory, next), { replace: true });
   };
 
   const toggleExpand = useCallback((siteId: string) => {
@@ -934,59 +970,32 @@ export function FreeWelfarePage() {
   };
 
   const renderVendorEcoLine = (row: LeaderboardRow) => {
-    const v = detectVendors(row);
+    const freeGroups = row.freeProof?.freeGroups ?? [];
+    const formattedOauth = (row.dossier?.oauthProviders ?? [])
+      .filter((p) => Boolean(p && p.trim()))
+      .map(formatOauthProvider);
+    const primaryTier = resolvePrimaryTier(row);
     const hasRank = row.trafficRank != null && row.trafficRank > 0;
-    const hasAnyVendor = v.deepseek || v.claude || v.gpt || v.gemini || v.claudeCode;
-    if (!hasAnyVendor && row.modelCount <= 0 && !hasRank) return null;
+    const parts: string[] = [];
+    if (formattedOauth.length > 0) parts.push(`${formattedOauth.slice(0, 2).join(" / ")} 登录`);
+    if (row.hasAnthropic) parts.push("支持 Claude Code");
+    if (hasRank) parts.push(fmtRank(row.trafficRank!));
 
     return (
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-600 dark:text-slate-300">
-        {v.deepseek && (
-          <span title="支持 DeepSeek 系列模型" className="inline-flex items-center gap-1">
-            <DeepSeekBrandIcon />
-            <span className="font-medium text-slate-700 dark:text-slate-200">DS</span>
-          </span>
-        )}
-        {v.claude && (
-          <span title="支持 Claude / Anthropic 系列模型" className="inline-flex items-center gap-1">
-            <ClaudeBrandIcon />
-            <span className="font-medium text-slate-700 dark:text-slate-200">Claude</span>
-          </span>
-        )}
-        {v.gpt && (
-          <span title="支持 GPT / OpenAI 系列模型" className="inline-flex items-center gap-1">
-            <GptBrandIcon />
-            <span className="font-medium text-slate-700 dark:text-slate-200">GPT</span>
-          </span>
-        )}
-        {v.gemini && (
-          <span title="支持 Gemini / Google 系列模型" className="inline-flex items-center gap-1">
-            <GeminiBrandIcon />
-            <span className="font-medium text-slate-700 dark:text-slate-200">Gemini</span>
-          </span>
-        )}
-        {v.claudeCode && (
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+        {freeGroups.length > 0 ? (
           <span
-            title="支持 Anthropic 协议，可直连 Claude Code"
-            className="inline-flex items-center gap-0.5 rounded bg-indigo-50/90 px-1 py-px font-mono text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+            title={`普通账号可选的 0 倍率公益分组：${freeGroups.join("、")}`}
+            className="inline-flex items-center rounded bg-teal-50 px-1.5 py-px font-mono text-[10.5px] font-semibold text-teal-800 ring-1 ring-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800/80"
           >
-            <ClaudeCodeMiniIcon />
-            <span>CC</span>
+            0倍率组 · {clipShort(freeGroups[0]!, 14)}
           </span>
-        )}
-        {row.modelCount > 0 && (
-          <span className="font-mono text-[10.5px] text-slate-400 tnum dark:text-slate-500">
-            {row.modelCount}款
+        ) : primaryTier ? (
+          <span className="font-medium text-slate-600 dark:text-slate-300">
+            {TIER_LABELS[primaryTier]}
           </span>
-        )}
-        {hasRank && (
-          <span
-            title="全球站点访问热度排名参考"
-            className="font-mono text-[10.5px] text-slate-400 tnum dark:text-slate-500"
-          >
-            {fmtRank(row.trafficRank!)}
-          </span>
-        )}
+        ) : null}
+        {parts.length > 0 && <span className="truncate">{parts.join(" · ")}</span>}
       </div>
     );
   };
@@ -1555,6 +1564,42 @@ export function FreeWelfarePage() {
           </div>
         ) : (
           <>
+            {/* Direct "What Model Can I Use For Free?" Filter Row */}
+            <div className="rp-no-scrollbar flex items-center gap-1.5 overflow-x-auto border-b border-slate-100 bg-slate-50/60 px-3 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/40">
+              <span className="shrink-0 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                直筛免费主力：
+              </span>
+              {FREE_FAMILY_OPTIONS.map((opt) => {
+                const active = freeFamily === opt.id;
+                const cnt = opt.id === "all" ? undefined : familyCounts?.[opt.id];
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSelectFamily(opt.id)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] transition-colors tnum ${
+                      active
+                        ? "bg-emerald-600 font-semibold text-white shadow-2xs dark:bg-emerald-500"
+                        : "border border-slate-200/90 bg-white font-medium text-slate-700 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {typeof cnt === "number" && cnt > 0 && (
+                      <span
+                        className={`rounded-full px-1.5 py-px font-mono text-[10px] leading-tight ${
+                          active
+                            ? "bg-white/20 text-white"
+                            : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        }`}
+                      >
+                        {cnt}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Clear Horizontal Charity Tier Tabs Bar */}
             <nav
               aria-label="公益分层筛选"
@@ -1779,8 +1824,8 @@ export function FreeWelfarePage() {
                     <thead>
                       <tr className="border-b border-slate-200/80 bg-slate-50/75 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
                         <th className="w-9 py-2 pl-3 pr-1 text-center">#</th>
-                        <th className="min-w-[270px] py-2 px-2">公益站 &amp; 模型生态</th>
-                        <th className="min-w-[235px] py-2 px-2">免费分层 &amp; 领额度</th>
+                        <th className="min-w-[260px] py-2 px-2">公益站 &amp; 0倍率组</th>
+                        <th className="min-w-[310px] py-2 px-2">免费什么模型 &amp; 领取口径</th>
                         <th className="w-[155px] py-2 px-2">存活 &amp; 响应</th>
                         <th className="w-[265px] py-2 pl-2 pr-3.5 text-right">操作</th>
                       </tr>
@@ -1848,8 +1893,8 @@ export function FreeWelfarePage() {
                                 </div>
                               </td>
 
-                              {/* Col 2: 免费分层 & 领额度 (max 2 clean lines) */}
-                              <td className="max-w-[300px] py-2.5 px-2 align-middle">
+                              {/* Col 2: 免费什么模型 & 领取口径 */}
+                              <td className="max-w-[380px] py-2.5 px-2 align-middle">
                                 {renderBenefitCell(row)}
                               </td>
 

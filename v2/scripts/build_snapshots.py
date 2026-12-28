@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import gzip
 import hashlib
 import json
 import math
@@ -40,7 +41,7 @@ _VALID_SHOT_KINDS = {"home", "pricing", "status", "console", "archive"}
 
 CHARITY_NON_FREE_GRP_RE = re.compile(
     r"(?:禁止|禁用|勿用|停用|已下线|废弃|内部|包月|包年|周卡|月卡|日卡|套餐|订阅|企业|"
-    r"按次|假流式|特殊渠道|专属|测试|"
+    r"按次|假流式|特殊渠道|专属|测试|不要选择|特惠|特价|官转|官key|"
     r"(?<![a-z])(?:admin|root|owner|token[\s_-]*plan|vip|svip|ssvip|enterprise|plus|pro|max|team|test|codex|claude-?code)(?![a-z]))",
     re.I,
 )
@@ -50,7 +51,18 @@ CHARITY_ULTRA_FLAGSHIP_RE = re.compile(
     re.I,
 )
 CHARITY_FREE_GRP_HINT_RE = re.compile(
-    r"(?:免费|公益|福利|白嫖|公共|社区|(?<![a-z])(?:free|fairuse|openrouter|charity|public)(?![a-z]))",
+    r"(?:免费|公益|福利|白嫖|公共|社区|迎新|(?<![a-z])(?:free|fairuse|openrouter|charity|public|gongyi|mianfei|fuli|baipiao)(?![a-z]))",
+    re.I,
+)
+CHARITY_FLAGSHIP_FREE_RE = re.compile(
+    r"(?:claude-(?:opus|sonnet|haiku)|gpt-6|gpt-5(?!-mini|-nano)|gpt-4o(?!-mini)|"
+    r"deepseek-v4|deepseek-v3|deepseek-r1(?!-distill)|deepseek-chat|deepseek-reasoner|deepseek-flash|"
+    r"gemini-(?:4|3\.[5-9]|2\.5)|grok-(?:4|3)|glm-5|kimi-k3|minimax-m3)",
+    re.I,
+)
+CHARITY_TINY_FREE_RE = re.compile(
+    r"(?:glm-4(?:\.\d)?v?-flash|qwen.*-(?:0\.5|1\.5|3|4|7|8)b|gemma|llama-3\.[12]-[138]b|"
+    r"nemotron|(?<![a-z])(?:mini|lite|nano)(?![a-z]))",
     re.I,
 )
 CHARITY_MEDIA_UTIL_RE = re.compile(
@@ -465,10 +477,138 @@ def bundle_internal_shots(
     return len(normalized_stations), bundled_files
 
 
-def build_charity_proof(out_dir: Path) -> tuple[Path, int, dict[str, list[list[str]]]]:
-    """Build strict `charity-proof.json` from `models.json`, `site-quotes-*.json`, and `evidence-stations.json`.
+def _charity_model_rank(slug: str) -> tuple[int, int, int, str]:
+    s = slug.strip().lower()
+    if CHARITY_FLAGSHIP_FREE_RE.search(s) and not CHARITY_TINY_FREE_RE.search(s):
+        fam_pri = 5
+        if "claude" in s:
+            fam_pri = 0
+        elif "gpt-6" in s or "gpt-5" in s:
+            fam_pri = 1
+        elif "deepseek" in s:
+            fam_pri = 2
+        elif "gemini" in s:
+            fam_pri = 3
+        elif "grok" in s:
+            fam_pri = 4
+        return (0, fam_pri, len(s), s)
+    if CHARITY_TINY_FREE_RE.search(s):
+        return (2, 0, len(s), s)
+    return (1, 0, len(s), s)
 
-    Tuple format per domain: `[freeModels (max 6 explicit $0 token chat LLMs), freeGroups (max 3 ratio===0 charity groups)]`.
+
+def _extract_raw_charity_proof(raw_path: Path) -> tuple[list[str], list[str], bool]:
+    """Verify real $0 token-billed chat models & usable 0-ratio charity groups straight from raw `/api/pricing`.
+
+    Returns `(free_models, free_groups, verified_from_raw)`.
+    When `register_enabled === false`, returns `([], [], True)` so closed stations are strictly excluded.
+    """
+    try:
+        raw = json.loads(gzip.open(raw_path, "rt", encoding="utf-8").read())
+    except Exception:
+        return [], [], False
+
+    st = raw.get("status") if isinstance(raw, dict) else None
+    if isinstance(st, dict) and st.get("register_enabled") is False:
+        return [], [], True
+
+    pr = raw.get("pricing") if isinstance(raw, dict) else None
+    if not isinstance(pr, dict):
+        return [], [], True
+
+    gr = pr.get("group_ratio") if isinstance(pr.get("group_ratio"), dict) else {}
+    ug = pr.get("usable_group") if isinstance(pr.get("usable_group"), dict) else {}
+    ug_keys = {str(k).strip() for k in ug.keys() if str(k).strip()}
+
+    usable_zero_grps: list[str] = []
+    seen_g: set[str] = set()
+    for raw_g, ratio in gr.items():
+        gname = str(raw_g or "").strip()
+        if not gname or gname in seen_g:
+            continue
+        if not (isinstance(ratio, (int, float)) and not isinstance(ratio, bool) and math.isfinite(ratio) and ratio == 0):
+            continue
+        if ug_keys and gname not in ug_keys:
+            continue
+        gdesc = str(ug.get(raw_g) or "").strip() if isinstance(ug, dict) else ""
+        text = f"{gname} {gdesc}"
+        if CHARITY_NON_FREE_GRP_RE.search(text):
+            continue
+        if not CHARITY_FREE_GRP_HINT_RE.search(text):
+            continue
+        seen_g.add(gname)
+        usable_zero_grps.append(gname)
+
+    usable_zero_set = set(usable_zero_grps)
+    raw_models = pr.get("data") if isinstance(pr.get("data"), list) else []
+
+    explicit_zero_outside_grp = 0
+    total_token_models = 0
+    for m in raw_models:
+        if not isinstance(m, dict) or m.get("quota_type") != 0:
+            continue
+        total_token_models += 1
+        egrps = [str(g or "").strip() for g in (m.get("enable_groups") or []) if str(g or "").strip()]
+        if any(g in usable_zero_set for g in egrps):
+            continue
+        mr = m.get("model_ratio")
+        mp = m.get("model_price")
+        if mr == 0 and (mp is None or mp == 0):
+            explicit_zero_outside_grp += 1
+    is_bulk_unpriced = explicit_zero_outside_grp >= 40 or (
+        total_token_models >= 12 and (explicit_zero_outside_grp / total_token_models) >= 0.55
+    )
+
+    candidates: list[str] = []
+    seen_slug_l: set[str] = set()
+    for m in raw_models:
+        if not isinstance(m, dict):
+            continue
+        if m.get("quota_type") != 0:
+            continue
+        mn = str(m.get("model_name") or "").strip()
+        if not mn:
+            continue
+        if CHARITY_MEDIA_UTIL_RE.search(mn) or not CHARITY_LLM_FAM_RE.search(mn):
+            continue
+        egrps = [str(g or "").strip() for g in (m.get("enable_groups") or []) if str(g or "").strip()]
+        in_usable_zero = any(g in usable_zero_set for g in egrps)
+        mr = m.get("model_ratio")
+        mp = m.get("model_price")
+        explicit_zero_model = (
+            isinstance(mr, (int, float))
+            and not isinstance(mr, bool)
+            and mr == 0
+            and (mp is None or (isinstance(mp, (int, float)) and not isinstance(mp, bool) and mp == 0))
+        )
+        if explicit_zero_model and not in_usable_zero:
+            if ug_keys:
+                reachable_grps = [g for g in egrps if g in ug_keys and not CHARITY_NON_FREE_GRP_RE.search(g)]
+                if not reachable_grps:
+                    continue
+            elif egrps and all(CHARITY_NON_FREE_GRP_RE.search(g) for g in egrps):
+                continue
+            has_explicit_free = bool(CHARITY_EXPLICIT_FREE_SLUG_RE.search(mn))
+            if not has_explicit_free and (is_bulk_unpriced or CHARITY_ULTRA_FLAGSHIP_RE.search(mn)):
+                continue
+
+        if not (in_usable_zero or explicit_zero_model):
+            continue
+
+        key_l = mn.lower()
+        if key_l in seen_slug_l:
+            continue
+        seen_slug_l.add(key_l)
+        candidates.append(mn)
+
+    candidates.sort(key=_charity_model_rank)
+    return candidates[:6], usable_zero_grps[:3], True
+
+
+def build_charity_proof(out_dir: Path) -> tuple[Path, int, dict[str, list[list[str]]]]:
+    """Build strict `charity-proof.json` verified against `data/raw/*.json.gz` (fallback to snapshot shards).
+
+    Tuple format per domain: `[freeModels (max 6 explicit $0 token chat LLMs, flagship-first), freeGroups (max 3 usable ratio===0 charity groups)]`.
     """
     models_path = out_dir / "models.json"
     if not models_path.is_file():
@@ -478,19 +618,46 @@ def build_charity_proof(out_dir: Path) -> tuple[Path, int, dict[str, list[list[s
     if not isinstance(models_rows, list):
         models_rows = []
 
+    raw_dir = REPO_ROOT / "data" / "raw"
     free_groups_by_dom: dict[str, list[str]] = {}
+    free_models_by_dom: dict[str, list[str]] = {}
+    verified_raw_doms: set[str] = set()
+
+    stations_path = out_dir / "stations.json"
+    active_doms: set[str] = set()
+    if stations_path.is_file():
+        st_doc = json.loads(stations_path.read_text(encoding="utf-8"))
+        for row in (st_doc.get("rows") or []):
+            if isinstance(row, list) and row:
+                d = str(row[0] or "").strip().lower()
+                if d:
+                    active_doms.add(d)
+
+    if raw_dir.is_dir() and active_doms:
+        for dom_l in sorted(active_doms):
+            raw_p = raw_dir / f"{dom_l}.json.gz"
+            if not raw_p.is_file():
+                continue
+            fmodels, fgrps, ok = _extract_raw_charity_proof(raw_p)
+            if ok:
+                verified_raw_doms.add(dom_l)
+                if fmodels:
+                    free_models_by_dom[dom_l] = fmodels
+                if fgrps:
+                    free_groups_by_dom[dom_l] = fgrps
+
     ev_path = out_dir / "evidence-stations.json"
     if ev_path.is_file():
         ev_doc = json.loads(ev_path.read_text(encoding="utf-8"))
         ev_map = ev_doc.get("s") if isinstance(ev_doc, dict) else None
         if isinstance(ev_map, dict):
             for dom, tup in ev_map.items():
+                dom_l = str(dom or "").strip().lower()
+                if not dom_l or dom_l in verified_raw_doms:
+                    continue
                 if not isinstance(tup, list) or len(tup) <= 21 or not isinstance(tup[21], list):
                     continue
-                dom_l = str(dom or "").strip().lower()
-                if not dom_l:
-                    continue
-                fgrps: list[str] = []
+                fgrps_fb: list[str] = []
                 seen_g: set[str] = set()
                 for g in tup[21]:
                     if not isinstance(g, list) or len(g) < 2:
@@ -513,23 +680,20 @@ def build_charity_proof(out_dir: Path) -> tuple[Path, int, dict[str, list[list[s
                     if not CHARITY_FREE_GRP_HINT_RE.search(text):
                         continue
                     seen_g.add(gname)
-                    fgrps.append(gname)
-                    if len(fgrps) >= 3:
+                    fgrps_fb.append(gname)
+                    if len(fgrps_fb) >= 3:
                         break
-                if fgrps:
-                    free_groups_by_dom[dom_l] = fgrps
+                if fgrps_fb:
+                    free_groups_by_dom[dom_l] = fgrps_fb
 
-    free_models_by_dom: dict[str, list[str]] = {}
     for shard_path in sorted(out_dir.glob("site-quotes-*.json")):
         shard_doc = json.loads(shard_path.read_text(encoding="utf-8"))
         by_dom = shard_doc.get("byDomain") if isinstance(shard_doc, dict) else None
         if not isinstance(by_dom, dict):
             continue
         for dom, qs in by_dom.items():
-            if not isinstance(qs, list):
-                continue
             dom_l = str(dom or "").strip().lower()
-            if not dom_l:
+            if not dom_l or dom_l in verified_raw_doms or not isinstance(qs, list):
                 continue
             total_q = len(qs)
             zero_q = sum(1 for q in qs if isinstance(q, list) and len(q) >= 12 and q[11] == 1)
@@ -540,7 +704,6 @@ def build_charity_proof(out_dir: Path) -> tuple[Path, int, dict[str, list[list[s
             for q in qs:
                 if not isinstance(q, list) or len(q) < 12:
                     continue
-                # Strict: isFree === 1, token billing kind === 0 (NOT call=1 placeholder)
                 if q[11] != 1 or q[4] != 0:
                     continue
                 gr = q[2]
@@ -577,10 +740,9 @@ def build_charity_proof(out_dir: Path) -> tuple[Path, int, dict[str, list[list[s
                         continue
                 seen.add(slug)
                 found.append(slug)
-                if len(found) >= 6:
-                    break
             if found:
-                free_models_by_dom[dom_l] = found
+                found.sort(key=_charity_model_rank)
+                free_models_by_dom[dom_l] = found[:6]
 
     all_doms = sorted(set(free_models_by_dom) | set(free_groups_by_dom))
     by_domain_out: dict[str, list[list[str]]] = {
@@ -596,7 +758,8 @@ def build_charity_proof(out_dir: Path) -> tuple[Path, int, dict[str, list[list[s
     size = write_json(out_path, payload)
     print(
         f"  [charity-proof] {len(all_doms):,} domain(s) "
-        f"({len(free_models_by_dom):,} with freeModels, {len(free_groups_by_dom):,} with freeGroups)"
+        f"({len(free_models_by_dom):,} with freeModels, {len(free_groups_by_dom):,} with freeGroups, "
+        f"rawVerified={len(verified_raw_doms):,})"
     )
     return out_path, size, by_domain_out
 
