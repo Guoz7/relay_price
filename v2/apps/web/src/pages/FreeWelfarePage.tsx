@@ -1,4 +1,4 @@
-import { type FormEvent, Fragment, type MouseEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, Fragment, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import {
@@ -601,6 +601,165 @@ function buildFreeBenefitSummary(row: LeaderboardRow, activeCategory: CharityCat
     chips,
     metaText: metaParts.join(" · "),
   };
+}
+
+function pickPrimaryModelFamilyIcon(slug: string) {
+  const s = slug.toLowerCase();
+  if (s.includes("claude")) return <ClaudeBrandIcon />;
+  if (/(?:^|[^a-z])(gpt|o1|o3|o4|chatgpt)/i.test(s)) return <GptBrandIcon />;
+  if (s.includes("deepseek")) return <DeepSeekBrandIcon />;
+  if (s.includes("gemini")) return <GeminiBrandIcon />;
+  return null;
+}
+
+/**
+ * Hero Focal-Point Cell ("能免费用什么"):
+ * - Line 1: Bold dark headline free model(s) — unmistakable first-glance focal point!
+ * - Line 2: Plain-Chinese claim rule ("切 [xxx] 组 0元直用 · 可日签"), zero boilerplate repetition.
+ */
+function renderHeroFreeOffer(row: LeaderboardRow) {
+  const gift = trialGift(row);
+  const freeModels = row.freeProof?.freeModels ?? [];
+  const freeGroups = row.freeProof?.freeGroups ?? [];
+  const nonTinyModels = freeModels.filter((m) => !TINY_FREE_MODEL_UI_RE.test(m));
+  const tinyOnly = freeModels.length > 0 && nonTinyModels.length === 0;
+  const checkinSupported = hasDailyCheckin(row.dossier);
+  const noticeRedeem = hasNoticeRedeemHint(row);
+
+  const claimParts: string[] = [];
+  if (freeGroups.length > 0) {
+    claimParts.push(`切 [${clipShort(freeGroups[0]!, 14)}] 组 0元用`);
+  } else if (nonTinyModels.length > 0) {
+    claimParts.push("公开 $0 按量直用");
+  }
+  if (nonTinyModels.length > 0 && gift) {
+    claimParts.push(gift.label);
+  }
+  if (checkinSupported) {
+    claimParts.push("可日签");
+  }
+  if (noticeRedeem) {
+    claimParts.push("需看公告/领码");
+  }
+
+  if (nonTinyModels.length > 0) {
+    const first = nonTinyModels[0]!;
+    const second = nonTinyModels[1];
+    const restCount = freeModels.length - (second ? 2 : 1);
+    return (
+      <div className="min-w-0 space-y-0.5">
+        <div className="flex flex-wrap items-center gap-1.5 leading-snug">
+          {pickPrimaryModelFamilyIcon(first)}
+          <span
+            title={`免费模型：${freeModels.join("、")}`}
+            className="font-mono text-[13.5px] font-bold tracking-tight text-slate-950 dark:text-white"
+          >
+            {clipFreeModelName(first)}
+          </span>
+          {second && (
+            <span className="font-mono text-[12px] font-medium text-slate-500 dark:text-slate-400">
+              · {clipFreeModelName(second)}
+            </span>
+          )}
+          {restCount > 0 && (
+            <span
+              title={`共 ${freeModels.length} 款免费模型：${freeModels.join("、")}`}
+              className="rounded bg-emerald-50 px-1.5 py-px font-mono text-[10.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+            >
+              +{restCount}款
+            </span>
+          )}
+        </div>
+        {claimParts.length > 0 && (
+          <p className="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+            {freeGroups.length > 0 ? (
+              <>
+                <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                  {claimParts[0]}
+                </span>
+                {claimParts.length > 1 && ` · ${claimParts.slice(1).join(" · ")}`}
+              </>
+            ) : (
+              claimParts.join(" · ")
+            )}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (tinyOnly) {
+    return (
+      <div className="min-w-0 space-y-0.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[12.5px] font-medium text-slate-500 dark:text-slate-400">
+            仅官免小模型 · {clipFreeModelName(freeModels[0]!)}
+          </span>
+          {gift && (
+            <span className={`inline-flex items-center gap-1 rounded px-1.5 py-px font-mono text-[11px] font-semibold ring-1 ${gift.chipCls}`}>
+              <Gift className="h-3 w-3 shrink-0" />
+              {gift.label}
+            </span>
+          )}
+        </div>
+        <p className="truncate text-[11px] text-slate-400 dark:text-slate-500">
+          {claimParts.filter((p) => p !== "公开 $0 按量直用").join(" · ") || "不含 Claude / GPT 主力免费模型"}
+        </p>
+      </div>
+    );
+  }
+
+  if (freeGroups.length > 0) {
+    return (
+      <div className="min-w-0 space-y-0.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-mono text-[13px] font-bold text-teal-800 dark:text-teal-300">
+            0倍率组 · {clipShort(freeGroups[0]!, 18)}
+          </span>
+          {gift && (
+            <span className={`inline-flex items-center gap-1 rounded px-1.5 py-px font-mono text-[11px] font-semibold ring-1 ${gift.chipCls}`}>
+              <Gift className="h-3 w-3 shrink-0" />
+              {gift.label}
+            </span>
+          )}
+        </div>
+        <p className="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+          {claimParts.slice(1).join(" · ") || "注册后切换该分组免扣费"}
+        </p>
+      </div>
+    );
+  }
+
+  if (gift) {
+    return (
+      <div className="min-w-0 space-y-0.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 text-[13px] font-bold text-amber-700 dark:text-amber-300">
+            <Gift className="h-3.5 w-3.5 shrink-0" />
+            {gift.label}
+          </span>
+          <span className="text-[11px] text-slate-400 dark:text-slate-500">无 $0 免费模型</span>
+        </div>
+        <p className="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+          {[checkinSupported ? "可日签" : "", noticeRedeem ? "需看公告/领码" : "", "一次性注册体验金"]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-w-0 space-y-0.5">
+      <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-slate-800 dark:text-slate-200">
+        <CalendarCheck className="h-3.5 w-3.5 text-slate-500" />
+        每日签到领额度
+      </span>
+      <p className="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+        开放注册 · 登录后每日签到领取
+      </p>
+    </div>
+  );
 }
 
 export function FreeWelfarePage() {
@@ -1335,8 +1494,19 @@ export function FreeWelfarePage() {
   return (
     <V3WorkspaceFrame className="min-w-0 mb-10">
       <V3PageHeader
-        title="公益免费 API"
-        subtitle="收录开放注册且具备真实免费额度、0 倍率组或每日签到的公益站点，按分层快速筛选"
+        leading={
+          <V3SegmentedControl<FreePageTab>
+            ariaLabel="公益工作区"
+            value={activeTab}
+            onChange={switchTab}
+            options={[
+              { value: "directory", label: "公益站" },
+              { value: "invoke", label: "聚合直调", count: poolReadyCount || undefined },
+            ]}
+          />
+        }
+        title="免费白嫖主力模型"
+        subtitle="第一眼看能免费用哪款模型、切哪个 0 倍率组、要不要绑卡；公开 0 元报价，点击行查看领码与限流说明"
         meta={
           <>
             <span>官方公益 · free.agentied.top</span>
@@ -1351,9 +1521,6 @@ export function FreeWelfarePage() {
             </a>
             <Link href={OFFICIAL_SETUP_HREF} className="hover:text-blue-600 dark:hover:text-blue-400">
               配客户端
-            </Link>
-            <Link href="/verify" className="hover:text-blue-600 dark:hover:text-blue-400">
-              验真
             </Link>
           </>
         }
@@ -1396,13 +1563,6 @@ export function FreeWelfarePage() {
             </Link>
           </>
         }
-      />
-
-      <V3KpiStrip
-        items={[
-          { label: "收录公益站", value: totalFreeCorpus, hidden: !totalFreeCorpus },
-          { label: "已存 Key 的站点", value: poolReadyCount, tone: "emerald", hidden: !poolReadyCount },
-        ]}
       />
 
       {/* Collapsible Compact Identity Popover (0px when closed) */}
@@ -1543,18 +1703,6 @@ export function FreeWelfarePage() {
       )}
 
       <div>
-        <V3Toolbar>
-          <V3SegmentedControl<FreePageTab>
-            ariaLabel="公益工作区"
-            value={activeTab}
-            onChange={switchTab}
-            options={[
-              { value: "directory", label: "公益站目录" },
-              { value: "invoke", label: "多站聚合直调", count: poolReadyCount || undefined },
-            ]}
-          />
-        </V3Toolbar>
-
         {activeTab === "invoke" ? (
           <div>
             <FreePoolWorkbench
@@ -1564,68 +1712,46 @@ export function FreeWelfarePage() {
           </div>
         ) : (
           <>
-            {/* Direct "What Model Can I Use For Free?" Filter Row */}
-            <div className="rp-no-scrollbar flex items-center gap-1.5 overflow-x-auto border-b border-slate-100 bg-slate-50/60 px-3 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/40">
-              <span className="shrink-0 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                直筛免费主力：
-              </span>
-              {FREE_FAMILY_OPTIONS.map((opt) => {
-                const active = freeFamily === opt.id;
-                const cnt = opt.id === "all" ? undefined : familyCounts?.[opt.id];
+            {/* SINGLE Unified Primary Bar: Pick What Model / Free Perk You Want First! */}
+            <nav
+              aria-label="选择想免费使用的模型或额度类型"
+              className="rp-no-scrollbar flex items-center gap-1.5 overflow-x-auto border-b border-slate-200/80 bg-white px-3 py-2.5 sm:px-4 dark:border-slate-800 dark:bg-slate-900"
+            >
+              {(
+                [
+                  { id: "all" as const, label: "全部主力", count: totalFreeCorpus },
+                  { id: "claude" as const, label: "Claude", count: familyCounts?.claude, icon: <ClaudeBrandIcon /> },
+                  { id: "gpt" as const, label: "GPT", count: familyCounts?.gpt, icon: <GptBrandIcon /> },
+                  { id: "deepseek" as const, label: "DeepSeek", count: familyCounts?.deepseek, icon: <DeepSeekBrandIcon /> },
+                  { id: "gemini" as const, label: "Gemini", count: familyCounts?.gemini, icon: <GeminiBrandIcon /> },
+                  { id: "grok" as const, label: "Grok", count: familyCounts?.grok },
+                ] as ReadonlyArray<{ id: CharityFreeFamily; label: string; count?: number; icon?: ReactNode }>
+              ).map((opt) => {
+                const active =
+                  freeFamily === opt.id &&
+                  (opt.id !== "all" || (freeCategory !== "signup_bonus" && freeCategory !== "checkin"));
                 return (
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => handleSelectFamily(opt.id)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] transition-colors tnum ${
+                    onClick={() => {
+                      setFreeFamily(opt.id);
+                      const nextCat: CharityCategory =
+                        freeCategory === "signup_bonus" || freeCategory === "checkin" ? "all" : freeCategory;
+                      setFreeCategory(nextCat);
+                      setPage(1);
+                      setExpandedSiteId(null);
+                      setLocation(buildFreePageUrl(activeTab, nextCat, opt.id), { replace: true });
+                    }}
+                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors tnum ${
                       active
-                        ? "bg-emerald-600 font-semibold text-white shadow-2xs dark:bg-emerald-500"
-                        : "border border-slate-200/90 bg-white font-medium text-slate-700 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        ? "bg-slate-900 font-semibold text-white shadow-2xs dark:bg-blue-600"
+                        : "font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
                     }`}
                   >
+                    {opt.icon}
                     <span>{opt.label}</span>
-                    {typeof cnt === "number" && cnt > 0 && (
-                      <span
-                        className={`rounded-full px-1.5 py-px font-mono text-[10px] leading-tight ${
-                          active
-                            ? "bg-white/20 text-white"
-                            : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                        }`}
-                      >
-                        {cnt}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Clear Horizontal Charity Tier Tabs Bar */}
-            <nav
-              aria-label="公益分层筛选"
-              role="tablist"
-              className="rp-no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-slate-100 bg-white px-3 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-900"
-            >
-              {CHARITY_TIER_TABS.map((tab) => {
-                const active = freeCategory === tab.id;
-                const count = categoryCounts?.[tab.id];
-                const showCount = typeof count === "number" && Number.isFinite(count) && count > 0;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    title={tab.hint}
-                    onClick={() => handleSelectCategory(tab.id)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[12px] transition-colors tnum ${
-                      active
-                        ? "bg-blue-600 font-semibold text-white shadow-2xs dark:bg-blue-500"
-                        : "font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    {showCount && (
+                    {typeof opt.count === "number" && opt.count > 0 && (
                       <span
                         className={`rounded px-1.5 py-px font-mono text-[10.5px] leading-tight ${
                           active
@@ -1633,7 +1759,49 @@ export function FreeWelfarePage() {
                             : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
                         }`}
                       >
-                        {count.toLocaleString("zh-CN")}
+                        {opt.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              <span className="mx-1 h-4 w-px shrink-0 bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
+
+              {(
+                [
+                  { id: "signup_bonus" as const, label: "注册体验金", count: categoryCounts?.signup_bonus },
+                  { id: "checkin" as const, label: "每日签到", count: categoryCounts?.checkin },
+                ] as const
+              ).map((tab) => {
+                const active = freeCategory === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setFreeFamily("all");
+                      setFreeCategory(tab.id);
+                      setPage(1);
+                      setExpandedSiteId(null);
+                      setLocation(buildFreePageUrl(activeTab, tab.id, "all"), { replace: true });
+                    }}
+                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[12px] transition-colors tnum ${
+                      active
+                        ? "bg-amber-600 font-semibold text-white shadow-2xs"
+                        : "font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {typeof tab.count === "number" && tab.count > 0 && (
+                      <span
+                        className={`rounded px-1.5 py-px font-mono text-[10.5px] leading-tight ${
+                          active
+                            ? "bg-white/20 text-white"
+                            : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                        }`}
+                      >
+                        {tab.count}
                       </span>
                     )}
                   </button>
@@ -1641,9 +1809,25 @@ export function FreeWelfarePage() {
               })}
             </nav>
 
-            {/* Compact Secondary Filter + Sort + Search Bar */}
+            {/* Single Slim Secondary Filter + Sort + Search Bar */}
             <V3Toolbar>
               <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next: CharityCategory = freeCategory === "full_charity" ? "all" : "full_charity";
+                    handleSelectCategory(next);
+                  }}
+                  aria-pressed={freeCategory === "full_charity"}
+                  className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-[11.5px] font-medium transition-colors ${
+                    freeCategory === "full_charity"
+                      ? "bg-teal-600 text-white"
+                      : "border border-slate-200/90 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  }`}
+                >
+                  <span>仅看 0倍率组</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -1658,7 +1842,7 @@ export function FreeWelfarePage() {
                   }`}
                 >
                   <KeyRound className="h-3 w-3 shrink-0" />
-                  <span>快捷登录</span>
+                  <span>一键登录</span>
                 </button>
 
                 <button
@@ -1675,7 +1859,7 @@ export function FreeWelfarePage() {
                   }`}
                 >
                   <ClaudeCodeMiniIcon />
-                  <span>支持 Claude Code</span>
+                  <span>Claude Code</span>
                 </button>
 
                 <button
@@ -1692,13 +1876,13 @@ export function FreeWelfarePage() {
                   }`}
                 >
                   <ShieldCheck className="h-3 w-3 shrink-0" />
-                  <span>平台已验真</span>
+                  <span>已验真</span>
                 </button>
 
-                {hasSecondaryFilter && (
+                {(hasSecondaryFilter || freeCategory === "full_charity") && (
                   <button
                     type="button"
-                    onClick={resetSecondaryFilters}
+                    onClick={resetAllFilters}
                     className="inline-flex h-7 items-center gap-1 px-1.5 text-[11.5px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                   >
                     <RotateCcw className="h-3 w-3 shrink-0" />
@@ -1824,10 +2008,10 @@ export function FreeWelfarePage() {
                     <thead>
                       <tr className="border-b border-slate-200/80 bg-slate-50/75 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
                         <th className="w-9 py-2 pl-3 pr-1 text-center">#</th>
-                        <th className="min-w-[260px] py-2 px-2">公益站 &amp; 0倍率组</th>
-                        <th className="min-w-[310px] py-2 px-2">免费什么模型 &amp; 领取口径</th>
-                        <th className="w-[155px] py-2 px-2">存活 &amp; 响应</th>
-                        <th className="w-[265px] py-2 pl-2 pr-3.5 text-right">操作</th>
+                        <th className="min-w-[330px] py-2 px-2.5">能免费用什么（点击行看领码与明细）</th>
+                        <th className="min-w-[230px] py-2 px-2">站点 &amp; 门槛</th>
+                        <th className="w-[125px] py-2 px-2">稳不稳</th>
+                        <th className="w-[225px] py-2 pl-2 pr-3.5 text-right">直达</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -1860,89 +2044,72 @@ export function FreeWelfarePage() {
                                 {rankNum}
                               </td>
 
-                              {/* Col 1: 公益站 & 模型生态 (2 clean lines) */}
-                              <td className="min-w-0 py-2.5 px-2 align-middle">
-                                <div className="flex items-center gap-2.5">
-                                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-[11.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200/75 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/80">
-                                    {stationMonogram(row.name, displayDomain)}
-                                  </span>
-                                  <div className="min-w-0 flex-1 space-y-1">
-                                    <div className="flex items-center gap-1.5 overflow-hidden whitespace-nowrap">
-                                      <Link
-                                        href={detailHref}
-                                        className="max-w-[165px] truncate text-[13px] font-semibold leading-tight text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
+                              {/* Col 1: HERO FOCAL POINT — What free model can I actually use? */}
+                              <td className="max-w-[420px] py-3 px-2.5 align-middle">
+                                {renderHeroFreeOffer(row)}
+                              </td>
+
+                              {/* Col 2: Secondary — Site Name & Login Friction */}
+                              <td className="min-w-0 py-3 px-2 align-middle">
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex items-center gap-1.5 overflow-hidden whitespace-nowrap">
+                                    <Link
+                                      href={detailHref}
+                                      className="max-w-[150px] truncate text-[12.5px] font-semibold text-slate-800 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+                                    >
+                                      {displayName}
+                                    </Link>
+                                    {isVerified && (
+                                      <span
+                                        title="平台已完成真实对话验真"
+                                        aria-label="平台已验真"
+                                        className="inline-flex shrink-0 items-center text-emerald-500 dark:text-emerald-400"
                                       >
-                                        {displayName}
-                                      </Link>
-                                      <ScoreRingGauge score={row.score} size={24} />
-                                      <span className="max-w-[115px] truncate font-mono text-[10.5px] text-slate-400 dark:text-slate-500">
-                                        {cleanDom || displayDomain}
+                                        <ShieldCheck className="h-3.5 w-3.5" />
                                       </span>
-                                      {isVerified && (
-                                        <span
-                                          title="平台已完成真实对话验真"
-                                          aria-label="平台已验真"
-                                          className="inline-flex shrink-0 items-center text-emerald-500 dark:text-emerald-400"
-                                        >
-                                          <ShieldCheck className="h-3.5 w-3.5" />
-                                        </span>
-                                      )}
-                                    </div>
-                                    {renderVendorEcoLine(row)}
+                                    )}
+                                    <span className="max-w-[105px] truncate font-mono text-[10.5px] text-slate-400 dark:text-slate-500">
+                                      {cleanDom || displayDomain}
+                                    </span>
+                                  </div>
+                                  <div className="truncate text-[11px] text-slate-400 dark:text-slate-500">
+                                    {[
+                                      ...((row.dossier?.oauthProviders ?? [])
+                                        .filter((p) => Boolean(p && p.trim()))
+                                        .slice(0, 2)
+                                        .map((p) => `${formatOauthProvider(p)} 登录`)),
+                                      row.hasAnthropic ? "支持 Claude Code" : "",
+                                      row.trafficRank != null && row.trafficRank > 0 ? fmtRank(row.trafficRank) : "",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ") || "邮箱开放注册"}
                                   </div>
                                 </div>
                               </td>
 
-                              {/* Col 2: 免费什么模型 & 领取口径 */}
-                              <td className="max-w-[380px] py-2.5 px-2 align-middle">
-                                {renderBenefitCell(row)}
-                              </td>
-
-                              {/* Col 3: 存活 & 响应 */}
-                              <td className="py-2.5 px-2 align-middle">
-                                <div className="flex items-center gap-1.5 text-[11.5px] tnum">
+                              {/* Col 3: Clean Stability Pair (zero rainbow noise) */}
+                              <td className="py-3 px-2 align-middle">
+                                <div className="flex items-center gap-1.5 text-[12px] tnum">
                                   {row.uptime30d != null && (
                                     <span
                                       className={`font-mono font-semibold ${
-                                        row.uptime30d >= 98
+                                        row.uptime30d >= 97
                                           ? "text-emerald-700 dark:text-emerald-300"
-                                          : "text-slate-700 dark:text-slate-200"
+                                          : row.uptime30d >= 90
+                                            ? "text-amber-700 dark:text-amber-300"
+                                            : "text-rose-600 dark:text-rose-400"
                                       }`}
                                     >
                                       {row.uptime30d}%
                                     </span>
                                   )}
                                   <LatencyBadge medianMs={row.medianMs} muted />
-                                  <SevenDimSparkBars dims={row.dims} compact />
                                 </div>
                               </td>
 
-                              {/* Col 4: 操作 (Unified with MarketPage's inline 详情 ∨) */}
-                              <td className="py-2.5 pl-2 pr-3.5 align-middle text-right">
+                              {/* Col 4: ONE Primary CTA + Quiet Secondary Actions */}
+                              <td className="py-3 pl-2 pr-3.5 align-middle text-right">
                                 <div className="inline-flex items-center justify-end gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleAddToPool(row)}
-                                    disabled={isSaving}
-                                    className={`inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] font-semibold transition-colors ${
-                                      inPoolWithKey
-                                        ? "border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/80 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                        : "border border-blue-200/90 bg-blue-50/80 text-blue-700 hover:bg-blue-100/80 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
-                                    }`}
-                                  >
-                                    {inPoolWithKey ? (
-                                      <>
-                                        <span>已接入 · 直调</span>
-                                        <Zap className="h-3 w-3 shrink-0 text-amber-500" />
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Plus className="h-3 w-3 shrink-0" />
-                                        <span>{isSaving ? "解锁中…" : "接入聚合池"}</span>
-                                      </>
-                                    )}
-                                  </button>
-
                                   {row.passport ? (
                                     <SmartGateActionButton
                                       passport={row.passport}
@@ -1964,12 +2131,36 @@ export function FreeWelfarePage() {
                                       onClick={() =>
                                         appStore.openMiniBrowser(row.domain, displayName, row.siteToken)
                                       }
-                                      className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md bg-blue-600 px-2 text-[11px] font-medium text-white transition-colors hover:bg-blue-700"
+                                      className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md bg-blue-600 px-2.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-blue-700"
                                     >
                                       <Globe className="h-3 w-3 shrink-0" />
-                                      <span>站内开窗</span>
+                                      <span>开窗去领</span>
                                     </button>
                                   )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleAddToPool(row)}
+                                    disabled={isSaving}
+                                    title={inPoolWithKey ? "已接入聚合池，点击直调" : "加入多站聚合池"}
+                                    className={`inline-flex h-7 items-center gap-0.5 whitespace-nowrap rounded-md px-2 text-[11px] font-medium transition-colors ${
+                                      inPoolWithKey
+                                        ? "border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                        : "border border-slate-200/80 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                    }`}
+                                  >
+                                    {inPoolWithKey ? (
+                                      <>
+                                        <Zap className="h-3 w-3 shrink-0 text-amber-500" />
+                                        <span>直调</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Plus className="h-3 w-3 shrink-0" />
+                                        <span>{isSaving ? "…" : "入池"}</span>
+                                      </>
+                                    )}
+                                  </button>
 
                                   <button
                                     type="button"

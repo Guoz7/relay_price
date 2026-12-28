@@ -3551,10 +3551,27 @@ export async function queryLeaderboardFromSnapshot(
     : enrichedLb;
 
   if (onlyFree && sort === "recommend" && dir !== "ASC") {
-    // Stable sort puts verified observed-bonus & real free-LLM stations first while preserving recommend order inside each tier.
-    charityEligibleLb.sort(
-      (a, b) => (a.charityEval?.charityPriority ?? 4) - (b.charityEval?.charityPriority ?? 4),
-    );
+    const flagshipDesireRank = (x: (typeof charityEligibleLb)[number]): number => {
+      const fams = x.charityEval?.freeFamilies ?? [];
+      const up = x.s.uptime30d;
+      const healthy = up == null || up >= 90;
+      if (!healthy) return 3;
+      if (fams.includes("claude")) return 0;
+      if (fams.includes("gpt")) return 1;
+      if (fams.includes("deepseek") || fams.includes("gemini") || fams.includes("grok")) return 2;
+      return 3;
+    };
+    charityEligibleLb.sort((a, b) => {
+      const pa = a.charityEval?.charityPriority ?? 4;
+      const pb = b.charityEval?.charityPriority ?? 4;
+      if (pa !== pb) return pa - pb;
+      if (a.charityEval?.hasFlagshipFreeModels && b.charityEval?.hasFlagshipFreeModels) {
+        const da = flagshipDesireRank(a);
+        const db = flagshipDesireRank(b);
+        if (da !== db) return da - db;
+      }
+      return 0;
+    });
   }
 
   if (tier === "gateway" && sort === "recommend" && dir !== "ASC") {
