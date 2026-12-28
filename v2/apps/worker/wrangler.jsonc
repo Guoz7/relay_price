@@ -24,6 +24,8 @@
       "/v1/*",
       "/free",
       "/free/*",
+      "/mcp",
+      "/mcp/*",
       "/one-key",
       "/one-key/*",
       "/sla",
