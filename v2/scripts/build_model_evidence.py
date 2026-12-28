@@ -966,7 +966,7 @@ _NOTICE_PAY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
-DOSSIER_EXTRA_MAX_BYTES = 6 * 1024 * 1024
+DOSSIER_EXTRA_MAX_BYTES = 12 * 1024 * 1024
 _MD_NOISE_RE = re.compile(r"[#>*`~]+")
 _BOILERPLATE_STRIP_RE = re.compile(r"[\s!！。.,，~～\-—·:：\"'“”‘’()（）\[\]【】]+")
 _BOILERPLATE_NOTICES = frozenset({

@@ -101,7 +101,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
     now_iso = _iso_utc(now)
     rate = float(cfg.get("usd_cny_rate", 6.67))
 
-    quotes, stations = B.load_snapshots(cfg, now)
+    quotes, stations = B.load_snapshots(cfg, now, keep_mirrors=True)
     _log(f"loaded {len(stations)} stations, {len(quotes)} raw quotes")
     if not quotes:
         raise RuntimeError("no snapshots in data/raw")
@@ -186,14 +186,7 @@ def build_relational_dataset(cfg: dict[str, Any], *, limit_stations: int = 0) ->
                 st["verdict"] = str(vr["verdict"])
     specs = MS.load_model_specs(DATA)
     benchmarks = MB.load_model_benchmarks(DATA)
-    quotes = B.merge_mirrors(quotes, stations, intel)
-    # Re-run alias/root verification lookup AFTER mirror merging so merged aliases inherit verifications!
-    for dom, st in stations.items():
-        vr = _resolve_verif(dom, list(st.get("aliases") or []))
-        if vr:
-            verif_map[dom] = vr
-            if vr.get("verdict"):
-                st["verdict"] = str(vr["verdict"])
+    # Keep overlapping/mirror domains individually indexed in V2 (ownerCluster still records sibling relationships).
     closed_stations = B.load_closed_stations(cfg, stations)
 
     by_model: dict[str, list[P.Quote]] = defaultdict(list)

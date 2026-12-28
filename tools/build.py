@@ -165,7 +165,7 @@ def display_name(name: Any, domain: str) -> str:
     """Station-supplied names may be generic software defaults (Sub2API / New API) or contain ads; fall back to domain."""
     n = re.sub(r"\s+", " ", str(name or "").strip())
     norm = re.sub(r"[\s_\-]+", " ", n).strip().lower()
-    if not n or len(n) > 24 or norm in _GENERIC_SITE_NAMES or re.search(r"\d{6,}", n) or re.search(r"(?:群|加我|微信|qq|vx|wx)", n, re.I):
+    if not n or len(n) > 24 or not re.search(r"[A-Za-z0-9\u4e00-\u9fff]", n) or norm in _GENERIC_SITE_NAMES or re.search(r"\d{6,}", n) or re.search(r"(?:群|加我|微信|qq|vx|wx)", n, re.I):
         return domain
     return n
 
@@ -219,7 +219,7 @@ def snapshot_files() -> list[Path]:
     return sorted(RAW.glob("*.json.gz"), key=lambda f: (order.get(f.name[:-8], len(order)), f.name))
 
 
-def load_snapshots(cfg: dict[str, Any], now: datetime) -> tuple[list[P.Quote], dict[str, dict[str, Any]]]:
+def load_snapshots(cfg: dict[str, Any], now: datetime, *, keep_mirrors: bool = False) -> tuple[list[P.Quote], dict[str, dict[str, Any]]]:
     exclude = set(cfg.get("exclude_domains") or [])
     hide_after = timedelta(days=int(cfg.get("hide_after_days", 30)))
     state = load_json(DATA / "stations-state.json", {})
@@ -284,7 +284,7 @@ def load_snapshots(cfg: dict[str, Any], now: datetime) -> tuple[list[P.Quote], d
                 ensure_ascii=False,
             ).encode()
         ).hexdigest()
-        if h in by_hash:  # mirror domain with same root, status ratio & byte-identical pricing -> alias
+        if not keep_mirrors and h in by_hash:  # mirror domain with same root, status ratio & byte-identical pricing -> alias
             canon = by_hash[h]
             stations[canon].setdefault("aliases", []).append(dom)
             if stations[canon].get("display_name") == canon:

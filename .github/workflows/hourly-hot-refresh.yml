@@ -139,8 +139,8 @@ jobs:
           PRICED_STATIONS=$(python3 -c 'import json; d=json.load(open("apps/web/dist/_internal_snap/core.json")); print(int((d.get("corpus") or {}).get("pricedStations") or 0))' 2>/dev/null || echo 0)
           TOTAL_INDEXED=$(python3 -c 'import json; d=json.load(open("apps/web/dist/_internal_snap/core.json")); print(int((d.get("corpus") or {}).get("totalIndexed") or 0))' 2>/dev/null || echo 0)
           echo "Snapshot totalIndexed=${TOTAL_INDEXED} pricedStations=${PRICED_STATIONS}"
-          if [ "${PRICED_STATIONS:-0}" -lt 11500 ] || [ "${TOTAL_INDEXED:-0}" -lt 45000 ]; then
-            echo "::warning::Snapshot (totalIndexed=${TOTAL_INDEXED}, pricedStations=${PRICED_STATIONS}) below regression floor (45000 / 11500); skipping Cloudflare Pages deploy to protect production."
+          if [ "${PRICED_STATIONS:-0}" -lt 15500 ] || [ "${TOTAL_INDEXED:-0}" -lt 70000 ]; then
+            echo "::warning::Snapshot (totalIndexed=${TOTAL_INDEXED}, pricedStations=${PRICED_STATIONS}) below regression floor (70000 / 15500); skipping Cloudflare Pages deploy to protect production."
             exit 0
           fi
           cp wrangler.pages.jsonc wrangler.jsonc
