@@ -3618,7 +3618,7 @@ def station_rank_table(
         fp_mons: list[float] = []
         for mid, lbl in ((0, "Claude"), (3, "GPT"), (4, "DeepSeek")):
             c = fcells.get(mid)
-            if not c:
+            if not c or c[1] is None or c[2] is None:
                 fp_lines.append(f'<div class="lb-fp-row"><span class="lb-fp-k">{lbl}</span><span class="lb-fp-na">未上架</span></div>')
             else:
                 pi, po = float(c[1]), float(c[2])
@@ -4471,7 +4471,7 @@ def render_market_workbench(
             continue
         fcells = CP.flagship_cells(by_station.get(dom, []), FLAGSHIP_MODELS)
         c0 = next((c for c in fcells if c[0] == 0), None)
-        if not c0:
+        if not c0 or c0[1] is None or c0[2] is None:
             continue
         pi, po = float(c0[1]), float(c0[2])
         pc = float(c0[3]) if len(c0) > 3 and isinstance(c0[3], (int, float)) else None
