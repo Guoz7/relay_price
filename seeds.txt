@@ -1161,6 +1161,7 @@
 9free.online
 9gpt.net
 9j4.yjztech.com
+9key.ai
 9lc1fxr6mb.chat-demo.infini-ai.com
 9li.life
 9linkai.com
@@ -58640,6 +58641,7 @@ tokencraft.cc
 tokenctx.cn
 tokendash.pro
 tokendawang.com
+tokendesk.vercel.app
 tokendock.vip
 tokendocker.com
 tokendos.com
@@ -58805,6 +58807,7 @@ tokenmesh.online
 tokenmesh.tech
 tokenmetro.com
 tokenmetro.icu
+tokenmigo.com
 tokenmilo.com
 tokenmind.ru
 tokenmix.ai
@@ -61262,6 +61265,7 @@ vulnxsecurity.dev
 vultr.com
 vurio.ai
 vv.fs.kg
+vvapi.xyz
 vvcode.top
 vvct.site
 vveai.com
@@ -66909,6 +66913,7 @@ yonghu.shop
 yongjitoken.net
 yongping.bao.tech
 yongsheng.bao.tech
+yongxiaoban.com
 yongxinxian.guoxuecn.cloud
 yongynet.com
 yongzhou-jiangyong.sysx620.com
@@ -68093,21 +68098,3 @@ zzztk.cloud
 zzztoken.cn
 zzzxin.xin
 zzzzz.dpdns.org
-# --- discover-100x 2026-12-28T23:26Z ---
-ai.94941.cyou
-api.anthr0pic.xyz
-api.cuimulan.com
-api.wlai.vip
-apis.yiqidc.com
-docode.pro
-gateway.ourship.win
-jpai-safe.spocel.de
-new-api.caisre.cn
-qwopenai.com
-sub.vpnzyy.top
-sub2api.canuco.de
-test.gemrouter.com
-wuyuapi.top
-zapi.zhenghechuhai.com
-# --- ct-radar 2026-12-28T23:29Z ---
-sub2api.dreamax.top
