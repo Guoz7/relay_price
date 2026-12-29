@@ -264,18 +264,21 @@ export function StationIdentity({
                 免费试
               </span>
             )}
+            {invoice && (
+              <span
+                className="shrink-0 whitespace-nowrap text-[10px] font-medium text-teal-700 dark:text-teal-400"
+                title={SUPPORTS_INVOICE_TITLE}
+              >
+                可开票
+              </span>
+            )}
           </div>
           <div
             className="flex h-[18px] items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] leading-[18px] text-slate-500 dark:text-slate-400 min-w-0"
             title={metaTipParts.join(" · ")}
           >
-            <span className="min-w-0 truncate font-mono">{domain}</span>
+            <span className="min-w-[68px] truncate font-mono">{domain}</span>
             {maskShield}
-            {invoice && (
-              <span className="shrink-0 whitespace-nowrap" title={SUPPORTS_INVOICE_TITLE}>
-                · 可开票
-              </span>
-            )}
             {domainSuffix}
           </div>
           {groupSlot && <div className="mt-1 min-w-0">{groupSlot}</div>}

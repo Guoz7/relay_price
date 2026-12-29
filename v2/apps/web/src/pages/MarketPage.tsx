@@ -5645,7 +5645,7 @@ export function MarketPage({
                     const groupChip =
                       needsGroupSwitch || (cleanGroup && cleanGroup.toLowerCase() !== "default") ? (
                         <span
-                          className={`inline-flex max-w-[96px] shrink-0 items-center rounded px-1 py-px font-mono text-[9.5px] font-medium whitespace-nowrap ${
+                          className={`inline-flex max-w-[78px] shrink-0 items-center rounded px-1 py-px font-mono text-[9.5px] font-medium whitespace-nowrap ${
                             needsGroupSwitch
                               ? "border border-amber-200/80 bg-amber-50/85 text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/45 dark:text-amber-300"
                               : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
@@ -5679,10 +5679,13 @@ export function MarketPage({
                         · {row.liveBench.ent}
                       </span>
                     ) : undefined;
-                    const suffixChips = [sysChip, entChip, needsGroupSwitch ? groupChip : undefined, trapChip].filter(Boolean);
+                    const suffixChips =
+                      needsGroupSwitch || isTrapGroup
+                        ? [needsGroupSwitch ? groupChip : undefined, trapChip].filter(Boolean)
+                        : [sysChip, entChip].filter(Boolean);
                     const domainSuffixNode =
                       suffixChips.length > 0 ? (
-                        <span className="inline-flex shrink-0 items-center gap-1">{suffixChips}</span>
+                        <span className="inline-flex min-w-0 shrink-0 items-center gap-1">{suffixChips}</span>
                       ) : undefined;
 
                     const partnerTier = resolvePartnerTier(row);
