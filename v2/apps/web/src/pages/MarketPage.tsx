@@ -5380,7 +5380,7 @@ export function MarketPage({
                     <th className="w-8 py-2.5 pl-2.5 pr-1 text-center">#</th>
                     <th
                       aria-sort={sort === "score" ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className="w-[200px] max-w-[216px] py-3 px-3 xl:w-[232px] xl:max-w-[248px]"
+                      className="w-[228px] max-w-[244px] py-3 px-3 xl:w-[268px] xl:max-w-[282px]"
                     >
                       <div className="flex items-center gap-1 whitespace-nowrap">
                         <span>站点</span>
@@ -5397,7 +5397,7 @@ export function MarketPage({
                     </th>
                     <th
                       aria-sort={["price", "input", "output", "cache"].includes(sort) ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className="w-[218px] py-3 px-3 xl:w-[240px]"
+                      className="w-[206px] py-3 px-3 xl:w-[222px]"
                     >
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-0.5 mr-0.5">
@@ -5417,7 +5417,7 @@ export function MarketPage({
 
                     <th
                       aria-sort={["uptime", "speed"].includes(sort) ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className="w-[228px] max-w-[244px] py-3 px-3 xl:w-[254px] xl:max-w-[268px]"
+                      className="w-[218px] max-w-[234px] py-3 px-3 xl:w-[242px] xl:max-w-[254px]"
                     >
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-0.5 mr-0.5">
@@ -5447,7 +5447,7 @@ export function MarketPage({
                         />
                       </div>
                     </th>
-                    <th className="w-[180px] max-w-[196px] py-3 px-3 xl:w-[196px] xl:max-w-[210px]">
+                    <th className="w-[172px] max-w-[186px] py-3 px-3 xl:w-[184px] xl:max-w-[196px]">
                       <div className="flex items-center gap-1 whitespace-nowrap">
                         <span>赠金 · 起充 · 支付</span>
                         <span
@@ -5758,7 +5758,7 @@ export function MarketPage({
                           </td>
 
                           {/* Col 2: Station — Brand Logo + Name/Score + Domain/Platform */}
-                          <td className={`${cellPy} w-[200px] max-w-[216px] xl:w-[232px] xl:max-w-[248px] px-3 align-middle overflow-hidden`}>
+                          <td className={`${cellPy} w-[228px] max-w-[244px] xl:w-[268px] xl:max-w-[282px] px-3 align-middle overflow-hidden`}>
                             <StationIdentity
                               domain={displayDomain}
                               siteToken={row.siteToken}
@@ -5857,7 +5857,7 @@ export function MarketPage({
                           <td className={`${cellPy} px-3 align-middle overflow-hidden`}>{disclosure.stability}</td>
 
                           {/* Col 5: P0 Signup Bonus + Min Top-Up + Payment + Pitfalls / Verified Capabilities (ALWAYS visible md+) */}
-                          <td className={`${cellPy} w-[180px] max-w-[196px] xl:w-[196px] xl:max-w-[210px] px-3 align-middle overflow-hidden`}>{disclosure.evidence}</td>
+                          <td className={`${cellPy} w-[172px] max-w-[186px] xl:w-[184px] xl:max-w-[196px] px-3 align-middle overflow-hidden`}>{disclosure.evidence}</td>
 
                           {/* Col 6: P1 Profile & Support (xl+ only: domain age + enterprise/invoice/support + 7-dim + traffic rank) */}
                           <td

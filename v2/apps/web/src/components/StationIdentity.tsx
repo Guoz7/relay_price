@@ -282,10 +282,10 @@ export function StationIdentity({
             )}
           </div>
           <div
-            className="flex h-[18px] items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11.5px] leading-[18px] text-slate-400 dark:text-slate-500 min-w-0"
+            className="flex h-[18px] items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] leading-[18px] text-slate-400 dark:text-slate-500 min-w-0"
             title={[...metaTipParts, entityLabel ? `主体：${entityLabel}` : ""].filter(Boolean).join(" · ")}
           >
-            <span className="min-w-[74px] truncate font-mono">{domain}</span>
+            <span className="min-w-[66px] truncate font-mono">{domain}</span>
             {maskShield}
             {domainSuffix}
           </div>
