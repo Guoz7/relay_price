@@ -1,5 +1,5 @@
 import { Fragment, isValidElement, type ReactNode } from "react";
-import { AlertTriangle, BadgeCheck, Clock, Database } from "lucide-react";
+import { AlertTriangle, BadgeCheck } from "lucide-react";
 import {
   fmtMoney,
   PRICE_ZONE_META,
@@ -233,7 +233,7 @@ export function PriceDisplay({
   const rateSourceHint = tableCompact ? (
     isRateVerified ? (
       <span
-        className="inline-flex shrink-0 items-center gap-0.5 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400"
+        className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
         title={rateVerifyTip}
       >
         <BadgeCheck className="h-[11px] w-[11px] shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -241,15 +241,14 @@ export function PriceDisplay({
       </span>
     ) : isSelfReported ? (
       <span
-        className="inline-flex shrink-0 items-center gap-0.5 text-[10.5px] text-slate-400 dark:text-slate-500"
+        className="shrink-0 text-[11px] text-slate-400 dark:text-slate-500"
         title={rateVerifyTip}
       >
-        <Clock className="h-[10px] w-[10px] shrink-0 opacity-75" />
         未核
       </span>
     ) : !rateGuarded && !isFree && updatedShort ? (
       <span
-        className="min-w-0 truncate text-[10.5px] text-slate-400 tabular-nums dark:text-slate-500"
+        className="min-w-0 truncate text-[11px] text-slate-400 tabular-nums dark:text-slate-500"
         title={`上次更新 ${updatedFull}`}
       >
         {updatedShort}
@@ -519,20 +518,37 @@ export function PriceDisplay({
       );
     } else {
       main = (
-        <span className="inline-flex items-baseline gap-0.5 text-[14.5px] font-bold tracking-tight">
-          <span className={sortField === "output" ? "font-semibold text-slate-700 dark:text-slate-300" : undefined}>{inVal}</span>
-          <span className="text-[10px] font-normal text-slate-400">入</span>
+        <span className="inline-flex items-baseline gap-0.5 tracking-tight">
+          <span
+            className={
+              sortField === "output"
+                ? "text-[14.5px] font-semibold text-slate-700 dark:text-slate-300"
+                : tableCompact
+                  ? "text-[16px] font-bold text-slate-950 dark:text-white"
+                  : "text-[14.5px] font-bold"
+            }
+          >
+            {inVal}
+          </span>
+          <span className="text-[10.5px] font-normal text-slate-400">入</span>
           <span className="mx-0.5 text-[11px] font-normal text-slate-300 dark:text-slate-600">/</span>
-          <span className={sortField === "output" ? "text-[14.5px] font-bold text-slate-950 dark:text-white" : "font-semibold text-slate-800 dark:text-slate-200"}>
+          <span
+            className={
+              sortField === "output"
+                ? "text-[16px] font-bold text-slate-950 dark:text-white"
+                : tableCompact
+                  ? "text-[14px] font-semibold text-slate-700 dark:text-slate-200"
+                  : "text-[14.5px] font-semibold text-slate-800 dark:text-slate-200"
+            }
+          >
             {outVal}
           </span>
-          <span className="text-[10px] font-normal text-slate-400">出</span>
+          <span className="text-[10.5px] font-normal text-slate-400">出</span>
           {cacheTxt && (
             <span
-              className="ml-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium text-cyan-700/90 dark:text-cyan-400/90"
+              className="ml-2 text-[11px] font-medium text-cyan-600/90 dark:text-cyan-400/90"
               title={`缓存读取单价：${fmtMoney(cacheCny!)} / 百万 Token`}
             >
-              {tableCompact && <Database className="h-[10px] w-[10px] shrink-0 opacity-75" />}
               {cacheTxt}
             </span>
           )}
@@ -542,7 +558,7 @@ export function PriceDisplay({
         <>
           {hasFoldBar && (
             <span
-              className={`shrink-0 rounded px-1 py-px text-[10px] font-semibold leading-tight ${
+              className={`shrink-0 rounded px-1.5 py-[1px] text-[10.5px] font-semibold leading-tight ${
                 isExtremeLow
                   ? "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
                   : fold <= 3.5
@@ -556,7 +572,7 @@ export function PriceDisplay({
           )}
           {topupTag && (
             <span
-              className="hidden sm:inline shrink-0 font-mono text-[10.5px] text-slate-600 dark:text-slate-300"
+              className="hidden sm:inline shrink-0 font-mono text-[11px] text-slate-500 dark:text-slate-400"
               title={`站内充值汇率：${topupTag}（每 $1 额度实付人民币）`}
             >
               {topupTag}
@@ -606,8 +622,8 @@ export function PriceDisplay({
   }
 
   return (
-    <div className={tableCompact ? "min-w-0 space-y-1 tnum" : "min-w-0 tnum"} title={tip || undefined}>
-      <div className={tableCompact ? "flex h-[20px] items-center gap-1.5 whitespace-nowrap" : "flex items-center gap-1.5 whitespace-nowrap"}>
+    <div className={tableCompact ? "min-w-0 space-y-1.5 tnum" : "min-w-0 tnum"} title={tip || undefined}>
+      <div className={tableCompact ? "flex h-[22px] items-center gap-1.5 whitespace-nowrap" : "flex items-center gap-1.5 whitespace-nowrap"}>
         <span className={`truncate ${mainCls}`}>{main}</span>
         {variant !== "output" && riskPill}
         {variant !== "input" && detailBtn}
@@ -615,7 +631,7 @@ export function PriceDisplay({
       <div
         className={
           tableCompact
-            ? "flex h-[18px] min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] leading-[18px] text-slate-500 dark:text-slate-400"
+            ? "flex h-[18px] min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px] leading-[18px] text-slate-400 dark:text-slate-500"
             : `flex min-w-0 items-center gap-1 overflow-hidden ${subCls}`
         }
       >

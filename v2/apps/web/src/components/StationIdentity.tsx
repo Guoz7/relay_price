@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Building2, ReceiptText, ShieldCheck, Sparkles } from "lucide-react";
+import { ShieldCheck, Sparkles } from "lucide-react";
 import { Link } from "wouter";
 import { stationMonogram } from "@relay/shared";
 import { isMaskedDomain } from "../lib/api";
@@ -190,7 +190,7 @@ export function StationIdentity({
         aria-expanded={inlineAction.expanded}
         aria-controls={inlineAction.controls}
         onClick={inlineAction.onToggle}
-        className="min-w-0 truncate text-left text-[13px] font-semibold leading-[18px] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+        className="min-w-0 truncate text-left text-[14px] font-bold leading-[22px] tracking-[-0.01em] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
         title={`${inlineAction.expanded ? "收起" : "展开"}${name || domain}详情`}
       >
         {name || domain}
@@ -199,8 +199,8 @@ export function StationIdentity({
       <button
         type="button"
         onClick={() => appStore.openAuthGate("登录后即可查看站点完整档案、全模型报价与真实地址", "register")}
-        className={`min-w-0 truncate text-left font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400 ${
-          compact ? (hideScoreBadge ? "text-[13.5px] leading-[19px]" : "text-[13px] leading-[18px]") : "text-[15px] leading-snug"
+        className={`min-w-0 truncate text-left font-bold tracking-[-0.01em] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400 ${
+          compact ? "text-[14px] leading-[22px]" : "text-[15px] leading-snug"
         }`}
         title={`${name || domain}（登录后查看完整档案）`}
       >
@@ -209,8 +209,8 @@ export function StationIdentity({
     ) : (
       <Link
         href={detailHref}
-        className={`min-w-0 truncate font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400 ${
-          compact ? (hideScoreBadge ? "text-[13.5px] leading-[19px]" : "text-[13px] leading-[18px]") : "text-[15px] leading-snug"
+        className={`min-w-0 truncate font-bold tracking-[-0.01em] text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400 ${
+          compact ? "text-[14px] leading-[22px]" : "text-[15px] leading-snug"
         }`}
         title={name || domain}
       >
@@ -240,22 +240,22 @@ export function StationIdentity({
     const isVerifiedStation = verifLevel === "L2+" || verifLevel === "L4+";
 
     return (
-      <div className="grid grid-cols-[34px_minmax(0,1fr)] items-center gap-2.5 min-w-0">
+      <div className="grid grid-cols-[38px_minmax(0,1fr)] items-center gap-3 min-w-0">
         <StationBrandAvatar
           name={name}
           domain={domain}
           isSelfOperated={tier === "self"}
           isWarn={rating.tone === "warn"}
           isVerified={isVerifiedStation}
-          size={34}
+          size={38}
           title={rating.tooltip}
         />
-        <div className="min-w-0 space-y-1">
-          <div className="flex h-[20px] items-center gap-1.5 flex-nowrap min-w-0 leading-[20px]">
+        <div className="min-w-0 space-y-1.5">
+          <div className="flex h-[22px] items-center gap-1.5 flex-nowrap min-w-0 leading-[22px]">
             {nameNode}
             {!hideScoreBadge && rating.tone !== "warn" && (
               <span
-                className="inline-flex shrink-0 items-center gap-1 rounded-md bg-slate-100/90 px-1.5 py-[1px] font-mono text-[10px] font-semibold leading-tight text-slate-700 ring-1 ring-slate-200/70 tnum dark:bg-slate-800/90 dark:text-slate-200 dark:ring-slate-700/70"
+                className="inline-flex shrink-0 items-center gap-1 rounded-md bg-slate-100/90 px-1.5 py-[1px] font-mono text-[10.5px] font-semibold leading-tight text-slate-700 ring-1 ring-slate-200/70 tnum dark:bg-slate-800/90 dark:text-slate-200 dark:ring-slate-700/70"
                 title={rating.tooltip}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${scoreDotCls}`} aria-hidden="true" />
@@ -280,30 +280,12 @@ export function StationIdentity({
                 免费试
               </span>
             )}
-            {entityLabel && (
-              <span
-                className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[10px] font-medium text-emerald-700 dark:text-emerald-400"
-                title={`主体类型：${entityLabel}`}
-              >
-                <Building2 className="h-[10px] w-[10px] shrink-0" />
-                {entityLabel}
-              </span>
-            )}
-            {invoice && (
-              <span
-                className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[10px] font-medium text-teal-700 dark:text-teal-400"
-                title={SUPPORTS_INVOICE_TITLE}
-              >
-                <ReceiptText className="h-2.5 w-2.5 shrink-0" />
-                可开票
-              </span>
-            )}
           </div>
           <div
-            className="flex h-[18px] items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] leading-[18px] text-slate-500 dark:text-slate-400 min-w-0"
-            title={metaTipParts.join(" · ")}
+            className="flex h-[18px] items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11.5px] leading-[18px] text-slate-400 dark:text-slate-500 min-w-0"
+            title={[...metaTipParts, entityLabel ? `主体：${entityLabel}` : ""].filter(Boolean).join(" · ")}
           >
-            <span className="min-w-[68px] truncate font-mono">{domain}</span>
+            <span className="min-w-[74px] truncate font-mono">{domain}</span>
             {maskShield}
             {domainSuffix}
           </div>
