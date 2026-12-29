@@ -68135,3 +68135,32 @@ wuyuapi.top
 zapi.zhenghechuhai.com
 # --- ct-radar 2026-12-29T08:31Z ---
 relay.lexarcai.com
+# --- discover-100x 2026-12-29T20:51Z ---
+abovesth.com
+api.8866880.xyz
+api.echoflow.cn
+api.rainbowai.one
+api.webclaw.bond
+apitau.mrai.me
+applerouter.si
+copmai.com
+datalinker.icu
+gateway.joyhouse.chat
+key.aiuser001.space
+llm.l-ai.org
+micpic.top
+newapi-374d98.clankerstrike.com
+newapi-790cae.clankerstrike.com
+newapi-9ff2aa.veridian-cloud.com
+newapi.374d98.clankerstrike.com
+newapi.veridian-cloud.com
+oneapi-1ceeea.clankerstrike.com
+oneapi-4b095d.veridian-cloud.com
+oneapi-de4997.clankerstrike.com
+oneapi.1ceeea.clankerstrike.com
+openceo.me
+whitejadeai.com
+yandu.vip
+yifen365.com
+yuntuhe.com
+yyapi.chat
