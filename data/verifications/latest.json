@@ -1,5 +1,5 @@
 {
- "reduced_at": "2026-12-29T08:26:06+00:00",
+ "reduced_at": "2026-12-29T08:30:26+00:00",
  "schema_version": 1,
  "source_station_counts": {
   "agentied": 267,
@@ -275561,6 +275561,48 @@
       "verdict": "verified_live",
       "verified_at": "2026-12-29T08:23:19+00:00"
      },
+     "gemini-4-neon": {
+      "domain": "llmroute.top",
+      "event_id": "54b1b37a839f550c",
+      "group": "默认分组",
+      "metrics": {
+       "billing_drift_pct": 0.0,
+       "billing_samples": 1,
+       "passed_stage2": true,
+       "samples": 1,
+       "success_rate": 1.0,
+       "window_days": 7
+      },
+      "model": "gemini-4-neon",
+      "proof_url": "https://agentied.work/site/llmroute.top/",
+      "source_name": "agentied",
+      "source_type": "self_probe",
+      "summary": "本站真Key实调（1/1 成功，实扣 $0.0004875）",
+      "tier": "L2+",
+      "verdict": "verified_live",
+      "verified_at": "2026-12-29T08:29:22+00:00"
+     },
+     "glm-5.3": {
+      "domain": "llmroute.top",
+      "event_id": "dc1bba45214ac7e1",
+      "group": "默认分组",
+      "metrics": {
+       "billing_drift_pct": 0.0,
+       "billing_samples": 1,
+       "passed_stage2": true,
+       "samples": 1,
+       "success_rate": 1.0,
+       "window_days": 7
+      },
+      "model": "glm-5.3",
+      "proof_url": "https://agentied.work/site/llmroute.top/",
+      "source_name": "agentied",
+      "source_type": "self_probe",
+      "summary": "本站真Key实调（1/1 成功，总耗时 3.20s，实扣 $0.00364）",
+      "tier": "L2+",
+      "verdict": "verified_live",
+      "verified_at": "2026-12-29T08:29:22+00:00"
+     },
      "gpt-6.1-sol": {
       "domain": "llmroute.top",
       "event_id": "10724949035e2427",
@@ -275585,6 +275627,51 @@
       "verdict": "verified_live",
       "verified_at": "2026-12-29T08:23:19+00:00"
      },
+     "gpt-6.2-astra": {
+      "domain": "llmroute.top",
+      "event_id": "e52b435da5df6a85",
+      "group": "默认分组",
+      "metrics": {
+       "billing_drift_pct": 0.0,
+       "billing_samples": 1,
+       "passed_stage2": true,
+       "samples": 1,
+       "success_rate": 1.0,
+       "ttft_ms": 1858,
+       "window_days": 7
+      },
+      "model": "gpt-6.2-astra",
+      "proof_url": "https://agentied.work/site/llmroute.top/",
+      "source_name": "agentied",
+      "source_type": "self_probe",
+      "summary": "本站真Key实调 Responses API（1/1 成功，总耗时 1.86s）；实扣 $0.00063 与公开价一致",
+      "tier": "L2+",
+      "verdict": "verified_live",
+      "verified_at": "2026-12-29T08:29:22+00:00"
+     },
+     "gpt-6.2-sol": {
+      "domain": "llmroute.top",
+      "event_id": "ca99ab8baca131c2",
+      "group": "默认分组",
+      "metrics": {
+       "billing_drift_pct": 0.0,
+       "billing_samples": 2,
+       "cache_hit_rate": 0.9484,
+       "passed_stage2": true,
+       "samples": 2,
+       "success_rate": 1.0,
+       "ttft_ms": 2642,
+       "window_days": 7
+      },
+      "model": "gpt-6.2-sol",
+      "proof_url": "https://agentied.work/site/llmroute.top/",
+      "source_name": "agentied",
+      "source_type": "self_probe",
+      "summary": "本站真Key实调 Responses API（2/2 成功，2.5–2.8s）；第2轮同前缀缓存命中 94.8%（3328/3509 tokens），单次费用从 $0.007484 降至 $0.000845（降 88.7%），扣费零误差",
+      "tier": "L2+",
+      "verdict": "verified_live",
+      "verified_at": "2026-12-29T08:29:22+00:00"
+     },
      "gpt-6.3-astra": {
       "domain": "llmroute.top",
       "event_id": "0d0f5b0f711dec45",
@@ -275607,36 +275694,55 @@
       "tier": "L2+",
       "verdict": "verified_live",
       "verified_at": "2026-12-29T08:23:19+00:00"
+     },
+     "mimo-v2.6-pro": {
+      "domain": "llmroute.top",
+      "event_id": "451179b7466a6511",
+      "group": "默认分组",
+      "metrics": {
+       "billing_drift_pct": 0.0,
+       "billing_samples": 1,
+       "passed_stage2": true,
+       "samples": 1,
+       "success_rate": 1.0,
+       "window_days": 7
+      },
+      "model": "mimo-v2.6-pro",
+      "proof_url": "https://agentied.work/site/llmroute.top/",
+      "source_name": "agentied",
+      "source_type": "self_probe",
+      "summary": "本站真Key实调（1/1 成功，总耗时 1.45s，实扣 $0.000612）",
+      "tier": "L2+",
+      "verdict": "verified_live",
+      "verified_at": "2026-12-29T08:29:22+00:00"
      }
     }
    },
    "has_active_flag": false,
    "has_self_probe": true,
-   "history_count": 4,
+   "history_count": 9,
    "latest_external": [],
    "latest_self": {
     "domain": "llmroute.top",
-    "event_id": "2beada7aad860a87",
+    "event_id": "e52b435da5df6a85",
     "group": "默认分组",
     "metrics": {
      "billing_drift_pct": 0.0,
-     "billing_samples": 2,
-     "cache_hit_rate": 0.0,
+     "billing_samples": 1,
      "passed_stage2": true,
-     "samples": 2,
+     "samples": 1,
      "success_rate": 1.0,
-     "tps": 107.6,
-     "ttft_ms": 3906,
+     "ttft_ms": 1858,
      "window_days": 7
     },
-    "model": "deepseek-v4.1-flash",
+    "model": "gpt-6.2-astra",
     "proof_url": "https://agentied.work/site/llmroute.top/",
     "source_name": "agentied",
     "source_type": "self_probe",
-    "summary": "本站真Key实调（2/2 成功，流式首字 2.5–5.3s，77–138 TPS）；工作日高峰×2实扣 $0.012592/次 与公开分时单价误差 0.00%；2 轮同前缀未命中缓存(0%)",
+    "summary": "本站真Key实调 Responses API（1/1 成功，总耗时 1.86s）；实扣 $0.00063 与公开价一致",
     "tier": "L2+",
     "verdict": "verified_live",
-    "verified_at": "2026-12-29T08:23:19+00:00"
+    "verified_at": "2026-12-29T08:29:22+00:00"
    },
    "models": {
     "deepseek-v4.1-flash": {
@@ -275696,6 +275802,58 @@
      "verdict": "verified_live",
      "verified_at": "2026-12-29T08:23:19+00:00"
     },
+    "gemini-4-neon": {
+     "group": "默认分组",
+     "history": [
+      [
+       "verified_live",
+       "2026-12-29",
+       "agentied",
+       null,
+       null
+      ]
+     ],
+     "metrics": {
+      "billing_drift_pct": 0.0,
+      "billing_samples": 1,
+      "passed_stage2": true,
+      "samples": 1,
+      "success_rate": 1.0,
+      "window_days": 7
+     },
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调（1/1 成功，实扣 $0.0004875）",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
+    "glm-5.3": {
+     "group": "默认分组",
+     "history": [
+      [
+       "verified_live",
+       "2026-12-29",
+       "agentied",
+       null,
+       null
+      ]
+     ],
+     "metrics": {
+      "billing_drift_pct": 0.0,
+      "billing_samples": 1,
+      "passed_stage2": true,
+      "samples": 1,
+      "success_rate": 1.0,
+      "window_days": 7
+     },
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调（1/1 成功，总耗时 3.20s，实扣 $0.00364）",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
     "gpt-6.1-sol": {
      "group": "默认分组",
      "history": [
@@ -275725,6 +275883,61 @@
      "verdict": "verified_live",
      "verified_at": "2026-12-29T08:23:19+00:00"
     },
+    "gpt-6.2-astra": {
+     "group": "默认分组",
+     "history": [
+      [
+       "verified_live",
+       "2026-12-29",
+       "agentied",
+       1858,
+       null
+      ]
+     ],
+     "metrics": {
+      "billing_drift_pct": 0.0,
+      "billing_samples": 1,
+      "passed_stage2": true,
+      "samples": 1,
+      "success_rate": 1.0,
+      "ttft_ms": 1858,
+      "window_days": 7
+     },
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调 Responses API（1/1 成功，总耗时 1.86s）；实扣 $0.00063 与公开价一致",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
+    "gpt-6.2-sol": {
+     "group": "默认分组",
+     "history": [
+      [
+       "verified_live",
+       "2026-12-29",
+       "agentied",
+       2642,
+       null
+      ]
+     ],
+     "metrics": {
+      "billing_drift_pct": 0.0,
+      "billing_samples": 2,
+      "cache_hit_rate": 0.9484,
+      "passed_stage2": true,
+      "samples": 2,
+      "success_rate": 1.0,
+      "ttft_ms": 2642,
+      "window_days": 7
+     },
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调 Responses API（2/2 成功，2.5–2.8s）；第2轮同前缀缓存命中 94.8%（3328/3509 tokens），单次费用从 $0.007484 降至 $0.000845（降 88.7%），扣费零误差",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
     "gpt-6.3-astra": {
      "group": "默认分组",
      "history": [
@@ -275752,10 +275965,106 @@
      "summary": "本站真Key实调 Responses API（1/1 成功，624 TPS，含推理输出）；实扣 $0.00237472 与公开价（$6.56/$32.80）误差 0.00%",
      "verdict": "verified_live",
      "verified_at": "2026-12-29T08:23:19+00:00"
+    },
+    "mimo-v2.6-pro": {
+     "group": "默认分组",
+     "history": [
+      [
+       "verified_live",
+       "2026-12-29",
+       "agentied",
+       null,
+       null
+      ]
+     ],
+     "metrics": {
+      "billing_drift_pct": 0.0,
+      "billing_samples": 1,
+      "passed_stage2": true,
+      "samples": 1,
+      "success_rate": 1.0,
+      "window_days": 7
+     },
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调（1/1 成功，总耗时 1.45s，实扣 $0.000612）",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
     }
    },
    "proof_url": "https://agentied.work/site/llmroute.top/",
    "recent_events": [
+    {
+     "cache_hit_rate": null,
+     "group": "默认分组",
+     "model": "gpt-6.2-astra",
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调 Responses API（1/1 成功，总耗时 1.86s）；实扣 $0.00063 与公开价一致",
+     "tps": null,
+     "ttft_ms": 1858,
+     "uptime_24h": null,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
+    {
+     "cache_hit_rate": null,
+     "group": "默认分组",
+     "model": "glm-5.3",
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调（1/1 成功，总耗时 3.20s，实扣 $0.00364）",
+     "tps": null,
+     "ttft_ms": null,
+     "uptime_24h": null,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
+    {
+     "cache_hit_rate": 0.9484,
+     "group": "默认分组",
+     "model": "gpt-6.2-sol",
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调 Responses API（2/2 成功，2.5–2.8s）；第2轮同前缀缓存命中 94.8%（3328/3509 tokens），单次费用从 $0.007484 降至 $0.000845（降 88.7%），扣费零误差",
+     "tps": null,
+     "ttft_ms": 2642,
+     "uptime_24h": null,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
+    {
+     "cache_hit_rate": null,
+     "group": "默认分组",
+     "model": "gemini-4-neon",
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调（1/1 成功，实扣 $0.0004875）",
+     "tps": null,
+     "ttft_ms": null,
+     "uptime_24h": null,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
+    {
+     "cache_hit_rate": null,
+     "group": "默认分组",
+     "model": "mimo-v2.6-pro",
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调（1/1 成功，总耗时 1.45s，实扣 $0.000612）",
+     "tps": null,
+     "ttft_ms": null,
+     "uptime_24h": null,
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
     {
      "cache_hit_rate": 0.0,
      "group": "默认分组",
@@ -275797,23 +276106,117 @@
      "uptime_24h": null,
      "verdict": "verified_live",
      "verified_at": "2026-12-29T08:23:19+00:00"
-    },
-    {
-     "cache_hit_rate": null,
-     "group": "默认分组",
-     "model": "gpt-6.3-astra",
-     "proof_url": "https://agentied.work/site/llmroute.top/",
-     "source_name": "agentied",
-     "source_type": "self_probe",
-     "summary": "本站真Key实调 Responses API（1/1 成功，624 TPS，含推理输出）；实扣 $0.00237472 与公开价（$6.56/$32.80）误差 0.00%",
-     "tps": 623.9,
-     "ttft_ms": 19644,
-     "uptime_24h": null,
-     "verdict": "verified_live",
-     "verified_at": "2026-12-29T08:23:19+00:00"
     }
    ],
    "self_routes": [
+    {
+     "domain": "llmroute.top",
+     "event_id": "e52b435da5df6a85",
+     "group": "默认分组",
+     "metrics": {
+      "billing_drift_pct": 0.0,
+      "billing_samples": 1,
+      "passed_stage2": true,
+      "samples": 1,
+      "success_rate": 1.0,
+      "ttft_ms": 1858,
+      "window_days": 7
+     },
+     "model": "gpt-6.2-astra",
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调 Responses API（1/1 成功，总耗时 1.86s）；实扣 $0.00063 与公开价一致",
+     "tier": "L2+",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
+    {
+     "domain": "llmroute.top",
+     "event_id": "dc1bba45214ac7e1",
+     "group": "默认分组",
+     "metrics": {
+      "billing_drift_pct": 0.0,
+      "billing_samples": 1,
+      "passed_stage2": true,
+      "samples": 1,
+      "success_rate": 1.0,
+      "window_days": 7
+     },
+     "model": "glm-5.3",
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调（1/1 成功，总耗时 3.20s，实扣 $0.00364）",
+     "tier": "L2+",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
+    {
+     "domain": "llmroute.top",
+     "event_id": "ca99ab8baca131c2",
+     "group": "默认分组",
+     "metrics": {
+      "billing_drift_pct": 0.0,
+      "billing_samples": 2,
+      "cache_hit_rate": 0.9484,
+      "passed_stage2": true,
+      "samples": 2,
+      "success_rate": 1.0,
+      "ttft_ms": 2642,
+      "window_days": 7
+     },
+     "model": "gpt-6.2-sol",
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调 Responses API（2/2 成功，2.5–2.8s）；第2轮同前缀缓存命中 94.8%（3328/3509 tokens），单次费用从 $0.007484 降至 $0.000845（降 88.7%），扣费零误差",
+     "tier": "L2+",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
+    {
+     "domain": "llmroute.top",
+     "event_id": "54b1b37a839f550c",
+     "group": "默认分组",
+     "metrics": {
+      "billing_drift_pct": 0.0,
+      "billing_samples": 1,
+      "passed_stage2": true,
+      "samples": 1,
+      "success_rate": 1.0,
+      "window_days": 7
+     },
+     "model": "gemini-4-neon",
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调（1/1 成功，实扣 $0.0004875）",
+     "tier": "L2+",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
+    {
+     "domain": "llmroute.top",
+     "event_id": "451179b7466a6511",
+     "group": "默认分组",
+     "metrics": {
+      "billing_drift_pct": 0.0,
+      "billing_samples": 1,
+      "passed_stage2": true,
+      "samples": 1,
+      "success_rate": 1.0,
+      "window_days": 7
+     },
+     "model": "mimo-v2.6-pro",
+     "proof_url": "https://agentied.work/site/llmroute.top/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站真Key实调（1/1 成功，总耗时 1.45s，实扣 $0.000612）",
+     "tier": "L2+",
+     "verdict": "verified_live",
+     "verified_at": "2026-12-29T08:29:22+00:00"
+    },
     {
      "domain": "llmroute.top",
      "event_id": "2beada7aad860a87",
@@ -275911,13 +276314,13 @@
    ],
    "source_name": "agentied",
    "source_type": "self_probe",
-   "summary": "本站真Key实调（2/2 成功，流式首字 2.5–5.3s，77–138 TPS）；工作日高峰×2实扣 $0.012592/次 与公开分时单价误差 0.00%；2 轮同前缀未命中缓存(0%)",
+   "summary": "本站真Key实调 Responses API（1/1 成功，总耗时 1.86s）；实扣 $0.00063 与公开价一致",
    "verdict": "verified_live",
    "verdict_flipped": false,
    "verdict_timeline": [
     "verified_live"
    ],
-   "verified_at": "2026-12-29T08:23:19+00:00"
+   "verified_at": "2026-12-29T08:29:22+00:00"
   },
   "llmtoken.io": {
    "domain": "llmtoken.io",
@@ -452715,7 +453118,7 @@
    "verified_at": "2026-12-24T00:00:00+00:00"
   }
  },
- "total_events": 13611,
+ "total_events": 13616,
  "verdict_counts": {
   "authentic": 181,
   "downgraded": 276,
