@@ -240,7 +240,7 @@ export function StationIdentity({
     const isVerifiedStation = verifLevel === "L2+" || verifLevel === "L4+";
 
     return (
-      <div className="grid grid-cols-[38px_minmax(0,1fr)] items-center gap-3 min-w-0">
+      <div className="grid grid-cols-[38px_minmax(0,1fr)] items-center gap-2.5 min-w-0">
         <StationBrandAvatar
           name={name}
           domain={domain}
@@ -282,11 +282,11 @@ export function StationIdentity({
             )}
           </div>
           <div
-            className="flex h-[18px] items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] leading-[18px] text-slate-400 dark:text-slate-500 min-w-0"
+            className="flex h-[18px] items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px] leading-[18px] text-slate-400 dark:text-slate-500 min-w-0"
             title={[...metaTipParts, entityLabel ? `主体：${entityLabel}` : ""].filter(Boolean).join(" · ")}
           >
-            <span className="min-w-[66px] truncate font-mono">{domain}</span>
-            {maskShield}
+            <span className="min-w-0 truncate font-mono">{domain}</span>
+            {!domainSuffix && maskShield}
             {domainSuffix}
           </div>
           {groupSlot && <div className="mt-1 min-w-0">{groupSlot}</div>}

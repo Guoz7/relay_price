@@ -5703,8 +5703,7 @@ export function MarketPage({
                       </span>
                     ) : undefined;
                     const sysChip = row.liveBench?.sys ? (
-                      <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[10.5px] text-slate-500 dark:text-slate-400">
-                        <span className="text-slate-300 dark:text-slate-600">·</span>
+                      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[10.5px] text-slate-500 dark:text-slate-400">
                         <PlatformMicroIcon sys={row.liveBench.sys} />
                         <span>{row.liveBench.sys}</span>
                       </span>
