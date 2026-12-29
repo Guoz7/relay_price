@@ -5762,17 +5762,10 @@ export function MarketPage({
                         <span>{row.liveBench.sys}</span>
                       </span>
                     ) : undefined;
-                    const entChip = row.liveBench?.ent ? (
-                      <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400">
-                        <span className="text-slate-300 dark:text-slate-600">·</span>
-                        <Building2 className="h-[10px] w-[10px] shrink-0" />
-                        <span>{row.liveBench.ent}</span>
-                      </span>
-                    ) : undefined;
                     const suffixChips =
                       needsGroupSwitch || isTrapGroup
                         ? [needsGroupSwitch ? groupChip : undefined, trapChip].filter(Boolean)
-                        : [sysChip, entChip].filter(Boolean);
+                        : [sysChip].filter(Boolean);
                     const domainSuffixNode =
                       suffixChips.length > 0 ? (
                         <span className="inline-flex min-w-0 shrink-0 items-center gap-1">{suffixChips}</span>
@@ -5833,6 +5826,7 @@ export function MarketPage({
                               isSelfOperated={row.isSelfOperated}
                               isAffiliatePartner={row.isAffiliatePartner}
                               supportsInvoice={Boolean(row.supportsInvoice || row.liveBench?.inv)}
+                              entityLabel={row.liveBench?.ent || undefined}
                               compact
                               domainSuffix={domainSuffixNode}
                               inlineAction={disclosure.inlineAction}

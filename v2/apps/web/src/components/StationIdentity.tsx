@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ReceiptText, ShieldCheck, Sparkles } from "lucide-react";
+import { Building2, ReceiptText, ShieldCheck, Sparkles } from "lucide-react";
 import { Link } from "wouter";
 import { stationMonogram } from "@relay/shared";
 import { isMaskedDomain } from "../lib/api";
@@ -129,6 +129,8 @@ interface Props {
   /** Backend identity tier; falls back to `isSelfOperated` / whitelist / `isAffiliatePartner`. Visual only. */
   partnerTier?: PartnerTier;
   supportsInvoice?: boolean;
+  /** Short verified entity label (e.g. "企业") displayed cleanly on Line 1 next to the score chip. */
+  entityLabel?: string;
   compact?: boolean;
   /** Rendered at the end of the second line (e.g. mirror button). */
   domainSuffix?: ReactNode;
@@ -160,6 +162,7 @@ export function StationIdentity({
   isAffiliatePartner = false,
   partnerTier,
   supportsInvoice = false,
+  entityLabel,
   compact = false,
   domainSuffix,
   groupSlot,
@@ -275,6 +278,15 @@ export function StationIdentity({
               >
                 <Sparkles className="h-2.5 w-2.5 shrink-0" />
                 免费试
+              </span>
+            )}
+            {entityLabel && (
+              <span
+                className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[10px] font-medium text-emerald-700 dark:text-emerald-400"
+                title={`主体类型：${entityLabel}`}
+              >
+                <Building2 className="h-[10px] w-[10px] shrink-0" />
+                {entityLabel}
               </span>
             )}
             {invoice && (
