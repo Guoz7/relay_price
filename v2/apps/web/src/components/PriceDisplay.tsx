@@ -125,6 +125,10 @@ interface Props {
   variant?: "full" | "input" | "output";
   /** Optional billing/cache verification badge or saving readout (inline when Line 2 has room, else dedicated micro-row). */
   trailingTag?: ReactNode;
+  /** Lock to crisp uniform 2-line rhythm for desktop comparison tables (no 3rd micro-row, clean flat metadata). */
+  tableCompact?: boolean;
+  /** Inline metadata appended cleanly to Line 2 in tableCompact mode (e.g. preferred group ratio). */
+  inlineMeta?: ReactNode;
 }
 
 const GRADE_LABEL: Partial<Record<EvidenceGrade, string>> = {
@@ -185,6 +189,8 @@ export function PriceDisplay({
   sortField,
   variant = "full",
   trailingTag,
+  tableCompact = false,
+  inlineMeta,
 }: Props) {
   const isPerCall = kind === "call" || (callCny != null && monthlyCny == null && inputCny == null);
   const isFree =
@@ -224,7 +230,30 @@ export function PriceDisplay({
           ? GRADE_TIP[rateGrade]
           : undefined;
 
-  const rateSourceHint =
+  const rateSourceHint = tableCompact ? (
+    isRateVerified ? (
+      <span
+        className="shrink-0 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400"
+        title={rateVerifyTip}
+      >
+        已核
+      </span>
+    ) : isSelfReported ? (
+      <span
+        className="shrink-0 text-[10.5px] text-slate-400 dark:text-slate-500"
+        title={rateVerifyTip}
+      >
+        未核
+      </span>
+    ) : !rateGuarded && !isFree && updatedShort ? (
+      <span
+        className="min-w-0 truncate text-[10.5px] text-slate-400 tabular-nums dark:text-slate-500"
+        title={`上次更新 ${updatedFull}`}
+      >
+        {updatedShort}
+      </span>
+    ) : null
+  ) : (
     isRateVerified ? (
       <span
         className="inline-flex min-w-0 max-w-full items-center gap-0.5 rounded bg-emerald-50/90 px-1 py-[0.5px] text-[9.5px] font-medium leading-tight text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/70"
@@ -256,7 +285,8 @@ export function PriceDisplay({
       >
         更新 {updatedShort}
       </span>
-    ) : null;
+    ) : null
+  );
 
   const isMultiTrailing =
     Boolean(trailingTag) &&
@@ -330,7 +360,27 @@ export function PriceDisplay({
           {inRange ? inRange : isFiniteNum(rawIn) ? `原站 ${fmtUsd(rawIn)}/M` : isPerCall ? "按次 · 待核" : "汇率待核"}
         </span>
       );
-      sub = (
+      sub = tableCompact ? (
+        <>
+          <span className="shrink-0 rounded bg-amber-50 px-1 py-px text-[10px] font-semibold leading-tight text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+            汇率待核
+          </span>
+          {isFiniteNum(rawIn) && inRange && (
+            <>
+              <span className="shrink-0 text-slate-300 dark:text-slate-600">·</span>
+              <span className="min-w-0 truncate font-mono text-[10.5px] text-slate-500 dark:text-slate-400">
+                原站 {fmtUsd(rawIn)}
+              </span>
+            </>
+          )}
+          {inlineMeta && (
+            <>
+              <span className="shrink-0 text-slate-300 dark:text-slate-600">·</span>
+              {inlineMeta}
+            </>
+          )}
+        </>
+      ) : (
         <>
           <span className={compactScaleWrapCls}>
             <OfficialPriceScaleBar fold={null} rateGuarded compact />
@@ -357,7 +407,19 @@ export function PriceDisplay({
       sub = <span className="truncate">非生产体验</span>;
     } else {
       main = <span className="text-[14.5px] font-bold text-emerald-700 dark:text-emerald-400">¥0 免费</span>;
-      sub = (
+      sub = tableCompact ? (
+        <>
+          <span className="shrink-0 rounded bg-emerald-50 px-1 py-px text-[10px] font-semibold leading-tight text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+            0元体验
+          </span>
+          {inlineMeta && (
+            <>
+              <span className="shrink-0 text-slate-300 dark:text-slate-600">·</span>
+              {inlineMeta}
+            </>
+          )}
+        </>
+      ) : (
         <span className={compactScaleWrapCls}>
           <OfficialPriceScaleBar fold={0} isFree compact />
         </span>
@@ -473,7 +535,44 @@ export function PriceDisplay({
           )}
         </span>
       );
-      sub = (
+      sub = tableCompact ? (
+        <>
+          {hasFoldBar && (
+            <span
+              className={`shrink-0 rounded px-1 py-px text-[10px] font-semibold leading-tight ${
+                isExtremeLow
+                  ? "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                  : fold <= 3.5
+                    ? "bg-emerald-50/90 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    : "bg-slate-100/90 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+              }`}
+              title={`相对当前模型官网 API 同口径价格约 ${fmtFold(fold)} 折`}
+            >
+              {fold >= 10 ? "≥官网" : `${fmtFold(fold)}折`}
+            </span>
+          )}
+          {topupTag && (
+            <span
+              className="hidden sm:inline shrink-0 font-mono text-[10.5px] text-slate-600 dark:text-slate-300"
+              title={`站内充值汇率：${topupTag}（每 $1 额度实付人民币）`}
+            >
+              {topupTag}
+            </span>
+          )}
+          {rateSourceHint && (
+            <>
+              {(hasFoldBar || topupTag) && <span className="shrink-0 text-slate-300 dark:text-slate-600">·</span>}
+              {rateSourceHint}
+            </>
+          )}
+          {inlineMeta && (
+            <>
+              <span className="shrink-0 text-slate-300 dark:text-slate-600">·</span>
+              {inlineMeta}
+            </>
+          )}
+        </>
+      ) : (
         <>
           {hasFoldBar && (
             <span className={compactScaleWrapCls}>
@@ -504,17 +603,23 @@ export function PriceDisplay({
   }
 
   return (
-    <div className="min-w-0 tnum" title={tip || undefined}>
-      <div className="flex items-center gap-1.5 whitespace-nowrap">
+    <div className={tableCompact ? "min-w-0 space-y-1 tnum" : "min-w-0 tnum"} title={tip || undefined}>
+      <div className={tableCompact ? "flex h-[20px] items-center gap-1.5 whitespace-nowrap" : "flex items-center gap-1.5 whitespace-nowrap"}>
         <span className={`truncate ${mainCls}`}>{main}</span>
         {variant !== "output" && riskPill}
         {variant !== "input" && detailBtn}
       </div>
-      <div className={`flex min-w-0 items-center gap-1 overflow-hidden ${subCls}`}>
+      <div
+        className={
+          tableCompact
+            ? "flex h-[18px] min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] leading-[18px] text-slate-500 dark:text-slate-400"
+            : `flex min-w-0 items-center gap-1 overflow-hidden ${subCls}`
+        }
+      >
         {sub}
-        {inlineTrailing && trailingTag}
+        {!tableCompact && inlineTrailing && trailingTag}
       </div>
-      {trailingTag && !inlineTrailing && (
+      {!tableCompact && trailingTag && !inlineTrailing && (
         <div className="mt-0.5 flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[10px] leading-[13px]">
           {trailingTag}
         </div>

@@ -227,9 +227,9 @@ export function StationIdentity({
 
   if (compact) {
     return (
-      <div className="grid grid-cols-[30px_minmax(0,1fr)] items-start gap-2 min-w-0">
+      <div className="grid grid-cols-[30px_minmax(0,1fr)] items-center gap-2 min-w-0">
         {!hideScoreBadge ? (
-          <div className="pt-0.5">
+          <div>
             <ScoreRingGauge
               score={rating.score}
               isWarn={rating.tone === "warn"}
@@ -244,8 +244,8 @@ export function StationIdentity({
             {stationMonogram(name, domain)}
           </div>
         )}
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
+        <div className="min-w-0 space-y-1">
+          <div className="flex h-[20px] items-center gap-1.5 flex-nowrap min-w-0 leading-[20px]">
             {nameNode}
             <PartnerTierBadge tier={tier} compact />
             {rating.tone === "warn" && (
@@ -266,10 +266,10 @@ export function StationIdentity({
             )}
           </div>
           <div
-            className="mt-0.5 flex items-center gap-1 text-[11px] leading-[15px] text-slate-500 dark:text-slate-400 min-w-0"
+            className="flex h-[18px] items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] leading-[18px] text-slate-500 dark:text-slate-400 min-w-0"
             title={metaTipParts.join(" · ")}
           >
-            <span className="font-mono truncate">{domain}</span>
+            <span className="min-w-0 truncate font-mono">{domain}</span>
             {maskShield}
             {invoice && (
               <span className="shrink-0 whitespace-nowrap" title={SUPPORTS_INVOICE_TITLE}>

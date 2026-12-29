@@ -425,7 +425,7 @@ function resolveStabilityPeakHint(sig: MarketRow["intelSignals"]): StabilityPeak
   return null;
 }
 
-/** Column 3 · 本模型实付: official-API discount first, unit prices second, plus at most 1 billing/cache verification tag. */
+/** Column 3 · 本模型实付: official-API discount first, unit prices second, locked to crisp 2-line rhythm on desktop. */
 function RowPriceCell({
   row,
   truth,
@@ -434,6 +434,7 @@ function RowPriceCell({
   onToggleDetail,
   sortField,
   variant = "full",
+  tableCompact = false,
 }: {
   row: MarketRow & { liveBench?: LiveBenchStationRecord | null };
   truth: RowTruth;
@@ -442,6 +443,7 @@ function RowPriceCell({
   onToggleDetail?: () => void;
   sortField?: string;
   variant?: "full" | "input" | "output";
+  tableCompact?: boolean;
 }) {
   const passport = row.passport;
   const guarded = !isRowFreeQuote(row) && isRateGuarded(passport);
@@ -514,8 +516,48 @@ function RowPriceCell({
             : null
       : null;
 
+  const inlineCompactMeta = tableCompact
+    ? curRep
+      ? (
+          <span
+            className="min-w-0 truncate font-mono text-[10.5px] font-medium text-slate-600 dark:text-slate-300"
+            title={`优选 ${curFamShort} 代表分组：${curRep.prefG} · 倍率区间 ${fmtBenchRatioRange(curRep)}${lb?.lowR != null ? ` · 另检出待核低价 ${fmtBenchRatioX(lb.lowR)}（不参与排序）` : ""}${lb?.fxTxt ? ` · 充值 ${lb.fxTxt}` : ""}`}
+          >
+            优选{fmtBenchRatioX(curRep.prefR)}
+          </span>
+        )
+      : lb?.lowR != null
+        ? (
+            <span
+              className="shrink-0 font-mono text-[10.5px] font-medium text-amber-700 dark:text-amber-400"
+              title="检出逆向、福利或超低特惠渠道，未纳入主力优选排序"
+            >
+              待核{fmtBenchRatioX(lb.lowR)}
+            </span>
+          )
+        : saving != null
+          ? (
+              <span
+                className="min-w-0 truncate text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400"
+                title={`按本页已存站中最低的同模型输入单价 ${fmtMoney(savedInput!)}/百万 Token 对比`}
+              >
+                省{saving}%
+              </span>
+            )
+          : billingTag && !billingTag.label.includes("缓存")
+            ? (
+                <span
+                  className="shrink-0 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400"
+                  title={billingTag.title}
+                >
+                  {billingTag.label.replace(/✓$/, "")}
+                </span>
+              )
+            : null
+    : null;
+
   return (
-    <div>
+    <div className="min-w-0">
       <PriceDisplay
         monthlyCny={row.quote.monthlyCny}
         inputCny={row.quote.inputCny}
@@ -536,9 +578,11 @@ function RowPriceCell({
         truth={truth}
         sortField={sortField}
         variant={variant}
-        trailingTag={trailingTag}
+        trailingTag={tableCompact ? undefined : trailingTag}
+        tableCompact={tableCompact}
+        inlineMeta={inlineCompactMeta}
       />
-      {(curRep || lb?.gpt || lb?.claude || lb?.ds || p) && (
+      {!tableCompact && (curRep || lb?.gpt || lb?.claude || lb?.ds || p) && (
         <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] leading-tight tnum">
           {curRep ? (
             <span
@@ -881,17 +925,28 @@ function P0TrialAndPitfallCell({
     .filter(Boolean)
     .join(" · ");
 
+  const isRiskLine2Item = (item: P0Line2Item) =>
+    (item.kind === "verif-btn" && item.tone === "alert") ||
+    (item.kind === "chip" &&
+      (item.key === "model-mismatch" ||
+        item.key === "tool-fail" ||
+        item.key === "ctx-fail" ||
+        item.key === "ban_jailbreak" ||
+        item.key === "no_refund" ||
+        item.key === "geo_restricted" ||
+        item.key === "quota_expiry"));
+
   return (
-    <div className="min-w-0 space-y-1.5 tnum" title={mainTip}>
-      {/* Line 1: Bonus/Claim Form + Minimum Top-Up + Payment Method Badges */}
-      <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 text-[11px] leading-tight md:flex-nowrap md:whitespace-nowrap">
+    <div className="min-w-0 space-y-1 tnum" title={mainTip}>
+      {/* Line 1: Clean typographic bonus + min top-up + payment icons (no loud box clutter) */}
+      <div className="flex h-[20px] min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11.5px] leading-[20px]">
         {hasTrialFact || hasPayFact ? (
           <>
             {hasTrialFact ? (
-              <TrialBadgeChip row={row} offer={bonusOffer} title={mainTip} />
+              <TrialBadgeChip row={row} offer={bonusOffer} title={mainTip} plain />
             ) : (
               <span
-                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-slate-100/90 px-1.5 py-[1px] text-[10px] font-medium leading-tight text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                className="shrink-0 text-[11px] text-slate-400 dark:text-slate-500"
                 title="最低起充门槛待核实"
               >
                 起充待核
@@ -910,56 +965,73 @@ function P0TrialAndPitfallCell({
         )}
       </div>
 
-      {/* Line 2: At most 1-2 plain-Chinese pitfall / verified capability chips */}
-      <div className="flex min-w-0 flex-wrap items-center gap-1 md:flex-nowrap md:overflow-hidden md:whitespace-nowrap">
+      {/* Line 2: Quiet inline capability text (tinted badge reserved strictly for real risk/warnings) */}
+      <div className="flex h-[18px] min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] leading-[18px]">
         {line2Items.length > 0 ? (
-          line2Items.map((item) =>
-            item.kind === "verif-btn" ? (
-              <button
-                key={item.key}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenVerif();
-                }}
-                aria-expanded={verifOpen}
-                title={item.title}
-                className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-[0.5px] text-[10px] font-semibold leading-tight transition-colors ${
-                  item.tone === "alert"
-                    ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200/85 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/75"
-                    : item.tone === "model"
-                      ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/85 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/75"
-                      : verifOpen
-                        ? "bg-blue-600 text-white"
-                        : "bg-blue-50/85 text-blue-700 ring-1 ring-blue-200/70 hover:bg-blue-100/80 dark:bg-blue-950/50 dark:text-blue-300 dark:ring-blue-800/70"
-                }`}
-              >
-                {item.tone === "alert" ? (
-                  <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
-                ) : item.tone === "model" ? (
-                  <ShieldCheck className="h-2.5 w-2.5 shrink-0" />
-                ) : null}
-                <span>{item.label}</span>
-              </button>
-            ) : (
-              <span
-                key={item.key}
-                className={`inline-flex max-w-[116px] shrink-0 items-center truncate rounded px-1.5 py-[0.5px] text-[10px] font-semibold leading-tight ring-1 tnum ${item.cls}`}
-                title={item.title}
-              >
-                {item.label}
-              </span>
-            ),
-          )
+          line2Items.map((item, itemIdx) => {
+            const isRisk = isRiskLine2Item(item);
+            const prevItem = itemIdx > 0 ? line2Items[itemIdx - 1] : undefined;
+            const showDot = prevItem !== undefined && !isRisk && !isRiskLine2Item(prevItem);
+            if (item.kind === "verif-btn") {
+              return (
+                <Fragment key={item.key}>
+                  {showDot && <span className="shrink-0 text-slate-300 dark:text-slate-600">·</span>}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenVerif();
+                    }}
+                    aria-expanded={verifOpen}
+                    title={item.title}
+                    className={
+                      item.tone === "alert"
+                        ? "inline-flex shrink-0 items-center gap-0.5 rounded bg-rose-50 px-1.5 py-px text-[10px] font-semibold leading-tight text-rose-700 ring-1 ring-rose-200/85 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/75"
+                        : item.tone === "model"
+                          ? "inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+                          : verifOpen
+                            ? "inline-flex shrink-0 items-center rounded bg-blue-600 px-1.5 py-px text-[10px] font-semibold text-white"
+                            : "inline-flex shrink-0 items-center text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                    }
+                  >
+                    {item.tone === "alert" && <ShieldAlert className="h-2.5 w-2.5 shrink-0" />}
+                    <span>{item.label}</span>
+                  </button>
+                </Fragment>
+              );
+            }
+            if (isRisk) {
+              return (
+                <span
+                  key={item.key}
+                  className={`inline-flex max-w-[116px] shrink-0 items-center truncate rounded px-1.5 py-px text-[10px] font-semibold leading-tight ring-1 tnum ${item.cls}`}
+                  title={item.title}
+                >
+                  {item.label}
+                </span>
+              );
+            }
+            return (
+              <Fragment key={item.key}>
+                {showDot && <span className="shrink-0 text-slate-300 dark:text-slate-600">·</span>}
+                <span
+                  className="min-w-0 truncate text-[11px] text-slate-500 dark:text-slate-400"
+                  title={item.title}
+                >
+                  {item.label.replace(/✓$/, "")}
+                </span>
+              </Fragment>
+            );
+          })
         ) : row.supportsInvoice ? (
           <span
-            className="inline-flex shrink-0 items-center rounded bg-teal-50/80 px-1.5 py-[0.5px] text-[10px] font-medium leading-tight text-teal-700 ring-1 ring-teal-200/70 dark:bg-teal-950/50 dark:text-teal-300 dark:ring-teal-800/60"
+            className="shrink-0 text-[11px] font-medium text-teal-700 dark:text-teal-400"
             title="已登记支持开具增值税发票"
           >
             支持开票
           </span>
         ) : (
-          <span className="truncate text-[10.5px] text-slate-400 dark:text-slate-500">
+          <span className="truncate text-[11px] text-slate-400 dark:text-slate-500">
             {line2Fallback}
           </span>
         )}
@@ -1003,15 +1075,15 @@ function StationProfileSupportCell({ row }: { row: MarketRow }) {
     .join(" · ");
 
   return (
-    <div className="min-w-0 space-y-1.5 tnum" title={tip}>
+    <div className="min-w-0 space-y-1 tnum" title={tip}>
       {/* Line 1: Domain Age + Support Channel */}
-      <div className="flex min-w-0 items-center gap-1 whitespace-nowrap text-[10.5px] leading-tight">
+      <div className="flex h-[20px] min-w-0 items-center gap-1 whitespace-nowrap text-[11px] leading-[20px]">
         {ageInfo && (
           <>
             <span
               className={`shrink-0 ${
                 ageInfo.isNew
-                  ? "rounded bg-amber-50 px-1 py-[0.5px] text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70"
+                  ? "font-semibold text-amber-700 dark:text-amber-300"
                   : ageInfo.isVeteran
                     ? "font-semibold text-slate-800 dark:text-slate-100"
                     : "font-medium text-slate-700 dark:text-slate-200"
@@ -1026,7 +1098,7 @@ function StationProfileSupportCell({ row }: { row: MarketRow }) {
       </div>
 
       {/* Line 2: 7-Dim Sparkbars + Traffic Top (or model scale) */}
-      <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+      <div className="flex h-[18px] min-w-0 items-center gap-1.5 whitespace-nowrap leading-[18px]">
         {row.dims && row.dims.length > 0 && <SevenDimSparkBars dims={row.dims} compact />}
         {trafficTxt ? (
           <span
@@ -1234,10 +1306,12 @@ function TrialBadgeChip({
   row,
   offer: precomputedOffer,
   title,
+  plain = false,
 }: {
   row: MarketRow;
   offer?: BonusOfferInfo | null;
   title?: string;
+  plain?: boolean;
 }) {
   const { minAmt: amt, band } = marketTrial(row);
   const offer =
@@ -1252,6 +1326,59 @@ function TrialBadgeChip({
           noticeExcerpt: row.dossier?.noticeExcerpt,
         });
   const hasPositiveMinTopup = Boolean(amt) && Number(amt) > 0;
+
+  if (plain) {
+    const offerTextCls =
+      offer?.claimForm === "signup_auto" || offer?.claimForm === "free_models"
+        ? "font-semibold text-emerald-700 dark:text-emerald-400"
+        : offer?.claimForm === "signup_declared" ||
+            offer?.claimForm === "group_claim" ||
+            offer?.claimForm === "invite_code" ||
+            offer?.claimForm === "cdk" ||
+            offer?.claimForm === "support_ticket"
+          ? "font-medium text-amber-700 dark:text-amber-300"
+          : "font-medium text-slate-700 dark:text-slate-200";
+    const plainOfferLabel = offer ? offer.label.replace(/^注册即送\s*/, "送 ") : null;
+    const minTopupCls =
+      band === "high"
+        ? "font-semibold text-amber-700 dark:text-amber-300"
+        : "font-medium text-slate-700 dark:text-slate-200";
+    if (offer) {
+      return (
+        <>
+          <span
+            className={`min-w-0 truncate text-[11.5px] tnum ${offerTextCls}`}
+            title={offer.title}
+          >
+            {plainOfferLabel}
+          </span>
+          {hasPositiveMinTopup && (
+            <>
+              <span className="shrink-0 text-slate-300 dark:text-slate-600">·</span>
+              <span
+                className={`shrink-0 text-[11px] tnum ${minTopupCls}`}
+                title={`最低起充 ¥${amt}`}
+              >
+                ¥{amt}起充
+              </span>
+            </>
+          )}
+        </>
+      );
+    }
+    if (band !== "unknown" && amt) {
+      return (
+        <span className={`shrink-0 text-[11.5px] tnum ${minTopupCls}`} title={title ?? `最低起充 ¥${amt}`}>
+          ¥{amt}起充
+        </span>
+      );
+    }
+    return (
+      <span className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400" title={title}>
+        {row.quote.defaultGroupAvailable === true ? "默认直连" : row.quote.kind === "call" ? "按次计费" : "按量计费"}
+      </span>
+    );
+  }
 
   if (offer) {
     const isAmountChip = offer.claimForm === "signup_auto" || offer.claimForm === "signup_declared";
@@ -3255,60 +3382,95 @@ export function MarketPage({
             parrotBadges.push({ lbl: "DS", pass: p.pDs.pass, tot: p.pDs.tot });
           }
 
+          const liveCachePct =
+            prefFam === "ds"
+              ? p.cacheDs
+              : prefFam === "gpt"
+                ? p.cacheGpt
+                : prefFam === "claude"
+                  ? p.cacheClaude
+                  : undefined;
+          const fallbackCachePct =
+            liveCachePct == null
+              ? p.cacheClaude ?? p.cacheGpt ?? p.cacheDs ?? undefined
+              : undefined;
+          const displayCachePct = liveCachePct ?? fallbackCachePct;
+          const primaryParrot = parrotBadges[0] ?? null;
+          const parrotFullSummary = parrotBadges.map((b) => `${b.lbl} ${b.pass}/${b.tot}`).join(" · ");
+          const probeLine1Tip = [
+            `本站真 Key 实测 · 7日可用率 ${fmtBenchPct(p.sr7d)}%（${p.n7d}次）`,
+            `最近首字 ${fmtBenchLatency(p.ttftLast)} · 7日均 ${fmtBenchLatency(p.ttftAvg)}`,
+            p.tps != null ? `流式速度 ${p.tps} TPS` : "",
+            p.hhmm ? `最近采样 ${p.hhmm}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+
           return (
-            <div className="min-w-0 space-y-1 text-[10.5px] leading-tight tnum">
-              {/* Line 1: 7d success rate + count + 本站实测 + 14-bar strip */}
-              <div className="flex items-center gap-1 whitespace-nowrap">
-                <span className="font-semibold text-slate-900 dark:text-white">
-                  7日 {fmtBenchPct(p.sr7d)}%·{p.n7d}次
+            <div className="min-w-0 space-y-1 tnum">
+              {/* Line 1: 7d success rate + count + 10-bar strip + TPS */}
+              <div
+                className="flex h-[20px] items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11.5px] leading-[20px]"
+                title={probeLine1Tip}
+              >
+                <span className="shrink-0 font-semibold text-slate-900 dark:text-white">
+                  7日 {fmtBenchPct(p.sr7d)}%
                 </span>
-                <span className="rounded bg-emerald-50 px-1 py-px text-[9.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/70">
-                  本站实测
+                <span className="shrink-0 text-[10.5px] text-slate-400 dark:text-slate-500">
+                  {p.n7d}次
                 </span>
-                <MiniBenchStatusStrip bars={p.bars} totalSlots={12} mode="heartbeat" barClassName="h-2.5 w-[2.5px]" />
-              </div>
-
-              {/* Line 2: First token recent & 7d avg + TPS + HH:MM */}
-              <div className="flex items-center gap-1 whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">
-                <span>
-                  首字 {fmtBenchLatency(p.ttftLast)}·均{fmtBenchLatency(p.ttftAvg)}
-                </span>
+                <MiniBenchStatusStrip bars={p.bars} totalSlots={10} mode="heartbeat" barClassName="h-2.5 w-[2.5px]" />
                 {p.tps != null && (
-                  <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{p.tps} TPS</span>
+                  <span className="shrink-0 font-mono text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
+                    {p.tps} TPS
+                  </span>
                 )}
-                {p.hhmm && <span className="font-mono text-slate-400">{p.hhmm}</span>}
               </div>
 
-              {/* Line 3: Clickable Model Fingerprint · Parrot Test button */}
-              {parrotBadges.length > 0 && (
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setParrotTarget({
-                        name: row.name,
-                        domain: row.domain,
-                        domainMasked: row.domainMasked,
-                        siteToken: row.siteToken,
-                        liveBench: row.liveBench!,
-                        preferredFamily: prefFam,
-                      });
-                    }}
-                    title="点击滑出 12 轮模型指纹·鹦鹉测试逐轮采样回执"
-                    className="inline-flex max-w-full items-center gap-1 truncate rounded bg-emerald-50/90 px-1.5 py-[1px] text-[10px] font-semibold text-emerald-800 ring-1 ring-emerald-200/80 transition-colors hover:bg-emerald-100 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/75"
-                  >
-                    <span>鹦鹉测试</span>
-                    <span className="font-mono">
-                      {parrotBadges
-                        .slice(0, 2)
-                        .map((b) => `${b.lbl} ${b.pass}/${b.tot}`)
-                        .join(" · ")}
+              {/* Line 2: First token + measured cache hit rate + clickable Parrot test evidence */}
+              <div className="flex h-[18px] items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] leading-[18px] text-slate-500 dark:text-slate-400">
+                <span className="shrink-0" title={`最近首字 ${fmtBenchLatency(p.ttftLast)} · 7日均 ${fmtBenchLatency(p.ttftAvg)}${p.hhmm ? ` · 采样 ${p.hhmm}` : ""}`}>
+                  首字 {fmtBenchLatency(p.ttftLast)}
+                </span>
+                {displayCachePct != null && (
+                  <>
+                    <span className="shrink-0 text-slate-300 dark:text-slate-600">·</span>
+                    <span
+                      className="shrink-0 font-mono text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400"
+                      title={`双轮同前缀第 2 轮实测缓存命中率 ${displayCachePct.toFixed(1)}%`}
+                    >
+                      缓存{displayCachePct.toFixed(0)}%
                     </span>
-                    <ChevronRight className="h-2.5 w-2.5 shrink-0" />
-                  </button>
-                </div>
-              )}
+                  </>
+                )}
+                {primaryParrot && (
+                  <>
+                    <span className="shrink-0 text-slate-300 dark:text-slate-600">·</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setParrotTarget({
+                          name: row.name,
+                          domain: row.domain,
+                          domainMasked: row.domainMasked,
+                          siteToken: row.siteToken,
+                          liveBench: row.liveBench!,
+                          preferredFamily: prefFam,
+                        });
+                      }}
+                      title={`点击查看 12 轮模型指纹·鹦鹉测试逐轮采样回执（${parrotFullSummary}）`}
+                      className="inline-flex min-w-0 items-center gap-0.5 truncate rounded bg-emerald-50/90 px-1 py-px text-[10px] font-semibold leading-tight text-emerald-800 transition-colors hover:bg-emerald-100 dark:bg-emerald-950/55 dark:text-emerald-300"
+                    >
+                      <span>鹦鹉</span>
+                      <span className="font-mono">
+                        {primaryParrot.pass}/{primaryParrot.tot}
+                      </span>
+                      <ChevronRight className="h-2.5 w-2.5 shrink-0" />
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           );
         }
@@ -3340,7 +3502,7 @@ export function MarketPage({
               onOpenVerifReport={() => toggleExpand(siteId, "verif")}
               truth={truth}
             />
-            {trustBadge && (
+            {view !== "desktop" && trustBadge && (
               <div className="mt-1 flex items-center">
                 <button
                   type="button"
@@ -5184,7 +5346,7 @@ export function MarketPage({
                     <th className="w-8 py-2.5 pl-2.5 pr-1 text-center">#</th>
                     <th
                       aria-sort={sort === "score" ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className="w-[172px] max-w-[188px] py-2.5 px-2 xl:w-[210px] xl:max-w-[224px]"
+                      className="w-[192px] max-w-[208px] py-2.5 px-2 xl:w-[222px] xl:max-w-[236px]"
                     >
                       <div className="flex items-center gap-1 whitespace-nowrap">
                         <span>站点</span>
@@ -5201,14 +5363,14 @@ export function MarketPage({
                     </th>
                     <th
                       aria-sort={["price", "input", "output", "cache"].includes(sort) ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className="w-[186px] py-2.5 px-2 xl:w-[200px]"
+                      className="w-[214px] py-2.5 px-2 xl:w-[232px]"
                     >
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-0.5 mr-0.5">
                           单价(¥/百万)
                           <span
                             className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
-                            title="每百万 Token 公开报价、相对官网折扣条与实测扣费/缓存核验；展开查看完整输入/输出/缓存与官网对照表"
+                            title="每百万 Token 公开报价、相对官网折扣、充值汇率与主力优选倍率；展开查看完整输入/输出/缓存与官网对照表"
                           >
                             <HelpCircle className="h-3 w-3" />
                           </span>
@@ -5221,14 +5383,14 @@ export function MarketPage({
 
                     <th
                       aria-sort={["uptime", "speed"].includes(sort) ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className="w-[196px] max-w-[212px] py-2.5 px-2 xl:w-[212px] xl:max-w-[220px]"
+                      className="w-[220px] max-w-[236px] py-2.5 px-2 xl:w-[244px] xl:max-w-[258px]"
                     >
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-0.5 mr-0.5">
                           站点 · 模型稳定性
                           <span
                             className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
-                            title="第一行：站点 30 天可达率与接口响应；第二行：当前选中模型的首字/速度、24h 稳定性及防降智实测"
+                            title="第一行：7日实测/30天可达与实时流速；第二行：首字延迟、实测缓存命中率及 12 轮鹦鹉指纹测试"
                           >
                             <HelpCircle className="h-3 w-3" />
                           </span>
@@ -5251,7 +5413,7 @@ export function MarketPage({
                         />
                       </div>
                     </th>
-                    <th className="w-[204px] max-w-[218px] py-2.5 px-2 xl:w-[212px] xl:max-w-[220px]">
+                    <th className="w-[178px] max-w-[192px] py-2.5 px-2 xl:w-[192px] xl:max-w-[204px]">
                       <div className="flex items-center gap-1 whitespace-nowrap">
                         <span>赠金 · 起充 · 支付</span>
                         <span
@@ -5508,19 +5670,19 @@ export function MarketPage({
                       </span>
                     ) : undefined;
                     const sysChip = row.liveBench?.sys ? (
-                      <span className="inline-flex shrink-0 items-center rounded bg-slate-100 px-1 py-px text-[9.5px] font-medium whitespace-nowrap text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                        {row.liveBench.sys}
+                      <span className="shrink-0 whitespace-nowrap text-[10.5px] text-slate-400 dark:text-slate-500">
+                        · {row.liveBench.sys}
                       </span>
                     ) : undefined;
                     const entChip = row.liveBench?.ent ? (
-                      <span className="inline-flex shrink-0 items-center rounded bg-emerald-50 px-1 py-px text-[9.5px] font-medium whitespace-nowrap text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                        {row.liveBench.ent}
+                      <span className="shrink-0 whitespace-nowrap text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                        · {row.liveBench.ent}
                       </span>
                     ) : undefined;
-                    const suffixChips = [sysChip, entChip, groupChip, trapChip].filter(Boolean);
+                    const suffixChips = [sysChip, entChip, needsGroupSwitch ? groupChip : undefined, trapChip].filter(Boolean);
                     const domainSuffixNode =
                       suffixChips.length > 0 ? (
-                        <span className="inline-flex min-w-0 items-center gap-1">{suffixChips}</span>
+                        <span className="inline-flex shrink-0 items-center gap-1">{suffixChips}</span>
                       ) : undefined;
 
                     const partnerTier = resolvePartnerTier(row);
@@ -5563,7 +5725,7 @@ export function MarketPage({
                           </td>
 
                           {/* Col 2: Station — ScoreRingGauge + Name + Domain/Group (max 2 clean lines unless safety alert) */}
-                          <td className={`${cellPy} w-[172px] max-w-[188px] xl:w-[210px] xl:max-w-[224px] px-2 align-middle overflow-hidden`}>
+                          <td className={`${cellPy} w-[192px] max-w-[208px] xl:w-[222px] xl:max-w-[236px] px-2 align-middle overflow-hidden`}>
                             <StationIdentity
                               domain={displayDomain}
                               siteToken={row.siteToken}
@@ -5646,21 +5808,22 @@ export function MarketPage({
                             )}
                           </td>
 
-                          {/* Col 3: Unit Price + Official Price Scale Bar */}
+                          {/* Col 3: Unit Price + Compact 2-Line Metadata */}
                           <td className={`${cellPy} px-2 align-middle overflow-hidden`}>
                             <RowPriceCell
                               row={row}
                               truth={truth}
                               savedInput={savedInput}
                               sortField={sort}
+                              tableCompact
                             />
                           </td>
 
                           {/* Col 4: Stability + Multi-Evidence Support */}
-                          <td className={`${cellPy} px-2 align-middle`}>{disclosure.stability}</td>
+                          <td className={`${cellPy} px-2 align-middle overflow-hidden`}>{disclosure.stability}</td>
 
                           {/* Col 5: P0 Signup Bonus + Min Top-Up + Payment + Pitfalls / Verified Capabilities (ALWAYS visible md+) */}
-                          <td className={`${cellPy} w-[204px] max-w-[218px] xl:w-[212px] xl:max-w-[220px] px-2 align-middle overflow-hidden`}>{disclosure.evidence}</td>
+                          <td className={`${cellPy} w-[178px] max-w-[192px] xl:w-[192px] xl:max-w-[204px] px-2 align-middle overflow-hidden`}>{disclosure.evidence}</td>
 
                           {/* Col 6: P1 Profile & Support (xl+ only: domain age + support + 7-dim + traffic rank) */}
                           <td
