@@ -51,6 +51,11 @@ import {
   FreePoolWorkbench,
   type FreePoolQuickAddSeed,
 } from "../components/FreePoolWorkbench";
+import {
+  decodeSharedCharityPack,
+  MyCharityHub,
+  type SharedCharityPack,
+} from "../components/MyCharityHub";
 import { SmartGateActionButton } from "../components/SevenGateStrip";
 import { CHECKIN_TIP, hasDailyCheckin, signupBonusFacts } from "../components/StationZeroOpenDossier";
 import {
@@ -71,7 +76,7 @@ import {
 import { usePageSeo } from "../lib/usePageSeo";
 
 type FreeSortKey = "recommend" | "speed" | "scale";
-type FreePageTab = "directory" | "invoke";
+type FreePageTab = "directory" | "hub" | "invoke";
 
 const SORT_OPTIONS: ReadonlyArray<{ id: FreeSortKey; label: string }> = [
   { id: "recommend", label: "综合高稳" },
@@ -175,7 +180,10 @@ async function copyTextSafe(text: string): Promise<boolean> {
 
 function parseTabFromSearch(searchStr: string): FreePageTab {
   const sp = new URLSearchParams(searchStr);
-  return sp.get("tab") === "invoke" ? "invoke" : "directory";
+  const t = sp.get("tab");
+  if (t === "invoke") return "invoke";
+  if (t === "hub" || sp.get("pack")) return "hub";
+  return "directory";
 }
 
 function parseCategoryFromSearch(searchStr: string): CharityCategory {
@@ -205,7 +213,7 @@ function parseFamilyFromSearch(searchStr: string): CharityFreeFamily {
 
 function buildFreePageUrl(tab: FreePageTab, cat: CharityCategory, family: CharityFreeFamily = "all"): string {
   const sp = new URLSearchParams();
-  if (tab === "invoke") sp.set("tab", "invoke");
+  if (tab === "invoke" || tab === "hub") sp.set("tab", tab);
   if (cat !== "all") sp.set("freeCategory", cat);
   if (family !== "all") sp.set("freeFamily", family);
   const qs = sp.toString();
@@ -813,11 +821,19 @@ export function FreeWelfarePage() {
   const [freeCategory, setFreeCategory] = useState<CharityCategory>(() => parseCategoryFromSearch(searchStr));
   const [freeFamily, setFreeFamily] = useState<CharityFreeFamily>(() => parseFamilyFromSearch(searchStr));
   const [quickAddSeed, setQuickAddSeed] = useState<FreePoolQuickAddSeed | null>(null);
+  const [hubFocusDomain, setHubFocusDomain] = useState<string | null>(null);
+  const [incomingPack, setIncomingPack] = useState<SharedCharityPack | null>(() => {
+    const sp = new URLSearchParams(searchStr);
+    return decodeSharedCharityPack(sp.get("pack"));
+  });
 
   useEffect(() => {
     setActiveTab(parseTabFromSearch(searchStr));
     setFreeCategory(parseCategoryFromSearch(searchStr));
     setFreeFamily(parseFamilyFromSearch(searchStr));
+    const sp = new URLSearchParams(searchStr);
+    const decoded = decodeSharedCharityPack(sp.get("pack"));
+    if (decoded) setIncomingPack(decoded);
   }, [searchStr]);
 
   const switchTab = useCallback(
@@ -1158,8 +1174,10 @@ export function FreeWelfarePage() {
     const derivedPassword = resolveManagedSitePassword(unifiedProfile, cleanDom);
     const unifiedEmail = unifiedProfile.email.trim() || unifiedProfile.username.trim();
     const trialBadge = trialGift(row)?.label;
+    const freeModelHint = row.freeProof?.freeModels?.[0];
+    const freeGroupHint = row.freeProof?.freeGroups?.[0];
     const defaultNote = [
-      "公益免费站",
+      freeGroupHint ? `0倍率组 [${freeGroupHint}]` : "公益免费站",
       checkinSupported ? "可每日签到" : "",
       trialBadge || "",
     ]
@@ -1172,8 +1190,8 @@ export function FreeWelfarePage() {
       baseUrl: existing?.baseUrl || `https://${cleanDom}`,
       apiKey: existing?.apiKey || "",
       note: existing?.note || defaultNote,
-      model: existing?.model,
-      protocol: existing?.protocol,
+      model: existing?.model || freeModelHint || (row.hasAnthropic ? "claude-sonnet-5-5" : "deepseek-v4.1-flash"),
+      protocol: existing?.protocol || (row.hasAnthropic ? "anthropic" : "openai"),
       tag: existing?.tag || "免费试",
       status: existing?.status || "registered",
       accountEmail: existing?.accountEmail || unifiedEmail || undefined,
@@ -1202,13 +1220,8 @@ export function FreeWelfarePage() {
       );
     }
 
-    setQuickAddSeed({
-      name: entryPayload.name,
-      baseUrl: entryPayload.baseUrl,
-      model: existing?.model || (row.hasAnthropic ? "claude-sonnet-5-5" : "deepseek-v4.1-flash"),
-      protocol: existing?.protocol || (row.hasAnthropic ? "anthropic" : "openai"),
-    });
-    switchTab("invoke");
+    setHubFocusDomain(cleanDom);
+    switchTab("hub");
   };
 
   const renderVendorEcoLine = (row: LeaderboardRow) => {
@@ -1583,13 +1596,14 @@ export function FreeWelfarePage() {
             value={activeTab}
             onChange={switchTab}
             options={[
-              { value: "directory", label: "公益站" },
+              { value: "directory", label: "公益榜" },
+              { value: "hub", label: "我的公益站", count: vault.length || undefined },
               { value: "invoke", label: "聚合直调", count: poolReadyCount || undefined },
             ]}
           />
         }
         title="免费白嫖主力模型"
-        subtitle="第一眼看能免费用哪款模型、切哪个 0 倍率组、要不要绑卡；公开 0 元报价，点击行查看领码与限流说明"
+        subtitle="挑免费主力模型、收进站内公益站管家统一管 Key / 日签 / 测活 / 生成无密分享链接，并支持多站聚合防断流直调"
         meta={
           <>
             <span>官方公益 · free.agentied.top</span>
@@ -1886,7 +1900,22 @@ export function FreeWelfarePage() {
       )}
 
       <div>
-        {activeTab === "invoke" ? (
+        {activeTab === "hub" ? (
+          <MyCharityHub
+            incomingPack={incomingPack}
+            onDismissIncomingPack={() => {
+              setIncomingPack(null);
+              setLocation(buildFreePageUrl("hub", freeCategory, freeFamily), { replace: true });
+            }}
+            focusDomain={hubFocusDomain}
+            onClearFocusDomain={() => setHubFocusDomain(null)}
+            onOpenDirectory={() => switchTab("directory")}
+            onOpenInvokePool={(seed) => {
+              if (seed) setQuickAddSeed(seed);
+              switchTab("invoke");
+            }}
+          />
+        ) : activeTab === "invoke" ? (
           <div>
             <FreePoolWorkbench
               quickAddSeed={quickAddSeed}
@@ -2325,7 +2354,7 @@ export function FreeWelfarePage() {
                                     type="button"
                                     onClick={() => void handleAddToPool(row)}
                                     disabled={isSaving}
-                                    title={inPoolWithKey ? "已接入聚合池，点击直调" : "加入多站聚合池"}
+                                    title={inPoolWithKey ? "已配好 Key，点击聚合直调" : "收入「我的公益站」统一管 Key、签到与分享"}
                                     className={`inline-flex h-7 items-center gap-0.5 whitespace-nowrap rounded-md px-2 text-[11px] font-medium transition-colors ${
                                       inPoolWithKey
                                         ? "border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
@@ -2340,7 +2369,7 @@ export function FreeWelfarePage() {
                                     ) : (
                                       <>
                                         <Plus className="h-3 w-3 shrink-0" />
-                                        <span>{isSaving ? "…" : "入池"}</span>
+                                        <span>{isSaving ? "…" : "收管家"}</span>
                                       </>
                                     )}
                                   </button>
