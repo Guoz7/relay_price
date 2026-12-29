@@ -1,22 +1,27 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { Link } from "wouter";
 import {
   Activity,
   CalendarCheck,
   Check,
+  ClipboardPaste,
   Copy,
   Download,
-  ExternalLink,
   Eye,
   EyeOff,
+  FlaskConical,
+  Grid2x2,
   KeyRound,
   Link2,
   Loader2,
+  Monitor,
   Pencil,
+  PlugZap,
   Plus,
+  RefreshCw,
   Search,
   Share2,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Wrench,
   X,
@@ -29,6 +34,7 @@ import {
   getLocalDateStr,
   useAppStore,
   type VaultEntry,
+  type VaultGroupItem,
   type VaultKeyItem,
 } from "../lib/store";
 import { StationBrandAvatar } from "./StationBrandMark";
@@ -58,11 +64,16 @@ export interface MyCharityHubProps {
   /** Optional shared pack decoded from ?pack=... in URL */
   incomingPack?: SharedCharityPack | null;
   onDismissIncomingPack?: () => void;
-  /** Optional newly added domain to highlight & open quick-key input */
+  /** Optional newly added domain to highlight */
   focusDomain?: string | null;
   onClearFocusDomain?: () => void;
   /** Jump to aggregated failover chat tab */
-  onOpenInvokePool?: (seed?: { name?: string; baseUrl?: string; model?: string; protocol?: "openai" | "anthropic" }) => void;
+  onOpenInvokePool?: (seed?: {
+    name?: string;
+    baseUrl?: string;
+    model?: string;
+    protocol?: "openai" | "anthropic";
+  }) => void;
   /** Jump back to charity directory tab */
   onOpenDirectory?: () => void;
 }
@@ -70,8 +81,33 @@ export interface MyCharityHubProps {
 type HubFilter = "all" | "with_key" | "checkin_todo";
 type ExportFormat = "env" | "claude_code" | "new_api_json" | "text";
 
+interface ParsedSnippetSite {
+  domain: string;
+  baseUrl: string;
+  name: string;
+  apiKey: string;
+  model?: string;
+  group?: string;
+  note?: string;
+}
+
 const MAX_SHARE_ITEMS = 25;
 const MAX_SHARE_ENCODED_LEN = 16_000;
+
+/** Hide raw internal batch-crawler/registration machine tags from user-facing notes. */
+const INTERNAL_MACHINE_NOTE_RE =
+  /^(?:auto_closed_[a-z0-9_]+|batch_reg:[a-z0-9_:-]+|probe_[a-z0-9_]+|auto_reg_[a-z0-9_]+)$/i;
+
+function cleanDisplayNote(raw: string | undefined): string {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  if (INTERNAL_MACHINE_NOTE_RE.test(s)) return "";
+  const parts = s
+    .split(/\s*[·|]\s*/)
+    .map((p) => p.trim())
+    .filter((p) => Boolean(p) && !INTERNAL_MACHINE_NOTE_RE.test(p));
+  return parts.join(" · ");
+}
 
 function toBase64Url(str: string): string {
   const bytes = new TextEncoder().encode(str);
@@ -93,7 +129,7 @@ function fromBase64Url(b64: string): string {
 }
 
 function sanitizePublicUrl(raw: string): { baseUrl: string; domain: string } | null {
-  const trimmed = raw.trim();
+  const trimmed = raw.trim().replace(/[),.;'"`\]>]+$/, "");
   if (!trimmed) return null;
   const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
@@ -115,17 +151,127 @@ function scrubKeyLikeTokens(text: string): string {
     .trim();
 }
 
+/**
+ * Smart multi-format parser: extracts BaseURL, API Key, Model, Group & Invite Note
+ * from messy WeChat/QQ/Linux.do messages, .env blocks, curl commands, JSON, or bare sk- keys.
+ */
+function parseSmartSnippet(rawText: string, fallbackDomain?: string): ParsedSnippetSite[] {
+  const text = rawText.trim();
+  if (!text) return [];
+
+  // 1. Try JSON array / object (e.g. exported channels or Cherry Studio config)
+  if (text.startsWith("{") || text.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      const arr = Array.isArray(parsed) ? parsed : [parsed];
+      const out: ParsedSnippetSite[] = [];
+      for (const item of arr) {
+        if (!item || typeof item !== "object") continue;
+        const rec = item as Record<string, unknown>;
+        const rawU = String(rec.base_url || rec.baseUrl || rec.url || rec.apiHost || "");
+        const u = sanitizePublicUrl(rawU);
+        if (!u) continue;
+        const apiKey = String(rec.key || rec.apiKey || rec.api_key || rec.token || "").trim();
+        const model = String(rec.model || rec.models || "").split(",")[0]?.trim() || undefined;
+        const group = String(rec.group || rec.groupName || "").trim() || undefined;
+        const name = String(rec.name || "").trim() || u.domain;
+        const note = cleanDisplayNote(String(rec.note || ""));
+        out.push({ domain: u.domain, baseUrl: u.baseUrl, name, apiKey, model, group, note });
+      }
+      if (out.length > 0) return out;
+    } catch {
+      // fall through to regex text parser
+    }
+  }
+
+  // 2. Regex extraction from arbitrary free-form text / .env / curl / chat posts
+  const urls: Array<{ baseUrl: string; domain: string; index: number }> = [];
+  const urlRe = /https?:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?::\d+)?(?:\/[^\s"'`<>]*)?/g;
+  let m: RegExpExecArray | null;
+  while ((m = urlRe.exec(text)) !== null) {
+    const u = sanitizePublicUrl(m[0]);
+    if (u && u.domain !== "agentied.work" && !urls.some((x) => x.domain === u.domain)) {
+      urls.push({ ...u, index: m.index });
+    }
+  }
+
+  const keys: Array<{ val: string; index: number }> = [];
+  const keyRe = /\b(?:sk|rk|cr|ak)-[A-Za-z0-9_-]{16,160}\b/g;
+  while ((m = keyRe.exec(text)) !== null) {
+    if (!keys.some((x) => x.val === m![0])) {
+      keys.push({ val: m[0], index: m.index });
+    }
+  }
+
+  const modelMatch =
+    text.match(/(?:MODEL|模型)\s*[:=]\s*["']?([a-zA-Z0-9._:/-]{3,64})["']?/i) ||
+    text.match(/\b((?:claude|gpt|deepseek|gemini|grok|qwen|glm|kimi|minimax)-[a-zA-Z0-9._-]{2,48})\b/i);
+  const detectedModel = modelMatch?.[1]?.trim();
+
+  const groupMatch = text.match(/(?:分组|group)\s*[:=：]\s*["'\[【]?([^\s"'\]】,，|]{1,32})["'\]】]?/i);
+  const detectedGroup = groupMatch?.[1]?.trim();
+
+  const inviteMatch = text.match(/(?:邀请码|兑换码|口令|aff)\s*[:=：]?\s*([A-Za-z0-9_-]{3,28})/i);
+  const detectedNote = inviteMatch ? `邀请/口令：${inviteMatch[1]}` : undefined;
+
+  if (urls.length === 0 && keys.length > 0 && fallbackDomain) {
+    const fb = sanitizePublicUrl(fallbackDomain);
+    if (fb) {
+      return [
+        {
+          domain: fb.domain,
+          baseUrl: fb.baseUrl,
+          name: fb.domain,
+          apiKey: keys[0]!.val,
+          model: detectedModel,
+          group: detectedGroup,
+          note: detectedNote,
+        },
+      ];
+    }
+  }
+
+  if (urls.length === 0) return [];
+
+  // Pair each URL with its nearest key (or sequential match when counts align)
+  return urls.map((u, idx) => {
+    let matchedKey = "";
+    if (keys.length === urls.length) {
+      matchedKey = keys[idx]?.val || "";
+    } else if (keys.length > 0) {
+      let bestDist = Infinity;
+      for (const k of keys) {
+        const dist = Math.abs(k.index - u.index);
+        if (dist < bestDist) {
+          bestDist = dist;
+          matchedKey = k.val;
+        }
+      }
+    }
+    return {
+      domain: u.domain,
+      baseUrl: u.baseUrl,
+      name: u.domain,
+      apiKey: matchedKey,
+      model: detectedModel,
+      group: detectedGroup,
+      note: detectedNote,
+    };
+  });
+}
+
 export function encodeSharedCharityPack(pack: SharedCharityPack): string {
   const cleanItems: SharedCharityItem[] = [];
   for (const it of pack.items.slice(0, MAX_SHARE_ITEMS)) {
     const parsed = sanitizePublicUrl(it.u);
     if (!parsed) continue;
+    const note = cleanDisplayNote(it.d);
     cleanItems.push({
       n: (it.n || parsed.domain).trim().slice(0, 40),
       u: parsed.baseUrl,
       ...(it.m?.trim() ? { m: it.m.trim().slice(0, 64) } : {}),
       ...(it.g?.trim() ? { g: it.g.trim().slice(0, 40) } : {}),
-      ...(it.d?.trim() ? { d: scrubKeyLikeTokens(it.d).slice(0, 120) } : {}),
+      ...(note ? { d: scrubKeyLikeTokens(note).slice(0, 120) } : {}),
       ...(it.c ? { c: true } : {}),
     });
   }
@@ -149,12 +295,13 @@ export function decodeSharedCharityPack(encoded: string | null | undefined): Sha
       const parsed = sanitizePublicUrl(item.u);
       if (!parsed || seen.has(parsed.domain)) continue;
       seen.add(parsed.domain);
+      const note = typeof item.d === "string" ? cleanDisplayNote(item.d) : "";
       items.push({
         n: typeof item.n === "string" && item.n.trim() ? item.n.trim().slice(0, 40) : parsed.domain,
         u: parsed.baseUrl,
         m: typeof item.m === "string" && item.m.trim() ? item.m.trim().slice(0, 64) : undefined,
         g: typeof item.g === "string" && item.g.trim() ? item.g.trim().slice(0, 40) : undefined,
-        d: typeof item.d === "string" && item.d.trim() ? scrubKeyLikeTokens(item.d).slice(0, 120) : undefined,
+        d: note ? scrubKeyLikeTokens(note).slice(0, 120) : undefined,
         c: Boolean(item.c),
       });
     }
@@ -233,8 +380,9 @@ function buildExportPayload(entries: VaultEntry[], fmt: ExportFormat): string {
         const k = keys[0]?.apiKey || "YOUR_API_KEY";
         const model = keys[0]?.model || e.model || "deepseek-v4.1-flash";
         const slug = e.domain.replace(/[^a-zA-Z0-9]+/g, "_").toUpperCase();
+        const note = cleanDisplayNote(e.note);
         return [
-          `# ${idx + 1}. ${e.name} (${e.domain})${e.note ? ` — ${e.note}` : ""}`,
+          `# ${idx + 1}. ${e.name} (${e.domain})${note ? ` — ${note}` : ""}`,
           `OPENAI_BASE_URL_${slug}=${e.baseUrl.replace(/\/+$/, "")}/v1`,
           `OPENAI_API_KEY_${slug}=${k}`,
           `OPENAI_MODEL_${slug}=${model}`,
@@ -269,24 +417,24 @@ function buildExportPayload(entries: VaultEntry[], fmt: ExportFormat): string {
         models: keys[0]?.model || e.model || "deepseek-v4.1-flash",
         group: keys[0]?.groupName || "default",
         tag: e.tag || "公益站",
-        note: e.note || "",
+        note: cleanDisplayNote(e.note),
       };
     });
     return JSON.stringify(channels, null, 2);
   }
 
-  // Plain text recommendation card (keys ALWAYS scrubbed)
   return entries
     .map((e, idx) => {
       const keys = getAllEntryKeys(e);
       const model = keys[0]?.model || e.model;
       const group = keys[0]?.groupName;
+      const note = cleanDisplayNote(e.note);
       const parts = [
         `${idx + 1}. ${e.name} — ${e.baseUrl}`,
         model ? `模型：${model}` : "",
         group ? `分组：${group}` : "",
         isCheckinTracked(e) ? "支持每日签到" : "",
-        e.note ? `备注：${scrubKeyLikeTokens(e.note)}` : "",
+        note ? `备注：${scrubKeyLikeTokens(note)}` : "",
       ].filter(Boolean);
       return parts.join(" | ");
     })
@@ -301,38 +449,32 @@ export function MyCharityHub({
   onOpenInvokePool,
   onOpenDirectory,
 }: MyCharityHubProps) {
-  const { vault, authToken, authUnlocked } = useAppStore();
+  const { vault, authToken, authUnlocked, companionExtVersion } = useAppStore();
   const today = getLocalDateStr();
+  const hasCompanion = Boolean(companionExtVersion);
 
   const [filter, setFilter] = useState<HubFilter>("all");
   const [search, setSearch] = useState("");
   const [selectedDomains, setSelectedDomains] = useState<string[]>([]);
 
-  // Inline panels
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [addName, setAddName] = useState("");
-  const [addUrl, setAddUrl] = useState("");
-  const [addKey, setAddKey] = useState("");
-  const [addModel, setAddModel] = useState("deepseek-v4.1-flash");
-  const [addGroup, setAddGroup] = useState("");
-  const [addNote, setAddNote] = useState("");
-  const [addCheckin, setAddCheckin] = useState(true);
-  const [addErr, setAddErr] = useState<string | null>(null);
+  // Active utility panel ("none" | "smart_paste" | "share" | "export")
+  const [activeTool, setActiveTool] = useState<"none" | "smart_paste" | "share" | "export">("none");
+  const [smartPasteInput, setSmartPasteInput] = useState("");
+  const [smartNotice, setSmartNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Per-row quick key add & note edit & reveal
-  const [addingKeyDom, setAddingKeyDom] = useState<string | null>(focusDomain || null);
-  const [newKeyVal, setNewKeyVal] = useState("");
-  const [newKeyLabel, setNewKeyLabel] = useState("");
-  const [newKeyModel, setNewKeyModel] = useState("");
-  const [newKeyGroup, setNewKeyGroup] = useState("");
+  // Per-row quick single-input smart key paste & note edit & reveal
+  const [quickKeyDom, setQuickKeyDom] = useState<string | null>(focusDomain || null);
+  const [quickKeyText, setQuickKeyText] = useState("");
   const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const [editingNoteDom, setEditingNoteDom] = useState<string | null>(null);
   const [editingNoteVal, setEditingNoteVal] = useState("");
 
-  // Share & Export drawers
-  const [activeTool, setActiveTool] = useState<"none" | "share" | "export">("none");
+  // Companion live account sync state per domain
+  const [syncingDom, setSyncingDom] = useState<Record<string, boolean>>({});
+
+  // Share & Export controls
   const [shareTitle, setShareTitle] = useState("我自用的免费公益站清单");
   const [shareCopyState, setShareCopyState] = useState<"idle" | "link" | "text" | "fail">("idle");
   const [exportFmt, setExportFmt] = useState<ExportFormat>("env");
@@ -341,14 +483,109 @@ export function MyCharityHub({
   // Batch & single live probe state
   const [probingDom, setProbingDom] = useState<Record<string, boolean>>({});
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
-  const [importNotice, setImportNotice] = useState<string | null>(null);
 
-  // Sync focusDomain when navigated from directory "+ 收进管家"
+  const showToast = (text: string, ok = true) => {
+    setSmartNotice({ ok, text });
+    window.setTimeout(() => {
+      setSmartNotice((cur) => (cur?.text === text ? null : cur));
+    }, 4500);
+  };
+
   useEffect(() => {
     if (focusDomain) {
-      setAddingKeyDom(focusDomain.trim().toLowerCase());
+      setQuickKeyDom(focusDomain.trim().toLowerCase());
     }
   }, [focusDomain]);
+
+  // Ping companion extension on mount & listen for direct account/token sync results
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.postMessage({ type: "RELAYPRICE_COMPANION_PING" }, window.location.origin);
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const msg = event.data;
+      if (!msg || typeof msg !== "object") return;
+
+      if (msg.type === "RELAYPRICE_COMPANION_READY") {
+        const ver = typeof msg.version === "string" && msg.version.trim() ? msg.version.trim() : "1.0.0";
+        appStore.setCompanionExtVersion(ver);
+        return;
+      }
+
+      if (msg.type === "RELAYPRICE_SYNC_ACCOUNT_RESULT") {
+        const reqId = typeof msg.requestId === "string" ? msg.requestId : "";
+        if (!reqId.startsWith("charity-hub-sync-")) return;
+        const dom = typeof msg.domain === "string" ? msg.domain.trim().toLowerCase() : "";
+        if (!dom) return;
+        setSyncingDom((prev) => ({ ...prev, [dom]: false }));
+
+        if (!msg.ok || !msg.loggedIn) {
+          const entry = appStore.getSnapshot().vault.find((v) => v.domain === dom);
+          showToast("当前站点未登录，已为你打开站内小窗，登录后伴侣会自动抓取 Key 与余额", false);
+          appStore.openMiniBrowser(dom, entry?.name || dom);
+          return;
+        }
+
+        const snap = appStore.getSnapshot();
+        const prev = snap.vault.find((v) => v.domain === dom);
+        const tokensRaw = Array.isArray(msg.tokens) ? (msg.tokens as Array<Record<string, unknown>>) : [];
+        const groupsRaw = Array.isArray(msg.groups) ? (msg.groups as Array<Record<string, unknown>>) : [];
+        const balStr =
+          typeof msg.balanceText === "string" && msg.balanceText.trim()
+            ? msg.balanceText.trim()
+            : typeof msg.quotaUsd === "number" && Number.isFinite(msg.quotaUsd)
+              ? `$${msg.quotaUsd.toFixed(2)}`
+              : undefined;
+
+        const parsedGroups: VaultGroupItem[] = groupsRaw
+          .map((g) => ({
+            name: String(g.name || g.group || "").trim(),
+            ratio: typeof g.ratio === "number" && Number.isFinite(g.ratio) ? g.ratio : null,
+            desc: typeof g.desc === "string" ? g.desc.trim() : undefined,
+          }))
+          .filter((g) => Boolean(g.name));
+
+        let importedKeys = 0;
+        for (const t of tokensRaw) {
+          const rawK = String(t.key || t.token || "").trim();
+          if (!rawK || rawK.includes("*") || rawK.length < 12) continue;
+          const kVal = rawK.startsWith("sk-") ? rawK : `sk-${rawK}`;
+          const tName = String(t.name || "").trim() || "自动同步 Key";
+          const tGroup = String(t.group || "").trim() || undefined;
+          appStore.addKeyToSite(dom, prev?.name || dom, {
+            label: tName,
+            apiKey: kVal,
+            groupName: tGroup,
+            model: prev?.model || "deepseek-v4.1-flash",
+            protocol: prev?.protocol || "openai",
+          });
+          importedKeys += 1;
+        }
+
+        if (balStr || parsedGroups.length > 0) {
+          const latest = appStore.getSnapshot().vault.find((v) => v.domain === dom);
+          if (latest) {
+            appStore.upsertVault({
+              ...latest,
+              ...(balStr ? { balanceNote: balStr } : {}),
+              ...(parsedGroups.length > 0 ? { usableGroups: parsedGroups } : {}),
+            });
+          }
+        }
+
+        showToast(
+          importedKeys > 0
+            ? `已自动同步 ${dom}：收录 ${importedKeys} 把 Key${balStr ? ` · 余额 ${balStr}` : ""}`
+            : `已读取 ${dom} 登录态${balStr ? `（余额 ${balStr}）` : ""}，站内点建 Key 后会自动入库`,
+          true,
+        );
+      }
+    };
+
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
 
   const stats = useMemo(() => {
     let withKey = 0;
@@ -364,6 +601,11 @@ export function MyCharityHub({
     return { total: vault.length, withKey, checkinTodo, checkinDone };
   }, [vault, today]);
 
+  const pendingCheckinSites = useMemo(
+    () => vault.filter((v) => isCheckinTracked(v) && v.lastCheckinDate !== today),
+    [vault, today],
+  );
+
   const filteredVault = useMemo(() => {
     const kw = search.trim().toLowerCase();
     return vault.filter((entry) => {
@@ -375,8 +617,9 @@ export function MyCharityHub({
         entry.name,
         entry.domain,
         entry.baseUrl,
-        entry.note,
+        cleanDisplayNote(entry.note),
         entry.model,
+        entry.balanceNote,
         ...keys.map((k) => `${k.label} ${k.groupName || ""} ${k.model || ""}`),
       ]
         .filter(Boolean)
@@ -395,6 +638,11 @@ export function MyCharityHub({
     return filteredVault.length > 0 ? filteredVault : vault;
   }, [selectedDomains, vault, filteredVault]);
 
+  const parsedPreview = useMemo(
+    () => parseSmartSnippet(smartPasteInput),
+    [smartPasteInput],
+  );
+
   const shareUrl = useMemo(() => {
     if (targetEntries.length === 0) return "";
     const pack: SharedCharityPack = {
@@ -407,13 +655,14 @@ export function MyCharityHub({
           u: e.baseUrl || `https://${e.domain}`,
           m: firstKey?.model || e.model,
           g: firstKey?.groupName,
-          d: e.note,
+          d: cleanDisplayNote(e.note),
           c: isCheckinTracked(e),
         };
       }),
     };
     const encoded = encodeSharedCharityPack(pack);
-    const origin = typeof window !== "undefined" && window.location.origin ? window.location.origin : "https://agentied.work";
+    const origin =
+      typeof window !== "undefined" && window.location.origin ? window.location.origin : "https://agentied.work";
     return `${origin}/free?tab=hub&pack=${encoded}`;
   }, [targetEntries, shareTitle]);
 
@@ -440,76 +689,148 @@ export function MyCharityHub({
     setTimeout(() => setCopiedId((prev) => (prev === id || prev === `fail:${id}` ? null : prev)), 1800);
   };
 
-  const handleAddManualSite = (e: FormEvent) => {
-    e.preventDefault();
-    setAddErr(null);
-    const parsed = sanitizePublicUrl(addUrl);
-    if (!parsed) {
-      setAddErr("请填写有效网址，例如 https://free.example.com");
+  /** Commit parsed snippet sites into vault + E2EE mirror. */
+  const commitParsedSites = (sites: ParsedSnippetSite[]) => {
+    if (sites.length === 0) {
+      showToast("未识别到有效网址或 API Key，请贴入含 https:// 或 sk-... 的任意配置/消息文本", false);
       return;
     }
-    const cleanName = addName.trim() || parsed.domain;
-    const cleanKey = addKey.trim();
-    const cleanModel = addModel.trim() || "deepseek-v4.1-flash";
-    const cleanGroup = addGroup.trim();
-    const cleanNote = addNote.trim() || "公益免费站";
+    let keyCount = 0;
+    for (const s of sites) {
+      const existing = vault.find((v) => v.domain === s.domain);
+      const model = s.model || existing?.model || "deepseek-v4.1-flash";
+      const protocol: "openai" | "anthropic" = model.toLowerCase().includes("claude") ? "anthropic" : "openai";
+      const note = s.note || cleanDisplayNote(existing?.note) || "公益免费站";
 
-    appStore.upsertVault({
-      domain: parsed.domain,
-      name: cleanName,
-      baseUrl: parsed.baseUrl,
-      apiKey: cleanKey,
-      note: cleanNote,
-      model: cleanModel,
-      protocol: cleanModel.toLowerCase().includes("claude") ? "anthropic" : "openai",
-      tag: "免费试",
-      status: cleanKey ? "using" : "registered",
-      checkinSupported: addCheckin,
-    });
-    if (cleanKey) {
-      appStore.addKeyToSite(parsed.domain, cleanName, {
-        label: cleanGroup ? `${cleanGroup} Key` : "公益 Key",
-        apiKey: cleanKey,
-        groupName: cleanGroup || undefined,
-        model: cleanModel,
-        protocol: cleanModel.toLowerCase().includes("claude") ? "anthropic" : "openai",
+      appStore.upsertVault({
+        domain: s.domain,
+        name: existing?.name || s.name || s.domain,
+        baseUrl: existing?.baseUrl || s.baseUrl,
+        apiKey: s.apiKey || existing?.apiKey || "",
+        note,
+        model,
+        protocol,
+        tag: existing?.tag || "免费试",
+        status: s.apiKey || existing?.apiKey ? "using" : existing?.status || "registered",
+        checkinSupported: existing?.checkinSupported ?? true,
       });
+
+      if (s.apiKey) {
+        appStore.addKeyToSite(s.domain, existing?.name || s.name || s.domain, {
+          label: s.group ? `${s.group} Key` : "自动识别 Key",
+          apiKey: s.apiKey,
+          groupName: s.group,
+          model,
+          protocol,
+        });
+        keyCount += 1;
+      }
+
+      if (authToken && authUnlocked) {
+        void saveEncryptedSiteBundle(
+          s.domain,
+          { domain: s.domain, apiKey: s.apiKey || existing?.apiKey || undefined, notes: note },
+          authToken,
+        );
+      }
     }
-    if (authToken && authUnlocked) {
-      void saveEncryptedSiteBundle(
-        parsed.domain,
-        { domain: parsed.domain, apiKey: cleanKey || undefined, notes: cleanNote },
-        authToken,
-      );
-    }
-    setAddName("");
-    setAddUrl("");
-    setAddKey("");
-    setAddGroup("");
-    setAddNote("");
-    setShowAddForm(false);
+    showToast(
+      `已自动收录 ${sites.length} 家公益站${keyCount > 0 ? `（含 ${keyCount} 把 API Key）` : ""}`,
+      true,
+    );
+    setSmartPasteInput("");
+    setActiveTool("none");
   };
 
-  const handleSaveInlineKey = (entry: VaultEntry, e: FormEvent) => {
+  /** One-click read OS clipboard and auto-capture BaseURL + API Key + Model! */
+  const handleClipboardAutoCapture = async () => {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
+      setActiveTool("smart_paste");
+      showToast("浏览器未开放剪贴板读取，请在下方框内 Ctrl+V 粘贴任意文本即可自动识别", false);
+      return;
+    }
+    try {
+      const clip = (await navigator.clipboard.readText()).trim();
+      if (!clip) {
+        setActiveTool("smart_paste");
+        showToast("剪贴板为空，可直接在下方粘贴含网址和 Key 的任意文本", false);
+        return;
+      }
+      const parsed = parseSmartSnippet(clip);
+      if (parsed.length > 0) {
+        commitParsedSites(parsed);
+      } else {
+        setSmartPasteInput(clip);
+        setActiveTool("smart_paste");
+        showToast("已读入剪贴板内容，请补充网址（https://...）即可自动入库", false);
+      }
+    } catch {
+      setActiveTool("smart_paste");
+      showToast("请允许剪贴板权限，或直接在下方 Ctrl+V 粘贴自动识别", false);
+    }
+  };
+
+  /** Open up to 4 unchecked charity sites in ONE in-site 4-pane grid! */
+  const handleBatchInSiteCheckin = () => {
+    const queue = pendingCheckinSites.length > 0 ? pendingCheckinSites : filteredVault.slice(0, 4);
+    if (queue.length === 0) return;
+    if (queue.length === 1) {
+      const s = queue[0]!;
+      appStore.openMiniBrowser(s.domain, s.name || s.domain);
+      return;
+    }
+    appStore.openMultiWorkspace(
+      queue.slice(0, 4).map((v) => ({ domain: v.domain, name: v.name || v.domain })),
+      "grid4",
+    );
+  };
+
+  /** Trigger companion extension live auto-sync for a station (reads Keys + Balance + Groups). */
+  const handleAutoSyncFromStation = (entry: VaultEntry) => {
+    if (!hasCompanion) {
+      // Open in-site MiniBrowser directly so user can sign in / create Key right inside the site!
+      appStore.openMiniBrowser(entry.domain, entry.name || entry.domain);
+      return;
+    }
+    setSyncingDom((prev) => ({ ...prev, [entry.domain]: true }));
+    window.postMessage(
+      {
+        type: "RELAYPRICE_SYNC_ACCOUNT_REQUEST",
+        requestId: `charity-hub-sync-${entry.domain}-${Date.now()}`,
+        targetOrigin: (entry.baseUrl || `https://${entry.domain}`).replace(/\/+$/, ""),
+        domain: entry.domain,
+        revealMasked: true,
+      },
+      window.location.origin,
+    );
+    window.setTimeout(() => {
+      setSyncingDom((prev) => (prev[entry.domain] ? { ...prev, [entry.domain]: false } : prev));
+    }, 8000);
+  };
+
+  /** Smart 1-input inline key paste (accepts raw sk- key OR full snippet with BaseURL + Key + Model). */
+  const handleQuickSmartKeySave = (entry: VaultEntry, e: FormEvent) => {
     e.preventDefault();
-    const k = newKeyVal.trim();
-    if (!k) return;
-    const model = newKeyModel.trim() || entry.model || "deepseek-v4.1-flash";
-    const group = newKeyGroup.trim();
-    const label = newKeyLabel.trim() || (group ? `${group} Key` : `Key #${getAllEntryKeys(entry).length + 1}`);
+    const raw = quickKeyText.trim();
+    if (!raw) return;
+    const parsed = parseSmartSnippet(raw, entry.baseUrl || entry.domain);
+    const hit = parsed[0];
+    const finalKey = hit?.apiKey || raw;
+    const finalModel = hit?.model || entry.model || "deepseek-v4.1-flash";
+    const finalGroup = hit?.group;
+    const protocol: "openai" | "anthropic" = finalModel.toLowerCase().includes("claude") ? "anthropic" : "openai";
+
     appStore.addKeyToSite(entry.domain, entry.name, {
-      label,
-      apiKey: k,
-      groupName: group || undefined,
-      model,
-      protocol: model.toLowerCase().includes("claude") ? "anthropic" : "openai",
+      label: finalGroup ? `${finalGroup} Key` : `Key #${getAllEntryKeys(entry).length + 1}`,
+      apiKey: finalKey,
+      groupName: finalGroup,
+      model: finalModel,
+      protocol,
     });
-    setNewKeyVal("");
-    setNewKeyLabel("");
-    setNewKeyModel("");
-    setNewKeyGroup("");
-    setAddingKeyDom(null);
+    setQuickKeyText("");
+    setQuickKeyDom(null);
     onClearFocusDomain?.();
+    showToast(`已收录 ${entry.name} 的 API Key`, true);
   };
 
   const handleProbeEntry = async (entry: VaultEntry) => {
@@ -518,7 +839,8 @@ export function MyCharityHub({
     setProbingDom((prev) => ({ ...prev, [entry.domain]: true }));
     try {
       const model = firstKey.model || entry.model || "deepseek-v4.1-flash";
-      const protocol = firstKey.protocol || entry.protocol || (model.toLowerCase().includes("claude") ? "anthropic" : "openai");
+      const protocol =
+        firstKey.protocol || entry.protocol || (model.toLowerCase().includes("claude") ? "anthropic" : "openai");
       const res = await verifyApiKey({
         baseUrl: entry.baseUrl || `https://${entry.domain}`,
         apiKey: firstKey.apiKey,
@@ -583,16 +905,18 @@ export function MyCharityHub({
         apiKey: existing?.apiKey || "",
         model: existing?.model || it.m || "deepseek-v4.1-flash",
         protocol: existing?.protocol || (it.m?.toLowerCase().includes("claude") ? "anthropic" : "openai"),
-        note: existing?.note || [it.g ? `分组：${it.g}` : "", it.d || ""].filter(Boolean).join(" · ") || "来自好友分享合集",
+        note:
+          cleanDisplayNote(existing?.note) ||
+          [it.g ? `分组：${it.g}` : "", it.d || ""].filter(Boolean).join(" · ") ||
+          "来自好友分享合集",
         tag: existing?.tag || "免费试",
         status: existing?.status || "registered",
         checkinSupported: existing?.checkinSupported ?? Boolean(it.c),
       });
       added += 1;
     }
-    setImportNotice(`已成功导入 ${added} 家公益站到你的管家（不含任何他人密钥）`);
+    showToast(`已成功导入 ${added} 家公益站到你的管家（不含任何他人密钥）`, true);
     onDismissIncomingPack?.();
-    setTimeout(() => setImportNotice(null), 4000);
   };
 
   const handleDownloadExport = () => {
@@ -621,7 +945,7 @@ export function MyCharityHub({
                 </h2>
               </div>
               <p className="text-[12px] text-slate-600 dark:text-slate-300">
-                仅包含站点地址、推荐免费模型、分组与公开备注（不含任何 API Key），导入后即可统一签到、贴 Key 与聚合直调。
+                仅含站点地址、推荐免费模型、分组与公开备注（不含任何 API Key），导入后即可一键 4 窗站内签到与自动抓 Key。
               </p>
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {incomingPack.items.slice(0, 8).map((it) => (
@@ -659,20 +983,88 @@ export function MyCharityHub({
         </section>
       )}
 
-      {importNotice && (
-        <div className="flex items-center justify-between border-b border-emerald-200/70 bg-emerald-50/70 px-4 py-2 text-[12px] font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/35 dark:text-emerald-300">
+      {/* Companion Auto-Capture & Quick Automation Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/75 px-4 py-2.5 text-[12px] dark:border-slate-800 dark:bg-slate-950/50">
+        <div className="flex flex-wrap items-center gap-2">
+          {hasCompanion ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/70">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              伴侣 v{companionExtVersion} 已连接 · 站内开窗自动填密 / 抓 Key / 读余额
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => appStore.setExtInstallModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-blue-700 ring-1 ring-blue-200/80 transition-colors hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/70"
+            >
+              <PlugZap className="h-3.5 w-3.5" />
+              <span>装浏览器伴侣：站内免切页 4 窗签到 + 自动抓 Key / 余额</span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleBatchInSiteCheckin}
+            disabled={vault.length === 0}
+            title="直接在站内同屏打开最多 4 家公益站并行签到、填密与抓 Key"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <Grid2x2 className="h-3.5 w-3.5" />
+            <span>
+              {pendingCheckinSites.length > 0
+                ? `一键 ${Math.min(4, pendingCheckinSites.length)} 窗站内签到`
+                : "一键 4 窗站内开窗"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleClipboardAutoCapture()}
+            title="自动读取剪贴板里的网址、sk- 密钥、模型和邀请码，一键识别入库"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+          >
+            <ClipboardPaste className="h-3.5 w-3.5" />
+            <span>剪贴板一键识别收录</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTool((cur) => (cur === "smart_paste" ? "none" : "smart_paste"))}
+            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[12px] font-medium transition-colors ${
+              activeTool === "smart_paste"
+                ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+            <span>智能粘贴 / 批量录入</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Transient Feedback Banner */}
+      {smartNotice && (
+        <div
+          className={`flex items-center justify-between border-b px-4 py-2 text-[12px] font-medium ${
+            smartNotice.ok
+              ? "border-emerald-200/70 bg-emerald-50/70 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/35 dark:text-emerald-300"
+              : "border-amber-200/80 bg-amber-50/70 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-300"
+          }`}
+        >
           <span className="inline-flex items-center gap-1.5">
-            <Check className="h-3.5 w-3.5" />
-            {importNotice}
+            {smartNotice.ok ? <Check className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
+            {smartNotice.text}
           </span>
-          <button type="button" onClick={() => setImportNotice(null)} className="text-emerald-600 hover:text-emerald-900">
+          <button type="button" onClick={() => setSmartNotice(null)} className="opacity-70 hover:opacity-100">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Top Toolbar: Filter Pills + Search + Power Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/80 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+      {/* Secondary Toolbar: Filter Pills + Search + Probe / Share / Export */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/80 bg-white px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
@@ -726,21 +1118,9 @@ export function MyCharityHub({
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              setShowAddForm((v) => !v);
-              setActiveTool("none");
-            }}
-            className="inline-flex h-8 items-center gap-1 rounded-lg bg-blue-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            添加公益站
-          </button>
-
-          <button
-            type="button"
             onClick={() => void handleBatchProbe()}
             disabled={stats.withKey === 0 || Boolean(batchProgress)}
-            title="使用你已保存的 API Key 依次发起轻量连通性验证"
+            title="使用你已保存的 API Key 依次验证连通性与响应耗时"
             className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             {batchProgress ? (
@@ -758,10 +1138,7 @@ export function MyCharityHub({
 
           <button
             type="button"
-            onClick={() => {
-              setActiveTool((cur) => (cur === "share" ? "none" : "share"));
-              setShowAddForm(false);
-            }}
+            onClick={() => setActiveTool((cur) => (cur === "share" ? "none" : "share"))}
             disabled={vault.length === 0}
             className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-45 ${
               activeTool === "share"
@@ -775,10 +1152,7 @@ export function MyCharityHub({
 
           <button
             type="button"
-            onClick={() => {
-              setActiveTool((cur) => (cur === "export" ? "none" : "export"));
-              setShowAddForm(false);
-            }}
+            onClick={() => setActiveTool((cur) => (cur === "export" ? "none" : "export"))}
             disabled={vault.length === 0}
             className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-45 ${
               activeTool === "export"
@@ -792,89 +1166,62 @@ export function MyCharityHub({
         </div>
       </div>
 
-      {/* Inline Add Charity Site Form */}
-      {showAddForm && (
-        <form
-          onSubmit={handleAddManualSite}
-          className="border-b border-slate-200/80 bg-slate-50/80 px-4 py-3.5 dark:border-slate-800 dark:bg-slate-950/60"
-        >
-          <div className="mb-2.5 flex items-center justify-between">
-            <span className="text-[13px] font-semibold text-slate-900 dark:text-white">
-              添加自定义 / 外部公益站（Key 仅保存在本地及你的加密保险箱）
-            </span>
-            <button type="button" onClick={() => setShowAddForm(false)} className="text-slate-400 hover:text-slate-700">
+      {/* Smart Paste Omnibox (Auto-parses BaseURL + API Key + Model + Group + Batch JSON / Chat posts) */}
+      {activeTool === "smart_paste" && (
+        <section className="border-b border-blue-200/80 bg-blue-50/35 px-4 py-3.5 dark:border-blue-900/60 dark:bg-blue-950/20">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              <span className="text-[13px] font-bold text-slate-900 dark:text-white">
+                智能识别收录：随便粘贴群消息 / .env / curl / New API JSON，自动拆出 BaseURL、Key 与模型
+              </span>
+            </div>
+            <button type="button" onClick={() => setActiveTool("none")} className="text-slate-400 hover:text-slate-700">
               <X className="h-4 w-4" />
             </button>
           </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6">
-            <input
-              type="text"
-              value={addName}
-              onChange={(e) => setAddName(e.target.value)}
-              placeholder="站点名称（如 公益小站）"
-              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] dark:border-slate-700 dark:bg-slate-900"
-            />
-            <input
-              type="text"
-              required
-              value={addUrl}
-              onChange={(e) => setAddUrl(e.target.value)}
-              placeholder="站点网址（如 https://api.xxx.com）*"
-              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-[12px] dark:border-slate-700 dark:bg-slate-900 lg:col-span-2"
-            />
-            <input
-              type="password"
-              value={addKey}
-              onChange={(e) => setAddKey(e.target.value)}
-              placeholder="API Key（可选，随时可补）"
-              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-[12px] dark:border-slate-700 dark:bg-slate-900"
-            />
-            <input
-              type="text"
-              value={addModel}
-              onChange={(e) => setAddModel(e.target.value)}
-              placeholder="常用免费模型"
-              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-[12px] dark:border-slate-700 dark:bg-slate-900"
-            />
-            <input
-              type="text"
-              value={addGroup}
-              onChange={(e) => setAddGroup(e.target.value)}
-              placeholder="0倍率分组名（可选）"
-              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] dark:border-slate-700 dark:bg-slate-900"
-            />
-          </div>
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-1 flex-wrap items-center gap-3">
-              <input
-                type="text"
-                value={addNote}
-                onChange={(e) => setAddNote(e.target.value)}
-                placeholder="备注：邀请码 / 兑换口令 / 限流说明（公开分享时可见）"
-                className="h-8 min-w-[240px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] dark:border-slate-700 dark:bg-slate-900"
-              />
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[12px] text-slate-600 dark:text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={addCheckin}
-                  onChange={(e) => setAddCheckin(e.target.checked)}
-                  className="rounded border-slate-300"
-                />
-                <span>开启每日签到打卡提醒</span>
-              </label>
+          <textarea
+            rows={3}
+            value={smartPasteInput}
+            onChange={(e) => setSmartPasteInput(e.target.value)}
+            placeholder={"直接粘贴任意内容，支持一次导入多家站，例如：\nhttps://free.example.com  sk-xxxxxxxxxxxx  模型 deepseek-v4.1-flash  分组 公益组"}
+            className="w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-[12px] text-slate-800 placeholder:text-slate-400 focus:border-blue-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          />
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+              {parsedPreview.length > 0 ? (
+                <>
+                  <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                    已自动识别 {parsedPreview.length} 家站点：
+                  </span>
+                  {parsedPreview.slice(0, 5).map((p) => (
+                    <span
+                      key={p.domain}
+                      className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 font-mono text-[11px] text-slate-700 ring-1 ring-emerald-200 dark:bg-slate-900 dark:text-slate-200 dark:ring-emerald-800"
+                    >
+                      <span>{p.domain}</span>
+                      {p.apiKey && <span className="text-emerald-600">·含Key</span>}
+                      {p.model && <span className="text-slate-400">·{p.model}</span>}
+                    </span>
+                  ))}
+                </>
+              ) : (
+                <span className="text-slate-500 dark:text-slate-400">
+                  密钥仅存在本地浏览器及你的端到端加密保险箱，不会明文上传。
+                </span>
+              )}
             </div>
-            <div className="flex items-center gap-2">
-              {addErr && <span className="text-[11.5px] text-rose-600">{addErr}</span>}
-              <button
-                type="submit"
-                className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-3.5 text-[12px] font-semibold text-white hover:bg-slate-800 dark:bg-blue-600"
-              >
-                <Check className="h-3.5 w-3.5" />
-                保存到管家
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={parsedPreview.length === 0}
+              onClick={() => commitParsedSites(parsedPreview)}
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-blue-600 px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>一键收录{parsedPreview.length > 0 ? ` (${parsedPreview.length})` : ""}</span>
+            </button>
           </div>
-        </form>
+        </section>
       )}
 
       {/* Shareable Pack Generator Panel (Zero-Key Safe by Construction) */}
@@ -892,7 +1239,10 @@ export function MyCharityHub({
             </button>
           </div>
           <p className="mt-1 text-[11.5px] text-slate-600 dark:text-slate-400">
-            好友打开链接可直接预览你整理的站点、免费模型、0 倍率分组与备注，并一键导入到他的公益站管家。{selectedDomains.length > 0 ? `当前已勾选 ${selectedDomains.length} 家。` : "可在下方列表勾选指定站点，未勾选时默认打包当前列表。"}
+            好友打开链接可直接预览你整理的站点、免费模型、0 倍率分组与备注，并一键导入到他的公益站管家。
+            {selectedDomains.length > 0
+              ? `当前已勾选 ${selectedDomains.length} 家。`
+              : "可在下方勾选指定站点，未勾选时默认打包当前列表。"}
           </p>
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             <input
@@ -1014,7 +1364,7 @@ export function MyCharityHub({
           </p>
           <p className="mt-1.5 text-[12.5px] text-slate-500 dark:text-slate-400">
             {vault.length === 0
-              ? "去「公益榜」点任意站点的「+ 收进管家」，或点上方「添加公益站」手动录入，就能统一管 Key、签到、测活和打包分享。"
+              ? "去「公益榜」点「+ 收管家」，或者复制任意群里的公益站信息点「剪贴板一键识别收录」，就能站内开窗签到、自动抓 Key 并打包分享。"
               : "可以切回「全部站点」或清空搜索词查看。"}
           </p>
           <div className="mt-4 flex items-center justify-center gap-2">
@@ -1029,11 +1379,11 @@ export function MyCharityHub({
             )}
             <button
               type="button"
-              onClick={() => setShowAddForm(true)}
+              onClick={() => void handleClipboardAutoCapture()}
               className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
-              <Plus className="h-3.5 w-3.5" />
-              手动添加公益站
+              <ClipboardPaste className="h-3.5 w-3.5" />
+              剪贴板一键识别收录
             </button>
           </div>
         </div>
@@ -1054,11 +1404,11 @@ export function MyCharityHub({
                     className="rounded border-slate-300"
                   />
                 </th>
-                <th className="py-3 px-3">公益站与直达</th>
-                <th className="py-3 px-3">API Key 与模型</th>
-                <th className="py-3 px-3">签到与连通状态</th>
-                <th className="py-3 px-3">备注 / 邀请码</th>
-                <th className="py-3 pl-2 pr-4 text-right">操作</th>
+                <th className="py-3 px-3">公益站 · 余额</th>
+                <th className="py-3 px-3">API Key · 自动抓取</th>
+                <th className="py-3 px-3">站内签到 · 测活</th>
+                <th className="py-3 px-3">备注 / 分组</th>
+                <th className="py-3 pl-2 pr-4 text-right">站内操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -1068,14 +1418,17 @@ export function MyCharityHub({
                 const tracked = isCheckinTracked(entry);
                 const checkedToday = tracked && entry.lastCheckinDate === today;
                 const isSelected = selectedDomains.includes(entry.domain);
-                const isAddingKey = addingKeyDom === entry.domain;
+                const isQuickKeyOpen = quickKeyDom === entry.domain;
                 const isEditingNote = editingNoteDom === entry.domain;
                 const isProbing = Boolean(probingDom[entry.domain]);
+                const isSyncing = Boolean(syncingDom[entry.domain]);
                 const lastTest = firstKey?.lastTest ?? entry.lastTest ?? null;
                 const baseOrigin = (entry.baseUrl || `https://${entry.domain}`).replace(/\/+$/, "");
-                const setupHref = `/setup?baseUrl=${encodeURIComponent(baseOrigin)}&name=${encodeURIComponent(entry.name)}${
-                  firstKey?.model || entry.model ? `&model=${encodeURIComponent(firstKey?.model || entry.model || "")}` : ""
-                }`;
+                const displayNote = cleanDisplayNote(entry.note);
+                const groupHint =
+                  firstKey?.groupName ||
+                  entry.usableGroups?.[0]?.name ||
+                  "";
 
                 return (
                   <tr
@@ -1085,7 +1438,7 @@ export function MyCharityHub({
                     }`}
                   >
                     {/* Checkbox */}
-                    <td className="py-3.5 pl-4 pr-1 text-center align-top pt-5">
+                    <td className="py-4 pl-4 pr-1 text-center align-top pt-5">
                       <input
                         type="checkbox"
                         aria-label={`选择 ${entry.name}`}
@@ -1095,8 +1448,8 @@ export function MyCharityHub({
                       />
                     </td>
 
-                    {/* Col 1: Station Brand + Links */}
-                    <td className="py-3.5 px-3 align-top min-w-[210px]">
+                    {/* Col 1: Brand + Balance + In-Site Window Launch */}
+                    <td className="py-4 px-3 align-top min-w-[220px]">
                       <div className="flex items-start gap-2.5">
                         <StationBrandAvatar
                           name={entry.name}
@@ -1106,41 +1459,43 @@ export function MyCharityHub({
                         />
                         <div className="min-w-0 space-y-1">
                           <div className="flex items-center gap-1.5">
-                            <a
-                              href={baseOrigin}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="truncate text-[14px] font-bold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
-                            >
-                              {entry.name}
-                            </a>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400">
-                            <span className="font-mono truncate max-w-[140px]">{entry.domain}</span>
-                            <a
-                              href={`${baseOrigin}/token`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-0.5 text-blue-600 hover:underline dark:text-blue-400"
-                              title="直达令牌页创建或查看 Key"
-                            >
-                              令牌页
-                              <ExternalLink className="h-2.5 w-2.5" />
-                            </a>
                             <button
                               type="button"
                               onClick={() => appStore.openMiniBrowser(entry.domain, entry.name)}
-                              className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                              className="truncate text-left text-[14px] font-bold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
+                              title="在站内小窗中打开此公益站（支持自动填密与自动抓 Key）"
                             >
-                              站内开窗
+                              {entry.name}
+                            </button>
+                            {entry.balanceNote && (
+                              <span className="shrink-0 rounded bg-emerald-50 px-1.5 py-px font-mono text-[10.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                {entry.balanceNote}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                            <span className="font-mono truncate max-w-[140px]">{entry.domain}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleAutoSyncFromStation(entry)}
+                              disabled={isSyncing}
+                              title={
+                                hasCompanion
+                                  ? "用伴侣扩展直接从该站登录态同步 Key、余额与分组"
+                                  : "站内开窗登录并自动抓取 Key"
+                              }
+                              className="inline-flex shrink-0 items-center gap-0.5 font-medium text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400"
+                            >
+                              <RefreshCw className={`h-2.5 w-2.5 ${isSyncing ? "animate-spin" : ""}`} />
+                              <span>{isSyncing ? "同步中" : hasCompanion ? "自动同步" : "站内开窗"}</span>
                             </button>
                           </div>
                         </div>
                       </div>
                     </td>
 
-                    {/* Col 2: API Keys + Inline Quick Paste */}
-                    <td className="py-3.5 px-3 align-top min-w-[260px]">
+                    {/* Col 2: API Keys + Auto-Grab + 1-Input Smart Paste */}
+                    <td className="py-4 px-3 align-top min-w-[260px]">
                       <div className="space-y-1.5">
                         {keys.length > 0 ? (
                           keys.map((k) => {
@@ -1187,103 +1542,99 @@ export function MyCharityHub({
                             );
                           })
                         ) : (
-                          <span className="text-[12px] text-slate-400">尚未贴入 API Key</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleAutoSyncFromStation(entry)}
+                              disabled={isSyncing}
+                              className="inline-flex h-6 items-center gap-1 rounded-md bg-blue-50 px-2 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                            >
+                              <Monitor className="h-3 w-3" />
+                              <span>{hasCompanion ? "自动抓 Key" : "开窗自动抓 Key"}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setQuickKeyDom(isQuickKeyOpen ? null : entry.domain)}
+                              className="inline-flex h-6 items-center gap-0.5 text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                            >
+                              <KeyRound className="h-3 w-3" />
+                              <span>{isQuickKeyOpen ? "收起" : "粘贴 Key"}</span>
+                            </button>
+                          </div>
                         )}
 
-                        <div className="flex items-center gap-2 text-[11px]">
-                          {(firstKey?.model || entry.model) && (
-                            <span className="font-mono text-slate-500 dark:text-slate-400">
-                              {firstKey?.model || entry.model}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAddingKeyDom(isAddingKey ? null : entry.domain);
-                              setNewKeyModel(entry.model || "deepseek-v4.1-flash");
-                            }}
-                            className="inline-flex items-center gap-0.5 font-medium text-blue-600 hover:underline dark:text-blue-400"
-                          >
-                            <KeyRound className="h-3 w-3" />
-                            {isAddingKey ? "取消" : keys.length > 0 ? "+ 添 Key" : "贴入 Key"}
-                          </button>
-                        </div>
+                        {keys.length > 0 && (
+                          <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                            <span className="font-mono truncate max-w-[150px]">{firstKey?.model || entry.model}</span>
+                            <button
+                              type="button"
+                              onClick={() => setQuickKeyDom(isQuickKeyOpen ? null : entry.domain)}
+                              className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                            >
+                              {isQuickKeyOpen ? "收起" : "+ 添 Key"}
+                            </button>
+                          </div>
+                        )}
 
-                        {isAddingKey && (
+                        {isQuickKeyOpen && (
                           <form
-                            onSubmit={(e) => handleSaveInlineKey(entry, e)}
-                            className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-blue-200/80 bg-blue-50/40 p-2 dark:border-blue-800/70 dark:bg-blue-950/25"
+                            onSubmit={(e) => handleQuickSmartKeySave(entry, e)}
+                            className="flex items-center gap-1.5 pt-0.5"
                           >
                             <input
-                              type="password"
+                              type="text"
                               required
                               autoFocus
-                              value={newKeyVal}
-                              onChange={(e) => setNewKeyVal(e.target.value)}
-                              placeholder="粘贴 sk-... Key"
-                              className="h-7 min-w-[150px] flex-1 rounded border border-slate-200 bg-white px-2 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-900"
-                            />
-                            <input
-                              type="text"
-                              value={newKeyGroup}
-                              onChange={(e) => setNewKeyGroup(e.target.value)}
-                              placeholder="分组（可选）"
-                              className="h-7 w-24 rounded border border-slate-200 bg-white px-2 text-[11px] dark:border-slate-700 dark:bg-slate-900"
-                            />
-                            <input
-                              type="text"
-                              value={newKeyModel}
-                              onChange={(e) => setNewKeyModel(e.target.value)}
-                              placeholder="默认模型"
-                              className="h-7 w-32 rounded border border-slate-200 bg-white px-2 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-900"
+                              value={quickKeyText}
+                              onChange={(e) => setQuickKeyText(e.target.value)}
+                              placeholder="贴入 sk-... 或整段配置，回车自动识别"
+                              className="h-7 min-w-[180px] flex-1 rounded-md border border-blue-300 bg-white px-2 font-mono text-[11px] focus:outline-none dark:border-blue-700 dark:bg-slate-900"
                             />
                             <button
                               type="submit"
-                              className="inline-flex h-7 items-center rounded bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-700"
+                              className="inline-flex h-7 shrink-0 items-center rounded-md bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-700"
                             >
-                              保存
+                              收录
                             </button>
                           </form>
                         )}
                       </div>
                     </td>
 
-                    {/* Col 3: Check-in Tracker & Live Probe Status */}
-                    <td className="py-3.5 px-3 align-top min-w-[185px]">
+                    {/* Col 3: In-Site Check-in + Deep Key Tester */}
+                    <td className="py-4 px-3 align-top min-w-[195px]">
                       <div className="space-y-1.5">
-                        {/* Check-in line */}
+                        {/* In-Site Check-in Action (NO external window.open jump!) */}
                         <div className="flex items-center gap-1.5">
-                          {tracked ? (
-                            checkedToday ? (
-                              <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-700 dark:text-emerald-400">
-                                <CalendarCheck className="h-3.5 w-3.5" />
-                                今日已签
-                              </span>
-                            ) : (
+                          {checkedToday ? (
+                            <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-700 dark:text-emerald-400">
+                              <CalendarCheck className="h-3.5 w-3.5" />
+                              今日已签
+                            </span>
+                          ) : (
+                            <>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  window.open(baseOrigin, "_blank", "noopener,noreferrer");
-                                  appStore.markSiteCheckedIn(entry.domain, today);
-                                }}
-                                className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11.5px] font-semibold text-amber-800 ring-1 ring-amber-200/90 transition-colors hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800"
+                                onClick={() => appStore.openMiniBrowser(entry.domain, entry.name)}
+                                className="inline-flex h-6 items-center gap-1 rounded-md bg-amber-50 px-2 text-[11.5px] font-semibold text-amber-800 ring-1 ring-amber-200/90 transition-colors hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800"
+                                title="在站内小窗直接打开此站完成签到（自动填密不丢状态）"
                               >
                                 <CalendarCheck className="h-3 w-3" />
-                                去签到并打卡
+                                <span>开窗签到</span>
                               </button>
-                            )
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => appStore.toggleCheckinTracking(entry.domain, true)}
-                              className="text-[11px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                            >
-                              + 开启日签提醒
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => appStore.markSiteCheckedIn(entry.domain, today)}
+                                title="已签完，标记今日已签"
+                                className="text-[11px] font-medium text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400"
+                              >
+                                打卡✓
+                              </button>
+                            </>
                           )}
                         </div>
 
-                        {/* Live key test status */}
+                        {/* Live Probe + Deep KeyTesterDrawer Trigger */}
                         <div className="flex items-center gap-2 text-[11px]">
                           {isProbing ? (
                             <span className="inline-flex items-center gap-1 text-blue-600">
@@ -1310,15 +1661,30 @@ export function MyCharityHub({
                               onClick={() => void handleProbeEntry(entry)}
                               className="font-medium text-blue-600 hover:underline dark:text-blue-400"
                             >
-                              测活
+                              快测
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              appStore.openKeyTester(entry.domain, entry.name, baseOrigin, {
+                                model: firstKey?.model || entry.model || "deepseek-v4.1-flash",
+                                group: groupHint || undefined,
+                                protocol: firstKey?.protocol || entry.protocol || "openai",
+                              })
+                            }
+                            className="inline-flex items-center gap-0.5 text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
+                            title="打开 4 项深度验真抽屉（首字 / 工具 / 缓存 / 防降智）"
+                          >
+                            <FlaskConical className="h-3 w-3" />
+                            <span>深度测</span>
+                          </button>
                         </div>
                       </div>
                     </td>
 
-                    {/* Col 4: Editable Note / Invite Code */}
-                    <td className="py-3.5 px-3 align-top max-w-[220px]">
+                    {/* Col 4: Clean Human Note / Group (Internal machine strings filtered out!) */}
+                    <td className="py-4 px-3 align-top max-w-[220px]">
                       {isEditingNote ? (
                         <form
                           onSubmit={(e) => {
@@ -1333,7 +1699,7 @@ export function MyCharityHub({
                             autoFocus
                             value={editingNoteVal}
                             onChange={(e) => setEditingNoteVal(e.target.value)}
-                            placeholder="邀请码 / 领码备注"
+                            placeholder="邀请码 / 0倍率分组备注"
                             className="h-7 w-full rounded border border-blue-300 bg-white px-2 text-[11.5px] dark:border-blue-700 dark:bg-slate-900"
                           />
                           <button type="submit" className="rounded bg-blue-600 px-2 py-1 text-[11px] font-medium text-white">
@@ -1345,28 +1711,40 @@ export function MyCharityHub({
                           type="button"
                           onClick={() => {
                             setEditingNoteDom(entry.domain);
-                            setEditingNoteVal(entry.note || "");
+                            setEditingNoteVal(displayNote);
                           }}
                           title="点击编辑备注或邀请码"
                           className="group inline-flex max-w-full items-start gap-1 text-left text-[11.5px] text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                         >
-                          <span className="line-clamp-2">{entry.note || "添加备注 / 邀请码"}</span>
+                          <span className="line-clamp-2">
+                            {displayNote || (groupHint ? `分组：${groupHint}` : "添加备注 / 邀请码")}
+                          </span>
                           <Pencil className="mt-0.5 h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70" />
                         </button>
                       )}
                     </td>
 
-                    {/* Col 5: Actions */}
-                    <td className="py-3.5 pl-2 pr-4 text-right align-top whitespace-nowrap">
+                    {/* Col 5: Stay-in-Page Native Actions (ClientConfigModal + Invoke Pool + Delete) */}
+                    <td className="py-4 pl-2 pr-4 text-right align-top whitespace-nowrap">
                       <div className="inline-flex items-center justify-end gap-1.5">
-                        <Link
-                          href={setupHref}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            appStore.openConfigGenerator({
+                              name: entry.name,
+                              baseUrl: baseOrigin,
+                              apiKey: firstKey?.apiKey || "",
+                              model: firstKey?.model || entry.model || "deepseek-v4.1-flash",
+                              group: groupHint || undefined,
+                              protocol: firstKey?.protocol || entry.protocol || "openai",
+                            })
+                          }
                           className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                          title="一键生成 Cherry Studio / Claude Code 客户端配置"
+                          title="留在当前页打开 10 秒配端弹窗（Cherry Studio / Claude Code / Codex / Cursor）"
                         >
                           <Wrench className="h-3 w-3" />
                           配端
-                        </Link>
+                        </button>
                         {onOpenInvokePool && (
                           <button
                             type="button"
