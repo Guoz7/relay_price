@@ -661,7 +661,7 @@ function fmtTrafficRank(rank: number): string {
 function supportLabel(row: MarketRow): string {
   const grade = row.dossier?.supportGrade ?? row.passport?.supportGrade ?? null;
   const summary = row.dossier?.supportSummary ?? row.passport?.supportSummary ?? null;
-  if (grade === "NONE") return "无公开客服";
+  if (grade === "NONE") return "";
   return grade && summary ? summary : "";
 }
 
@@ -751,8 +751,6 @@ function P0TrialAndPitfallCell({
     "bg-emerald-50 text-emerald-700 ring-emerald-200/80 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/70";
   const blueCls =
     "bg-blue-50 text-blue-700 ring-blue-200/80 dark:bg-blue-950/55 dark:text-blue-300 dark:ring-blue-800/70";
-  const slateCls =
-    "bg-slate-100 text-slate-600 ring-slate-200/85 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700";
 
   const line2Items: P0Line2Item[] = [];
   const pushItem = (item: P0Line2Item) => {
@@ -895,34 +893,12 @@ function P0TrialAndPitfallCell({
     }
   }
 
-  // Priority 3: Same-owner hint ONLY if Line 2 still empty
-  if (
-    line2Items.length === 0 &&
-    sig?.clusterSize != null &&
-    Number.isFinite(sig.clusterSize) &&
-    sig.clusterSize >= 2
-  ) {
-    const count = Math.round(sig.clusterSize);
-    pushItem({
-      kind: "chip",
-      key: "cluster",
-      label: `同主 ${count} 站`,
-      title: `检测到同源关联共 ${count} 个域名，展开或进入档案查看同主图谱`,
-      cls: slateCls,
-    });
-  }
-
-  const line2Fallback =
-    row.groupCount > 1
-      ? `${row.groupCount}个分组`
-      : row.quote.defaultGroupAvailable === true
-        ? "默认组直连"
-        : "公开按量价";
+  const hasLine2Content = line2Items.length > 0 || Boolean(row.supportsInvoice);
 
   const mainTip = [
     bonusOffer && `${bonusOffer.label}：${bonusOffer.title}`,
     checkin && bonusOffer?.claimForm !== "daily_checkin" && CHECKIN_TIP,
-    minAmt ? `最低起充 ¥${minAmt}` : "起充门槛未披露",
+    minAmt ? `最低起充 ¥${minAmt}` : "",
     payFull ? `支付方式：${payFull}` : "",
     ...line2Items.map((it) => it.title),
     row.supportsInvoice ? "支持开具增值税发票" : "",
@@ -941,8 +917,16 @@ function P0TrialAndPitfallCell({
         item.key === "geo_restricted" ||
         item.key === "quota_expiry"));
 
+  if (!hasTrialFact && !hasPayFact && !hasLine2Content) {
+    return (
+      <div className="min-w-0 tnum" title="暂未公开赠金或起充信息">
+        <span className="text-[12px] text-slate-300 dark:text-slate-600">—</span>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-w-0 space-y-1.5 tnum" title={mainTip}>
+    <div className="min-w-0 space-y-1.5 tnum" title={mainTip || undefined}>
       {/* Line 1: Bold primary bonus/top-up offer + colorful payment brand icons */}
       <div className="flex h-[22px] min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap leading-[22px]">
         {hasTrialFact || hasPayFact ? (
@@ -952,9 +936,9 @@ function P0TrialAndPitfallCell({
             ) : (
               <span
                 className="shrink-0 text-[12px] text-slate-400 dark:text-slate-500"
-                title="最低起充门槛待核实"
+                title="最低起充门槛未公开"
               >
-                起充待核
+                按量计费
               </span>
             )}
             {hasPayFact && (
@@ -964,13 +948,12 @@ function P0TrialAndPitfallCell({
             )}
           </>
         ) : (
-          <span className="truncate text-[12px] text-slate-400 dark:text-slate-500">
-            暂无赠金 · 支付待核
-          </span>
+          <span className="text-[12px] text-slate-300 dark:text-slate-600">—</span>
         )}
       </div>
 
-      {/* Line 2: Calm secondary capability readout (tinted badge reserved strictly for genuine risks) */}
+      {/* Line 2: Calm secondary capability readout (hidden cleanly when empty — zero useless filler) */}
+      {hasLine2Content && (
       <div className="flex h-[18px] min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11.5px] leading-[18px]">
         {line2Items.length > 0 ? (
           line2Items.map((item, itemIdx) => {
@@ -1035,12 +1018,9 @@ function P0TrialAndPitfallCell({
           >
             支持开票
           </span>
-        ) : (
-          <span className="truncate text-[11.5px] text-slate-400 dark:text-slate-500">
-            {line2Fallback}
-          </span>
-        )}
+        ) : null}
       </div>
+      )}
     </div>
   );
 }
@@ -1068,7 +1048,7 @@ function StationProfileSupportCell({ row }: { row: MarketRow & { liveBench?: Liv
         : supportGrade === "BASIC"
           ? { text: "有售后", cls: "font-medium text-blue-600 dark:text-blue-400" }
           : supportGrade === "NONE"
-            ? { text: "无公开客服", cls: "font-medium text-rose-600 dark:text-rose-400" }
+            ? null
             : passport?.hasStatusPage
               ? { text: "文档·状态页", cls: "text-slate-500 dark:text-slate-400" }
               : { text: "文档/公告", cls: "text-slate-400 dark:text-slate-500" };
@@ -1079,7 +1059,7 @@ function StationProfileSupportCell({ row }: { row: MarketRow & { liveBench?: Liv
       : "",
     entLabel ? `主体：${entLabel}` : "",
     canInvoice ? "已登记支持增值税发票开具" : "",
-    supportLabel(row) ? `售后渠道：${supportLabel(row)}` : `保障：${supportInfo.text}`,
+    supportLabel(row) ? `售后渠道：${supportLabel(row)}` : supportInfo ? `保障：${supportInfo.text}` : "",
     trafficTxt ? `全球访问热度 ${fmtRank(row.trafficRank!)}（访问热度 ≠ 站内调用量）` : "",
     row.modelCount > 0 ? `全站收录 ${row.modelCount} 款模型 · ${row.groupCount} 个分组` : "",
   ]
@@ -1087,27 +1067,31 @@ function StationProfileSupportCell({ row }: { row: MarketRow & { liveBench?: Liv
     .join(" · ");
 
   return (
-    <div className="min-w-0 space-y-1.5 tnum" title={tip}>
-      {/* Line 1: Bold domain tenure + clean assurance / enterprise label */}
+    <div className="min-w-0 space-y-1.5 tnum" title={tip || undefined}>
+      {/* Line 1: Bold domain tenure + clean assurance / enterprise label (omit silently when missing) */}
       <div className="flex h-[22px] min-w-0 items-baseline gap-1.5 whitespace-nowrap leading-[22px]">
         {ageInfo && (
-          <>
-            <span
-              className={`inline-flex shrink-0 items-center gap-0.5 text-[13px] ${
-                ageInfo.isNew
-                  ? "font-semibold text-amber-700 dark:text-amber-300"
-                  : ageInfo.isVeteran
-                    ? "font-bold text-slate-900 dark:text-white"
-                    : "font-semibold text-slate-800 dark:text-slate-100"
-              }`}
-            >
-              {ageInfo.isVeteran && <Award className="h-3 w-3 shrink-0 text-amber-500" />}
-              {ageInfo.label}
-            </span>
-            <span className="text-[11px] text-slate-300 dark:text-slate-600">·</span>
-          </>
+          <span
+            className={`inline-flex shrink-0 items-center gap-0.5 text-[13px] ${
+              ageInfo.isNew
+                ? "font-semibold text-amber-700 dark:text-amber-300"
+                : ageInfo.isVeteran
+                  ? "font-bold text-slate-900 dark:text-white"
+                  : "font-semibold text-slate-800 dark:text-slate-100"
+            }`}
+          >
+            {ageInfo.isVeteran && <Award className="h-3 w-3 shrink-0 text-amber-500" />}
+            {ageInfo.label}
+          </span>
         )}
-        <span className={`truncate text-[11.5px] ${supportInfo.cls}`}>{supportInfo.text}</span>
+        {ageInfo && supportInfo && (
+          <span className="text-[11px] text-slate-300 dark:text-slate-600">·</span>
+        )}
+        {supportInfo ? (
+          <span className={`truncate text-[11.5px] ${supportInfo.cls}`}>{supportInfo.text}</span>
+        ) : !ageInfo ? (
+          <span className="text-[12px] text-slate-300 dark:text-slate-600">—</span>
+        ) : null}
       </div>
 
       {/* Line 2: 7-Dim Sparkbars + Traffic Top (or model scale) */}
