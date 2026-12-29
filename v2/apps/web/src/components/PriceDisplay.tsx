@@ -1,5 +1,5 @@
 import { Fragment, isValidElement, type ReactNode } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Clock, Database } from "lucide-react";
 import {
   fmtMoney,
   PRICE_ZONE_META,
@@ -233,16 +233,18 @@ export function PriceDisplay({
   const rateSourceHint = tableCompact ? (
     isRateVerified ? (
       <span
-        className="shrink-0 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400"
+        className="inline-flex shrink-0 items-center gap-0.5 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400"
         title={rateVerifyTip}
       >
+        <BadgeCheck className="h-[11px] w-[11px] shrink-0 text-emerald-600 dark:text-emerald-400" />
         已核
       </span>
     ) : isSelfReported ? (
       <span
-        className="shrink-0 text-[10.5px] text-slate-400 dark:text-slate-500"
+        className="inline-flex shrink-0 items-center gap-0.5 text-[10.5px] text-slate-400 dark:text-slate-500"
         title={rateVerifyTip}
       >
+        <Clock className="h-[10px] w-[10px] shrink-0 opacity-75" />
         未核
       </span>
     ) : !rateGuarded && !isFree && updatedShort ? (
@@ -527,9 +529,10 @@ export function PriceDisplay({
           <span className="text-[10px] font-normal text-slate-400">出</span>
           {cacheTxt && (
             <span
-              className="ml-1.5 text-[11px] font-medium text-cyan-700/90 dark:text-cyan-400/90"
+              className="ml-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium text-cyan-700/90 dark:text-cyan-400/90"
               title={`缓存读取单价：${fmtMoney(cacheCny!)} / 百万 Token`}
             >
+              {tableCompact && <Database className="h-[10px] w-[10px] shrink-0 opacity-75" />}
               {cacheTxt}
             </span>
           )}

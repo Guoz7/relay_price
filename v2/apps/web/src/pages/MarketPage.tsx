@@ -2,29 +2,42 @@ import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import {
+  Activity,
   AlertTriangle,
+  ArrowLeftRight,
   ArrowUpRight,
+  Award,
+  BookOpen,
   Building2,
+  CalendarCheck,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Clock,
   Code2,
+  Coins,
   Copy,
   Database,
   Eye,
+  FileText,
+  Flame,
   FlaskConical,
   Gift,
   GitBranch,
+  Globe,
+  Headphones,
   HelpCircle,
   Image as ImageIcon,
   Layers,
   LayoutGrid,
   List,
   MessageCircle,
+  Network,
   Printer,
+  ReceiptText,
   RotateCcw,
   Scale,
   Search,
@@ -34,7 +47,10 @@ import {
   Sparkles,
   Star,
   Terminal,
+  Timer,
   TrendingDown,
+  TrendingUp,
+  Wrench,
   X,
   Zap,
 } from "lucide-react";
@@ -111,6 +127,7 @@ import { PriceZoneDistributionBar, SevenDimSparkBars } from "../components/Marke
 import { isRateGuarded, PriceDisplay } from "../components/PriceDisplay";
 import { PaymentMethodBadges } from "../components/PaymentMethodIcons";
 import { PartnerTierBadge } from "../components/PartnerTierBadge";
+import { ParrotMicroLogo, PlatformMicroIcon } from "../components/StationBrandMark";
 import { MarketStationDetails, type MarketDetailFocus } from "../components/MarketStationDetails";
 import { SmartGateActionButton } from "../components/SevenGateStrip";
 import {
@@ -520,10 +537,11 @@ function RowPriceCell({
     ? curRep
       ? (
           <span
-            className="min-w-0 truncate font-mono text-[10.5px] font-medium text-slate-600 dark:text-slate-300"
+            className="inline-flex min-w-0 items-center gap-0.5 truncate font-mono text-[10.5px] font-medium text-slate-600 dark:text-slate-300"
             title={`优选 ${curFamShort} 代表分组：${curRep.prefG} · 倍率区间 ${fmtBenchRatioRange(curRep)}${lb?.lowR != null ? ` · 另检出待核低价 ${fmtBenchRatioX(lb.lowR)}（不参与排序）` : ""}${lb?.fxTxt ? ` · 充值 ${lb.fxTxt}` : ""}`}
           >
-            优选{fmtBenchRatioX(curRep.prefR)}
+            <Layers className="h-[10px] w-[10px] shrink-0 text-slate-400 dark:text-slate-500" />
+            <span className="truncate">优选{fmtBenchRatioX(curRep.prefR)}</span>
           </span>
         )
       : lb?.lowR != null
@@ -990,11 +1008,17 @@ function P0TrialAndPitfallCell({
                         : item.tone === "model"
                           ? "inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-emerald-700 hover:underline dark:text-emerald-400"
                           : verifOpen
-                            ? "inline-flex shrink-0 items-center rounded bg-blue-600 px-1.5 py-px text-[10px] font-semibold text-white"
-                            : "inline-flex shrink-0 items-center text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                            ? "inline-flex shrink-0 items-center gap-0.5 rounded bg-blue-600 px-1.5 py-px text-[10px] font-semibold text-white"
+                            : "inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
                     }
                   >
-                    {item.tone === "alert" && <ShieldAlert className="h-2.5 w-2.5 shrink-0" />}
+                    {item.tone === "alert" ? (
+                      <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
+                    ) : item.tone === "model" ? (
+                      <ShieldCheck className="h-[11px] w-[11px] shrink-0" />
+                    ) : (
+                      <FlaskConical className="h-[11px] w-[11px] shrink-0" />
+                    )}
                     <span>{item.label}</span>
                   </button>
                 </Fragment>
@@ -1011,23 +1035,37 @@ function P0TrialAndPitfallCell({
                 </span>
               );
             }
+            const capIcon =
+              item.key === "tool-ok" ? (
+                <Wrench className="h-[11px] w-[11px] shrink-0 text-emerald-600/80 dark:text-emerald-400/80" />
+              ) : item.key === "think-ok" ? (
+                <Sparkles className="h-[11px] w-[11px] shrink-0 text-indigo-500/80 dark:text-indigo-400/80" />
+              ) : item.key === "ctx-ok" ? (
+                <FileText className="h-[11px] w-[11px] shrink-0 text-emerald-600/80 dark:text-emerald-400/80" />
+              ) : item.key === "image-px" ? (
+                <ImageIcon className="h-[11px] w-[11px] shrink-0 text-blue-500/85 dark:text-blue-400/85" />
+              ) : item.key === "cluster" ? (
+                <Network className="h-[11px] w-[11px] shrink-0 text-slate-400 dark:text-slate-500" />
+              ) : null;
             return (
               <Fragment key={item.key}>
                 {showDot && <span className="shrink-0 text-slate-300 dark:text-slate-600">·</span>}
                 <span
-                  className="min-w-0 truncate text-[11px] text-slate-500 dark:text-slate-400"
+                  className="inline-flex min-w-0 items-center gap-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400"
                   title={item.title}
                 >
-                  {item.label.replace(/✓$/, "")}
+                  {capIcon}
+                  <span className="truncate">{item.label.replace(/✓$/, "")}</span>
                 </span>
               </Fragment>
             );
           })
         ) : row.supportsInvoice ? (
           <span
-            className="shrink-0 text-[11px] font-medium text-teal-700 dark:text-teal-400"
+            className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-teal-700 dark:text-teal-400"
             title="已登记支持开具增值税发票"
           >
+            <ReceiptText className="h-[11px] w-[11px] shrink-0" />
             支持开票
           </span>
         ) : (
@@ -1081,7 +1119,7 @@ function StationProfileSupportCell({ row }: { row: MarketRow }) {
         {ageInfo && (
           <>
             <span
-              className={`shrink-0 ${
+              className={`inline-flex shrink-0 items-center gap-0.5 ${
                 ageInfo.isNew
                   ? "font-semibold text-amber-700 dark:text-amber-300"
                   : ageInfo.isVeteran
@@ -1089,12 +1127,26 @@ function StationProfileSupportCell({ row }: { row: MarketRow }) {
                     : "font-medium text-slate-700 dark:text-slate-200"
               }`}
             >
+              {ageInfo.isVeteran ? (
+                <Award className="h-[11px] w-[11px] shrink-0 text-amber-500" />
+              ) : ageInfo.isNew ? (
+                <Sparkles className="h-[11px] w-[11px] shrink-0 text-amber-500" />
+              ) : (
+                <Clock className="h-[10.5px] w-[10.5px] shrink-0 text-slate-400 dark:text-slate-500" />
+              )}
               {ageInfo.label}
             </span>
             <span className="text-slate-300 dark:text-slate-600">·</span>
           </>
         )}
-        <span className={`truncate ${supportInfo.cls}`}>{supportInfo.text}</span>
+        <span className={`inline-flex min-w-0 items-center gap-0.5 truncate ${supportInfo.cls}`}>
+          {supportGrade === "FULL" || supportGrade === "BASIC" ? (
+            <Headphones className="h-[10.5px] w-[10.5px] shrink-0 opacity-80" />
+          ) : supportGrade !== "NONE" ? (
+            <BookOpen className="h-[10.5px] w-[10.5px] shrink-0 opacity-70" />
+          ) : null}
+          <span className="truncate">{supportInfo.text}</span>
+        </span>
       </div>
 
       {/* Line 2: 7-Dim Sparkbars + Traffic Top (or model scale) */}
@@ -1102,17 +1154,25 @@ function StationProfileSupportCell({ row }: { row: MarketRow }) {
         {row.dims && row.dims.length > 0 && <SevenDimSparkBars dims={row.dims} compact />}
         {trafficTxt ? (
           <span
-            className={`truncate text-[10px] ${
+            className={`inline-flex min-w-0 items-center gap-0.5 truncate text-[10px] ${
               isHotTraffic
                 ? "rounded bg-blue-50/85 px-1.5 py-[0.5px] font-medium text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
                 : "text-slate-500 dark:text-slate-400"
             }`}
           >
-            {trafficTxt}
+            {isHotTraffic ? (
+              <Flame className="h-[10px] w-[10px] shrink-0 text-orange-500" />
+            ) : (
+              <TrendingUp className="h-[10px] w-[10px] shrink-0 text-slate-400 dark:text-slate-500" />
+            )}
+            <span className="truncate">{trafficTxt}</span>
           </span>
         ) : row.modelCount > 0 ? (
-          <span className="truncate text-[10px] text-slate-400 dark:text-slate-500">
-            {row.modelCount}模{row.groupCount > 1 ? `·${row.groupCount}组` : ""}
+          <span className="inline-flex min-w-0 items-center gap-0.5 truncate text-[10px] text-slate-400 dark:text-slate-500">
+            <Layers className="h-[10px] w-[10px] shrink-0 opacity-75" />
+            <span className="truncate">
+              {row.modelCount}模{row.groupCount > 1 ? `·${row.groupCount}组` : ""}
+            </span>
           </span>
         ) : null}
       </div>
@@ -1343,14 +1403,23 @@ function TrialBadgeChip({
       band === "high"
         ? "font-semibold text-amber-700 dark:text-amber-300"
         : "font-medium text-slate-700 dark:text-slate-200";
+    const offerIcon =
+      offer?.claimForm === "daily_checkin" ? (
+        <CalendarCheck className="h-[11.5px] w-[11.5px] shrink-0 text-blue-500 dark:text-blue-400" />
+      ) : offer?.claimForm === "free_models" ? (
+        <Sparkles className="h-[11.5px] w-[11.5px] shrink-0 text-emerald-600 dark:text-emerald-400" />
+      ) : (
+        <Gift className="h-[11.5px] w-[11.5px] shrink-0 text-emerald-600 dark:text-emerald-400" />
+      );
     if (offer) {
       return (
         <>
           <span
-            className={`min-w-0 truncate text-[11.5px] tnum ${offerTextCls}`}
+            className={`inline-flex min-w-0 items-center gap-1 truncate text-[11.5px] tnum ${offerTextCls}`}
             title={offer.title}
           >
-            {plainOfferLabel}
+            {offerIcon}
+            <span className="truncate">{plainOfferLabel}</span>
           </span>
           {hasPositiveMinTopup && (
             <>
@@ -1368,7 +1437,8 @@ function TrialBadgeChip({
     }
     if (band !== "unknown" && amt) {
       return (
-        <span className={`shrink-0 text-[11.5px] tnum ${minTopupCls}`} title={title ?? `最低起充 ¥${amt}`}>
+        <span className={`inline-flex shrink-0 items-center gap-1 text-[11.5px] tnum ${minTopupCls}`} title={title ?? `最低起充 ¥${amt}`}>
+          <Coins className="h-[11.5px] w-[11.5px] shrink-0 text-slate-400 dark:text-slate-500" />
           ¥{amt}起充
         </span>
       );
@@ -3408,12 +3478,18 @@ export function MarketPage({
 
           return (
             <div className="min-w-0 space-y-1 tnum">
-              {/* Line 1: 7d success rate + count + 10-bar strip + TPS */}
+              {/* Line 1: Live status dot + 7d success rate + count + 10-bar strip + TPS */}
               <div
                 className="flex h-[20px] items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11.5px] leading-[20px]"
                 title={probeLine1Tip}
               >
-                <span className="shrink-0 font-semibold text-slate-900 dark:text-white">
+                <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-slate-900 dark:text-white">
+                  <span
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                      p.sr7d >= 95 ? "bg-emerald-500" : p.sr7d >= 80 ? "bg-amber-400" : "bg-rose-500"
+                    }`}
+                    aria-hidden="true"
+                  />
                   7日 {fmtBenchPct(p.sr7d)}%
                 </span>
                 <span className="shrink-0 text-[10.5px] text-slate-400 dark:text-slate-500">
@@ -3421,7 +3497,8 @@ export function MarketPage({
                 </span>
                 <MiniBenchStatusStrip bars={p.bars} totalSlots={10} mode="heartbeat" barClassName="h-2.5 w-[2.5px]" />
                 {p.tps != null && (
-                  <span className="shrink-0 font-mono text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
+                  <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10.5px] font-semibold text-slate-700 dark:text-slate-200">
+                    <Zap className="h-[10.5px] w-[10.5px] shrink-0 text-amber-500" />
                     {p.tps} TPS
                   </span>
                 )}
@@ -3429,16 +3506,21 @@ export function MarketPage({
 
               {/* Line 2: First token + measured cache hit rate + clickable Parrot test evidence */}
               <div className="flex h-[18px] items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] leading-[18px] text-slate-500 dark:text-slate-400">
-                <span className="shrink-0" title={`最近首字 ${fmtBenchLatency(p.ttftLast)} · 7日均 ${fmtBenchLatency(p.ttftAvg)}${p.hhmm ? ` · 采样 ${p.hhmm}` : ""}`}>
+                <span
+                  className="inline-flex shrink-0 items-center gap-0.5"
+                  title={`最近首字 ${fmtBenchLatency(p.ttftLast)} · 7日均 ${fmtBenchLatency(p.ttftAvg)}${p.hhmm ? ` · 采样 ${p.hhmm}` : ""}`}
+                >
+                  <Timer className="h-[10.5px] w-[10.5px] shrink-0 text-slate-400 dark:text-slate-500" />
                   首字 {fmtBenchLatency(p.ttftLast)}
                 </span>
                 {displayCachePct != null && (
                   <>
                     <span className="shrink-0 text-slate-300 dark:text-slate-600">·</span>
                     <span
-                      className="shrink-0 font-mono text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400"
+                      className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400"
                       title={`双轮同前缀第 2 轮实测缓存命中率 ${displayCachePct.toFixed(1)}%`}
                     >
+                      <Database className="h-[10px] w-[10px] shrink-0 text-emerald-600/80 dark:text-emerald-400/80" />
                       缓存{displayCachePct.toFixed(0)}%
                     </span>
                   </>
@@ -3460,9 +3542,9 @@ export function MarketPage({
                         });
                       }}
                       title={`点击查看 12 轮模型指纹·鹦鹉测试逐轮采样回执（${parrotFullSummary}）`}
-                      className="inline-flex min-w-0 items-center gap-0.5 truncate rounded bg-emerald-50/90 px-1 py-px text-[10px] font-semibold leading-tight text-emerald-800 transition-colors hover:bg-emerald-100 dark:bg-emerald-950/55 dark:text-emerald-300"
+                      className="inline-flex min-w-0 items-center gap-0.5 truncate rounded bg-emerald-50/90 px-1.5 py-px text-[10px] font-semibold leading-tight text-emerald-800 ring-1 ring-emerald-200/70 transition-colors hover:bg-emerald-100 dark:bg-emerald-950/55 dark:text-emerald-300 dark:ring-emerald-800/70"
                     >
-                      <span>鹦鹉</span>
+                      <ParrotMicroLogo />
                       <span className="font-mono">
                         {primaryParrot.pass}/{primaryParrot.tot}
                       </span>
@@ -5346,9 +5428,10 @@ export function MarketPage({
                     <th className="w-8 py-2.5 pl-2.5 pr-1 text-center">#</th>
                     <th
                       aria-sort={sort === "score" ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className="w-[192px] max-w-[208px] py-2.5 px-2 xl:w-[222px] xl:max-w-[236px]"
+                      className="w-[200px] max-w-[216px] py-2.5 px-2 xl:w-[232px] xl:max-w-[248px]"
                     >
                       <div className="flex items-center gap-1 whitespace-nowrap">
+                        <Globe className="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" />
                         <span>站点</span>
                         <span className="text-slate-300 dark:text-slate-700">/</span>
                         <SortBtn
@@ -5363,10 +5446,11 @@ export function MarketPage({
                     </th>
                     <th
                       aria-sort={["price", "input", "output", "cache"].includes(sort) ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className="w-[214px] py-2.5 px-2 xl:w-[232px]"
+                      className="w-[216px] py-2.5 px-2 xl:w-[236px]"
                     >
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-0.5 mr-0.5">
+                        <span className="inline-flex items-center gap-1 mr-0.5">
+                          <Coins className="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" />
                           单价(¥/百万)
                           <span
                             className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
@@ -5383,10 +5467,11 @@ export function MarketPage({
 
                     <th
                       aria-sort={["uptime", "speed"].includes(sort) ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className="w-[220px] max-w-[236px] py-2.5 px-2 xl:w-[244px] xl:max-w-[258px]"
+                      className="w-[222px] max-w-[238px] py-2.5 px-2 xl:w-[248px] xl:max-w-[264px]"
                     >
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-0.5 mr-0.5">
+                        <span className="inline-flex items-center gap-1 mr-0.5">
+                          <Activity className="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" />
                           站点 · 模型稳定性
                           <span
                             className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
@@ -5413,8 +5498,9 @@ export function MarketPage({
                         />
                       </div>
                     </th>
-                    <th className="w-[178px] max-w-[192px] py-2.5 px-2 xl:w-[192px] xl:max-w-[204px]">
+                    <th className="w-[178px] max-w-[192px] py-2.5 px-2 xl:w-[192px] xl:max-w-[206px]">
                       <div className="flex items-center gap-1 whitespace-nowrap">
+                        <Gift className="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" />
                         <span>赠金 · 起充 · 支付</span>
                         <span
                           className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
@@ -5426,10 +5512,11 @@ export function MarketPage({
                     </th>
                     <th
                       aria-sort={["traffic", "models"].includes(sort) ? (dir === "asc" ? "ascending" : "descending") : "none"}
-                      className={`${showHiddenCosts ? "hidden 2xl:table-cell" : "hidden xl:table-cell"} w-[148px] max-w-[162px] py-2.5 px-2`}
+                      className={`${showHiddenCosts ? "hidden 2xl:table-cell" : "hidden xl:table-cell"} w-[150px] max-w-[164px] py-2.5 px-2`}
                     >
                       <div className="flex items-center gap-0.5 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-0.5 mr-0.5">
+                        <span className="inline-flex items-center gap-1 mr-0.5">
+                          <ShieldCheck className="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" />
                           资历 · 保障
                           <span
                             className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
@@ -5645,7 +5732,7 @@ export function MarketPage({
                     const groupChip =
                       needsGroupSwitch || (cleanGroup && cleanGroup.toLowerCase() !== "default") ? (
                         <span
-                          className={`inline-flex max-w-[78px] shrink-0 items-center rounded px-1 py-px font-mono text-[9.5px] font-medium whitespace-nowrap ${
+                          className={`inline-flex max-w-[82px] shrink-0 items-center gap-0.5 rounded px-1 py-px font-mono text-[9.5px] font-medium whitespace-nowrap ${
                             needsGroupSwitch
                               ? "border border-amber-200/80 bg-amber-50/85 text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/45 dark:text-amber-300"
                               : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
@@ -5656,9 +5743,8 @@ export function MarketPage({
                               : `报价分组：${groupLabel}${groupRatioTxt ? ` (${groupRatioTxt})` : ""}`
                           }
                         >
-                          <span className="truncate">
-                            {needsGroupSwitch ? `切组·${groupLabel}` : groupLabel}
-                          </span>
+                          {needsGroupSwitch && <ArrowLeftRight className="h-2.5 w-2.5 shrink-0" />}
+                          <span className="truncate">{groupLabel}</span>
                         </span>
                       ) : undefined;
                     const trapChip = isTrapGroup ? (
@@ -5670,13 +5756,17 @@ export function MarketPage({
                       </span>
                     ) : undefined;
                     const sysChip = row.liveBench?.sys ? (
-                      <span className="shrink-0 whitespace-nowrap text-[10.5px] text-slate-400 dark:text-slate-500">
-                        · {row.liveBench.sys}
+                      <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[10.5px] text-slate-500 dark:text-slate-400">
+                        <span className="text-slate-300 dark:text-slate-600">·</span>
+                        <PlatformMicroIcon sys={row.liveBench.sys} />
+                        <span>{row.liveBench.sys}</span>
                       </span>
                     ) : undefined;
                     const entChip = row.liveBench?.ent ? (
-                      <span className="shrink-0 whitespace-nowrap text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400">
-                        · {row.liveBench.ent}
+                      <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[10.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                        <span className="text-slate-300 dark:text-slate-600">·</span>
+                        <Building2 className="h-[10px] w-[10px] shrink-0" />
+                        <span>{row.liveBench.ent}</span>
                       </span>
                     ) : undefined;
                     const suffixChips =
@@ -5709,26 +5799,26 @@ export function MarketPage({
                           {/* Col 1: # Rank */}
                           <td className={`${cellPy} pl-2.5 pr-1 text-center align-middle text-[11.5px] font-medium tnum ${tierAccentCls}`}>
                             {rankNum === 1 ? (
-                              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-100/90 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-300/80 dark:bg-amber-950/70 dark:text-amber-300 dark:ring-amber-800">
+                              <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full bg-gradient-to-b from-amber-200 via-amber-100 to-yellow-50 text-[11px] font-bold text-amber-900 shadow-[0_1px_2px_rgba(217,119,6,0.25)] ring-1 ring-amber-300/90 dark:from-amber-700/80 dark:to-amber-950 dark:text-amber-200 dark:ring-amber-600/80">
                                 1
                               </span>
                             ) : rankNum === 2 ? (
-                              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-200/75 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-300/90 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700">
+                              <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full bg-gradient-to-b from-slate-200 via-slate-100 to-white text-[11px] font-bold text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.12)] ring-1 ring-slate-300/90 dark:from-slate-600/80 dark:to-slate-800 dark:text-slate-100 dark:ring-slate-500/80">
                                 2
                               </span>
                             ) : rankNum === 3 ? (
-                              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-orange-100/85 text-[11px] font-semibold text-orange-800 ring-1 ring-orange-300/80 dark:bg-orange-950/60 dark:text-orange-300 dark:ring-orange-800">
+                              <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full bg-gradient-to-b from-orange-200/90 via-amber-100/85 to-orange-50 text-[11px] font-bold text-orange-900 shadow-[0_1px_2px_rgba(194,65,12,0.2)] ring-1 ring-orange-300/85 dark:from-orange-800/75 dark:to-orange-950 dark:text-orange-200 dark:ring-orange-700/75">
                                 3
                               </span>
                             ) : (
-                              <span className="inline-flex h-5 w-5 items-center justify-center text-slate-400 dark:text-slate-500">
+                              <span className="inline-flex h-5 w-5 items-center justify-center font-mono text-[11px] text-slate-400 dark:text-slate-500">
                                 {rankNum}
                               </span>
                             )}
                           </td>
 
-                          {/* Col 2: Station — ScoreRingGauge + Name + Domain/Group (max 2 clean lines unless safety alert) */}
-                          <td className={`${cellPy} w-[192px] max-w-[208px] xl:w-[222px] xl:max-w-[236px] px-2 align-middle overflow-hidden`}>
+                          {/* Col 2: Station — Brand Logo + Name/Score + Domain/Platform */}
+                          <td className={`${cellPy} w-[200px] max-w-[216px] xl:w-[232px] xl:max-w-[248px] px-2 align-middle overflow-hidden`}>
                             <StationIdentity
                               domain={displayDomain}
                               siteToken={row.siteToken}

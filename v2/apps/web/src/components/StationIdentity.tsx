@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
-import { ShieldCheck } from "lucide-react";
+import { ReceiptText, ShieldCheck, Sparkles } from "lucide-react";
 import { Link } from "wouter";
 import { stationMonogram } from "@relay/shared";
 import { isMaskedDomain } from "../lib/api";
 import { PARTNER_TIER_STYLE, resolvePartnerTier, type PartnerTier } from "../lib/partnerTier";
 import { appStore } from "../lib/store";
-import { ScoreRingGauge } from "./MarketDataVisuals";
 import { PartnerTierBadge } from "./PartnerTierBadge";
+import { StationBrandAvatar } from "./StationBrandMark";
 
 export interface UnifiedRating {
   /**
@@ -226,27 +226,39 @@ export function StationIdentity({
   ) : null;
 
   if (compact) {
+    const scoreDotCls =
+      rating.tone === "warn"
+        ? "bg-rose-500"
+        : rating.score >= 70
+          ? "bg-emerald-500"
+          : rating.score >= 58
+            ? "bg-blue-500"
+            : "bg-amber-400";
+    const isVerifiedStation = verifLevel === "L2+" || verifLevel === "L4+";
+
     return (
-      <div className="grid grid-cols-[30px_minmax(0,1fr)] items-center gap-2 min-w-0">
-        {!hideScoreBadge ? (
-          <div>
-            <ScoreRingGauge
-              score={rating.score}
-              isWarn={rating.tone === "warn"}
-              size={30}
-              title={rating.tooltip}
-            />
-          </div>
-        ) : (
-          <div
-            className={`flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-lg text-[11.5px] font-semibold ring-1 select-none ${AVATAR_STYLE[rating.tone]}`}
-          >
-            {stationMonogram(name, domain)}
-          </div>
-        )}
+      <div className="grid grid-cols-[34px_minmax(0,1fr)] items-center gap-2.5 min-w-0">
+        <StationBrandAvatar
+          name={name}
+          domain={domain}
+          isSelfOperated={tier === "self"}
+          isWarn={rating.tone === "warn"}
+          isVerified={isVerifiedStation}
+          size={34}
+          title={rating.tooltip}
+        />
         <div className="min-w-0 space-y-1">
           <div className="flex h-[20px] items-center gap-1.5 flex-nowrap min-w-0 leading-[20px]">
             {nameNode}
+            {!hideScoreBadge && rating.tone !== "warn" && (
+              <span
+                className="inline-flex shrink-0 items-center gap-1 rounded-md bg-slate-100/90 px-1.5 py-[1px] font-mono text-[10px] font-semibold leading-tight text-slate-700 ring-1 ring-slate-200/70 tnum dark:bg-slate-800/90 dark:text-slate-200 dark:ring-slate-700/70"
+                title={rating.tooltip}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${scoreDotCls}`} aria-hidden="true" />
+                {rating.score}
+              </span>
+            )}
             <PartnerTierBadge tier={tier} compact />
             {rating.tone === "warn" && (
               <span
@@ -258,17 +270,19 @@ export function StationIdentity({
             )}
             {hasFree && (
               <span
-                className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1 py-[1px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
+                className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded bg-emerald-50 px-1 py-[1px] text-[10px] font-semibold leading-tight text-emerald-700 ring-1 ring-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900"
                 title={FREE_TRIAL_TITLE}
               >
+                <Sparkles className="h-2.5 w-2.5 shrink-0" />
                 免费试
               </span>
             )}
             {invoice && (
               <span
-                className="shrink-0 whitespace-nowrap text-[10px] font-medium text-teal-700 dark:text-teal-400"
+                className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[10px] font-medium text-teal-700 dark:text-teal-400"
                 title={SUPPORTS_INVOICE_TITLE}
               >
+                <ReceiptText className="h-2.5 w-2.5 shrink-0" />
                 可开票
               </span>
             )}
