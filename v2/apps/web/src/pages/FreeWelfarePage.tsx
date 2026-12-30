@@ -15,7 +15,10 @@ import {
   Globe,
   Grid2x2,
   KeyRound,
+  Loader2,
   Lock,
+  Monitor,
+  PlugZap,
   Plus,
   RotateCcw,
   Search,
@@ -53,6 +56,7 @@ import {
 } from "../components/FreePoolWorkbench";
 import {
   decodeSharedCharityPack,
+  isCharityVaultEntry,
   MyCharityHub,
   type SharedCharityPack,
 } from "../components/MyCharityHub";
@@ -812,7 +816,7 @@ export function FreeWelfarePage() {
     canonicalPath: "/free",
   });
 
-  const { vault, unifiedProfile, siteTokenMap, authToken, authUnlocked } = useAppStore();
+  const { vault, unifiedProfile, siteTokenMap, authToken, authUnlocked, companionExtVersion, compare } = useAppStore();
   const searchStr = useSearch();
   const [, setLocation] = useLocation();
 
@@ -822,10 +826,19 @@ export function FreeWelfarePage() {
   const [freeFamily, setFreeFamily] = useState<CharityFreeFamily>(() => parseFamilyFromSearch(searchStr));
   const [quickAddSeed, setQuickAddSeed] = useState<FreePoolQuickAddSeed | null>(null);
   const [hubFocusDomain, setHubFocusDomain] = useState<string | null>(null);
+  const [hubCaptureOpen, setHubCaptureOpen] = useState(false);
+  const [selectedDirIds, setSelectedDirIds] = useState<string[]>([]);
+  const [dirBatchSaving, setDirBatchSaving] = useState(false);
+  const [dirDockNotice, setDirDockNotice] = useState<string | null>(null);
   const [incomingPack, setIncomingPack] = useState<SharedCharityPack | null>(() => {
     const sp = new URLSearchParams(searchStr);
     return decodeSharedCharityPack(sp.get("pack"));
   });
+
+  const charityVaultCount = useMemo(() => {
+    const c = vault.filter(isCharityVaultEntry).length;
+    return c > 0 ? c : vault.length;
+  }, [vault]);
 
   useEffect(() => {
     setActiveTab(parseTabFromSearch(searchStr));
@@ -1043,22 +1056,6 @@ export function FreeWelfarePage() {
       setCopiedModelKey((prev) => (prev === copyKey ? null : prev));
     }, 1600);
   }, []);
-
-  const handleOpenTop4 = () => {
-    const candidates = rows
-      .filter((r) => Boolean(r.siteToken || (!isMaskedDomain(r.domain) && r.domain.includes("."))))
-      .slice(0, 4);
-    const targets = candidates.length > 0 ? candidates : rows.slice(0, 4);
-    if (targets.length === 0) return;
-    appStore.openMultiWorkspace(
-      targets.map((r) => ({
-        domain: r.domain,
-        name: r.name || r.domainMasked || r.domain,
-        siteToken: r.siteToken,
-      })),
-      "grid4",
-    );
-  };
 
   const handleCopyUnifiedEmail = async () => {
     const emailVal = unifiedProfile.email.trim() || unifiedProfile.username.trim();
@@ -1583,12 +1580,119 @@ export function FreeWelfarePage() {
     );
   };
 
+  const selectedDirRows = useMemo(() => {
+    if (selectedDirIds.length === 0) return [] as LeaderboardRow[];
+    const byId = new Map(rows.map((r) => [r.siteToken || r.domain, r] as const));
+    const list: LeaderboardRow[] = [];
+    for (const id of selectedDirIds) {
+      const hit = byId.get(id);
+      if (hit) list.push(hit);
+    }
+    return list;
+  }, [selectedDirIds, rows]);
+
+  const toggleDirSelect = useCallback((siteId: string) => {
+    setSelectedDirIds((prev) =>
+      prev.includes(siteId) ? prev.filter((id) => id !== siteId) : [...prev, siteId],
+    );
+  }, []);
+
+  const toggleDirSelectAll = () => {
+    const pageIds = rows.map((r) => r.siteToken || r.domain);
+    const allSel = pageIds.length > 0 && pageIds.every((id) => selectedDirIds.includes(id));
+    setSelectedDirIds(allSel ? [] : pageIds);
+  };
+
+  const handleOpenSelectedDirWorkspace = () => {
+    if (selectedDirRows.length === 0) return;
+    const batch = selectedDirRows.slice(0, 4);
+    if (batch.length === 1) {
+      const r = batch[0]!;
+      appStore.openMiniBrowser(r.domain, r.name || r.domainMasked || r.domain, r.siteToken);
+      return;
+    }
+    appStore.openMultiWorkspace(
+      batch.map((r) => ({
+        domain: r.domain,
+        name: r.name || r.domainMasked || r.domain,
+        siteToken: r.siteToken,
+      })),
+      batch.length >= 3 ? "grid4" : "split2",
+    );
+  };
+
+  const handleBatchSaveDirToHub = async () => {
+    if (selectedDirRows.length === 0 || dirBatchSaving) return;
+    setDirBatchSaving(true);
+    let added = 0;
+    let needAuth = false;
+    try {
+      for (const row of selectedDirRows) {
+        const siteId = row.siteToken || row.domain;
+        let cleanDom = resolveCleanDomainSync(row, siteTokenMap);
+        if (!cleanDom) {
+          try {
+            const rev = await revealSite(siteId, "register");
+            if (rev.domain && rev.domain.includes(".") && !isMaskedDomain(rev.domain)) {
+              cleanDom = rev.domain.trim().toLowerCase();
+              appStore.rememberSiteToken(siteId, cleanDom);
+            }
+          } catch (err) {
+            if (
+              err instanceof ApiError &&
+              (err.status === 401 || err.status === 403 || err.code === "auth_required")
+            ) {
+              needAuth = true;
+              break;
+            }
+            continue;
+          }
+        }
+        if (!cleanDom) continue;
+        const existing = vaultByDomain.get(cleanDom);
+        const checkinSupported = hasDailyCheckin(row.dossier);
+        const freeModelHint = row.freeProof?.freeModels?.[0];
+        const freeGroupHint = row.freeProof?.freeGroups?.[0];
+        const trialBadge = trialGift(row)?.label;
+        const defaultNote = [
+          freeGroupHint ? `0倍率组 [${freeGroupHint}]` : "",
+          trialBadge || "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        appStore.upsertVault({
+          domain: cleanDom,
+          name: (existing?.name || row.name || cleanDom).trim(),
+          baseUrl: existing?.baseUrl || `https://${cleanDom}`,
+          apiKey: existing?.apiKey || "",
+          note: existing?.note || defaultNote,
+          model: existing?.model || freeModelHint || (row.hasAnthropic ? "claude-sonnet-5-5" : "deepseek-v4.1-flash"),
+          protocol: existing?.protocol || (row.hasAnthropic ? "anthropic" : "openai"),
+          tag: "免费试",
+          status: existing?.status || "registered",
+          ...(checkinSupported ? { checkinSupported: true } : {}),
+        });
+        added += 1;
+      }
+      if (needAuth) {
+        appStore.openAuthGate("登录后即可解锁真实网址并批量收进我的公益站", "register");
+      } else if (added > 0) {
+        setSelectedDirIds([]);
+        setDirDockNotice(`已收进 ${added} 家公益站`);
+        window.setTimeout(() => setDirDockNotice(null), 2600);
+        switchTab("hub");
+      }
+    } finally {
+      setDirBatchSaving(false);
+    }
+  };
+
   const handleConsumeSeed = useCallback(() => {
     setQuickAddSeed(null);
   }, []);
 
   return (
-    <V3WorkspaceFrame className="min-w-0 mb-10">
+    <V3WorkspaceFrame className={`min-w-0 mb-10 ${selectedDirRows.length > 0 && activeTab === "directory" ? "pb-16" : ""}`}>
       <V3PageHeader
         leading={
           <V3SegmentedControl<FreePageTab>
@@ -1597,82 +1701,107 @@ export function FreeWelfarePage() {
             onChange={switchTab}
             options={[
               { value: "directory", label: "公益榜" },
-              { value: "hub", label: "我的公益站", count: vault.length || undefined },
+              { value: "hub", label: "我的公益站", count: charityVaultCount || undefined },
               { value: "invoke", label: "聚合直调", count: poolReadyCount || undefined },
             ]}
           />
         }
-        title="免费白嫖主力模型"
-        subtitle="挑免费主力模型、收进站内公益站管家统一管 Key / 日签 / 测活 / 生成无密分享链接，并支持多站聚合防断流直调"
+        title={
+          activeTab === "hub"
+            ? "我的公益站"
+            : activeTab === "invoke"
+              ? "多站聚合直调"
+              : "免费白嫖主力模型"
+        }
+        subtitle={
+          activeTab === "hub"
+            ? "站内统一签到、抓 Key、测活与配端，勾选多站可底部批处理"
+            : activeTab === "invoke"
+              ? "串起多家免费站 Key，单站限流或报错自动切下一家"
+              : "先看能免费用哪款主力模型；勾选任意站，底部一键同屏试水或收进管家"
+        }
         meta={
-          <>
-            <span>官方公益 · free.agentied.top</span>
-            <OfficialPriceScaleBar fold={null} isFree compact />
-            <a
-              className="text-blue-600 hover:underline dark:text-blue-400"
-              href="https://free.agentied.top/"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              领 Key ↗
-            </a>
-            <Link href={OFFICIAL_SETUP_HREF} className="hover:text-blue-600 dark:hover:text-blue-400">
-              配客户端
-            </Link>
-          </>
+          activeTab === "directory" ? (
+            <>
+              <span>官方公益 · free.agentied.top</span>
+              <OfficialPriceScaleBar fold={null} isFree compact />
+              <a
+                className="text-blue-600 hover:underline dark:text-blue-400"
+                href="https://free.agentied.top/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                领 Key ↗
+              </a>
+              <Link href={OFFICIAL_SETUP_HREF} className="hover:text-blue-600 dark:hover:text-blue-400">
+                配客户端
+              </Link>
+            </>
+          ) : undefined
         }
         actions={
-          <>
-            <button
-              type="button"
-              onClick={() => setShowMcpPanel((v) => !v)}
-              aria-expanded={showMcpPanel}
-              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 text-[11.5px] font-semibold transition-colors ${
-                showMcpPanel
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                  : "border-slate-200/90 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              }`}
-            >
-              <Sparkles className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>接入千问 Go / MCP</span>
-            </button>
+          activeTab === "directory" ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowMcpPanel((v) => !v)}
+                aria-expanded={showMcpPanel}
+                className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 text-[11.5px] font-medium transition-colors ${
+                  showMcpPanel
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    : "border-slate-200/90 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                }`}
+              >
+                <Sparkles className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>接入 MCP</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setShowIdentityPanel((v) => !v)}
-              aria-expanded={showIdentityPanel}
-              className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 text-[11.5px] font-medium transition-colors ${
-                showIdentityPanel
-                  ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                  : "border-slate-200/90 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              }`}
-            >
-              {hasUnifiedIdentity ? (
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+              <button
+                type="button"
+                onClick={() => setShowIdentityPanel((v) => !v)}
+                aria-expanded={showIdentityPanel}
+                className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 text-[11.5px] font-medium transition-colors ${
+                  showIdentityPanel
+                    ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                    : "border-slate-200/90 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                }`}
+              >
+                {hasUnifiedIdentity ? (
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                ) : (
+                  <Lock className="h-3 w-3 shrink-0 text-blue-600 dark:text-blue-400" />
+                )}
+                <span>免插件配号</span>
+              </button>
+            </>
+          ) : activeTab === "hub" ? (
+            <>
+              {companionExtVersion ? (
+                <span className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 text-[11.5px] font-medium text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/70">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  <span>伴侣 v{companionExtVersion} 已连</span>
+                </span>
               ) : (
-                <Lock className="h-3 w-3 shrink-0 text-blue-600 dark:text-blue-400" />
+                <button
+                  type="button"
+                  onClick={() => appStore.setExtInstallModalOpen(true)}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 text-[11.5px] font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+                >
+                  <PlugZap className="h-3 w-3 shrink-0" />
+                  <span>装伴侣自动抓 Key</span>
+                </button>
               )}
-              <span>免插件配号</span>
-            </button>
 
-            <button
-              type="button"
-              onClick={handleOpenTop4}
-              disabled={rows.length === 0}
-              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 text-[11.5px] font-semibold text-white shadow-2xs transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Grid2x2 className="h-3 w-3 shrink-0" />
-              <span>1 键 4 窗试水</span>
-            </button>
-
-            <Link
-              href="/verify"
-              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2 text-[11.5px] font-medium text-slate-700 shadow-2xs transition-colors hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:text-blue-400"
-            >
-              <KeyRound className="h-3 w-3 shrink-0 text-blue-600 dark:text-blue-400" />
-              <span>密码本{vault.length > 0 && ` (${vault.length})`}</span>
-            </Link>
-          </>
+              <button
+                type="button"
+                onClick={() => setHubCaptureOpen((v) => !v)}
+                className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-3 text-[11.5px] font-semibold text-white transition-colors hover:bg-blue-700"
+              >
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+                <span>录入 / 识别</span>
+              </button>
+            </>
+          ) : undefined
         }
       />
 
@@ -1909,6 +2038,8 @@ export function FreeWelfarePage() {
             }}
             focusDomain={hubFocusDomain}
             onClearFocusDomain={() => setHubFocusDomain(null)}
+            captureOpen={hubCaptureOpen}
+            onCaptureOpenChange={setHubCaptureOpen}
             onOpenDirectory={() => switchTab("directory")}
             onOpenInvokePool={(seed) => {
               if (seed) setQuickAddSeed(seed);
@@ -2219,7 +2350,16 @@ export function FreeWelfarePage() {
                   <table className="w-full border-collapse text-left">
                     <thead>
                       <tr className="border-b border-slate-200/80 bg-slate-50/75 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
-                        <th className="w-9 py-2 pl-3 pr-1 text-center">#</th>
+                        <th className="w-9 py-2 pl-3 pr-1 text-center">
+                          <input
+                            type="checkbox"
+                            aria-label="全选当前页公益站"
+                            checked={rows.length > 0 && rows.every((r) => selectedDirIds.includes(r.siteToken || r.domain))}
+                            onChange={toggleDirSelectAll}
+                            className="rounded border-slate-300"
+                          />
+                        </th>
+                        <th className="w-8 py-2 px-1 text-center">#</th>
                         <th className="min-w-[330px] py-2 px-2.5">能免费用什么（点击行看领码与明细）</th>
                         <th className="min-w-[230px] py-2 px-2">站点 &amp; 门槛</th>
                         <th className="w-[125px] py-2 px-2">稳不稳</th>
@@ -2239,6 +2379,7 @@ export function FreeWelfarePage() {
                         const detailHref = getDetailHref(row);
                         const isVerified = row.verifLevel === "L2+" || row.verifLevel === "L4+";
                         const isExpanded = expandedSiteId === siteId;
+                        const isDirSelected = selectedDirIds.includes(siteId);
 
                         return (
                           <Fragment key={`d-${siteId}`}>
@@ -2247,12 +2388,24 @@ export function FreeWelfarePage() {
                                 if (isRecordClick(e)) toggleExpand(siteId);
                               }}
                               className={`cursor-pointer transition-colors ${
-                                isExpanded
+                                isExpanded || isDirSelected
                                   ? "bg-blue-50/40 dark:bg-blue-950/20"
                                   : "hover:bg-slate-50/85 dark:hover:bg-slate-800/35"
                               }`}
                             >
-                              <td className="py-2.5 pl-3 pr-1 text-center font-mono text-[11px] font-semibold text-slate-400 tnum">
+                              <td
+                                className="py-2.5 pl-3 pr-1 text-center"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <input
+                                  type="checkbox"
+                                  aria-label={`选择 ${displayName}`}
+                                  checked={isDirSelected}
+                                  onChange={() => toggleDirSelect(siteId)}
+                                  className="rounded border-slate-300"
+                                />
+                              </td>
+                              <td className="py-2.5 px-1 text-center font-mono text-[11px] font-semibold text-slate-400 tnum">
                                 {rankNum}
                               </td>
 
@@ -2398,7 +2551,7 @@ export function FreeWelfarePage() {
 
                             {isExpanded && (
                               <tr className="border-t border-slate-200/70 dark:border-slate-800">
-                                <td colSpan={5} className="p-0">
+                                <td colSpan={6} className="p-0">
                                   {renderClaimGuidePanel(
                                     row,
                                     siteId,
@@ -2635,6 +2788,90 @@ export function FreeWelfarePage() {
           </>
         )}
       </div>
+
+      {/* Floating Multi-Select Dock for 公益榜 (matches 选站 & 我的公益站) */}
+      {activeTab === "directory" && selectedDirRows.length > 0 && (
+        <div
+          className={`fixed inset-x-2.5 z-40 pb-safe sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:pb-0 ${
+            compare.length > 0 ? "bottom-[72px] sm:bottom-[76px]" : "bottom-2.5 sm:bottom-4"
+          }`}
+        >
+          {dirDockNotice && (
+            <div className="mb-2 flex justify-center">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/95 px-3 py-1 text-[11.5px] font-medium text-emerald-800 shadow-md backdrop-blur-md dark:border-emerald-800 dark:bg-emerald-950/95 dark:text-emerald-200">
+                <Check className="h-3.5 w-3.5 shrink-0" />
+                <span>{dirDockNotice}</span>
+              </div>
+            </div>
+          )}
+          <div className="rp-no-scrollbar flex w-full max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 px-2.5 py-2 shadow-xl backdrop-blur-md sm:w-auto sm:max-w-[95vw] sm:gap-2 sm:px-3.5 sm:py-2.5 dark:border-slate-700 dark:bg-slate-900/95">
+            <Grid2x2 className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+            <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-slate-900 tnum dark:text-white">
+              已选 {selectedDirRows.length} 站
+            </span>
+
+            <div className="hidden shrink-0 items-center gap-1 lg:flex">
+              {selectedDirRows.slice(0, 4).map((r) => {
+                const sid = r.siteToken || r.domain;
+                const label = r.name || r.domainMasked || r.domain;
+                return (
+                  <span
+                    key={sid}
+                    title={label}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <span className="max-w-[110px] truncate">{label}</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleDirSelect(sid)}
+                      className="shrink-0 text-slate-400 hover:text-rose-500"
+                      aria-label={`取消选择 ${label}`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                );
+              })}
+              {selectedDirRows.length > 4 && (
+                <span className="shrink-0 whitespace-nowrap rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-500 tnum dark:bg-slate-800 dark:text-slate-400">
+                  +{selectedDirRows.length - 4}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleOpenSelectedDirWorkspace}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 sm:min-h-0 sm:px-3 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+            >
+              <Monitor className="h-3.5 w-3.5 shrink-0" />
+              <span>同屏试水{selectedDirRows.length > 1 ? ` (${Math.min(4, selectedDirRows.length)})` : ""}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleBatchSaveDirToHub()}
+              disabled={dirBatchSaving}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-60 sm:min-h-0 sm:px-3"
+            >
+              {dirBatchSaving ? (
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+              ) : (
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span>{dirBatchSaving ? "收录中..." : "收进我的公益站"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedDirIds([])}
+              className="min-h-[36px] shrink-0 whitespace-nowrap px-1.5 text-xs text-slate-400 hover:text-slate-700 sm:min-h-0 sm:px-1 dark:hover:text-slate-200"
+            >
+              清空
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Subtle Single-Line Bottom Upgrade Strip */}
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/35 px-3.5 py-2.5 text-xs sm:px-4">

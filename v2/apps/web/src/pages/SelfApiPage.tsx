@@ -210,6 +210,7 @@ function formatContextWindow(tokens: number): string {
 
 interface OfficialDiscountInfo {
   foldLabel: string;
+  badgeLabel: string;
   powerHint: string | null;
 }
 
@@ -231,7 +232,19 @@ function computeOfficialDiscount(
   }
   const fold = (inputCnyPerM / officialInputCnyPerM) * 10;
   if (fold >= 9.95) return null;
-  const foldLabel = fold < 0.1 ? "<0.1" : fold.toFixed(1);
+
+  // For ultra-low overseas relay tiers (< 0.5折 vs USD×7.3, e.g. GPT 0.06倍率 = ¥0.48 vs ¥58.4),
+  // show the transparent ¥1=$1 relay multiplier (e.g. "0.06 倍率") instead of misleading "官网 0.1 折".
+  if (fold < 0.5) {
+    const relayRatio = inputCnyPerM / (officialInputCnyPerM / 7.3);
+    const ratioStr = relayRatio >= 0.01 ? relayRatio.toFixed(2) : relayRatio.toFixed(3);
+    const badgeLabel = `${ratioStr} 倍率`;
+    const powerHint = `官方 ¥${officialInputCnyPerM.toFixed(1)}/M · 自营 ¥${inputCnyPerM}/M`;
+    return { foldLabel: ratioStr, badgeLabel, powerHint };
+  }
+
+  const foldLabel = fold.toFixed(1);
+  const badgeLabel = `官网 ${foldLabel} 折`;
 
   let powerHint: string | null = null;
   if (
@@ -251,7 +264,7 @@ function computeOfficialDiscount(
     }
   }
 
-  return { foldLabel, powerHint };
+  return { foldLabel, badgeLabel, powerHint };
 }
 
 function buildSdkSnippet(
@@ -479,7 +492,7 @@ function ModelConnectDrawer({
               </Badge>
             )}
           {discount && !isFreeModel && (
-            <Badge variant="info">约官网 {discount.foldLabel} 折</Badge>
+            <Badge variant="info">{discount.badgeLabel}</Badge>
           )}
         </span>
       }
@@ -1448,11 +1461,11 @@ export function SelfApiPage() {
                         </Badge>
                       ) : m.family === "Claude" && discount ? (
                         <Badge variant="info" className="shrink-0">
-                          满血官线 · 官网 {discount.foldLabel} 折
+                          满血官线 · {discount.badgeLabel}
                         </Badge>
                       ) : discount ? (
                         <Badge variant="info" className="shrink-0">
-                          约官网 {discount.foldLabel} 折
+                          {discount.badgeLabel}
                         </Badge>
                       ) : null}
                     </div>
@@ -1602,7 +1615,7 @@ export function SelfApiPage() {
 
                       {discount && (
                         <span className="shrink-0 font-mono text-[10.5px] font-medium text-primary dark:text-blue-300">
-                          官网 {discount.foldLabel} 折
+                          {discount.badgeLabel}
                         </span>
                       )}
                     </div>

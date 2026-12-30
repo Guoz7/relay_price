@@ -1495,6 +1495,17 @@ async function handleProxyPost(
         upstreamHeaders.set("Authorization", `Bearer ${upstreamApiKey}`);
       }
 
+      const upstreamAbort = new AbortController();
+      let upstreamTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+        upstreamAbort.abort(new DOMException("Upstream connect timeout", "TimeoutError"));
+      }, channel.timeoutMs);
+      const clearUpstreamTimer = () => {
+        if (upstreamTimer !== null) {
+          clearTimeout(upstreamTimer);
+          upstreamTimer = null;
+        }
+      };
+
       let upstreamRes: Response;
       try {
         upstreamRes = await fetch(upstreamUrl, {
@@ -1502,9 +1513,10 @@ async function handleProxyPost(
           headers: upstreamHeaders,
           body: JSON.stringify(forwardBody),
           redirect: "manual",
-          signal: AbortSignal.timeout(channel.timeoutMs),
+          signal: upstreamAbort.signal,
         });
       } catch (err) {
+        clearUpstreamTimer();
         const elapsed = Date.now() - attemptStartedAt;
         const errName = err instanceof Error ? err.name : "";
         const isTimeout = errName === "TimeoutError" || errName === "AbortError";
@@ -1547,6 +1559,7 @@ async function handleProxyPost(
 
       // Treat unexpected redirects as upstream failure (never follow redirects automatically)
       if (upstreamRes.status >= 300 && upstreamRes.status < 400) {
+        clearUpstreamTimer();
         await upstreamRes.body?.cancel().catch(() => undefined);
         finalStatus = 502;
         finalErrorType = "api_error";
@@ -1588,6 +1601,7 @@ async function handleProxyPost(
       if (UPSTREAM_FAILOVER_AUTH_STATUSES.has(upstreamRes.status)) {
         if (upstreamRes.status === 403) {
           const errBody403 = (await upstreamRes.text().catch(() => "")).slice(0, 4096);
+          clearUpstreamTimer();
           const isClientContentPolicy403 =
             /benefit_text_only|content_policy|moderation|unsupported_media|image_not_supported|仅支持纯文本|不支持图片|媒体附件|敏感词/i.test(
               errBody403,
@@ -1647,6 +1661,7 @@ async function handleProxyPost(
             break;
           }
         } else {
+          clearUpstreamTimer();
           await upstreamRes.body?.cancel().catch(() => undefined);
         }
         finalStatus = 503;
@@ -1687,6 +1702,7 @@ async function handleProxyPost(
 
       // Retry next channel on retryable statuses (429, 500, 502, 503, 504)
       if (RETRYABLE_UPSTREAM_STATUSES.has(upstreamRes.status)) {
+        clearUpstreamTimer();
         await upstreamRes.body?.cancel().catch(() => undefined);
         finalStatus = upstreamRes.status === 429 ? 429 : upstreamRes.status === 504 ? 504 : 503;
         finalErrorType = upstreamRes.status === 429 ? "rate_limit_error" : "api_error";
@@ -1729,6 +1745,7 @@ async function handleProxyPost(
       // Non-retryable client 4xx (do NOT failover on user request errors; never trips circuit)
       if (!upstreamRes.ok) {
         const errText = await upstreamRes.text().catch(() => "");
+        clearUpstreamTimer();
         let extractedMsg = "";
         try {
           const errJson = JSON.parse(errText) as Record<string, unknown>;
@@ -1806,6 +1823,25 @@ async function handleProxyPost(
       cleanHeaders.set("Cache-Control", "no-store");
 
       if (isStreaming && upstreamRes.body) {
+        // Response headers arrived — release the connect/TTFT timer so long-running
+        // coding/reasoning streams are never hard-killed at channel.timeoutMs (e.g. 60s).
+        // Per-chunk idle timeout inside pull() still guards against stalled sockets.
+        clearUpstreamTimer();
+        const streamIdleTimeoutMs = Math.max(channel.timeoutMs, 90_000);
+        let streamIdleTimer: ReturnType<typeof setTimeout> | null = null;
+        const clearStreamIdleTimer = () => {
+          if (streamIdleTimer !== null) {
+            clearTimeout(streamIdleTimer);
+            streamIdleTimer = null;
+          }
+        };
+        const armStreamIdleTimer = () => {
+          clearStreamIdleTimer();
+          streamIdleTimer = setTimeout(() => {
+            upstreamAbort.abort(new DOMException("Upstream stream idle timeout", "TimeoutError"));
+          }, streamIdleTimeoutMs);
+        };
+
         const accumulator = new UsageAccumulator(protocol);
         const decoder = new TextDecoder("utf-8");
         const encoder = new TextEncoder();
@@ -2113,7 +2149,14 @@ async function handleProxyPost(
           async pull(controller) {
             try {
               while (true) {
-                const { done, value } = await reader.read();
+                armStreamIdleTimer();
+                let readRes: ReadableStreamReadResult<Uint8Array>;
+                try {
+                  readRes = await reader.read();
+                } finally {
+                  clearStreamIdleTimer();
+                }
+                const { done, value } = readRes;
                 if (done) {
                   if (clientCancelled) {
                     await runSettlementOnce(upstreamRes.status, "client_cancelled");
@@ -2156,6 +2199,7 @@ async function handleProxyPost(
                 }
               }
             } catch (err) {
+              clearStreamIdleTimer();
               if (clientCancelled) {
                 await runSettlementOnce(upstreamRes.status, "client_cancelled");
                 return;
@@ -2166,6 +2210,7 @@ async function handleProxyPost(
           },
           async cancel(reason) {
             clientCancelled = true;
+            clearStreamIdleTimer();
             await reader.cancel(reason).catch(() => undefined);
             await runSettlementOnce(upstreamRes.status, "client_cancelled");
           },
@@ -2180,7 +2225,12 @@ async function handleProxyPost(
       }
 
       // Non-streaming 2xx response — wait until full response body reads cleanly before marking ok!
-      const rawText = await upstreamRes.text();
+      let rawText: string;
+      try {
+        rawText = await upstreamRes.text();
+      } finally {
+        clearUpstreamTimer();
+      }
       const attemptLatencyMs = Date.now() - attemptStartedAt;
       const accumulator = new UsageAccumulator(protocol);
       try {

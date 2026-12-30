@@ -11,16 +11,14 @@ import {
   FlaskConical,
   Grid2x2,
   KeyRound,
-  Link2,
   Loader2,
   Monitor,
+  MoreHorizontal,
   Pencil,
-  PlugZap,
   Plus,
   RefreshCw,
   Search,
   Share2,
-  ShieldCheck,
   Sparkles,
   Trash2,
   Wrench,
@@ -67,6 +65,9 @@ export interface MyCharityHubProps {
   /** Optional newly added domain to highlight */
   focusDomain?: string | null;
   onClearFocusDomain?: () => void;
+  /** Controlled capture drawer state from FreeWelfarePage header button */
+  captureOpen?: boolean;
+  onCaptureOpenChange?: (open: boolean) => void;
   /** Jump to aggregated failover chat tab */
   onOpenInvokePool?: (seed?: {
     name?: string;
@@ -94,19 +95,34 @@ interface ParsedSnippetSite {
 const MAX_SHARE_ITEMS = 25;
 const MAX_SHARE_ENCODED_LEN = 16_000;
 
-/** Hide raw internal batch-crawler/registration machine tags from user-facing notes. */
+/**
+ * Strip raw internal patrol / batch-registration / gate tags so user notes stay clean.
+ */
 const INTERNAL_MACHINE_NOTE_RE =
-  /^(?:auto_closed[:_][a-z0-9_:-]+|batch_reg[:_][a-z0-9_:-]+|probe_[a-z0-9_:-]+|auto_reg[:_][a-z0-9_:-]+)$/i;
+  /^(?:auto_closed[:_][^\s]*|batch_reg[:_][^\s]*|probe_[a-z0-9_:-]+|auto_reg[:_][^\s]*|待\s*Gate\d[^\s]*|24h实况[^\s]*|日吞吐[^\s]*|公告\d+条)$/i;
+
+const INTERNAL_PATROL_WHOLE_RE =
+  /^(?:实况增量入围|自动巡检|auto_closed[:_]|batch_reg[:_]|auto_reg[:_])/i;
 
 function cleanDisplayNote(raw: string | undefined): string {
   const s = (raw || "").trim();
   if (!s) return "";
-  if (INTERNAL_MACHINE_NOTE_RE.test(s)) return "";
+  if (INTERNAL_PATROL_WHOLE_RE.test(s) || INTERNAL_MACHINE_NOTE_RE.test(s)) return "";
   const parts = s
     .split(/\s*[·|]\s*/)
     .map((p) => p.trim())
-    .filter((p) => Boolean(p) && !INTERNAL_MACHINE_NOTE_RE.test(p));
+    .filter((p) => Boolean(p) && !INTERNAL_MACHINE_NOTE_RE.test(p) && !/待\s*Gate\d/i.test(p));
   return parts.join(" · ");
+}
+
+/** Whether a vault entry belongs to the user's Charity / Free stations by default. */
+export function isCharityVaultEntry(entry: VaultEntry): boolean {
+  if (entry.tag === "免费试" || entry.tag === "公益站") return true;
+  if (entry.checkinSupported === true) return true;
+  const note = (entry.note || "").toLowerCase();
+  if (/(?:公益|免费|0倍率|白嫖|日签|签到|好友分享|体验金|free)/i.test(note)) return true;
+  if ((entry.domain || "").toLowerCase().includes("free.")) return true;
+  return false;
 }
 
 function toBase64Url(str: string): string {
@@ -152,14 +168,14 @@ function scrubKeyLikeTokens(text: string): string {
 }
 
 /**
- * Smart multi-format parser: extracts BaseURL, API Key, Model, Group & Invite Note
+ * Multi-format parser: extracts BaseURL, API Key, Model, Group & Invite Note
  * from messy WeChat/QQ/Linux.do messages, .env blocks, curl commands, JSON, or bare sk- keys.
  */
 function parseSmartSnippet(rawText: string, fallbackDomain?: string): ParsedSnippetSite[] {
   const text = rawText.trim();
   if (!text) return [];
 
-  // 1. Try JSON array / object (e.g. exported channels or Cherry Studio config)
+  // 1. JSON array / object
   if (text.startsWith("{") || text.startsWith("[")) {
     try {
       const parsed = JSON.parse(text) as unknown;
@@ -176,139 +192,152 @@ function parseSmartSnippet(rawText: string, fallbackDomain?: string): ParsedSnip
         const group = String(rec.group || rec.groupName || "").trim() || undefined;
         const name = String(rec.name || "").trim() || u.domain;
         const note = cleanDisplayNote(String(rec.note || ""));
-        out.push({ domain: u.domain, baseUrl: u.baseUrl, name, apiKey, model, group, note });
+        out.push({
+          domain: u.domain,
+          baseUrl: u.baseUrl,
+          name,
+          apiKey: apiKey === "YOUR_API_KEY" ? "" : apiKey,
+          model,
+          group,
+          note: note || undefined,
+        });
       }
       if (out.length > 0) return out;
     } catch {
-      // fall through to regex text parser
+      // fall through
     }
   }
 
-  // 2. Regex extraction from arbitrary free-form text / .env / curl / chat posts
-  const urls: Array<{ baseUrl: string; domain: string; index: number }> = [];
-  const urlRe = /https?:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?::\d+)?(?:\/[^\s"'`<>]*)?/g;
-  let m: RegExpExecArray | null;
-  while ((m = urlRe.exec(text)) !== null) {
-    const u = sanitizePublicUrl(m[0]);
-    if (u && u.domain !== "agentied.work" && !urls.some((x) => x.domain === u.domain)) {
-      urls.push({ ...u, index: m.index });
-    }
-  }
+  // 2. Block-level parse
+  const blocks = text
+    .split(/\n\s*\n+/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+  const chunks = blocks.length > 1 ? blocks : [text];
+  const byDomain = new Map<string, ParsedSnippetSite>();
 
-  const keys: Array<{ val: string; index: number }> = [];
-  const keyRe = /\b(?:sk|rk|cr|ak)-[A-Za-z0-9_-]{16,160}\b/g;
-  while ((m = keyRe.exec(text)) !== null) {
-    if (!keys.some((x) => x.val === m![0])) {
-      keys.push({ val: m[0], index: m.index });
-    }
-  }
+  for (const chunk of chunks) {
+    const urls = Array.from(chunk.matchAll(/https?:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?::\d+)?(?:\/[^\s"'`<>]*)?/g)).map(
+      (m) => m[0],
+    );
+    const keys = Array.from(
+      chunk.matchAll(/\b(?:sk-[A-Za-z0-9_-]{14,}|Bearer\s+([A-Za-z0-9._-]{16,}))\b/gi),
+    ).map((m) => (m[1] ? m[1] : m[0]));
 
-  const modelMatch =
-    text.match(/(?:MODEL|模型)\s*[:=]\s*["']?([a-zA-Z0-9._:/-]{3,64})["']?/i) ||
-    text.match(/\b((?:claude|gpt|deepseek|gemini|grok|qwen|glm|kimi|minimax)-[a-zA-Z0-9._-]{2,48})\b/i);
-  const detectedModel = modelMatch?.[1]?.trim();
+    const modelMatch = chunk.match(
+      /(?:模型|model)\s*[:：=]\s*["']?([a-zA-Z0-9._:/-]{3,60})["']?|\b((?:deepseek|claude|gpt|gemini|grok|qwen|glm|kimi|minimax)[a-zA-Z0-9._-]{2,48})\b/i,
+    );
+    const model = (modelMatch?.[1] || modelMatch?.[2] || "").trim() || undefined;
 
-  const groupMatch = text.match(/(?:分组|group)\s*[:=：]\s*["'\[【]?([^\s"'\]】,，|]{1,32})["'\]】]?/i);
-  const detectedGroup = groupMatch?.[1]?.trim();
+    const groupMatch = chunk.match(/(?:分组|group|倍率组)\s*[:：=]\s*["'\[]?([^\s"'\]\n,，;；]{1,32})/i);
+    const group = groupMatch?.[1]?.trim() || undefined;
 
-  const inviteMatch = text.match(/(?:邀请码|兑换码|口令|aff)\s*[:=：]?\s*([A-Za-z0-9_-]{3,28})/i);
-  const detectedNote = inviteMatch ? `邀请/口令：${inviteMatch[1]}` : undefined;
+    const inviteMatch = chunk.match(/(?:邀请码|兑换码|口令|aff|code)\s*[:：=]\s*([A-Za-z0-9_-]{3,40})/i);
+    const inviteNote = inviteMatch?.[1] ? `邀请/兑换码 ${inviteMatch[1]}` : undefined;
 
-  if (urls.length === 0 && keys.length > 0 && fallbackDomain) {
-    const fb = sanitizePublicUrl(fallbackDomain);
-    if (fb) {
-      return [
-        {
-          domain: fb.domain,
-          baseUrl: fb.baseUrl,
-          name: fb.domain,
-          apiKey: keys[0]!.val,
-          model: detectedModel,
-          group: detectedGroup,
-          note: detectedNote,
-        },
-      ];
-    }
-  }
-
-  if (urls.length === 0) return [];
-
-  // Pair each URL with its nearest key (or sequential match when counts align)
-  return urls.map((u, idx) => {
-    let matchedKey = "";
-    if (keys.length === urls.length) {
-      matchedKey = keys[idx]?.val || "";
-    } else if (keys.length > 0) {
-      let bestDist = Infinity;
-      for (const k of keys) {
-        const dist = Math.abs(k.index - u.index);
-        if (dist < bestDist) {
-          bestDist = dist;
-          matchedKey = k.val;
-        }
+    if (urls.length > 1 && keys.length >= 1) {
+      const lines = chunk.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      for (const line of lines) {
+        const uMatch = line.match(/https?:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?::\d+)?(?:\/[^\s"'`<>]*)?/);
+        if (!uMatch) continue;
+        const u = sanitizePublicUrl(uMatch[0]);
+        if (!u) continue;
+        const kMatch = line.match(/\b(sk-[A-Za-z0-9_-]{14,})\b/);
+        const mMatch = line.match(/\b((?:deepseek|claude|gpt|gemini|grok|qwen|glm|kimi)[a-zA-Z0-9._-]{2,48})\b/i);
+        const prev = byDomain.get(u.domain);
+        byDomain.set(u.domain, {
+          domain: u.domain,
+          baseUrl: u.baseUrl,
+          name: prev?.name || u.domain,
+          apiKey: kMatch?.[1] || prev?.apiKey || "",
+          model: mMatch?.[1] || prev?.model || model,
+          group: prev?.group || group,
+          note: prev?.note || inviteNote,
+        });
       }
+      continue;
     }
-    return {
-      domain: u.domain,
-      baseUrl: u.baseUrl,
-      name: u.domain,
-      apiKey: matchedKey,
-      model: detectedModel,
-      group: detectedGroup,
-      note: detectedNote,
-    };
-  });
-}
 
-export function encodeSharedCharityPack(pack: SharedCharityPack): string {
-  const cleanItems: SharedCharityItem[] = [];
-  for (const it of pack.items.slice(0, MAX_SHARE_ITEMS)) {
-    const parsed = sanitizePublicUrl(it.u);
-    if (!parsed) continue;
-    const note = cleanDisplayNote(it.d);
-    cleanItems.push({
-      n: (it.n || parsed.domain).trim().slice(0, 40),
-      u: parsed.baseUrl,
-      ...(it.m?.trim() ? { m: it.m.trim().slice(0, 64) } : {}),
-      ...(it.g?.trim() ? { g: it.g.trim().slice(0, 40) } : {}),
-      ...(note ? { d: scrubKeyLikeTokens(note).slice(0, 120) } : {}),
-      ...(it.c ? { c: true } : {}),
+    const chosenUrl = urls[0] ? sanitizePublicUrl(urls[0]) : fallbackDomain ? sanitizePublicUrl(fallbackDomain) : null;
+    if (!chosenUrl) continue;
+
+    const nameMatch = chunk.match(/(?:站名|名称|公益站|站点)\s*[:：=]\s*([^\n,，|]{2,28})/);
+    const cleanName = nameMatch?.[1]?.trim() || chosenUrl.domain;
+    const prev = byDomain.get(chosenUrl.domain);
+    byDomain.set(chosenUrl.domain, {
+      domain: chosenUrl.domain,
+      baseUrl: chosenUrl.baseUrl,
+      name: prev?.name && prev.name !== chosenUrl.domain ? prev.name : cleanName,
+      apiKey: keys[0] || prev?.apiKey || "",
+      model: model || prev?.model,
+      group: group || prev?.group,
+      note: inviteNote || prev?.note,
     });
   }
-  const payload: SharedCharityPack = {
-    v: 1,
-    title: (pack.title || "我的公益站合集").trim().slice(0, 40),
-    items: cleanItems,
-  };
-  return toBase64Url(JSON.stringify(payload));
+
+  return Array.from(byDomain.values());
 }
 
+/** Encode a zero-secret shareable pack into a URL-safe base64 payload. */
+export function encodeSharedCharityPack(pack: SharedCharityPack): string {
+  const safe: SharedCharityPack = {
+    v: 1,
+    title: (pack.title || "我的公益站合集").trim().slice(0, 60),
+    items: pack.items
+      .slice(0, MAX_SHARE_ITEMS)
+      .map((it) => {
+        const parsed = sanitizePublicUrl(it.u);
+        if (!parsed) return null;
+        const cleanNote = scrubKeyLikeTokens(cleanDisplayNote(it.d)).slice(0, 120);
+        const item: SharedCharityItem = {
+          n: (it.n || parsed.domain).trim().slice(0, 48),
+          u: parsed.baseUrl,
+        };
+        if (it.m?.trim()) item.m = it.m.trim().slice(0, 64);
+        if (it.g?.trim()) item.g = it.g.trim().slice(0, 40);
+        if (cleanNote) item.d = cleanNote;
+        if (it.c) item.c = true;
+        return item;
+      })
+      .filter((x): x is SharedCharityItem => x !== null),
+  };
+  return toBase64Url(JSON.stringify(safe));
+}
+
+/** Decode & validate a ?pack=... share payload safely. Never accepts API keys. */
 export function decodeSharedCharityPack(encoded: string | null | undefined): SharedCharityPack | null {
-  if (!encoded || encoded.length > MAX_SHARE_ENCODED_LEN) return null;
+  const raw = (encoded || "").trim();
+  if (!raw || raw.length > MAX_SHARE_ENCODED_LEN) return null;
   try {
-    const raw = JSON.parse(fromBase64Url(encoded)) as Partial<SharedCharityPack>;
-    if (raw?.v !== 1 || !Array.isArray(raw.items)) return null;
+    const obj = JSON.parse(fromBase64Url(raw)) as unknown;
+    if (!obj || typeof obj !== "object") return null;
+    const rec = obj as Record<string, unknown>;
+    if (!Array.isArray(rec.items) || rec.items.length === 0) return null;
     const items: SharedCharityItem[] = [];
-    const seen = new Set<string>();
-    for (const item of raw.items.slice(0, MAX_SHARE_ITEMS)) {
-      if (!item || typeof item !== "object" || typeof item.u !== "string") continue;
-      const parsed = sanitizePublicUrl(item.u);
-      if (!parsed || seen.has(parsed.domain)) continue;
-      seen.add(parsed.domain);
-      const note = typeof item.d === "string" ? cleanDisplayNote(item.d) : "";
-      items.push({
-        n: typeof item.n === "string" && item.n.trim() ? item.n.trim().slice(0, 40) : parsed.domain,
+    for (const entry of rec.items.slice(0, MAX_SHARE_ITEMS)) {
+      if (!entry || typeof entry !== "object") continue;
+      const e = entry as Record<string, unknown>;
+      const rawUrl = typeof e.u === "string" ? e.u : typeof e.d === "string" && e.d.includes(".") ? e.d : "";
+      const parsed = sanitizePublicUrl(rawUrl);
+      if (!parsed) continue;
+      const item: SharedCharityItem = {
+        n: (typeof e.n === "string" && e.n.trim() ? e.n.trim() : parsed.domain).slice(0, 48),
         u: parsed.baseUrl,
-        m: typeof item.m === "string" && item.m.trim() ? item.m.trim().slice(0, 64) : undefined,
-        g: typeof item.g === "string" && item.g.trim() ? item.g.trim().slice(0, 40) : undefined,
-        d: note ? scrubKeyLikeTokens(note).slice(0, 120) : undefined,
-        c: Boolean(item.c),
-      });
+      };
+      if (typeof e.m === "string" && e.m.trim()) item.m = e.m.trim().slice(0, 64);
+      if (typeof e.g === "string" && e.g.trim()) item.g = e.g.trim().slice(0, 40);
+      const rawNote = typeof e.t === "string" ? e.t : typeof e.d === "string" && e.u ? e.d : "";
+      if (rawNote.trim()) item.d = scrubKeyLikeTokens(cleanDisplayNote(rawNote)).slice(0, 120);
+      if (e.c === true || e.c === 1) item.c = true;
+      items.push(item);
     }
     if (items.length === 0) return null;
     return {
       v: 1,
-      title: typeof raw.title === "string" && raw.title.trim() ? raw.title.trim().slice(0, 40) : "好友分享的公益站合集",
+      title: (typeof rec.title === "string" && rec.title.trim() ? rec.title.trim() : "好友分享的公益站合集").slice(
+        0,
+        60,
+      ),
       items,
     };
   } catch {
@@ -378,31 +407,28 @@ function buildExportPayload(entries: VaultEntry[], fmt: ExportFormat): string {
       .map((e, idx) => {
         const keys = getAllEntryKeys(e);
         const k = keys[0]?.apiKey || "YOUR_API_KEY";
-        const model = keys[0]?.model || e.model || "deepseek-v4.1-flash";
-        const slug = e.domain.replace(/[^a-zA-Z0-9]+/g, "_").toUpperCase();
-        const note = cleanDisplayNote(e.note);
+        const m = keys[0]?.model || e.model || "deepseek-v4.1-flash";
+        const prefix = idx === 0 ? "OPENAI" : `CHARITY_${idx + 1}`;
         return [
-          `# ${idx + 1}. ${e.name} (${e.domain})${note ? ` — ${note}` : ""}`,
-          `OPENAI_BASE_URL_${slug}=${e.baseUrl.replace(/\/+$/, "")}/v1`,
-          `OPENAI_API_KEY_${slug}=${k}`,
-          `OPENAI_MODEL_${slug}=${model}`,
+          `# ${e.name} (${e.domain})`,
+          `${prefix}_BASE_URL=${e.baseUrl.replace(/\/+$/, "")}/v1`,
+          `${prefix}_API_KEY=${k}`,
+          `${prefix}_MODEL=${m}`,
         ].join("\n");
       })
       .join("\n\n");
   }
 
   if (fmt === "claude_code") {
-    const first = entries[0];
-    if (!first) return "";
-    const keys = getAllEntryKeys(first);
-    const k = keys[0]?.apiKey || "YOUR_API_KEY";
-    const base = first.baseUrl.replace(/\/+$/, "");
-    const model = keys[0]?.model || first.model || "claude-sonnet-5-5";
+    const primary = entries.find((e) => getAllEntryKeys(e).length > 0) || entries[0];
+    if (!primary) return "";
+    const k = getAllEntryKeys(primary)[0]?.apiKey || "YOUR_API_KEY";
+    const m = getAllEntryKeys(primary)[0]?.model || primary.model || "claude-sonnet-5-5";
     return [
-      `# ${first.name} (${first.domain}) — Claude Code / Anthropic 协议`,
-      `export ANTHROPIC_BASE_URL="${base}"`,
+      `# ${primary.name} — Claude Code 环境变量`,
+      `export ANTHROPIC_BASE_URL="${primary.baseUrl.replace(/\/+$/, "")}"`,
       `export ANTHROPIC_AUTH_TOKEN="${k}"`,
-      `export ANTHROPIC_MODEL="${model}"`,
+      `export ANTHROPIC_MODEL="${m}"`,
     ].join("\n");
   }
 
@@ -411,12 +437,10 @@ function buildExportPayload(entries: VaultEntry[], fmt: ExportFormat): string {
       const keys = getAllEntryKeys(e);
       return {
         name: e.name,
-        type: 1,
         base_url: e.baseUrl.replace(/\/+$/, ""),
         key: keys[0]?.apiKey || "",
         models: keys[0]?.model || e.model || "deepseek-v4.1-flash",
         group: keys[0]?.groupName || "default",
-        tag: e.tag || "公益站",
         note: cleanDisplayNote(e.note),
       };
     });
@@ -446,6 +470,8 @@ export function MyCharityHub({
   onDismissIncomingPack,
   focusDomain,
   onClearFocusDomain,
+  captureOpen,
+  onCaptureOpenChange,
   onOpenInvokePool,
   onOpenDirectory,
 }: MyCharityHubProps) {
@@ -453,27 +479,43 @@ export function MyCharityHub({
   const today = getLocalDateStr();
   const hasCompanion = Boolean(companionExtVersion);
 
+  // Scope toggle: charity stations by default; user can optionally include entire vault
+  const [showAllVault, setShowAllVault] = useState(false);
   const [filter, setFilter] = useState<HubFilter>("all");
   const [search, setSearch] = useState("");
   const [selectedDomains, setSelectedDomains] = useState<string[]>([]);
 
-  // Active utility panel ("none" | "smart_paste" | "share" | "export")
-  const [activeTool, setActiveTool] = useState<"none" | "smart_paste" | "share" | "export">("none");
-  const [smartPasteInput, setSmartPasteInput] = useState("");
-  const [smartNotice, setSmartNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  // Unified capture / export drawer state
+  const [internalCaptureOpen, setInternalCaptureOpen] = useState(false);
+  const isCaptureOpen = captureOpen ?? internalCaptureOpen;
+  const setCaptureOpen = (next: boolean) => {
+    setInternalCaptureOpen(next);
+    onCaptureOpenChange?.(next);
+  };
 
-  // Per-row quick single-input smart key paste & note edit & reveal
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFmt, setExportFmt] = useState<ExportFormat>("env");
+  const [exportCopyState, setExportCopyState] = useState<"idle" | "ok" | "fail">("idle");
+
+  const [smartPasteInput, setSmartPasteInput] = useState("");
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Per-row lightweight inline controls
   const [quickKeyDom, setQuickKeyDom] = useState<string | null>(focusDomain || null);
   const [quickKeyText, setQuickKeyText] = useState("");
   const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [openMenuDom, setOpenMenuDom] = useState<string | null>(null);
 
   const [editingNoteDom, setEditingNoteDom] = useState<string | null>(null);
   const [editingNoteVal, setEditingNoteVal] = useState("");
 
-  // Companion live account sync state per domain
+  // Companion live account sync & probe state
   const [syncingDom, setSyncingDom] = useState<Record<string, boolean>>({});
   const [dockShareCopied, setDockShareCopied] = useState(false);
+  const [probingDom, setProbingDom] = useState<Record<string, boolean>>({});
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
+
   const batchSyncRef = useRef<{
     batchId: string;
     total: number;
@@ -483,20 +525,10 @@ export function MyCharityHub({
     unauthDomains: string[];
   } | null>(null);
 
-  // Share & Export controls
-  const [shareTitle, setShareTitle] = useState("我自用的免费公益站清单");
-  const [shareCopyState, setShareCopyState] = useState<"idle" | "link" | "text" | "fail">("idle");
-  const [exportFmt, setExportFmt] = useState<ExportFormat>("env");
-  const [exportCopyState, setExportCopyState] = useState<"idle" | "ok" | "fail">("idle");
-
-  // Batch & single live probe state
-  const [probingDom, setProbingDom] = useState<Record<string, boolean>>({});
-  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
-
   const showToast = (text: string, ok = true) => {
-    setSmartNotice({ ok, text });
+    setNotice({ ok, text });
     window.setTimeout(() => {
-      setSmartNotice((cur) => (cur?.text === text ? null : cur));
+      setNotice((cur) => (cur?.text === text ? null : cur));
     }, 4500);
   };
 
@@ -506,7 +538,15 @@ export function MyCharityHub({
     }
   }, [focusDomain]);
 
-  // Ping companion extension on mount & listen for direct account/token sync results
+  // Close row overflow menu on outside click
+  useEffect(() => {
+    if (!openMenuDom) return;
+    const onDocClick = () => setOpenMenuDom(null);
+    window.addEventListener("click", onDocClick);
+    return () => window.removeEventListener("click", onDocClick);
+  }, [openMenuDom]);
+
+  // Ping companion extension on mount & listen for direct sync results
   useEffect(() => {
     if (typeof window === "undefined") return;
     window.postMessage({ type: "RELAYPRICE_COMPANION_PING" }, window.location.origin);
@@ -536,13 +576,13 @@ export function MyCharityHub({
             st.done += 1;
             if (!st.unauthDomains.includes(dom)) st.unauthDomains.push(dom);
             showToast(
-              `批量抓取进度 ${st.done}/${st.total}：已同步 ${st.syncedSites} 站（${st.keys} 把 Key），${st.unauthDomains.length} 站未登录可点「同屏开窗」`,
+              `批量抓 Key ${st.done}/${st.total}：已同步 ${st.syncedSites} 站（${st.keys} 把），${st.unauthDomains.length} 站未登录可点「同屏开窗」`,
               st.syncedSites > 0,
             );
             return;
           }
           const entry = appStore.getSnapshot().vault.find((v) => v.domain === dom);
-          showToast("当前站点未登录，已为你打开站内小窗，登录后伴侣会自动抓取 Key 与余额", false);
+          showToast("当前站点未登录，已打开站内小窗，登录后会自动抓 Key 与余额", false);
           appStore.openMiniBrowser(dom, entry?.name || dom);
           return;
         }
@@ -600,7 +640,7 @@ export function MyCharityHub({
           st.syncedSites += 1;
           st.keys += importedKeys;
           showToast(
-            `批量抓取进度 ${st.done}/${st.total}：已同步 ${st.syncedSites} 站（收录 ${st.keys} 把 Key）${st.unauthDomains.length > 0 ? `，${st.unauthDomains.length} 站未登录` : ""}`,
+            `批量抓 Key ${st.done}/${st.total}：已同步 ${st.syncedSites} 站（收录 ${st.keys} 把）${st.unauthDomains.length > 0 ? `，${st.unauthDomains.length} 站未登录` : ""}`,
             true,
           );
           return;
@@ -609,7 +649,7 @@ export function MyCharityHub({
         showToast(
           importedKeys > 0
             ? `已自动同步 ${dom}：收录 ${importedKeys} 把 Key${balStr ? ` · 余额 ${balStr}` : ""}`
-            : `已读取 ${dom} 登录态${balStr ? `（余额 ${balStr}）` : ""}，站内点建 Key 后会自动入库`,
+            : `已读取 ${dom} 登录态${balStr ? `（余额 ${balStr}）` : ""}，站内建 Key 后会自动入库`,
           true,
         );
       }
@@ -619,28 +659,27 @@ export function MyCharityHub({
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  // Charity-scoped vault vs full vault
+  const charityVault = useMemo(() => vault.filter(isCharityVaultEntry), [vault]);
+  const hiddenNonCharityCount = Math.max(0, vault.length - charityVault.length);
+  const effectiveVault = useMemo(() => {
+    if (showAllVault || charityVault.length === 0) return vault;
+    return charityVault;
+  }, [showAllVault, charityVault, vault]);
+
   const stats = useMemo(() => {
     let withKey = 0;
     let checkinTodo = 0;
-    let checkinDone = 0;
-    for (const v of vault) {
+    for (const v of effectiveVault) {
       if (getAllEntryKeys(v).length > 0) withKey += 1;
-      if (isCheckinTracked(v)) {
-        if (v.lastCheckinDate === today) checkinDone += 1;
-        else checkinTodo += 1;
-      }
+      if (isCheckinTracked(v) && v.lastCheckinDate !== today) checkinTodo += 1;
     }
-    return { total: vault.length, withKey, checkinTodo, checkinDone };
-  }, [vault, today]);
-
-  const pendingCheckinSites = useMemo(
-    () => vault.filter((v) => isCheckinTracked(v) && v.lastCheckinDate !== today),
-    [vault, today],
-  );
+    return { total: effectiveVault.length, withKey, checkinTodo };
+  }, [effectiveVault, today]);
 
   const filteredVault = useMemo(() => {
     const kw = search.trim().toLowerCase();
-    return vault.filter((entry) => {
+    return effectiveVault.filter((entry) => {
       if (filter === "with_key" && getAllEntryKeys(entry).length === 0) return false;
       if (filter === "checkin_todo" && (!isCheckinTracked(entry) || entry.lastCheckinDate === today)) return false;
       if (!kw) return true;
@@ -650,16 +689,14 @@ export function MyCharityHub({
         entry.domain,
         entry.baseUrl,
         cleanDisplayNote(entry.note),
-        entry.model,
-        entry.balanceNote,
+        entry.model || "",
         ...keys.map((k) => `${k.label} ${k.groupName || ""} ${k.model || ""}`),
       ]
-        .filter(Boolean)
         .join(" ")
         .toLowerCase();
       return hay.includes(kw);
     });
-  }, [vault, filter, search, today]);
+  }, [effectiveVault, filter, search, today]);
 
   const selectedEntries = useMemo(() => {
     if (selectedDomains.length === 0) return [] as VaultEntry[];
@@ -684,41 +721,12 @@ export function MyCharityHub({
 
   const targetEntries = useMemo(() => {
     if (selectedEntries.length > 0) return selectedEntries;
-    return filteredVault.length > 0 ? filteredVault : vault;
-  }, [selectedEntries, vault, filteredVault]);
+    return filteredVault.length > 0 ? filteredVault : effectiveVault;
+  }, [selectedEntries, filteredVault, effectiveVault]);
 
-  const parsedPreview = useMemo(
-    () => parseSmartSnippet(smartPasteInput),
-    [smartPasteInput],
-  );
+  const parsedPreview = useMemo(() => parseSmartSnippet(smartPasteInput), [smartPasteInput]);
 
-  const shareUrl = useMemo(() => {
-    if (targetEntries.length === 0) return "";
-    const pack: SharedCharityPack = {
-      v: 1,
-      title: shareTitle.trim() || "我自用的免费公益站清单",
-      items: targetEntries.map((e) => {
-        const firstKey = getAllEntryKeys(e)[0];
-        return {
-          n: e.name,
-          u: e.baseUrl || `https://${e.domain}`,
-          m: firstKey?.model || e.model,
-          g: firstKey?.groupName,
-          d: cleanDisplayNote(e.note),
-          c: isCheckinTracked(e),
-        };
-      }),
-    };
-    const encoded = encodeSharedCharityPack(pack);
-    const origin =
-      typeof window !== "undefined" && window.location.origin ? window.location.origin : "https://agentied.work";
-    return `${origin}/free?tab=hub&pack=${encoded}`;
-  }, [targetEntries, shareTitle]);
-
-  const exportText = useMemo(
-    () => buildExportPayload(targetEntries, exportFmt),
-    [targetEntries, exportFmt],
-  );
+  const exportText = useMemo(() => buildExportPayload(targetEntries, exportFmt), [targetEntries, exportFmt]);
 
   const toggleSelect = (domain: string) => {
     setSelectedDomains((prev) =>
@@ -738,10 +746,9 @@ export function MyCharityHub({
     setTimeout(() => setCopiedId((prev) => (prev === id || prev === `fail:${id}` ? null : prev)), 1800);
   };
 
-  /** Commit parsed snippet sites into vault + E2EE mirror. */
   const commitParsedSites = (sites: ParsedSnippetSite[]) => {
     if (sites.length === 0) {
-      showToast("未识别到有效网址或 API Key，请贴入含 https:// 或 sk-... 的任意配置/消息文本", false);
+      showToast("未识别到有效网址，请贴入含 https:// 的配置或消息文本", false);
       return;
     }
     let keyCount = 0;
@@ -749,7 +756,7 @@ export function MyCharityHub({
       const existing = vault.find((v) => v.domain === s.domain);
       const model = s.model || existing?.model || "deepseek-v4.1-flash";
       const protocol: "openai" | "anthropic" = model.toLowerCase().includes("claude") ? "anthropic" : "openai";
-      const note = s.note || cleanDisplayNote(existing?.note) || "公益免费站";
+      const note = s.note || cleanDisplayNote(existing?.note) || "";
 
       appStore.upsertVault({
         domain: s.domain,
@@ -759,50 +766,52 @@ export function MyCharityHub({
         note,
         model,
         protocol,
-        tag: existing?.tag || "免费试",
-        status: s.apiKey || existing?.apiKey ? "using" : existing?.status || "registered",
+        tag: "免费试",
+        status: existing?.status || "registered",
         checkinSupported: existing?.checkinSupported ?? true,
       });
 
       if (s.apiKey) {
+        keyCount += 1;
         appStore.addKeyToSite(s.domain, existing?.name || s.name || s.domain, {
-          label: s.group ? `${s.group} Key` : "自动识别 Key",
+          label: s.group ? `${s.group} Key` : "自动收录 Key",
           apiKey: s.apiKey,
           groupName: s.group,
           model,
           protocol,
         });
-        keyCount += 1;
       }
 
       if (authToken && authUnlocked) {
         void saveEncryptedSiteBundle(
           s.domain,
-          { domain: s.domain, apiKey: s.apiKey || existing?.apiKey || undefined, notes: note },
+          {
+            domain: s.domain,
+            apiKey: s.apiKey || existing?.apiKey || undefined,
+            notes: note || undefined,
+          },
           authToken,
         );
       }
     }
+
     showToast(
-      `已自动收录 ${sites.length} 家公益站${keyCount > 0 ? `（含 ${keyCount} 把 API Key）` : ""}`,
+      `已收录 ${sites.length} 家公益站${keyCount > 0 ? `（含 ${keyCount} 把 API Key）` : ""}`,
       true,
     );
     setSmartPasteInput("");
-    setActiveTool("none");
+    setCaptureOpen(false);
   };
 
-  /** One-click read OS clipboard and auto-capture BaseURL + API Key + Model! */
   const handleClipboardAutoCapture = async () => {
     if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
-      setActiveTool("smart_paste");
-      showToast("浏览器未开放剪贴板读取，请在下方框内 Ctrl+V 粘贴任意文本即可自动识别", false);
+      showToast("浏览器未开放剪贴板读取，请直接在下方框内 Ctrl+V 粘贴", false);
       return;
     }
     try {
       const clip = (await navigator.clipboard.readText()).trim();
       if (!clip) {
-        setActiveTool("smart_paste");
-        showToast("剪贴板为空，可直接在下方粘贴含网址和 Key 的任意文本", false);
+        showToast("剪贴板为空，请先复制公益站网址或配置文本", false);
         return;
       }
       const parsed = parseSmartSnippet(clip);
@@ -810,16 +819,13 @@ export function MyCharityHub({
         commitParsedSites(parsed);
       } else {
         setSmartPasteInput(clip);
-        setActiveTool("smart_paste");
-        showToast("已读入剪贴板内容，请补充网址（https://...）即可自动入库", false);
+        showToast("已读入剪贴板内容，补充 https:// 网址即可一键收录", false);
       }
     } catch {
-      setActiveTool("smart_paste");
-      showToast("请允许剪贴板权限，或直接在下方 Ctrl+V 粘贴自动识别", false);
+      showToast("请允许剪贴板权限，或直接按 Ctrl+V 粘贴到下方框内", false);
     }
   };
 
-  /** Open up to 4 selected sites (or unchecked charity sites) in ONE in-site multi-window grid! */
   const openSitesInWorkspace = (sites: VaultEntry[]) => {
     if (sites.length === 0) return;
     if (sites.length === 1) {
@@ -833,26 +839,36 @@ export function MyCharityHub({
       batch.length >= 3 ? "grid4" : "split2",
     );
     if (sites.length > 4) {
-      showToast(`已同屏打开前 4 家选中站点（单次最多 4 窗并排）`, true);
+      showToast("已同屏打开前 4 家选中站点（单次最多 4 窗并排）", true);
     }
   };
 
-  const handleBatchInSiteCheckin = () => {
-    const queue =
-      selectedEntries.length > 0
-        ? selectedEntries
-        : pendingCheckinSites.length > 0
-          ? pendingCheckinSites
-          : filteredVault.slice(0, 4);
-    openSitesInWorkspace(queue);
+  const handleAutoSyncFromStation = (entry: VaultEntry) => {
+    if (!hasCompanion) {
+      appStore.openMiniBrowser(entry.domain, entry.name || entry.domain);
+      return;
+    }
+    setSyncingDom((prev) => ({ ...prev, [entry.domain]: true }));
+    window.postMessage(
+      {
+        type: "RELAYPRICE_SYNC_ACCOUNT_REQUEST",
+        requestId: `charity-hub-sync-${entry.domain}-${Date.now()}`,
+        targetOrigin: (entry.baseUrl || `https://${entry.domain}`).replace(/\/+$/, ""),
+        domain: entry.domain,
+        revealMasked: true,
+      },
+      window.location.origin,
+    );
+    window.setTimeout(() => {
+      setSyncingDom((prev) => (prev[entry.domain] ? { ...prev, [entry.domain]: false } : prev));
+    }, 8000);
   };
 
-  /** Batch companion sync for all checked stations (keys + balance + groups). */
   const handleBatchAutoSyncSelected = () => {
     if (selectedEntries.length === 0) return;
     if (!hasCompanion) {
       openSitesInWorkspace(selectedEntries);
-      showToast("未检测到浏览器伴侣，已为你同屏打开选中站点；装伴侣后可一键后台自动抓 Key 与余额", false);
+      showToast("未连浏览器伴侣，已为你同屏打开选中站点；装伴侣后支持后台批量抓 Key", false);
       return;
     }
     const batchId = String(Date.now());
@@ -901,7 +917,6 @@ export function MyCharityHub({
     }, 10000);
   };
 
-  /** Mark all selected stations checked-in today in one click. */
   const handleBatchMarkCheckedIn = () => {
     if (selectedEntries.length === 0) return;
     for (const entry of selectedEntries) {
@@ -910,43 +925,37 @@ export function MyCharityHub({
     showToast(`已为 ${selectedEntries.length} 家选中公益站完成今日签到打卡`, true);
   };
 
-  /** Copy zero-key share link specifically for the checked stations right from the floating dock. */
   const handleDockQuickShare = async () => {
-    if (!shareUrl) return;
-    const ok = await copyText(shareUrl);
+    if (selectedEntries.length === 0) return;
+    const pack: SharedCharityPack = {
+      v: 1,
+      title: `我自用的 ${selectedEntries.length} 家免费公益站`,
+      items: selectedEntries.map((e) => {
+        const firstKey = getAllEntryKeys(e)[0];
+        return {
+          n: e.name,
+          u: e.baseUrl || `https://${e.domain}`,
+          m: firstKey?.model || e.model,
+          g: firstKey?.groupName,
+          d: cleanDisplayNote(e.note),
+          c: isCheckinTracked(e),
+        };
+      }),
+    };
+    const encoded = encodeSharedCharityPack(pack);
+    const origin =
+      typeof window !== "undefined" && window.location.origin ? window.location.origin : "https://agentied.work";
+    const url = `${origin}/free?tab=hub&pack=${encoded}`;
+    const ok = await copyText(url);
     if (ok) {
       setDockShareCopied(true);
-      showToast(`已复制 ${selectedEntries.length} 家选中公益站的无密分享链接（自动隐藏全部 Key）`, true);
+      showToast(`已复制 ${selectedEntries.length} 家公益站的无密分享链接（自动隐藏全部 Key）`, true);
       window.setTimeout(() => setDockShareCopied(false), 2000);
     } else {
-      setActiveTool("share");
+      showToast("复制失败，请检查浏览器剪贴板权限", false);
     }
   };
 
-  /** Trigger companion extension live auto-sync for a station (reads Keys + Balance + Groups). */
-  const handleAutoSyncFromStation = (entry: VaultEntry) => {
-    if (!hasCompanion) {
-      // Open in-site MiniBrowser directly so user can sign in / create Key right inside the site!
-      appStore.openMiniBrowser(entry.domain, entry.name || entry.domain);
-      return;
-    }
-    setSyncingDom((prev) => ({ ...prev, [entry.domain]: true }));
-    window.postMessage(
-      {
-        type: "RELAYPRICE_SYNC_ACCOUNT_REQUEST",
-        requestId: `charity-hub-sync-${entry.domain}-${Date.now()}`,
-        targetOrigin: (entry.baseUrl || `https://${entry.domain}`).replace(/\/+$/, ""),
-        domain: entry.domain,
-        revealMasked: true,
-      },
-      window.location.origin,
-    );
-    window.setTimeout(() => {
-      setSyncingDom((prev) => (prev[entry.domain] ? { ...prev, [entry.domain]: false } : prev));
-    }, 8000);
-  };
-
-  /** Smart 1-input inline key paste (accepts raw sk- key OR full snippet with BaseURL + Key + Model). */
   const handleQuickSmartKeySave = (entry: VaultEntry, e: FormEvent) => {
     e.preventDefault();
     const raw = quickKeyText.trim();
@@ -1016,8 +1025,8 @@ export function MyCharityHub({
     }
   };
 
-  const handleBatchProbe = async () => {
-    const candidates = targetEntries.filter((e) => getAllEntryKeys(e).length > 0);
+  const handleBatchProbeSelected = async () => {
+    const candidates = selectedEntries.filter((e) => getAllEntryKeys(e).length > 0);
     if (candidates.length === 0 || batchProgress) return;
     setBatchProgress({ done: 0, total: candidates.length });
     let done = 0;
@@ -1026,7 +1035,8 @@ export function MyCharityHub({
       done += 1;
       setBatchProgress({ done, total: candidates.length });
     }
-    setTimeout(() => setBatchProgress(null), 1500);
+    showToast(`已完成 ${candidates.length} 家选中站点测活`, true);
+    setTimeout(() => setBatchProgress(null), 1200);
   };
 
   const handleImportSharedPack = () => {
@@ -1046,14 +1056,14 @@ export function MyCharityHub({
         note:
           cleanDisplayNote(existing?.note) ||
           [it.g ? `分组：${it.g}` : "", it.d || ""].filter(Boolean).join(" · ") ||
-          "来自好友分享合集",
-        tag: existing?.tag || "免费试",
+          "",
+        tag: "免费试",
         status: existing?.status || "registered",
         checkinSupported: existing?.checkinSupported ?? Boolean(it.c),
       });
       added += 1;
     }
-    showToast(`已成功导入 ${added} 家公益站到你的管家（不含任何他人密钥）`, true);
+    showToast(`已导入 ${added} 家公益站（不含任何他人密钥）`, true);
     onDismissIncomingPack?.();
   };
 
@@ -1069,27 +1079,27 @@ export function MyCharityHub({
     URL.revokeObjectURL(url);
   };
 
+  const allVisibleSelected =
+    filteredVault.length > 0 && filteredVault.every((v) => selectedDomains.includes(v.domain));
+
   return (
     <div className={`min-w-0 ${selectedEntries.length > 0 ? "pb-20" : ""}`}>
-      {/* Incoming Shared Pack Preview Banner */}
+      {/* Incoming Shared Pack Preview Banner (only when ?pack=... present) */}
       {incomingPack && (
-        <section className="border-b border-emerald-200/80 bg-emerald-50/55 px-4 py-3.5 dark:border-emerald-900/70 dark:bg-emerald-950/25">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <section className="border-b border-emerald-200/80 bg-emerald-50/55 px-4 py-3 dark:border-emerald-900/70 dark:bg-emerald-950/25">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <div className="flex items-center gap-2">
                 <Share2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                <h2 className="text-[14px] font-bold text-slate-900 dark:text-white">
-                  收到分享合集：{incomingPack.title}（{incomingPack.items.length} 家公益站）
+                <h2 className="text-[13.5px] font-bold text-slate-900 dark:text-white">
+                  收到分享合集：{incomingPack.title}（{incomingPack.items.length} 家公益站，不含密钥）
                 </h2>
               </div>
-              <p className="text-[12px] text-slate-600 dark:text-slate-300">
-                仅含站点地址、推荐免费模型、分组与公开备注（不含任何 API Key），导入后即可一键 4 窗站内签到与自动抓 Key。
-              </p>
-              <div className="flex flex-wrap gap-1.5 pt-1">
+              <div className="flex flex-wrap gap-1.5">
                 {incomingPack.items.slice(0, 8).map((it) => (
                   <span
                     key={it.u}
-                    className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[11.5px] font-medium text-slate-700 ring-1 ring-emerald-200/80 dark:bg-slate-900 dark:text-slate-200 dark:ring-emerald-800/70"
+                    className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 ring-1 ring-emerald-200/80 dark:bg-slate-900 dark:text-slate-200 dark:ring-emerald-800/70"
                   >
                     <span>{it.n}</span>
                     {it.m && <span className="font-mono text-[10.5px] text-slate-400">{it.m}</span>}
@@ -1104,10 +1114,10 @@ export function MyCharityHub({
               <button
                 type="button"
                 onClick={handleImportSharedPack}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-700"
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-[12px] font-semibold text-white hover:bg-emerald-700"
               >
                 <Plus className="h-3.5 w-3.5" />
-                一键全部导入
+                一键导入
               </button>
               <button
                 type="button"
@@ -1121,94 +1131,14 @@ export function MyCharityHub({
         </section>
       )}
 
-      {/* Companion Auto-Capture & Quick Automation Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/75 px-4 py-2.5 text-[12px] dark:border-slate-800 dark:bg-slate-950/50">
-        <div className="flex flex-wrap items-center gap-2">
-          {hasCompanion ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800/70">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              伴侣 v{companionExtVersion} 已连接 · 站内开窗自动填密 / 抓 Key / 读余额
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => appStore.setExtInstallModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-blue-700 ring-1 ring-blue-200/80 transition-colors hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800/70"
-            >
-              <PlugZap className="h-3.5 w-3.5" />
-              <span>装浏览器伴侣：站内免切页 4 窗签到 + 自动抓 Key / 余额</span>
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleBatchInSiteCheckin}
-            disabled={vault.length === 0}
-            title="直接在站内同屏打开最多 4 家公益站并行签到、填密与抓 Key"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Grid2x2 className="h-3.5 w-3.5" />
-            <span>
-              {pendingCheckinSites.length > 0
-                ? `一键 ${Math.min(4, pendingCheckinSites.length)} 窗站内签到`
-                : "一键 4 窗站内开窗"}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleClipboardAutoCapture()}
-            title="自动读取剪贴板里的网址、sk- 密钥、模型和邀请码，一键识别入库"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-          >
-            <ClipboardPaste className="h-3.5 w-3.5" />
-            <span>剪贴板一键识别收录</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTool((cur) => (cur === "smart_paste" ? "none" : "smart_paste"))}
-            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[12px] font-medium transition-colors ${
-              activeTool === "smart_paste"
-                ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-            <span>智能粘贴 / 批量录入</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Transient Feedback Banner */}
-      {smartNotice && (
-        <div
-          className={`flex items-center justify-between border-b px-4 py-2 text-[12px] font-medium ${
-            smartNotice.ok
-              ? "border-emerald-200/70 bg-emerald-50/70 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/35 dark:text-emerald-300"
-              : "border-amber-200/80 bg-amber-50/70 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-300"
-          }`}
-        >
-          <span className="inline-flex items-center gap-1.5">
-            {smartNotice.ok ? <Check className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
-            {smartNotice.text}
-          </span>
-          <button type="button" onClick={() => setSmartNotice(null)} className="opacity-70 hover:opacity-100">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Secondary Toolbar: Filter Pills + Search + Probe / Share / Export */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/80 bg-white px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900">
+      {/* SINGLE Clean Filter Bar (zero duplicate batch buttons; batch actions live in the bottom dock!) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
-              { id: "all" as const, label: "全部站点", count: stats.total },
-              { id: "with_key" as const, label: "已配 Key", count: stats.withKey },
-              { id: "checkin_todo" as const, label: "今日待签", count: stats.checkinTodo },
+              { id: "all" as const, label: "全部", count: stats.total },
+              { id: "with_key" as const, label: "有 Key", count: stats.withKey },
+              { id: "checkin_todo" as const, label: "待签", count: stats.checkinTodo },
             ] as const
           ).map((tab) => {
             const active = filter === tab.id;
@@ -1217,7 +1147,7 @@ export function MyCharityHub({
                 key={tab.id}
                 type="button"
                 onClick={() => setFilter(tab.id)}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors tnum ${
+                className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors tnum ${
                   active
                     ? "bg-slate-900 font-semibold text-white dark:bg-blue-600"
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
@@ -1226,7 +1156,7 @@ export function MyCharityHub({
                 <span>{tab.label}</span>
                 {tab.count > 0 && (
                   <span
-                    className={`rounded px-1.5 py-px font-mono text-[10.5px] ${
+                    className={`rounded px-1 py-px font-mono text-[10.5px] ${
                       active
                         ? "bg-white/20 text-white"
                         : tab.id === "checkin_todo"
@@ -1241,88 +1171,111 @@ export function MyCharityHub({
             );
           })}
 
-          <div className="relative ml-1">
+          {hiddenNonCharityCount > 0 && charityVault.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowAllVault((v) => !v)}
+              className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-medium transition-colors tnum ${
+                showAllVault
+                  ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
+                  : "border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400"
+              }`}
+              title="默认只列公益/免费/签到站；开启后可同时查看密码本里的其他商业站"
+            >
+              <span>含全部密码本 ({vault.length})</span>
+            </button>
+          )}
+
+          <div className="relative ml-0.5">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜站点 / 模型 / 备注..."
-              className="h-8 w-44 rounded-lg border border-slate-200 bg-slate-50/70 pl-8 pr-2.5 text-[12px] text-slate-800 placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              placeholder="搜站点 / 模型..."
+              className="h-7 w-40 rounded-lg border border-slate-200 bg-slate-50/70 pl-7 pr-2 text-[12px] text-slate-800 placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5">
+          {captureOpen === undefined && (
+            <button
+              type="button"
+              onClick={() => setCaptureOpen(!isCaptureOpen)}
+              className="inline-flex h-7 items-center gap-1 rounded-lg bg-blue-600 px-2.5 text-[12px] font-semibold text-white hover:bg-blue-700"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              录入 / 识别
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => void handleBatchProbe()}
-            disabled={stats.withKey === 0 || Boolean(batchProgress)}
-            title="使用你已保存的 API Key 依次验证连通性与响应耗时"
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
-            {batchProgress ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
-                <span className="tnum">测活 {batchProgress.done}/{batchProgress.total}</span>
-              </>
-            ) : (
-              <>
-                <Activity className="h-3.5 w-3.5 text-emerald-600" />
-                <span>一键测活</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTool((cur) => (cur === "share" ? "none" : "share"))}
-            disabled={vault.length === 0}
-            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-45 ${
-              activeTool === "share"
-                ? "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                : "border-slate-200 bg-white text-slate-700 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            }`}
-          >
-            <Share2 className="h-3.5 w-3.5" />
-            <span>生成分享链接{selectedDomains.length > 0 ? ` (${selectedDomains.length})` : ""}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTool((cur) => (cur === "export" ? "none" : "export"))}
-            disabled={vault.length === 0}
-            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-45 ${
-              activeTool === "export"
+            onClick={() => setExportOpen((v) => !v)}
+            disabled={effectiveVault.length === 0}
+            className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-45 ${
+              exportOpen
                 ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
-                : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
             }`}
           >
             <Download className="h-3.5 w-3.5" />
-            <span>导出配置</span>
+            <span>导出</span>
           </button>
         </div>
       </div>
 
-      {/* Smart Paste Omnibox (Auto-parses BaseURL + API Key + Model + Group + Batch JSON / Chat posts) */}
-      {activeTool === "smart_paste" && (
-        <section className="border-b border-blue-200/80 bg-blue-50/35 px-4 py-3.5 dark:border-blue-900/60 dark:bg-blue-950/20">
-          <div className="mb-2 flex items-center justify-between gap-2">
+      {/* Inline Toast ONLY when floating dock is closed (NEVER double-toast!) */}
+      {notice && selectedEntries.length === 0 && (
+        <div
+          className={`flex items-center justify-between border-b px-4 py-2 text-[12px] font-medium ${
+            notice.ok
+              ? "border-emerald-200/70 bg-emerald-50/70 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/35 dark:text-emerald-300"
+              : "border-amber-200/80 bg-amber-50/70 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-300"
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            {notice.ok ? <Check className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
+            {notice.text}
+          </span>
+          <button type="button" onClick={() => setNotice(null)} className="opacity-70 hover:opacity-100">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Unified Smart Capture Drawer (Clipboard 1-Click + Multi-Format Paste in ONE place) */}
+      {isCaptureOpen && (
+        <section className="border-b border-blue-200/70 bg-blue-50/30 px-4 py-3 dark:border-blue-900/60 dark:bg-blue-950/20">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-slate-900 dark:text-white">
+              <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              粘贴群消息 / .env / curl / JSON，自动拆出 BaseURL、Key 与模型
+            </span>
             <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <span className="text-[13px] font-bold text-slate-900 dark:text-white">
-                智能识别收录：随便粘贴群消息 / .env / curl / New API JSON，自动拆出 BaseURL、Key 与模型
-              </span>
+              <button
+                type="button"
+                onClick={() => void handleClipboardAutoCapture()}
+                className="inline-flex h-7 items-center gap-1 rounded-md bg-slate-900 px-2.5 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+              >
+                <ClipboardPaste className="h-3 w-3" />
+                读取剪贴板
+              </button>
+              <button
+                type="button"
+                onClick={() => setCaptureOpen(false)}
+                className="text-slate-400 hover:text-slate-700"
+                aria-label="收起录入"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-            <button type="button" onClick={() => setActiveTool("none")} className="text-slate-400 hover:text-slate-700">
-              <X className="h-4 w-4" />
-            </button>
           </div>
           <textarea
             rows={3}
             value={smartPasteInput}
             onChange={(e) => setSmartPasteInput(e.target.value)}
-            placeholder={"直接粘贴任意内容，支持一次导入多家站，例如：\nhttps://free.example.com  sk-xxxxxxxxxxxx  模型 deepseek-v4.1-flash  分组 公益组"}
+            placeholder={"直接粘贴任意内容，支持一次导入多家站：\nhttps://free.example.com  sk-xxxxxxxxxxxx  模型 deepseek-v4.1-flash"}
             className="w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-[12px] text-slate-800 placeholder:text-slate-400 focus:border-blue-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
           />
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -1330,7 +1283,7 @@ export function MyCharityHub({
               {parsedPreview.length > 0 ? (
                 <>
                   <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                    已自动识别 {parsedPreview.length} 家站点：
+                    已识别 {parsedPreview.length} 家：
                   </span>
                   {parsedPreview.slice(0, 5).map((p) => (
                     <span
@@ -1339,13 +1292,12 @@ export function MyCharityHub({
                     >
                       <span>{p.domain}</span>
                       {p.apiKey && <span className="text-emerald-600">·含Key</span>}
-                      {p.model && <span className="text-slate-400">·{p.model}</span>}
                     </span>
                   ))}
                 </>
               ) : (
                 <span className="text-slate-500 dark:text-slate-400">
-                  密钥仅存在本地浏览器及你的端到端加密保险箱，不会明文上传。
+                  密钥只存在本地浏览器与你的加密保险箱，不会明文上传。
                 </span>
               )}
             </div>
@@ -1353,109 +1305,41 @@ export function MyCharityHub({
               type="button"
               disabled={parsedPreview.length === 0}
               onClick={() => commitParsedSites(parsedPreview)}
-              className="inline-flex h-8 items-center gap-1 rounded-lg bg-blue-600 px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-blue-600 px-3.5 text-[12px] font-semibold text-white hover:bg-blue-700 disabled:opacity-45"
             >
               <Check className="h-3.5 w-3.5" />
-              <span>一键收录{parsedPreview.length > 0 ? ` (${parsedPreview.length})` : ""}</span>
+              一键收录{parsedPreview.length > 0 ? ` (${parsedPreview.length})` : ""}
             </button>
           </div>
         </section>
       )}
 
-      {/* Shareable Pack Generator Panel (Zero-Key Safe by Construction) */}
-      {activeTool === "share" && vault.length > 0 && (
-        <section className="border-b border-emerald-200/80 bg-emerald-50/40 px-4 py-3.5 dark:border-emerald-900/60 dark:bg-emerald-950/20">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              <span className="text-[13px] font-bold text-slate-900 dark:text-white">
-                一键打包分享 {targetEntries.length} 家公益站（自动剔除全部 API Key 与密码）
-              </span>
-            </div>
-            <button type="button" onClick={() => setActiveTool("none")} className="text-slate-400 hover:text-slate-700">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <p className="mt-1 text-[11.5px] text-slate-600 dark:text-slate-400">
-            好友打开链接可直接预览你整理的站点、免费模型、0 倍率分组与备注，并一键导入到他的公益站管家。
-            {selectedDomains.length > 0
-              ? `当前已勾选 ${selectedDomains.length} 家。`
-              : "可在下方勾选指定站点，未勾选时默认打包当前列表。"}
-          </p>
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={shareTitle}
-              onChange={(e) => setShareTitle(e.target.value)}
-              placeholder="合集标题（如 我的 5 个主力公益站）"
-              className="h-8 w-56 rounded-lg border border-slate-200 bg-white px-2.5 text-[12px] dark:border-slate-700 dark:bg-slate-900"
-            />
-            <input
-              type="text"
-              readOnly
-              value={shareUrl}
-              onFocus={(e) => e.currentTarget.select()}
-              className="h-8 min-w-[220px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-            />
-            <button
-              type="button"
-              onClick={async () => {
-                const ok = await copyText(shareUrl);
-                setShareCopyState(ok ? "link" : "fail");
-                setTimeout(() => setShareCopyState("idle"), 2200);
-              }}
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-[12px] font-semibold text-white hover:bg-emerald-700"
-            >
-              {shareCopyState === "link" ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
-              <span>{shareCopyState === "link" ? "已复制链接" : shareCopyState === "fail" ? "复制失败" : "复制分享链接"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                const ok = await copyText(buildExportPayload(targetEntries, "text"));
-                setShareCopyState(ok ? "text" : "fail");
-                setTimeout(() => setShareCopyState("idle"), 2200);
-              }}
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 text-[12px] font-medium text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
-            >
-              {shareCopyState === "text" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{shareCopyState === "text" ? "已复制清单" : "复制文字清单"}</span>
-            </button>
-          </div>
-        </section>
-      )}
-
-      {/* Local Config Export Panel */}
-      {activeTool === "export" && vault.length > 0 && (
-        <section className="border-b border-blue-200/80 bg-blue-50/35 px-4 py-3.5 dark:border-blue-900/60 dark:bg-blue-950/20">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[13px] font-bold text-slate-900 dark:text-white">
-                导出本地配置（{targetEntries.length} 家站点）
-              </span>
-              <div className="flex items-center gap-1">
-                {(
-                  [
-                    { id: "env" as const, label: ".env 环境变量" },
-                    { id: "claude_code" as const, label: "Claude Code" },
-                    { id: "new_api_json" as const, label: "New API 渠道 JSON" },
-                    { id: "text" as const, label: "无密纯文本" },
-                  ] as const
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setExportFmt(f.id)}
-                    className={`rounded-md px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
-                      exportFmt === f.id
-                        ? "bg-slate-900 text-white dark:bg-blue-600"
-                        : "bg-white text-slate-600 ring-1 ring-slate-200 hover:text-slate-900 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
+      {/* Compact Export Drawer */}
+      {exportOpen && effectiveVault.length > 0 && (
+        <section className="border-b border-slate-200/80 bg-slate-50/75 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/60">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "env" as const, label: ".env 环境变量" },
+                  { id: "claude_code" as const, label: "Claude Code" },
+                  { id: "new_api_json" as const, label: "New API JSON" },
+                  { id: "text" as const, label: "纯文本清单（无 Key）" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setExportFmt(opt.id)}
+                  className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium ${
+                    exportFmt === opt.id
+                      ? "bg-slate-900 text-white dark:bg-blue-600"
+                      : "bg-white text-slate-600 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
             <div className="flex items-center gap-1.5">
               <button
@@ -1465,10 +1349,10 @@ export function MyCharityHub({
                   setExportCopyState(ok ? "ok" : "fail");
                   setTimeout(() => setExportCopyState("idle"), 2000);
                 }}
-                className="inline-flex h-7 items-center gap-1 rounded-md bg-slate-900 px-2.5 text-[11.5px] font-semibold text-white hover:bg-slate-800 dark:bg-blue-600"
+                className="inline-flex h-7 items-center gap-1 rounded-md bg-blue-600 px-2.5 text-[11.5px] font-semibold text-white hover:bg-blue-700"
               >
-                {exportCopyState === "ok" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                <span>{exportCopyState === "ok" ? "已复制" : exportCopyState === "fail" ? "复制失败" : "复制"}</span>
+                <Copy className="h-3 w-3" />
+                {exportCopyState === "ok" ? "已复制" : exportCopyState === "fail" ? "复制失败" : "复制"}
               </button>
               <button
                 type="button"
@@ -1478,35 +1362,28 @@ export function MyCharityHub({
                 <Download className="h-3 w-3" />
                 下载
               </button>
-              <button type="button" onClick={() => setActiveTool("none")} className="p-1 text-slate-400 hover:text-slate-700">
+              <button type="button" onClick={() => setExportOpen(false)} className="text-slate-400 hover:text-slate-700">
                 <X className="h-4 w-4" />
               </button>
             </div>
           </div>
-          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            {exportFmt === "text"
-              ? "纯文本模式已自动剔除所有 API Key，可直接发群。"
-              : "含本地保存的 API Key，仅在当前浏览器生成与下载，不会上传或拼入公网链接。"}
-          </p>
-          <pre className="mt-2 max-h-44 overflow-auto rounded-lg border border-slate-200/90 bg-white p-2.5 font-mono text-[11px] leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200">
+          <pre className="max-h-40 overflow-auto rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-[11px] leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
             {exportText}
           </pre>
         </section>
       )}
 
-      {/* Main Managed Charity Stations Table */}
-      {filteredVault.length === 0 ? (
-        <div className="px-6 py-14 text-center">
-          <p className="text-[14px] font-semibold text-slate-800 dark:text-slate-100">
-            {vault.length === 0 ? "还没有收进管家的公益站" : "当前筛选下没有匹配的站点"}
+      {/* Main Content: Empty State or 4-Column Decluttered Table */}
+      {effectiveVault.length === 0 ? (
+        <div className="px-4 py-14 text-center">
+          <p className="text-[14px] font-semibold text-slate-900 dark:text-white">
+            还没有收录公益站
           </p>
-          <p className="mt-1.5 text-[12.5px] text-slate-500 dark:text-slate-400">
-            {vault.length === 0
-              ? "去「公益榜」点「+ 收管家」，或者复制任意群里的公益站信息点「剪贴板一键识别收录」，就能站内开窗签到、自动抓 Key 并打包分享。"
-              : "可以切回「全部站点」或清空搜索词查看。"}
+          <p className="mx-auto mt-1 max-w-md text-[12px] text-slate-500 dark:text-slate-400">
+            从「公益榜」勾选批量收进这里，或点右上角「录入 / 识别」直接粘贴群聊配置。
           </p>
-          <div className="mt-4 flex items-center justify-center gap-2">
-            {vault.length === 0 && onOpenDirectory && (
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            {onOpenDirectory && (
               <button
                 type="button"
                 onClick={onOpenDirectory}
@@ -1517,36 +1394,46 @@ export function MyCharityHub({
             )}
             <button
               type="button"
-              onClick={() => void handleClipboardAutoCapture()}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              onClick={() => setCaptureOpen(true)}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3.5 text-[12px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
-              <ClipboardPaste className="h-3.5 w-3.5" />
-              剪贴板一键识别收录
+              <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+              粘贴自动识别
             </button>
           </div>
+        </div>
+      ) : filteredVault.length === 0 ? (
+        <div className="px-4 py-12 text-center text-[12.5px] text-slate-500">
+          当前筛选条件下没有匹配的站点。
+          <button
+            type="button"
+            onClick={() => {
+              setFilter("all");
+              setSearch("");
+            }}
+            className="ml-2 font-medium text-blue-600 hover:underline"
+          >
+            查看全部
+          </button>
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-slate-200/80 bg-slate-50/75 text-[11.5px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/45 dark:text-slate-400">
-                <th className="w-10 py-3 pl-4 pr-1 text-center">
+              <tr className="border-b border-slate-200/80 bg-slate-50/75 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+                <th className="w-10 py-2.5 pl-4 pr-1 text-center">
                   <input
                     type="checkbox"
                     aria-label="全选当前列表"
-                    checked={
-                      filteredVault.length > 0 &&
-                      filteredVault.every((v) => selectedDomains.includes(v.domain))
-                    }
+                    checked={allVisibleSelected}
                     onChange={toggleSelectAll}
                     className="rounded border-slate-300"
                   />
                 </th>
-                <th className="py-3 px-3">公益站 · 余额</th>
-                <th className="py-3 px-3">API Key · 自动抓取</th>
-                <th className="py-3 px-3">站内签到 · 测活</th>
-                <th className="py-3 px-3">备注 / 分组</th>
-                <th className="py-3 pl-2 pr-4 text-right">站内操作</th>
+                <th className="py-2.5 px-3">站点</th>
+                <th className="py-2.5 px-3">API Key</th>
+                <th className="py-2.5 px-3">签到</th>
+                <th className="py-2.5 pl-2 pr-4 text-right">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -1560,23 +1447,21 @@ export function MyCharityHub({
                 const isEditingNote = editingNoteDom === entry.domain;
                 const isProbing = Boolean(probingDom[entry.domain]);
                 const isSyncing = Boolean(syncingDom[entry.domain]);
+                const isMenuOpen = openMenuDom === entry.domain;
                 const lastTest = firstKey?.lastTest ?? entry.lastTest ?? null;
                 const baseOrigin = (entry.baseUrl || `https://${entry.domain}`).replace(/\/+$/, "");
                 const displayNote = cleanDisplayNote(entry.note);
-                const groupHint =
-                  firstKey?.groupName ||
-                  entry.usableGroups?.[0]?.name ||
-                  "";
+                const groupHint = firstKey?.groupName || entry.usableGroups?.[0]?.name || "";
 
                 return (
                   <tr
                     key={entry.domain}
                     className={`transition-colors hover:bg-slate-50/75 dark:hover:bg-slate-800/35 ${
-                      isSelected ? "bg-emerald-50/30 dark:bg-emerald-950/15" : ""
+                      isSelected ? "bg-blue-50/35 dark:bg-blue-950/20" : ""
                     }`}
                   >
                     {/* Checkbox */}
-                    <td className="py-4 pl-4 pr-1 text-center align-top pt-5">
+                    <td className="py-3.5 pl-4 pr-1 text-center align-middle">
                       <input
                         type="checkbox"
                         aria-label={`选择 ${entry.name}`}
@@ -1586,285 +1471,230 @@ export function MyCharityHub({
                       />
                     </td>
 
-                    {/* Col 1: Brand + Balance + In-Site Window Launch */}
-                    <td className="py-4 px-3 align-top min-w-[220px]">
-                      <div className="flex items-start gap-2.5">
+                    {/* Col 1: Station Identity + Balance + Clean Note (only when non-empty) */}
+                    <td className="min-w-[230px] max-w-[340px] py-3.5 px-3 align-middle">
+                      <div className="flex items-center gap-2.5">
                         <StationBrandAvatar
                           name={entry.name}
                           domain={entry.domain}
+                          size={32}
                           isVerified={Boolean(lastTest?.ok)}
-                          size={36}
                         />
-                        <div className="min-w-0 space-y-1">
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => appStore.openMiniBrowser(entry.domain, entry.name)}
-                              className="truncate text-left text-[14px] font-bold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
-                              title="在站内小窗中打开此公益站（支持自动填密与自动抓 Key）"
+                              onClick={() => appStore.openMiniBrowser(entry.domain, entry.name || entry.domain)}
+                              title="站内小窗打开此站点"
+                              className="truncate text-[13.5px] font-bold text-slate-900 hover:text-blue-600 dark:text-white dark:hover:text-blue-400"
                             >
                               {entry.name}
                             </button>
                             {entry.balanceNote && (
-                              <span className="shrink-0 rounded bg-emerald-50 px-1.5 py-px font-mono text-[10.5px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                              <span className="shrink-0 rounded bg-emerald-50 px-1.5 py-px font-mono text-[10.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800">
                                 {entry.balanceNote}
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                            <span className="font-mono truncate max-w-[140px]">{entry.domain}</span>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+                            <span className="truncate font-mono">{entry.domain}</span>
+                            {groupHint && (
+                              <span className="shrink-0 rounded bg-slate-100 px-1 py-px text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                {groupHint}
+                              </span>
+                            )}
+                          </div>
+
+                          {isEditingNote ? (
+                            <form
+                              onSubmit={(ev) => {
+                                ev.preventDefault();
+                                appStore.upsertVault({ ...entry, note: editingNoteVal.trim() });
+                                setEditingNoteDom(null);
+                              }}
+                              className="mt-1.5 flex items-center gap-1"
+                            >
+                              <input
+                                type="text"
+                                autoFocus
+                                value={editingNoteVal}
+                                onChange={(e) => setEditingNoteVal(e.target.value)}
+                                placeholder="邀请码 / 分组备注"
+                                className="h-6 flex-1 rounded border border-blue-300 bg-white px-2 text-[11px] dark:border-blue-700 dark:bg-slate-900"
+                              />
+                              <button type="submit" className="rounded bg-blue-600 px-2 py-0.5 text-[11px] font-medium text-white">
+                                存
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingNoteDom(null)}
+                                className="text-[11px] text-slate-400 hover:text-slate-600"
+                              >
+                                取消
+                              </button>
+                            </form>
+                          ) : displayNote ? (
+                            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400" title={displayNote}>
+                              {displayNote}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Col 2: API Key (1 clean primary action + quiet manual paste) */}
+                    <td className="min-w-[210px] py-3.5 px-3 align-middle">
+                      {firstKey ? (
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => handleAutoSyncFromStation(entry)}
-                              disabled={isSyncing}
-                              title={
-                                hasCompanion
-                                  ? "用伴侣扩展直接从该站登录态同步 Key、余额与分组"
-                                  : "站内开窗登录并自动抓取 Key"
+                              onClick={() => void handleCopyWithId(`k:${entry.domain}`, firstKey.apiKey)}
+                              title="点击复制 API Key"
+                              className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 font-mono text-[11.5px] font-medium text-slate-700 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-200"
+                            >
+                              <span>
+                                {revealedKeys[entry.domain] ? firstKey.apiKey.slice(0, 22) : maskKey(firstKey.apiKey)}
+                              </span>
+                              {copiedId === `k:${entry.domain}` ? (
+                                <Check className="h-3 w-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3 w-3 text-slate-400" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRevealedKeys((prev) => ({ ...prev, [entry.domain]: !prev[entry.domain] }))
                               }
-                              className="inline-flex shrink-0 items-center gap-0.5 font-medium text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400"
+                              className="rounded p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                              aria-label={revealedKeys[entry.domain] ? "隐藏 Key" : "显示 Key"}
                             >
-                              <RefreshCw className={`h-2.5 w-2.5 ${isSyncing ? "animate-spin" : ""}`} />
-                              <span>{isSyncing ? "同步中" : hasCompanion ? "自动同步" : "站内开窗"}</span>
+                              {revealedKeys[entry.domain] ? (
+                                <EyeOff className="h-3.5 w-3.5" />
+                              ) : (
+                                <Eye className="h-3.5 w-3.5" />
+                              )}
                             </button>
+                            {keys.length > 1 && (
+                              <span className="font-mono text-[10.5px] text-slate-400">+{keys.length - 1}</span>
+                            )}
                           </div>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Col 2: API Keys + Auto-Grab + 1-Input Smart Paste */}
-                    <td className="py-4 px-3 align-top min-w-[260px]">
-                      <div className="space-y-1.5">
-                        {keys.length > 0 ? (
-                          keys.map((k) => {
-                            const rKey = `${entry.domain}:${k.id}`;
-                            const shown = Boolean(revealedKeys[rKey]);
-                            const copied = copiedId === rKey;
-                            return (
-                              <div key={k.id} className="flex items-center gap-1.5 text-[11.5px]">
-                                <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                                  {shown ? k.apiKey : maskKey(k.apiKey)}
-                                </code>
-                                {k.groupName && (
-                                  <span className="rounded bg-teal-50 px-1.5 py-px text-[10px] font-medium text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
-                                    {k.groupName}
-                                  </span>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => setRevealedKeys((p) => ({ ...p, [rKey]: !p[rKey] }))}
-                                  title={shown ? "隐藏 Key" : "显示完整 Key"}
-                                  className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                                >
-                                  {shown ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleCopyWithId(rKey, k.apiKey)}
-                                  title="复制 API Key"
-                                  className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400"
-                                >
-                                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                                </button>
-                                {k.id !== "primary" && (
-                                  <button
-                                    type="button"
-                                    onClick={() => appStore.removeKeyFromSite(entry.domain, k.id)}
-                                    title="删除此 Key"
-                                    className="text-slate-300 hover:text-rose-600 dark:text-slate-600"
-                                  >
-                                    <X className="h-3 w-3" />
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleAutoSyncFromStation(entry)}
-                              disabled={isSyncing}
-                              className="inline-flex h-6 items-center gap-1 rounded-md bg-blue-50 px-2 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
-                            >
-                              <Monitor className="h-3 w-3" />
-                              <span>{hasCompanion ? "自动抓 Key" : "开窗自动抓 Key"}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setQuickKeyDom(isQuickKeyOpen ? null : entry.domain)}
-                              className="inline-flex h-6 items-center gap-0.5 text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-                            >
-                              <KeyRound className="h-3 w-3" />
-                              <span>{isQuickKeyOpen ? "收起" : "粘贴 Key"}</span>
-                            </button>
-                          </div>
-                        )}
-
-                        {keys.length > 0 && (
-                          <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                            <span className="font-mono truncate max-w-[150px]">{firstKey?.model || entry.model}</span>
-                            <button
-                              type="button"
-                              onClick={() => setQuickKeyDom(isQuickKeyOpen ? null : entry.domain)}
-                              className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-                            >
-                              {isQuickKeyOpen ? "收起" : "+ 添 Key"}
-                            </button>
-                          </div>
-                        )}
-
-                        {isQuickKeyOpen && (
-                          <form
-                            onSubmit={(e) => handleQuickSmartKeySave(entry, e)}
-                            className="flex items-center gap-1.5 pt-0.5"
-                          >
-                            <input
-                              type="text"
-                              required
-                              autoFocus
-                              value={quickKeyText}
-                              onChange={(e) => setQuickKeyText(e.target.value)}
-                              placeholder="贴入 sk-... 或整段配置，回车自动识别"
-                              className="h-7 min-w-[180px] flex-1 rounded-md border border-blue-300 bg-white px-2 font-mono text-[11px] focus:outline-none dark:border-blue-700 dark:bg-slate-900"
-                            />
-                            <button
-                              type="submit"
-                              className="inline-flex h-7 shrink-0 items-center rounded-md bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-700"
-                            >
-                              收录
-                            </button>
-                          </form>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* Col 3: In-Site Check-in + Deep Key Tester */}
-                    <td className="py-4 px-3 align-top min-w-[195px]">
-                      <div className="space-y-1.5">
-                        {/* In-Site Check-in Action (NO external window.open jump!) */}
-                        <div className="flex items-center gap-1.5">
-                          {checkedToday ? (
-                            <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-700 dark:text-emerald-400">
-                              <CalendarCheck className="h-3.5 w-3.5" />
-                              今日已签
-                            </span>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => appStore.openMiniBrowser(entry.domain, entry.name)}
-                                className="inline-flex h-6 items-center gap-1 rounded-md bg-amber-50 px-2 text-[11.5px] font-semibold text-amber-800 ring-1 ring-amber-200/90 transition-colors hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-800"
-                                title="在站内小窗直接打开此站完成签到（自动填密不丢状态）"
+                          {lastTest && (
+                            <div className="flex items-center gap-1.5 text-[11px] tnum">
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  lastTest.ok ? "bg-emerald-500" : "bg-rose-500"
+                                }`}
+                              />
+                              <span
+                                className={
+                                  lastTest.ok
+                                    ? "font-medium text-emerald-700 dark:text-emerald-400"
+                                    : "text-rose-600 dark:text-rose-400"
+                                }
                               >
-                                <CalendarCheck className="h-3 w-3" />
-                                <span>开窗签到</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => appStore.markSiteCheckedIn(entry.domain, today)}
-                                title="已签完，标记今日已签"
-                                className="text-[11px] font-medium text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400"
-                              >
-                                打卡✓
-                              </button>
-                            </>
+                                {isProbing
+                                  ? "测活中..."
+                                  : lastTest.ok
+                                    ? `${Math.round(lastTest.elapsedMs)}ms`
+                                    : lastTest.error
+                                      ? lastTest.error.slice(0, 18)
+                                      : `异常 ${lastTest.httpStatus || ""}`}
+                              </span>
+                            </div>
                           )}
                         </div>
-
-                        {/* Live Probe + Deep KeyTesterDrawer Trigger */}
-                        <div className="flex items-center gap-2 text-[11px]">
-                          {isProbing ? (
-                            <span className="inline-flex items-center gap-1 text-blue-600">
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                              测活中...
-                            </span>
-                          ) : lastTest ? (
-                            <span
-                              className={`font-mono font-medium ${
-                                lastTest.ok
-                                  ? "text-emerald-700 dark:text-emerald-400"
-                                  : "text-rose-600 dark:text-rose-400"
-                              }`}
-                              title={lastTest.error || `最近验证：${lastTest.testedAt}`}
-                            >
-                              {lastTest.ok ? `✓ ${lastTest.elapsedMs}ms` : `✗ ${lastTest.httpStatus || "失败"}`}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">未测活</span>
-                          )}
-                          {keys.length > 0 && !isProbing && (
-                            <button
-                              type="button"
-                              onClick={() => void handleProbeEntry(entry)}
-                              className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-                            >
-                              快测
-                            </button>
-                          )}
+                      ) : (
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() =>
-                              appStore.openKeyTester(entry.domain, entry.name, baseOrigin, {
-                                model: firstKey?.model || entry.model || "deepseek-v4.1-flash",
-                                group: groupHint || undefined,
-                                protocol: firstKey?.protocol || entry.protocol || "openai",
-                              })
+                            onClick={() => handleAutoSyncFromStation(entry)}
+                            disabled={isSyncing}
+                            title={
+                              hasCompanion
+                                ? "自动同步此站点已登录账号的 Key 与余额"
+                                : "在站内小窗打开并自动抓取 Key"
                             }
-                            className="inline-flex items-center gap-0.5 text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
-                            title="打开 4 项深度验真抽屉（首字 / 工具 / 缓存 / 防降智）"
+                            className="inline-flex h-7 items-center gap-1 rounded-md bg-blue-50 px-2.5 text-[11.5px] font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-55 dark:bg-blue-950/60 dark:text-blue-300"
                           >
-                            <FlaskConical className="h-3 w-3" />
-                            <span>深度测</span>
+                            {isSyncing ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <RefreshCw className="h-3 w-3" />
+                            )}
+                            <span>{isSyncing ? "抓取中" : "自动抓 Key"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuickKeyDom(isQuickKeyOpen ? null : entry.domain);
+                              setQuickKeyText("");
+                            }}
+                            className="text-[11.5px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                          >
+                            {isQuickKeyOpen ? "取消" : "手贴"}
                           </button>
                         </div>
-                      </div>
-                    </td>
+                      )}
 
-                    {/* Col 4: Clean Human Note / Group (Internal machine strings filtered out!) */}
-                    <td className="py-4 px-3 align-top max-w-[220px]">
-                      {isEditingNote ? (
+                      {isQuickKeyOpen && (
                         <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            appStore.upsertVault({ ...entry, note: editingNoteVal.trim() });
-                            setEditingNoteDom(null);
-                          }}
-                          className="flex items-center gap-1"
+                          onSubmit={(ev) => handleQuickSmartKeySave(entry, ev)}
+                          className="mt-2 flex items-center gap-1.5"
                         >
                           <input
                             type="text"
                             autoFocus
-                            value={editingNoteVal}
-                            onChange={(e) => setEditingNoteVal(e.target.value)}
-                            placeholder="邀请码 / 0倍率分组备注"
-                            className="h-7 w-full rounded border border-blue-300 bg-white px-2 text-[11.5px] dark:border-blue-700 dark:bg-slate-900"
+                            value={quickKeyText}
+                            onChange={(e) => setQuickKeyText(e.target.value)}
+                            placeholder="粘贴 sk-... 或任意配置文本"
+                            className="h-7 min-w-[160px] flex-1 rounded-md border border-blue-300 bg-white px-2 font-mono text-[11.5px] focus:outline-none dark:border-blue-700 dark:bg-slate-900"
                           />
-                          <button type="submit" className="rounded bg-blue-600 px-2 py-1 text-[11px] font-medium text-white">
+                          <button
+                            type="submit"
+                            className="h-7 shrink-0 rounded-md bg-blue-600 px-2.5 text-[11.5px] font-semibold text-white hover:bg-blue-700"
+                          >
                             存
                           </button>
                         </form>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingNoteDom(entry.domain);
-                            setEditingNoteVal(displayNote);
-                          }}
-                          title="点击编辑备注或邀请码"
-                          className="group inline-flex max-w-full items-start gap-1 text-left text-[11.5px] text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-                        >
-                          <span className="line-clamp-2">
-                            {displayNote || (groupHint ? `分组：${groupHint}` : "添加备注 / 邀请码")}
-                          </span>
-                          <Pencil className="mt-0.5 h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70" />
-                        </button>
                       )}
                     </td>
 
-                    {/* Col 5: Stay-in-Page Native Actions (ClientConfigModal + Invoke Pool + Delete) */}
-                    <td className="py-4 pl-2 pr-4 text-right align-top whitespace-nowrap">
-                      <div className="inline-flex items-center justify-end gap-1.5">
+                    {/* Col 3: Daily Check-in (calm, single focus) */}
+                    <td className="w-[140px] py-3.5 px-3 align-middle whitespace-nowrap">
+                      {checkedToday ? (
+                        <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-700 dark:text-emerald-400">
+                          <CalendarCheck className="h-3.5 w-3.5" />
+                          今日已签
+                        </span>
+                      ) : tracked ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => appStore.openMiniBrowser(entry.domain, entry.name || entry.domain)}
+                            className="inline-flex h-7 items-center gap-1 rounded-md bg-amber-50 px-2 text-[11.5px] font-semibold text-amber-800 ring-1 ring-amber-200/80 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/70"
+                          >
+                            <CalendarCheck className="h-3 w-3" />
+                            去签到
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => appStore.markSiteCheckedIn(entry.domain, today)}
+                            title="标记今日已签"
+                            className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-950/50"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[11.5px] text-slate-300 dark:text-slate-600">—</span>
+                      )}
+                    </td>
+
+                    {/* Col 4: Primary 2 Actions + Quiet Overflow Menu */}
+                    <td className="py-3.5 pl-2 pr-4 text-right align-middle whitespace-nowrap">
+                      <div className="relative inline-flex items-center justify-end gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
@@ -1877,8 +1707,7 @@ export function MyCharityHub({
                               protocol: firstKey?.protocol || entry.protocol || "openai",
                             })
                           }
-                          className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                          title="留在当前页打开 10 秒配端弹窗（Cherry Studio / Claude Code / Codex / Cursor）"
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11.5px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                         >
                           <Wrench className="h-3 w-3" />
                           配端
@@ -1894,8 +1723,7 @@ export function MyCharityHub({
                                 protocol: firstKey?.protocol || entry.protocol || "openai",
                               })
                             }
-                            className="inline-flex h-7 items-center gap-1 rounded-md bg-blue-50 px-2 text-[11.5px] font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
-                            title="用此站点在聚合直调池发起防断流对话"
+                            className="inline-flex h-7 items-center gap-1 rounded-md bg-blue-50 px-2.5 text-[11.5px] font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
                           >
                             <Zap className="h-3 w-3" />
                             直调
@@ -1903,15 +1731,100 @@ export function MyCharityHub({
                         )}
                         <button
                           type="button"
-                          onClick={() => {
-                            appStore.removeVault(entry.domain);
-                            setSelectedDomains((prev) => prev.filter((d) => d !== entry.domain));
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            setOpenMenuDom(isMenuOpen ? null : entry.domain);
                           }}
-                          title="从公益站管家移除"
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
+                          aria-label={`更多操作 ${entry.name}`}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <MoreHorizontal className="h-4 w-4" />
                         </button>
+
+                        {isMenuOpen && (
+                          <div
+                            onClick={(ev) => ev.stopPropagation()}
+                            className="absolute right-0 top-8 z-30 w-40 rounded-xl border border-slate-200 bg-white py-1 text-left shadow-lg dark:border-slate-700 dark:bg-slate-900"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuDom(null);
+                                appStore.openMiniBrowser(entry.domain, entry.name || entry.domain);
+                              }}
+                              className="flex w-full items-center gap-2 px-3 py-1.5 text-[12px] text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                            >
+                              <Monitor className="h-3.5 w-3.5 text-slate-400" />
+                              站内开窗
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuDom(null);
+                                appStore.openKeyTester(entry.domain, entry.name || entry.domain, baseOrigin, {
+                                  model: firstKey?.model || entry.model,
+                                  group: groupHint || undefined,
+                                });
+                              }}
+                              className="flex w-full items-center gap-2 px-3 py-1.5 text-[12px] text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                            >
+                              <FlaskConical className="h-3.5 w-3.5 text-slate-400" />
+                              深度测活 / 验真
+                            </button>
+                            {firstKey && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuDom(null);
+                                  setQuickKeyDom(entry.domain);
+                                  setQuickKeyText("");
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-1.5 text-[12px] text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                              >
+                                <KeyRound className="h-3.5 w-3.5 text-slate-400" />
+                                再贴一把 Key
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuDom(null);
+                                setEditingNoteDom(entry.domain);
+                                setEditingNoteVal(displayNote);
+                              }}
+                              className="flex w-full items-center gap-2 px-3 py-1.5 text-[12px] text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                            >
+                              <Pencil className="h-3.5 w-3.5 text-slate-400" />
+                              编辑备注 / 邀请码
+                            </button>
+                            {!tracked && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuDom(null);
+                                  appStore.upsertVault({ ...entry, checkinSupported: true });
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-1.5 text-[12px] text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                              >
+                                <CalendarCheck className="h-3.5 w-3.5 text-slate-400" />
+                                开启日签提醒
+                              </button>
+                            )}
+                            <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuDom(null);
+                                appStore.removeVault(entry.domain);
+                                setSelectedDomains((prev) => prev.filter((d) => d !== entry.domain));
+                              }}
+                              className="flex w-full items-center gap-2 px-3 py-1.5 text-[12px] text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              移除站点
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -1922,27 +1835,28 @@ export function MyCharityHub({
         </div>
       )}
 
-      {/* Floating Multi-Select Dock (same visual language & interaction as 选站 Floating Compare Basket) */}
+      {/* Floating Multi-Select Dock (unified with 选站 Floating Compare Basket) */}
       {selectedEntries.length > 0 && (
         <div
           className={`fixed inset-x-2.5 z-40 pb-safe sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:pb-0 ${
             compare.length > 0 ? "bottom-[72px] sm:bottom-[76px]" : "bottom-2.5 sm:bottom-4"
           }`}
         >
-          {smartNotice && (
+          {notice && (
             <div className="mb-2 flex justify-center">
               <div
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] font-medium shadow-md backdrop-blur-md ${
-                  smartNotice.ok
+                  notice.ok
                     ? "border-emerald-200 bg-emerald-50/95 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/95 dark:text-emerald-200"
                     : "border-amber-200 bg-amber-50/95 text-amber-900 dark:border-amber-800 dark:bg-amber-950/95 dark:text-amber-200"
                 }`}
               >
-                {smartNotice.ok ? <Check className="h-3.5 w-3.5 shrink-0" /> : <Sparkles className="h-3.5 w-3.5 shrink-0" />}
-                <span>{smartNotice.text}</span>
+                {notice.ok ? <Check className="h-3.5 w-3.5 shrink-0" /> : <Sparkles className="h-3.5 w-3.5 shrink-0" />}
+                <span>{notice.text}</span>
               </div>
             </div>
           )}
+
           <div className="rp-no-scrollbar flex w-full max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 px-2.5 py-2 shadow-xl backdrop-blur-md sm:w-auto sm:max-w-[95vw] sm:gap-2 sm:px-3.5 sm:py-2.5 dark:border-slate-700 dark:bg-slate-900/95">
             <Grid2x2 className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
             <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-slate-900 tnum dark:text-white">
@@ -1977,7 +1891,6 @@ export function MyCharityHub({
             <button
               type="button"
               onClick={() => openSitesInWorkspace(selectedEntries)}
-              title="直接在站内同屏打开选中站点（最多 4 窗并排签到、领 Key）"
               className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 sm:min-h-0 sm:px-3 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
             >
               <Monitor className="h-3.5 w-3.5 shrink-0" />
@@ -1988,11 +1901,6 @@ export function MyCharityHub({
               type="button"
               onClick={handleBatchAutoSyncSelected}
               disabled={selectedSyncingCount > 0}
-              title={
-                hasCompanion
-                  ? "通过浏览器伴侣批量抓取选中站点的 API Key、余额与分组"
-                  : "同屏打开选中站点，登录并安装伴侣后自动抓取 Key 与余额"
-              }
               className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-60 sm:min-h-0 sm:px-3"
             >
               {selectedSyncingCount > 0 ? (
@@ -2006,7 +1914,6 @@ export function MyCharityHub({
             <button
               type="button"
               onClick={handleBatchMarkCheckedIn}
-              title="把选中站点全部标记为今日已签到"
               className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 sm:min-h-0 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
             >
               <CalendarCheck className="h-3.5 w-3.5 shrink-0" />
@@ -2016,9 +1923,8 @@ export function MyCharityHub({
             {selectedWithKeyCount > 0 && (
               <button
                 type="button"
-                onClick={() => void handleBatchProbe()}
+                onClick={() => void handleBatchProbeSelected()}
                 disabled={Boolean(batchProgress)}
-                title="批量测活选中站点的 API Key"
                 className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 disabled:opacity-50 sm:min-h-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
                 {batchProgress ? (
@@ -2033,7 +1939,6 @@ export function MyCharityHub({
             <button
               type="button"
               onClick={() => void handleDockQuickShare()}
-              title="一键生成并复制这批选中公益站的无密分享链接"
               className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-emerald-300 hover:text-emerald-700 sm:min-h-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               {dockShareCopied ? (
