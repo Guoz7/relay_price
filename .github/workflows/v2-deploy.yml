@@ -1,4 +1,4 @@
-name: RelayPrice v2 CI & Workers Deploy
+name: RelayPrice v2 CI & Sequential Pages Release
 
 on:
   push:
@@ -11,9 +11,13 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: "Deploy v2 Worker + apply remote D1 migrations (requires CLOUDFLARE_API_TOKEN & D1_DATABASE_ID)"
+        description: "Run sequential Pages deploy after CI (relay-price-v2 -> smoke check -> relay-price)"
         type: boolean
         default: false
+
+concurrency:
+  group: relayprice-production-deploy
+  cancel-in-progress: false
 
 jobs:
   verify:
@@ -41,9 +45,11 @@ jobs:
       - name: Verify Python v2 delta ingestor contract
         run: python -m unittest tests.test_v2_ingest_contract -v
 
-  deploy-preview:
+  deploy-sequential:
     needs: verify
-    if: github.event_name == 'workflow_dispatch' && inputs.deploy == true
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.deploy == true) ||
+      (github.event_name == 'push' && vars.ENABLE_AUTO_PAGES_DEPLOY == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,13 +58,32 @@ jobs:
           node-version: "22"
           cache: "npm"
           cache-dependency-path: "v2/package-lock.json"
-      - name: Install & build v2
+      - name: Install & build v2 web + Worker bundle
         working-directory: v2
         run: |
           npm ci
           npm run build:web
-      - name: Apply remote D1 migrations & deploy Worker
-        working-directory: v2/apps/worker
+          ./node_modules/.bin/esbuild apps/worker/src/index.ts \
+            --bundle \
+            --format=esm \
+            --target=es2022 \
+            --platform=neutral \
+            --main-fields=module,main \
+            --conditions=workerd,worker,browser \
+            --external:node:* \
+            --external:cloudflare:* \
+            --outfile=apps/web/dist/_worker.js
+      - name: Guard against deploying empty _internal_snap to production
+        working-directory: v2
+        run: |
+          SNAP_COUNT=$(find apps/web/dist/_internal_snap -maxdepth 1 -type f -name '*.json' 2>/dev/null | wc -l || echo 0)
+          echo "Snapshot JSON files in dist/_internal_snap: ${SNAP_COUNT}"
+          if [ "${SNAP_COUNT}" -lt 100 ]; then
+            echo "::error::Refusing to deploy Pages without hydrated _internal_snap (${SNAP_COUNT} < 100). Use local release-relayprice.ps1 or enable R2 snapshot storage first."
+            exit 1
+          fi
+      - name: Apply remote D1 migrations & sequential Pages deploy (v2 -> smoke -> prod)
+        working-directory: v2
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -67,5 +92,12 @@ jobs:
             echo "Missing CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets"
             exit 1
           fi
-          npx wrangler d1 migrations apply relay_price_db --remote
-          npx wrangler deploy
+          cp wrangler.pages.jsonc wrangler.jsonc
+          trap 'rm -f wrangler.jsonc' EXIT
+          npx wrangler d1 migrations apply relay_price_db --remote --config wrangler.pages.jsonc
+          npx wrangler pages deploy apps/web/dist --project-name=relay-price-v2 --branch=main --no-bundle --commit-dirty=true
+          sleep 5
+          curl -fsS "https://relay-price-v2.pages.dev/" | grep -q "index-"
+          curl -fsS "https://relay-price-v2.pages.dev/api/v1/gateway/catalog" | grep -q '"models"'
+          curl -fsS "https://relay-price-v2.pages.dev/api/v1/leaderboard?limit=1" | grep -q '"items"'
+          npx wrangler pages deploy apps/web/dist --project-name=relay-price --branch=main --no-bundle --commit-dirty=true

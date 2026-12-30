@@ -129,7 +129,8 @@ jobs:
             --external:cloudflare:* \
             --outfile=apps/web/dist/_worker.js
 
-      - name: Deploy V2 bundle & fresh snapshots to Cloudflare Pages (dual projects)
+      - name: Deploy V2 bundle & fresh snapshots to Cloudflare Pages (sequential v2 -> smoke -> prod, gated)
+        if: vars.ENABLE_GH_REFRESH_PAGES_DEPLOY == 'true'
         working-directory: v2
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -148,5 +149,9 @@ jobs:
           fi
           cp wrangler.pages.jsonc wrangler.jsonc
           trap 'rm -f wrangler.jsonc' EXIT
-          npx wrangler pages deploy apps/web/dist --project-name=relay-price --branch=main --no-bundle --commit-dirty=true
           npx wrangler pages deploy apps/web/dist --project-name=relay-price-v2 --branch=main --no-bundle --commit-dirty=true
+          sleep 5
+          curl -fsS "https://relay-price-v2.pages.dev/" | grep -q "index-"
+          curl -fsS "https://relay-price-v2.pages.dev/api/v1/gateway/catalog" | grep -q '"models"'
+          curl -fsS "https://relay-price-v2.pages.dev/api/v1/leaderboard?limit=1" | grep -q '"items"'
+          npx wrangler pages deploy apps/web/dist --project-name=relay-price --branch=main --no-bundle --commit-dirty=true
