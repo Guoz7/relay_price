@@ -26,6 +26,7 @@ data/ops/*
 !data/ops/capability-fingerprints.json
 !data/ops/image-truth-fingerprints.json
 !data/ops/changes-90d-ledger.json
+!data/ops/enterprise-stress-results.json
 data/*.log
 data/*.err
 data/alt-probe.json

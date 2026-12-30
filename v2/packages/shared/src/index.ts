@@ -5,3 +5,4 @@ export * from "./governance.js";
 export * from "./channels.js";
 export * from "./schemas.js";
 export * from "./verify.js";
+export * from "./analytics.js";

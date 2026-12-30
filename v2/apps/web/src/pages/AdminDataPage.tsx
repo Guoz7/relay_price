@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useMemo, useState, type FormEvent } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  BarChart3,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -72,10 +73,17 @@ import { AdminInboxTab } from "../components/AdminInboxTab";
 import { AdminPriceShieldTab } from "../components/AdminPriceShieldTab";
 import { AdminProcurementTab } from "../components/AdminProcurementTab";
 import { AdminRateQueueTab } from "../components/AdminRateQueueTab";
+import type { AdminDrillAction } from "../components/admin/AdminAnalyticsTab";
+import { lazyWithRecovery } from "../lib/chunkRecovery";
+
+const AdminAnalyticsTab = lazyWithRecovery(() =>
+  import("../components/admin/AdminAnalyticsTab").then((m) => ({ default: m.AdminAnalyticsTab })),
+);
 
 const SESSION_SECRET_KEY = "rp_admin_secret";
 
 type AdminTab =
+  | "analytics"
   | "inbox"
   | "stations"
   | "procurement"
@@ -89,6 +97,7 @@ type AdminTab =
   | "shield";
 
 const VALID_ADMIN_TABS = new Set<AdminTab>([
+  "analytics",
   "inbox",
   "stations",
   "procurement",
@@ -111,7 +120,7 @@ function readInitialAdminTab(): AdminTab {
   } catch {
     // ignore SSR or restricted location environments
   }
-  return "stations";
+  return "analytics";
 }
 
 function readInitialInboxItemId(): string | null {
@@ -1188,6 +1197,7 @@ export function AdminDataPage() {
 
   const invalidateAdminAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
+    void queryClient.invalidateQueries({ queryKey: ["admin-analytics"] });
     void queryClient.invalidateQueries({ queryKey: ["admin-inbox"] });
     void queryClient.invalidateQueries({ queryKey: ["admin-inbox-summary"] });
     void queryClient.invalidateQueries({ queryKey: ["admin-stations"] });
@@ -1841,6 +1851,19 @@ export function AdminDataPage() {
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
+          onClick={() => switchAdminTab("analytics")}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
+            activeTab === "analytics"
+              ? "bg-teal-600 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+          }`}
+        >
+          <BarChart3 className="h-4 w-4" />
+          全景态势
+        </button>
+
+        <button
+          type="button"
           onClick={() => switchAdminTab("inbox", { inboxSource: "all" })}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
             activeTab === "inbox"
@@ -2004,6 +2027,30 @@ export function AdminDataPage() {
           企业进货采购台
         </button>
       </div>
+
+      {/* ================= TAB -1: GLOBAL ANALYTICS CONTROL PANEL ================= */}
+      {activeTab === "analytics" && (
+        <Suspense
+          fallback={
+            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-400 dark:border-slate-800 dark:bg-slate-900">
+              正在按需加载图表引擎与态势快照…
+            </div>
+          }
+        >
+          <AdminAnalyticsTab
+            secret={secret}
+            onDrillDown={(action: AdminDrillAction) => {
+              if (action.tab === "stations") {
+                if (action.tier) setTier(action.tier);
+                setStationPage(1);
+                switchAdminTab("stations");
+                return;
+              }
+              switchAdminTab(action.tab);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* ================= TAB 0: UNIFIED INTAKE INBOX ================= */}
       {activeTab === "inbox" && (

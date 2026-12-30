@@ -1,4 +1,5 @@
 import type {
+  AdminAnalyticsResponse,
   ChannelTagId,
   MarketResponse,
   MarketRow,
@@ -1676,6 +1677,12 @@ function adminHeaders(secret: string): HeadersInit {
 
 export function fetchAdminOverview(secret: string) {
   return fetchJson<AdminOverviewResponse>(`${API_BASE}/admin/overview`, {
+    headers: { Authorization: `Bearer ${secret.trim()}` },
+  });
+}
+
+export function fetchAdminAnalytics(secret: string) {
+  return fetchJson<AdminAnalyticsResponse>(`${API_BASE}/admin/analytics`, {
     headers: { Authorization: `Bearer ${secret.trim()}` },
   });
 }

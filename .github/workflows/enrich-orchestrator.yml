@@ -80,6 +80,9 @@ jobs:
       - name: Incremental public station contacts harvest
         run: python tools/contacts.py harvest --deadline 180 || true
 
+      - name: Track daily station announcement diffs (zero extra HTTP)
+        run: python tools/notice_diff.py --seed-from-git 8 || true
+
       - name: Discover & refresh independent status pages (bounded, non-fatal)
         run: timeout 180 python tools/enrich_status_pages.py --proxy "" || true
 
@@ -127,7 +130,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for f in data/iframe-policies.json data/deep-enrichment.json data/station-contacts.json data/status-pages.json; do
+          for f in data/iframe-policies.json data/deep-enrichment.json data/station-contacts.json data/status-pages.json data/notice-state.json data/notice-changes.json; do
             [ -f "$f" ] && git add "$f"
           done
           for f in data/ops/rate-topup-facts.json data/ops/slo-report.json; do

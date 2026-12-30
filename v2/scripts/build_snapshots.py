@@ -1417,6 +1417,18 @@ def build_snapshots(args: argparse.Namespace) -> None:
             except Exception as _pe:
                 print(f"  [warn] incremental procurement refresh failed (non-fatal): {_pe}")
 
+    analytics_builder = REPO_ROOT / "v2" / "scripts" / "build_analytics_snapshot.py"
+    if analytics_builder.exists():
+        print("\n7. Refreshing control-panel analytics-atlas.json...")
+        try:
+            subprocess.run(
+                [sys.executable, "-B", str(analytics_builder), "--snap-dir", str(out_dir)],
+                cwd=str(REPO_ROOT),
+                check=True,
+            )
+        except Exception as _ae:
+            print(f"  [warn] analytics-atlas refresh failed (non-fatal): {_ae}")
+
     print(f"\nDONE! Total snapshot bundle: {total_bytes:,} bytes ({total_bytes / (1024 * 1024):.2f} MB)")
     print("Corpus:", core_payload["corpus"])
     print("Flagships:", [f["slug"] for f in flagships])

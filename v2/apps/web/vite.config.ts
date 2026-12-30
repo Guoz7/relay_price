@@ -22,6 +22,7 @@ export default defineConfig({
           if (id.endsWith("/src/components/Layout.tsx")) return "layout";
           if (id.includes("/node_modules/lucide-react/")) return "icons";
           if (id.includes("/node_modules/@radix-ui/")) return "radix";
+          if (id.includes("/node_modules/echarts/") || id.includes("/node_modules/zrender/")) return "charts";
           // React 和公共 CJS 互操作代码统一归入底层依赖，避免 vendor 反向依赖 radix。
           if (id.includes("/node_modules/") || id.includes("commonjsHelpers")) return "vendor";
         },

@@ -106,10 +106,13 @@ jobs:
           python v2/scripts/build_model_evidence.py
           python tools/build_procurement_catalog.py --compile-only
           python v2/scripts/build_live_bench_snapshot.py || true
+          python tools/notice_diff.py --seed-from-git 8 || true
+          python v2/scripts/build_analytics_snapshot.py
           test -s v2/apps/web/public/_internal_snap/evidence-stations.json
           test -s v2/apps/web/public/_internal_snap/model-traffic.json
           test -s v2/apps/web/public/_internal_snap/station-dossier-extra.json
           test -s v2/apps/web/public/_internal_snap/procurement-catalog.json
+          test -s v2/apps/web/public/_internal_snap/analytics-atlas.json
 
       - name: Build V2 web bundle & Worker _worker.js
         working-directory: v2

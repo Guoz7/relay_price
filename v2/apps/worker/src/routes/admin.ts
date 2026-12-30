@@ -1,5 +1,10 @@
 import { Hono, type Context } from "hono";
-import { PipelineManifestSchema, PRICE_ZONE_META, SELF_OPERATED_PROFILES } from "@relay/shared";
+import {
+  AnalyticsAtlasSnapshotSchema,
+  PipelineManifestSchema,
+  PRICE_ZONE_META,
+  SELF_OPERATED_PROFILES,
+} from "@relay/shared";
 import { cachedJson } from "../cache.js";
 import { type Env, timingSafeEqual } from "../env.js";
 import {
@@ -579,6 +584,31 @@ adminRoutes.get("/admin/overview", async (c) => {
       useSnapshotCorpus && core?.dataVersion
         ? core.dataVersion
         : d1Version ?? core?.dataVersion ?? null,
+  });
+});
+
+adminRoutes.get("/admin/analytics", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const [rawAtlas, rawPipeline] = await Promise.all([
+    fetchInternalJson<unknown>(c.env, "analytics-atlas.json"),
+    fetchInternalJson<unknown>(c.env, "pipeline-manifest.json"),
+  ]);
+  const parsedAtlas = AnalyticsAtlasSnapshotSchema.safeParse(rawAtlas);
+  if (!parsedAtlas.success) {
+    return c.json(
+      {
+        ok: false,
+        error: "analytics_snapshot_unavailable",
+        message: "态势快照尚未生成或结构校验失败，请运行 v2/scripts/build_analytics_snapshot.py",
+      },
+      503,
+    );
+  }
+  const parsedPipeline = PipelineManifestSchema.safeParse(rawPipeline);
+  return c.json({
+    ok: true as const,
+    atlas: parsedAtlas.data,
+    pipeline: parsedPipeline.success ? parsedPipeline.data : null,
   });
 });
 
