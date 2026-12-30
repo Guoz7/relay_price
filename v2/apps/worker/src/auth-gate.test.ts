@@ -79,7 +79,7 @@ describe("registration hardening (email guard, IP daily cap, Turnstile) & strict
       ok: true,
       turnstileSitekey: "0x4AAAAAAGmBEai18GqJ6S7N",
       strictAuthGate: true,
-      registerDailyIpLimit: 2,
+      registerDailyIpLimit: 12,
     });
 
     const basePayload = {
@@ -192,28 +192,30 @@ describe("registration hardening (email guard, IP daily cap, Turnstile) & strict
     );
     expect(aliasDup.status).toBe(409);
 
-    // 8. Account #2 on same IP succeeds
-    const reg2 = await app.fetch(
-      new Request("https://agentied.work/api/v1/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.10" },
-        body: JSON.stringify({ ...basePayload, username: "bob@outlook.com", turnstileToken: "tok-2" }),
-      }),
-      env,
-    );
-    expect(reg2.status).toBe(200);
+    // 8. Accounts #2..#12 on same shared-proxy IP succeed (supports X shared nodes / office NATs)
+    for (let idx = 2; idx <= 12; idx++) {
+      const regN = await app.fetch(
+        new Request("https://agentied.work/api/v1/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.10" },
+          body: JSON.stringify({ ...basePayload, username: `bob${idx}@outlook.com`, turnstileToken: `tok-${idx}` }),
+        }),
+        env,
+      );
+      expect(regN.status).toBe(200);
+    }
 
-    // 9. Account #3 on same IP hits daily 2-account cap -> 429 ip_register_limit
-    const reg3 = await app.fetch(
+    // 9. Account #13 on same IP hits daily 12-account cap -> 429 ip_register_limit
+    const reg13 = await app.fetch(
       new Request("https://agentied.work/api/v1/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.10" },
-        body: JSON.stringify({ ...basePayload, username: "charlie@163.com", turnstileToken: "tok-3" }),
+        body: JSON.stringify({ ...basePayload, username: "charlie@163.com", turnstileToken: "tok-13" }),
       }),
       env,
     );
-    expect(reg3.status).toBe(429);
-    expect(await reg3.json()).toMatchObject({ ok: false, code: "ip_register_limit" });
+    expect(reg13.status).toBe(429);
+    expect(await reg13.json()).toMatchObject({ ok: false, code: "ip_register_limit" });
 
     // 10. Unauthenticated requests to deep pagination (>5) and write/reveal/private endpoints return 401 auth_required
     const ping = await app.fetch(

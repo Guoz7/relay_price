@@ -399,6 +399,8 @@ export interface AdminEconomicsWindow {
   purchaseCostCny: number;
   grossMarginMicro: number;
   grossMarginCny: number;
+  unpricedRevenueMicro?: number;
+  unpricedRevenueCny?: number;
   freeTrialCostMicro: number;
   freeTrialCostCny: number;
 }
@@ -418,6 +420,7 @@ export interface AdminChannelEconomicsHealth {
   revenueMicro24h: number;
   purchaseCostMicro24h: number;
   grossMarginMicro24h: number;
+  unpricedRevenueMicro24h?: number;
 }
 
 export interface AdminGatewayEconomicsReport {
@@ -5858,6 +5861,8 @@ function emptyAdminEconomicsWindow(): AdminEconomicsWindow {
     purchaseCostCny: 0,
     grossMarginMicro: 0,
     grossMarginCny: 0,
+    unpricedRevenueMicro: 0,
+    unpricedRevenueCny: 0,
     freeTrialCostMicro: 0,
     freeTrialCostCny: 0,
   };
@@ -5870,6 +5875,7 @@ interface OrderWindowAggRow {
   revenue_micro: number;
   purchase_cost_micro: number;
   gross_margin_micro: number;
+  unpriced_revenue_micro?: number;
   free_trial_cost_micro: number;
 }
 
@@ -5878,6 +5884,7 @@ function mapOrderWindowAgg(row: OrderWindowAggRow | null): AdminEconomicsWindow 
   const revenueMicro = Math.max(0, Math.trunc(Number(row.revenue_micro) || 0));
   const purchaseCostMicro = Math.max(0, Math.trunc(Number(row.purchase_cost_micro) || 0));
   const grossMarginMicro = Math.trunc(Number(row.gross_margin_micro) || 0);
+  const unpricedRevenueMicro = Math.max(0, Math.trunc(Number(row.unpriced_revenue_micro) || 0));
   const freeTrialCostMicro = Math.max(0, Math.trunc(Number(row.free_trial_cost_micro) || 0));
   return {
     orderCount: Math.max(0, Math.trunc(Number(row.order_count) || 0)),
@@ -5889,6 +5896,8 @@ function mapOrderWindowAgg(row: OrderWindowAggRow | null): AdminEconomicsWindow 
     purchaseCostCny: microToCny(purchaseCostMicro),
     grossMarginMicro,
     grossMarginCny: microToCny(grossMarginMicro),
+    unpricedRevenueMicro,
+    unpricedRevenueCny: microToCny(unpricedRevenueMicro),
     freeTrialCostMicro,
     freeTrialCostCny: microToCny(freeTrialCostMicro),
   };
@@ -5907,8 +5916,9 @@ export async function getAdminGatewayEconomics(
            SUM(CASE WHEN state = 'settled' THEN 1 ELSE 0 END) AS settled_count,
            SUM(CASE WHEN state = 'settled' AND is_free_trial = 1 THEN 1 ELSE 0 END) AS free_trial_count,
            COALESCE(SUM(CASE WHEN state = 'settled' THEN COALESCE(charge_micro, 0) ELSE 0 END), 0) AS revenue_micro,
-           COALESCE(SUM(CASE WHEN state = 'settled' THEN COALESCE(purchase_micro, 0) ELSE 0 END), 0) AS purchase_cost_micro,
-           COALESCE(SUM(CASE WHEN state = 'settled' THEN COALESCE(gross_margin_micro, COALESCE(charge_micro, 0) - COALESCE(purchase_micro, 0)) ELSE 0 END), 0) AS gross_margin_micro,
+           COALESCE(SUM(CASE WHEN state IN ('settled', 'released') THEN COALESCE(purchase_micro, 0) ELSE 0 END), 0) AS purchase_cost_micro,
+           COALESCE(SUM(CASE WHEN state = 'settled' AND purchase_micro IS NOT NULL THEN COALESCE(gross_margin_micro, COALESCE(charge_micro, 0) - purchase_micro) WHEN state = 'released' AND purchase_micro IS NOT NULL THEN COALESCE(gross_margin_micro, -purchase_micro) ELSE 0 END), 0) AS gross_margin_micro,
+           COALESCE(SUM(CASE WHEN state = 'settled' AND purchase_micro IS NULL THEN COALESCE(charge_micro, 0) ELSE 0 END), 0) AS unpriced_revenue_micro,
            COALESCE(SUM(CASE WHEN state = 'settled' AND is_free_trial = 1 THEN COALESCE(purchase_micro, 0) ELSE 0 END), 0) AS free_trial_cost_micro
          FROM gw_orders
          WHERE created_at >= datetime('now', ?)`,
@@ -5948,13 +5958,14 @@ export async function getAdminGatewayEconomics(
         .prepare(
           `SELECT channel_id,
                   COALESCE(SUM(CASE WHEN state = 'settled' THEN COALESCE(charge_micro, 0) ELSE 0 END), 0) AS rev_micro,
-                  COALESCE(SUM(CASE WHEN state = 'settled' THEN COALESCE(purchase_micro, 0) ELSE 0 END), 0) AS pur_micro,
-                  COALESCE(SUM(CASE WHEN state = 'settled' THEN COALESCE(gross_margin_micro, COALESCE(charge_micro, 0) - COALESCE(purchase_micro, 0)) ELSE 0 END), 0) AS mar_micro
+                  COALESCE(SUM(CASE WHEN state IN ('settled', 'released') THEN COALESCE(purchase_micro, 0) ELSE 0 END), 0) AS pur_micro,
+                  COALESCE(SUM(CASE WHEN state = 'settled' AND purchase_micro IS NOT NULL THEN COALESCE(gross_margin_micro, COALESCE(charge_micro, 0) - purchase_micro) WHEN state = 'released' AND purchase_micro IS NOT NULL THEN COALESCE(gross_margin_micro, -purchase_micro) ELSE 0 END), 0) AS mar_micro,
+                  COALESCE(SUM(CASE WHEN state = 'settled' AND purchase_micro IS NULL THEN COALESCE(charge_micro, 0) ELSE 0 END), 0) AS unpriced_rev_micro
            FROM gw_orders
            WHERE channel_id IS NOT NULL AND created_at >= datetime('now', '-24 hours')
            GROUP BY channel_id`,
         )
-        .all<{ channel_id: number; rev_micro: number; pur_micro: number; mar_micro: number }>(),
+        .all<{ channel_id: number; rev_micro: number; pur_micro: number; mar_micro: number; unpriced_rev_micro: number }>(),
     ]);
 
     const hMap = new Map<number, ChannelHealthAggDbRow>();
@@ -5965,12 +5976,13 @@ export async function getAdminGatewayEconomics(
     for (const r of circuitRes.results ?? []) {
       cMap.set(Number(r.channel_id), Math.max(0, Math.trunc(Number(r.cnt) || 0)));
     }
-    const oMap = new Map<number, { rev: number; pur: number; mar: number }>();
+    const oMap = new Map<number, { rev: number; pur: number; mar: number; unpricedRev: number }>();
     for (const r of orderChRes.results ?? []) {
       oMap.set(Number(r.channel_id), {
         rev: Math.max(0, Math.trunc(Number(r.rev_micro) || 0)),
         pur: Math.max(0, Math.trunc(Number(r.pur_micro) || 0)),
         mar: Math.trunc(Number(r.mar_micro) || 0),
+        unpricedRev: Math.max(0, Math.trunc(Number(r.unpriced_rev_micro) || 0)),
       });
     }
 
@@ -6001,6 +6013,7 @@ export async function getAdminGatewayEconomics(
         revenueMicro24h: ord?.rev ?? 0,
         purchaseCostMicro24h: ord?.pur ?? 0,
         grossMarginMicro24h: ord?.mar ?? 0,
+        unpricedRevenueMicro24h: ord?.unpricedRev ?? 0,
       };
     });
 

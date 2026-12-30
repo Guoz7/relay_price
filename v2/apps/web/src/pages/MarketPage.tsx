@@ -6141,15 +6141,9 @@ export function MarketPage({
                     </div>
                   )}
 
-                  {/* One-Line Mobile Workflow + Self-API Escape Hatch */}
+                  {/* One-Line Mobile Workflow */}
                   <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-slate-100 bg-slate-50/60 px-3 py-1.5 text-[11px] text-slate-500 dark:border-slate-800/80 dark:bg-slate-950/40 dark:text-slate-400">
                     <span>点卡片看验真与起充，点「收藏」回电脑配端</span>
-                    <Link
-                      href="/api"
-                      className="shrink-0 font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                    >
-                      懒得选？用自营 API →
-                    </Link>
                   </div>
                 </div>
                 {isLoading && (

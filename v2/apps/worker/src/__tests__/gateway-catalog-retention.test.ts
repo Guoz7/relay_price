@@ -30,11 +30,11 @@ const MIGRATION_0019_SQL = readFileSync(
   "utf8",
 );
 const MIGRATION_0020_SQL = readFileSync(
-  new URL("../../migrations/0020_agentied_top_catalog_sync.sql", import.meta.url),
+  new URL("../../migrations/0021_agentied_top_catalog_sync.sql", import.meta.url),
   "utf8",
 );
 const MIGRATION_0021_SQL = readFileSync(
-  new URL("../../migrations/0021_full_market_catalog_and_recruitment.sql", import.meta.url),
+  new URL("../../migrations/0022_full_market_catalog_and_recruitment.sql", import.meta.url),
   "utf8",
 );
 

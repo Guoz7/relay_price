@@ -286,8 +286,8 @@ export function BusinessPage() {
             fetchedAt: selfFromMarket?.quote.fetchedAt ?? null,
             uptime30d: selfStation?.uptime30d ?? selfFromMarket?.uptime30d ?? null,
             medianMs: selfStation?.medianMs ?? selfFromMarket?.medianMs ?? null,
-            supportsInvoice: true,
-            supportsContract: true,
+            supportsInvoice: Boolean(selfStation?.supportsInvoice ?? selfFromMarket?.supportsInvoice),
+            supportsContract: Boolean(selfStation?.supportsContract ?? selfFromMarket?.supportsContract),
             liveProbedLabel:
               selfFromMarket?.liveBench?.probe && selfFromMarket.liveBench.probe.n7d >= 6
                 ? `7日 ${selfFromMarket.liveBench.probe.sr7d.toFixed(0)}% · ${selfFromMarket.liveBench.probe.n7d}次`
@@ -304,7 +304,7 @@ export function BusinessPage() {
           r.domain.toLowerCase() !== TRIAL_DOMAIN &&
           !r.domain.toLowerCase().endsWith(`.${TRIAL_DOMAIN}`),
       )
-      .filter((r) => !onlyRegisteredQual || Boolean(r.supportsInvoice || r.supportsContract || r.liveBench?.inv))
+      .filter((r) => !onlyRegisteredQual || Boolean(r.supportsInvoice || r.supportsContract))
       .slice(0, 6)
       .map((row) => {
         const targetKey = isMaskedDomain(row.domain) ? row.siteToken || row.domain : row.domain;
@@ -322,7 +322,7 @@ export function BusinessPage() {
           fetchedAt: row.quote.fetchedAt ?? null,
           uptime30d: row.uptime30d,
           medianMs: row.medianMs,
-          supportsInvoice: Boolean(row.supportsInvoice || row.liveBench?.inv),
+          supportsInvoice: Boolean(row.supportsInvoice),
           supportsContract: Boolean(row.supportsContract),
           liveProbedLabel:
             probe && probe.n7d >= 6 ? `7日 ${probe.sr7d.toFixed(0)}% · ${probe.n7d}次` : null,

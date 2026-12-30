@@ -34,9 +34,12 @@ import {
 import {
   getAuthenticatedUsername,
   getClientIp,
+  getClientIpPrefix,
   hashClientIp,
   isAllowedOrigin,
+  isScraperUserAgent,
 } from "../lib/shield.js";
+import { normalizePartnerCode, signPartnerLandingToken } from "../lib/partner-token.js";
 import { clearGatewayInvalidKeyCache } from "./gateway-proxy.js";
 
 export const gatewayAccountRoutes = new Hono<{ Bindings: Env }>();
@@ -46,6 +49,9 @@ const redeemAttempts = new Map<string, number[]>();
 
 const PAY_ORDER_MAX_PER_MIN = 10;
 const payOrderAttempts = new Map<string, number[]>();
+
+const PARTNER_LOOKUP_MAX_PER_MIN = 30;
+const partnerLookupAttempts = new Map<string, number[]>();
 
 export function resetGatewayRedeemRateLimitForTests(): void {
   redeemAttempts.clear();
@@ -839,5 +845,66 @@ gatewayAccountRoutes.post("/pay/notify/custom", async (c) => {
       { ok: false, error: "settlement_error", message: "入账暂时失败，请稍后重试" },
       503,
     );
+  }
+});
+
+// Public read-only partner/invite code check (used ONLY on /api to display honest disclosure
+// and mint a short-lived HMAC landingToken that prevents cross-page attribution spoofing).
+gatewayAccountRoutes.get("/partner/:code", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const ua = (c.req.header("user-agent") || "").trim();
+  if (ua && isScraperUserAgent(ua, { blockSearchBots: true })) {
+    return c.json({ ok: false, error: "forbidden" }, 403);
+  }
+  const ipHash = await hashClientIp(c, c.env);
+  if (!checkWindowRateLimit(partnerLookupAttempts, PARTNER_LOOKUP_MAX_PER_MIN, ipHash)) {
+    return c.json({ ok: false, error: "rate_limited", message: "校验过于频繁，请稍后再试" }, 429);
+  }
+
+  let rawParam = "";
+  try {
+    rawParam = decodeURIComponent(c.req.param("code") || "");
+  } catch {
+    rawParam = c.req.param("code") || "";
+  }
+  const code = normalizePartnerCode(rawParam);
+  if (!code) {
+    return c.json({ ok: true as const, valid: false, partner: null });
+  }
+  try {
+    const row = await c.env.DB.prepare(
+      `SELECT code, display_name, attribution_window_days
+       FROM gw_partners
+       WHERE code = ?
+         AND status = 'active'
+         AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))`,
+    )
+      .bind(code)
+      .first<{
+        code: string;
+        display_name: string;
+        attribution_window_days: number;
+      }>();
+    if (!row) {
+      return c.json({ ok: true as const, valid: false, partner: null });
+    }
+    const ipPrefix = getClientIpPrefix(c);
+    const landingToken = await signPartnerLandingToken(c.env, {
+      code: row.code,
+      ipPrefix,
+      ttlSec: 1800,
+    });
+    return c.json({
+      ok: true as const,
+      valid: true,
+      partner: {
+        code: row.code,
+        displayName: row.display_name,
+        attributionWindowDays: Math.max(1, Math.min(365, Math.trunc(Number(row.attribution_window_days) || 180))),
+        landingToken,
+      },
+    });
+  } catch {
+    return c.json({ ok: true as const, valid: false, partner: null });
   }
 });

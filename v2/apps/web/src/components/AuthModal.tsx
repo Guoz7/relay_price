@@ -11,7 +11,16 @@ import {
   X,
 } from "lucide-react";
 import { formatRelativeTime } from "@relay/shared";
-import { fetchAuthConfig } from "../lib/api";
+import { fetchAuthConfig, fetchGatewayPartnerInfo } from "../lib/api";
+import {
+  clearPendingPartnerAttribution,
+  isSelfApiPath,
+  normalizePartnerCode,
+  PARTNER_UPDATED_EVENT,
+  readPendingPartnerAttribution,
+  savePendingPartnerAttribution,
+  type PendingPartnerAttribution,
+} from "../lib/partnerAttribution";
 import { appStore, useAppStore } from "../lib/store";
 import { TurnstileWidget } from "./TurnstileWidget";
 
@@ -31,6 +40,12 @@ export function AuthModal() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
+  const [pendingPartner, setPendingPartner] = useState<PendingPartnerAttribution | null>(null);
+  const [partnerConfirmed, setPartnerConfirmed] = useState(false);
+  const [showInviteInput, setShowInviteInput] = useState(false);
+  const [inviteDraft, setInviteDraft] = useState("");
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteErr, setInviteErr] = useState<string | null>(null);
   const closeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -69,13 +84,63 @@ export function AuthModal() {
   }, [authUser]);
 
   useEffect(() => {
+    const syncPartner = () => {
+      const pending = readPendingPartnerAttribution();
+      setPendingPartner(pending);
+      // Explicit opt-in: only pre-checked when user clicked the banner CTA or manually verified a code
+      setPartnerConfirmed(Boolean(pending?.userInitiated));
+    };
     if (authModalOpen && !authUser) {
       setTab(authModalDefaultTab || "login");
       setErr(null);
       setOkMsg(null);
       setTsToken(null);
+      setInviteErr(null);
+      setInviteDraft("");
+      setShowInviteInput(false);
+      syncPartner();
     }
+    if (typeof window === "undefined") return;
+    window.addEventListener(PARTNER_UPDATED_EVENT, syncPartner);
+    return () => window.removeEventListener(PARTNER_UPDATED_EVENT, syncPartner);
   }, [authModalOpen, authModalDefaultTab, authUser]);
+
+  const handleVerifyInviteCode = async () => {
+    setInviteErr(null);
+    const code = normalizePartnerCode(inviteDraft);
+    if (!code) {
+      setInviteErr("请输入有效的邀请码或 /api 邀请链接");
+      return;
+    }
+    setInviteBusy(true);
+    try {
+      const res = await fetchGatewayPartnerInfo(code);
+      if (res.valid && res.partner) {
+        const next: PendingPartnerAttribution = {
+          code: res.partner.code,
+          displayName: res.partner.displayName,
+          attributionWindowDays: res.partner.attributionWindowDays,
+          landingToken: res.partner.landingToken,
+          entryMode: "manual_code",
+          sourcePath: "/api",
+          capturedAt: new Date().toISOString(),
+          expiresAtMs: Date.now() + 30 * 60_000,
+          userInitiated: true,
+        };
+        savePendingPartnerAttribution(next);
+        setPendingPartner(next);
+        setPartnerConfirmed(true);
+        setShowInviteInput(false);
+        setInviteDraft("");
+      } else {
+        setInviteErr("未找到有效的推广邀请码，或该活动已过期");
+      }
+    } catch {
+      setInviteErr("核验暂时失败，请稍后重试");
+    } finally {
+      setInviteBusy(false);
+    }
+  };
 
   // Cloud unbinding & lifecycle controls (logged-in state)
   const [actionBusy, setActionBusy] = useState<"unbind" | "clear_blob" | "logout_clear" | "delete_acct" | null>(null);
@@ -135,9 +200,23 @@ export function AuthModal() {
     const isRegister = tab === "register";
     setBusy(true);
     try {
+      const partnerPayload =
+        isRegister && pendingPartner && partnerConfirmed
+          ? {
+              code: pendingPartner.code,
+              confirmed: true,
+              sourcePath: pendingPartner.sourcePath,
+              landingToken: pendingPartner.landingToken,
+              entryMode: pendingPartner.entryMode,
+            }
+          : null;
       const signedInUser = isRegister
-        ? await appStore.registerAccount(u, password, u.split("@")[0] || u, tsToken || undefined)
+        ? await appStore.registerAccount(u, password, u.split("@")[0] || u, tsToken || undefined, partnerPayload)
         : await appStore.loginAccount(u, password, tsToken || undefined);
+      // Clear pending partner attribution on BOTH register and login so logging out later
+      // cannot resurrect a stale partner code for a different account.
+      clearPendingPartnerAttribution();
+      setPendingPartner(null);
       setOkMsg(isRegister ? "注册成功" : "登录成功");
       setPassword("");
       setPassword2("");
@@ -555,6 +634,72 @@ export function AuthModal() {
                       placeholder="再次输入密码"
                       className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[16px] sm:text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
                     />
+                  </div>
+                )}
+
+                {tab === "register" && pendingPartner && (
+                  <div className="space-y-1.5 rounded-xl border border-blue-200/80 bg-blue-50/70 p-2.5 text-xs text-slate-700 dark:border-blue-800/70 dark:bg-blue-950/35 dark:text-slate-200">
+                    <label className="flex items-start gap-2">
+                      <input
+                        type="checkbox"
+                        checked={partnerConfirmed}
+                        onChange={(e) => setPartnerConfirmed(e.target.checked)}
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-blue-600"
+                      />
+                      <span className="leading-relaxed">
+                        明确确认关联自营推广方 <strong>{pendingPartner.displayName}</strong>（码：
+                        <code className="font-mono">{pendingPartner.code}</code>
+                        ，仅对后续 {pendingPartner.attributionWindowDays} 天内自营付费净消耗生效，不影响单价）
+                      </span>
+                    </label>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearPendingPartnerAttribution();
+                          setPendingPartner(null);
+                          setPartnerConfirmed(false);
+                        }}
+                        className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                      >
+                        清除邀请码（无推荐注册）
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {tab === "register" && !pendingPartner && typeof window !== "undefined" && isSelfApiPath(window.location.pathname) && (
+                  <div className="text-xs">
+                    {!showInviteInput ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowInviteInput(true)}
+                        className="text-[11.5px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                      >
+                        有推荐邀请码或邀请链接？（可选）
+                      </button>
+                    ) : (
+                      <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 dark:border-slate-700 dark:bg-slate-900/60">
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={inviteDraft}
+                            onChange={(e) => setInviteDraft(e.target.value)}
+                            placeholder="输入邀请码（如 x20k）或粘贴邀请链接"
+                            className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                          />
+                          <button
+                            type="button"
+                            disabled={inviteBusy || !inviteDraft.trim()}
+                            onClick={() => void handleVerifyInviteCode()}
+                            className="shrink-0 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900"
+                          >
+                            {inviteBusy ? "核验中…" : "核验"}
+                          </button>
+                        </div>
+                        {inviteErr && <p className="text-[11px] text-rose-600">{inviteErr}</p>}
+                      </div>
+                    )}
                   </div>
                 )}
 

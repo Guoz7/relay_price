@@ -76,6 +76,8 @@ const BARE_SCRAPER_UA_RE =
   /^(?:curl|wget|scrapy|axios|httpie|httpx|python|go-http-client|got|reqwest|hyper|libcurl|firecrawl)(?:[\s/]|$)/i;
 const SEARCH_BOT_UA_RE =
   /(?:googlebot|bingbot|baiduspider|sogou|360spider|yisouspider|sosospider|shenmaspider)/i;
+const SOCIAL_PREVIEW_BOT_UA_RE =
+  /(?:twitterbot|facebookexternalhit|linkedinbot|slackbot|discordbot|telegrambot)/i;
 const MULTI_PART_TLDS = new Set(["co.uk", "com.cn", "net.cn", "org.cn", "com.hk", "com.tw", "co.jp"]);
 
 const hmacKeyCache = new Map<string, CryptoKey>();
@@ -468,6 +470,11 @@ export function isSearchEngineBot(ua: string | null | undefined): boolean {
   return SEARCH_BOT_UA_RE.test(ua);
 }
 
+export function isSocialPreviewBot(ua: string | null | undefined): boolean {
+  if (!ua || typeof ua !== "string") return false;
+  return SOCIAL_PREVIEW_BOT_UA_RE.test(ua);
+}
+
 export function isScraperUserAgent(
   ua: string | null | undefined,
   options?: { blockSearchBots?: boolean },
@@ -476,14 +483,15 @@ export function isScraperUserAgent(
   const trimmed = ua.trim();
   if (!trimmed) return true;
 
-  if (isSearchEngineBot(trimmed)) {
-    return Boolean(options?.blockSearchBots);
-  }
-
+  // Reject explicit scraper signatures BEFORE bot allowlists so `python-requests Twitterbot` cannot spoof.
   if (BARE_SCRAPER_UA_RE.test(trimmed)) return true;
   const lower = trimmed.toLowerCase();
   for (const sig of SCRAPER_UA_SUBSTRINGS) {
     if (lower.includes(sig)) return true;
+  }
+
+  if (isSearchEngineBot(trimmed) || isSocialPreviewBot(trimmed)) {
+    return Boolean(options?.blockSearchBots);
   }
   return false;
 }

@@ -1511,12 +1511,32 @@ export function authRegister(body: {
   vaultIv?: string | null;
   siteCount?: number;
   turnstileToken?: string;
+  partnerCode?: string;
+  partnerConfirmed?: boolean;
+  partnerSourcePath?: string;
+  partnerLandingToken?: string;
+  partnerEntryMode?: "link" | "manual_code";
 }) {
   return fetchJson<AuthSessionResponse>(`${API_BASE}/auth/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+export interface GatewayPartnerPublicInfo {
+  code: string;
+  displayName: string;
+  channelType: string;
+  attributionWindowDays: number;
+  landingToken: string;
+  disclosure: string;
+}
+
+export function fetchGatewayPartnerInfo(code: string) {
+  return fetchJson<{ ok: true; valid: boolean; partner: GatewayPartnerPublicInfo | null }>(
+    `${API_BASE}/gateway/partner/${encodeURIComponent(code.trim().toLowerCase())}`,
+  );
 }
 
 export function authLogin(body: { username: string; authProof: string; turnstileToken?: string }) {
@@ -2371,6 +2391,110 @@ export function adminDeletePartner(adminSecret: string, domain: string) {
     `${API_BASE}/admin/partners/${encodeURIComponent(domain.trim().toLowerCase())}`,
     {
       method: "DELETE",
+      headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+    },
+  );
+}
+
+export interface GatewayPartnerAdminItem {
+  code: string;
+  displayName: string;
+  channelType: string;
+  status: "active" | "paused" | "revoked";
+  attributionWindowDays: number;
+  expiresAt: string | null;
+  notes: string | null;
+  activeBoundUsers: number;
+  landingUrl: string;
+  inviteUrl: string;
+  inviteCode: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GatewayPartnerUpsertPayload {
+  code: string;
+  displayName: string;
+  channelType?: string;
+  status?: "active" | "paused" | "revoked";
+  attributionWindowDays?: number;
+  expiresAt?: string | null;
+  notes?: string | null;
+}
+
+export interface GatewayPartnerStatementBreakdownRow {
+  modelId: string;
+  tier: string;
+  commissionBps: number;
+  settledOrders: number;
+  activePayingUsers: number;
+  paidRevenueMicro: number;
+  paidRevenueCny: number;
+  payableCommissionMicro: number;
+  payableCommissionCny: number;
+  pendingCostAuditCommissionMicro: number;
+  pendingCostAuditCommissionCny: number;
+  unpricedRevenueMicro: number;
+  unpricedRevenueCny: number;
+}
+
+export interface GatewayPartnerStatementResponse {
+  ok: true;
+  month: string;
+  timezone: string;
+  windowUtc: { startUtc: string; endUtc: string };
+  partner: {
+    code: string;
+    displayName: string;
+    channelType: string;
+    status: string;
+    totalBoundUsers: number;
+    newBoundUsersInMonth: number;
+  };
+  summary: {
+    paidRevenueMicro: number;
+    paidRevenueCny: number;
+    pricedRevenueMicro: number;
+    pricedRevenueCny: number;
+    unpricedRevenueMicro: number;
+    unpricedRevenueCny: number;
+    payableCommissionMicro: number;
+    payableCommissionCny: number;
+    pendingCostAuditCommissionMicro: number;
+    pendingCostAuditCommissionCny: number;
+  };
+  deductionAudit: {
+    adminCreditMicro: number;
+    adminCreditCny: number;
+    adminDebitMicro: number;
+    adminDebitCny: number;
+    usageRefundMicro: number;
+    usageRefundCny: number;
+    note: string;
+  };
+  unmappedModels: string[];
+  breakdown: GatewayPartnerStatementBreakdownRow[];
+}
+
+export function adminListGatewayPartners(adminSecret: string) {
+  return fetchJson<{ ok: true; partners: GatewayPartnerAdminItem[] }>(`${API_BASE}/admin/gateway/partners`, {
+    headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+  });
+}
+
+export function adminUpsertGatewayPartner(adminSecret: string, payload: GatewayPartnerUpsertPayload) {
+  return fetchJson<{ ok: true; partner: GatewayPartnerAdminItem }>(`${API_BASE}/admin/gateway/partners`, {
+    method: "POST",
+    headers: adminHeaders(adminSecret),
+    body: JSON.stringify(payload),
+  });
+}
+
+export function adminGetGatewayPartnerStatement(adminSecret: string, code: string, month?: string) {
+  const qs = month && month.trim() ? `?month=${encodeURIComponent(month.trim())}` : "";
+  return fetchJson<GatewayPartnerStatementResponse>(
+    `${API_BASE}/admin/gateway/partners/${encodeURIComponent(code.trim().toLowerCase())}/statement${qs}`,
+    {
       headers: { Authorization: `Bearer ${adminSecret.trim()}` },
     },
   );

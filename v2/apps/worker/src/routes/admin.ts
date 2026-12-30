@@ -3,6 +3,11 @@ import { PipelineManifestSchema, PRICE_ZONE_META, SELF_OPERATED_PROFILES } from 
 import { cachedJson } from "../cache.js";
 import { type Env, timingSafeEqual } from "../env.js";
 import {
+  normalizePartnerCode,
+  parseUtcSqliteTimestamp,
+  resolveBeijingMonthBounds,
+} from "../lib/partner-token.js";
+import {
   appendGovernanceLog,
   deletePartnerEntry,
   loadGovernanceLogs,
@@ -3043,4 +3048,291 @@ adminRoutes.post("/admin/gateway/pay/orders/:orderNo/confirm", async (c) => {
       503,
     );
   }
+});
+
+// ================= SELF-API PARTNER MANAGEMENT & MONTHLY STATEMENT =================
+// Strictly separated under /admin/gateway/partners/* (isolated from third-party KV registry /admin/partners/*).
+
+adminRoutes.get("/admin/gateway/partners", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const rowsRes = await c.env.DB.prepare(
+    `SELECT p.code, p.display_name, p.channel_type, p.status, p.attribution_window_days,
+            p.expires_at, p.notes, p.created_at, p.updated_at,
+            COUNT(CASE WHEN a.revoked_at IS NULL THEN 1 END) AS active_bound_users
+     FROM gw_partners p
+     LEFT JOIN gw_partner_attributions a ON a.partner_code = p.code
+     GROUP BY p.code
+     ORDER BY p.created_at DESC
+     LIMIT 200`,
+  ).all<{
+    code: string;
+    display_name: string;
+    channel_type: string;
+    status: string;
+    attribution_window_days: number;
+    expires_at: string | null;
+    notes: string | null;
+    created_at: string;
+    updated_at: string;
+    active_bound_users: number;
+  }>();
+
+  return c.json({
+    ok: true as const,
+    partners: (rowsRes.results ?? []).map((r) => ({
+      code: r.code,
+      displayName: r.display_name,
+      channelType: r.channel_type,
+      status: r.status,
+      attributionWindowDays: Math.trunc(Number(r.attribution_window_days) || 180),
+      expiresAt: r.expires_at,
+      notes: r.notes,
+      activeBoundUsers: Math.trunc(Number(r.active_bound_users) || 0),
+      landingUrl: `/api?partner=${encodeURIComponent(r.code)}`,
+      inviteUrl: `/api?invite=${encodeURIComponent(r.code)}`,
+      inviteCode: r.code,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    })),
+  });
+});
+
+adminRoutes.post("/admin/gateway/partners", async (c) => {
+  c.header("Cache-Control", "no-store");
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  }
+  const code = normalizePartnerCode(body.code);
+  const displayName = typeof body.displayName === "string" ? body.displayName.trim().slice(0, 64) : "";
+  const channelType = typeof body.channelType === "string" && body.channelType.trim() ? body.channelType.trim().slice(0, 32) : "x_twitter";
+  const status = typeof body.status === "string" ? body.status.trim().toLowerCase() : "active";
+  const windowDaysRaw = Number(body.attributionWindowDays ?? 180);
+  const windowDays = Number.isFinite(windowDaysRaw) ? Math.max(1, Math.min(365, Math.trunc(windowDaysRaw))) : 180;
+  const parsedExpiry = parseUtcSqliteTimestamp(body.expiresAt);
+  const notes = typeof body.notes === "string" ? body.notes.trim().slice(0, 300) : null;
+
+  if (!code) {
+    return c.json({ ok: false, error: "invalid_code", message: "合作标识仅支持 2-32 位小写字母、数字、下划线或短横线，且不可使用系统保留词" }, 400);
+  }
+  if (!displayName) {
+    return c.json({ ok: false, error: "missing_name", message: "请填写合作方展示名称" }, 400);
+  }
+  if (status !== "active" && status !== "paused" && status !== "revoked") {
+    return c.json({ ok: false, error: "invalid_status", message: "状态仅支持 active / paused / revoked" }, 400);
+  }
+  if (!parsedExpiry.ok) {
+    return c.json({ ok: false, error: "invalid_expires_at", message: parsedExpiry.error }, 400);
+  }
+
+  await c.env.DB.prepare(
+    `INSERT INTO gw_partners (code, display_name, channel_type, status, attribution_window_days, expires_at, notes, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(code) DO UPDATE SET
+       display_name = excluded.display_name,
+       channel_type = excluded.channel_type,
+       status = excluded.status,
+       attribution_window_days = excluded.attribution_window_days,
+       expires_at = excluded.expires_at,
+       notes = excluded.notes,
+       updated_at = datetime('now')`,
+  )
+    .bind(code, displayName, channelType, status, windowDays, parsedExpiry.value, notes)
+    .run();
+
+  return c.json({
+    ok: true as const,
+    partner: {
+      code,
+      displayName,
+      channelType,
+      status,
+      attributionWindowDays: windowDays,
+      expiresAt: parsedExpiry.value,
+      landingUrl: `/api?partner=${encodeURIComponent(code)}`,
+      inviteUrl: `/api?invite=${encodeURIComponent(code)}`,
+      inviteCode: code,
+    },
+  });
+});
+
+adminRoutes.get("/admin/gateway/partners/:code/statement", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const code = normalizePartnerCode(c.req.param("code"));
+  if (!code) {
+    return c.json({ ok: false, error: "invalid_code" }, 400);
+  }
+  const monthBounds = resolveBeijingMonthBounds(c.req.query("month"));
+  if (!monthBounds.ok) {
+    return c.json({ ok: false, error: "invalid_month", message: monthBounds.error }, 400);
+  }
+  const { month, startUtc, endUtc } = monthBounds;
+
+  const partner = await c.env.DB.prepare(
+    `SELECT code, display_name, channel_type, status, attribution_window_days, expires_at FROM gw_partners WHERE code = ?`,
+  )
+    .bind(code)
+    .first<{
+      code: string;
+      display_name: string;
+      channel_type: string;
+      status: string;
+      attribution_window_days: number;
+      expires_at: string | null;
+    }>();
+  if (!partner) {
+    return c.json({ ok: false, error: "partner_not_found" }, 404);
+  }
+
+  const [boundStats, rowsRes, ledgerAudit] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT
+         COUNT(CASE WHEN revoked_at IS NULL THEN 1 END) AS active_bound,
+         COUNT(CASE WHEN revoked_at IS NULL AND bound_at >= ? AND bound_at < ? THEN 1 END) AS new_in_month
+       FROM gw_partner_attributions
+       WHERE partner_code = ?`,
+    )
+      .bind(startUtc, endUtc, code)
+      .first<{ active_bound: number; new_in_month: number }>(),
+    c.env.DB.prepare(
+      `SELECT
+         o.model_id AS model_id,
+         COALESCE(t.tier, 'unmapped') AS tier,
+         COALESCE(t.commission_bps, 0) AS commission_bps,
+         COUNT(*) AS settled_orders,
+         COUNT(DISTINCT o.username) AS active_paying_users,
+         COALESCE(SUM(COALESCE(o.charge_micro, 0)), 0) AS paid_revenue_micro,
+         COALESCE(SUM(CASE WHEN o.purchase_micro IS NOT NULL THEN COALESCE(o.charge_micro, 0) ELSE 0 END), 0) AS priced_revenue_micro,
+         COALESCE(SUM(CASE WHEN o.purchase_micro IS NOT NULL THEN o.purchase_micro ELSE 0 END), 0) AS known_purchase_micro,
+         COALESCE(SUM(CASE WHEN o.purchase_micro IS NULL THEN COALESCE(o.charge_micro, 0) ELSE 0 END), 0) AS unpriced_revenue_micro
+       FROM gw_orders o
+       INNER JOIN gw_partner_attributions a ON a.username = o.username
+       LEFT JOIN gw_model_commission_tiers t ON t.model_id = o.model_id
+       WHERE a.partner_code = ?
+         AND a.revoked_at IS NULL
+         AND o.state = 'settled'
+         AND o.is_free_trial = 0
+         AND COALESCE(o.charge_micro, 0) > 0
+         AND COALESCE(o.settled_at, o.created_at) >= ?
+         AND COALESCE(o.settled_at, o.created_at) < ?
+         AND COALESCE(o.settled_at, o.created_at) >= a.bound_at
+         AND COALESCE(o.settled_at, o.created_at) <= a.expires_at
+       GROUP BY o.model_id, t.tier, t.commission_bps
+       ORDER BY paid_revenue_micro DESC`,
+    )
+      .bind(code, startUtc, endUtc)
+      .all<{
+        model_id: string;
+        tier: string;
+        commission_bps: number;
+        settled_orders: number;
+        active_paying_users: number;
+        paid_revenue_micro: number;
+        priced_revenue_micro: number;
+        known_purchase_micro: number;
+        unpriced_revenue_micro: number;
+      }>(),
+    c.env.DB.prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN l.kind = 'admin_credit' AND l.delta_micro > 0 THEN l.delta_micro ELSE 0 END), 0) AS admin_credit_micro,
+         COALESCE(SUM(CASE WHEN l.kind = 'admin_debit' AND l.delta_micro < 0 THEN -l.delta_micro ELSE 0 END), 0) AS admin_debit_micro,
+         COALESCE(SUM(CASE WHEN l.kind = 'usage_refund' AND l.delta_micro > 0 THEN l.delta_micro ELSE 0 END), 0) AS usage_refund_micro
+       FROM api_wallet_ledger l
+       INNER JOIN gw_partner_attributions a ON a.username = l.username
+       WHERE a.partner_code = ?
+         AND a.revoked_at IS NULL
+         AND l.created_at >= ?
+         AND l.created_at < ?`,
+    )
+      .bind(code, startUtc, endUtc)
+      .first<{
+        admin_credit_micro: number;
+        admin_debit_micro: number;
+        usage_refund_micro: number;
+      }>()
+      .catch(() => null),
+  ]);
+
+  let totalPaidMicro = 0n;
+  let totalPricedMicro = 0n;
+  let totalUnpricedMicro = 0n;
+  let totalPayableCommMicro = 0n;
+  let totalPendingAuditCommMicro = 0n;
+  const unmappedModels: string[] = [];
+
+  const breakdown = (rowsRes.results ?? []).map((r) => {
+    const paidMicro = BigInt(Math.max(0, Math.trunc(Number(r.paid_revenue_micro) || 0)));
+    const pricedMicro = BigInt(Math.max(0, Math.trunc(Number(r.priced_revenue_micro) || 0)));
+    const unpricedMicro = BigInt(Math.max(0, Math.trunc(Number(r.unpriced_revenue_micro) || 0)));
+    const bps = BigInt(Math.max(0, Math.min(3000, Math.trunc(Number(r.commission_bps) || 0))));
+    const payableCommMicro = (pricedMicro * bps) / 10_000n;
+    const pendingCommMicro = (unpricedMicro * bps) / 10_000n;
+    if (r.tier === "unmapped") unmappedModels.push(r.model_id);
+
+    totalPaidMicro += paidMicro;
+    totalPricedMicro += pricedMicro;
+    totalUnpricedMicro += unpricedMicro;
+    totalPayableCommMicro += payableCommMicro;
+    totalPendingAuditCommMicro += pendingCommMicro;
+
+    return {
+      modelId: r.model_id,
+      tier: r.tier,
+      commissionBps: Number(bps),
+      settledOrders: Math.trunc(Number(r.settled_orders) || 0),
+      activePayingUsers: Math.trunc(Number(r.active_paying_users) || 0),
+      paidRevenueMicro: Number(paidMicro),
+      paidRevenueCny: Number((Number(paidMicro) / 1_000_000).toFixed(4)),
+      payableCommissionMicro: Number(payableCommMicro),
+      payableCommissionCny: Number((Number(payableCommMicro) / 1_000_000).toFixed(4)),
+      pendingCostAuditCommissionMicro: Number(pendingCommMicro),
+      pendingCostAuditCommissionCny: Number((Number(pendingCommMicro) / 1_000_000).toFixed(4)),
+      unpricedRevenueMicro: Number(unpricedMicro),
+      unpricedRevenueCny: Number((Number(unpricedMicro) / 1_000_000).toFixed(4)),
+    };
+  });
+
+  const adminCreditMicro = Math.max(0, Math.trunc(Number(ledgerAudit?.admin_credit_micro) || 0));
+  const adminDebitMicro = Math.max(0, Math.trunc(Number(ledgerAudit?.admin_debit_micro) || 0));
+  const usageRefundMicro = Math.max(0, Math.trunc(Number(ledgerAudit?.usage_refund_micro) || 0));
+
+  return c.json({
+    ok: true as const,
+    month,
+    timezone: "Asia/Shanghai",
+    windowUtc: { startUtc, endUtc },
+    partner: {
+      code: partner.code,
+      displayName: partner.display_name,
+      channelType: partner.channel_type,
+      status: partner.status,
+      totalBoundUsers: Math.trunc(Number(boundStats?.active_bound) || 0),
+      newBoundUsersInMonth: Math.trunc(Number(boundStats?.new_in_month) || 0),
+    },
+    summary: {
+      paidRevenueMicro: Number(totalPaidMicro),
+      paidRevenueCny: Number((Number(totalPaidMicro) / 1_000_000).toFixed(4)),
+      pricedRevenueMicro: Number(totalPricedMicro),
+      pricedRevenueCny: Number((Number(totalPricedMicro) / 1_000_000).toFixed(4)),
+      unpricedRevenueMicro: Number(totalUnpricedMicro),
+      unpricedRevenueCny: Number((Number(totalUnpricedMicro) / 1_000_000).toFixed(4)),
+      payableCommissionMicro: Number(totalPayableCommMicro),
+      payableCommissionCny: Number((Number(totalPayableCommMicro) / 1_000_000).toFixed(4)),
+      pendingCostAuditCommissionMicro: Number(totalPendingAuditCommMicro),
+      pendingCostAuditCommissionCny: Number((Number(totalPendingAuditCommMicro) / 1_000_000).toFixed(4)),
+    },
+    deductionAudit: {
+      adminCreditMicro,
+      adminCreditCny: Number((adminCreditMicro / 1_000_000).toFixed(4)),
+      adminDebitMicro,
+      adminDebitCny: Number((adminDebitMicro / 1_000_000).toFixed(4)),
+      usageRefundMicro,
+      usageRefundCny: Number((usageRefundMicro / 1_000_000).toFixed(4)),
+      note: "结算前须核对人工赠额(admin_credit)与退款(usage_refund)，赠额消耗与未核成本单不直接兑付现金佣金。",
+    },
+    unmappedModels,
+    breakdown,
+  });
 });

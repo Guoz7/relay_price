@@ -2045,7 +2045,19 @@ export const appStore = {
     emit();
   },
 
-  async registerAccount(username: string, password: string, displayName?: string, turnstileToken?: string) {
+  async registerAccount(
+    username: string,
+    password: string,
+    displayName?: string,
+    turnstileToken?: string,
+    partner?: {
+      code: string;
+      confirmed: boolean;
+      sourcePath: string;
+      landingToken: string;
+      entryMode?: "link" | "manual_code";
+    } | null,
+  ) {
     const generation = ++sessionGeneration;
     const cleanUser = username.trim().toLowerCase();
     const vaultSalt = generateSaltHex(16);
@@ -2078,6 +2090,15 @@ export const appStore = {
       vaultIv: iv,
       siteCount: local.vault.length,
       turnstileToken,
+      ...(partner && partner.confirmed && partner.code && partner.landingToken
+        ? {
+            partnerCode: partner.code,
+            partnerConfirmed: true,
+            partnerSourcePath: partner.sourcePath,
+            partnerLandingToken: partner.landingToken,
+            partnerEntryMode: partner.entryMode ?? "link",
+          }
+        : {}),
     });
     await activateVault(generation, vaultKey, resp.user);
     assertCurrentSession(generation);

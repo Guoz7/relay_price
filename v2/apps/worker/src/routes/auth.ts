@@ -7,7 +7,8 @@ import {
   validateRegistrationEmail,
   verifyTurnstileToken,
 } from "../lib/email-guard.js";
-import { hashClientIp } from "../lib/shield.js";
+import { getClientIpPrefix, hashClientIp } from "../lib/shield.js";
+import { normalizePartnerCode, verifyPartnerLandingToken } from "../lib/partner-token.js";
 import { isAdminUsername } from "../lib/rate-overrides.js";
 import { getUserSubscription, loadPriceShieldPolicy, redeemActivationCode } from "../lib/price-shield.js";
 import {
@@ -21,7 +22,9 @@ import {
 export const authRoutes = new Hono<{ Bindings: Env }>();
 
 const KV_CANONICAL_PREFIX = "ce:";
-const REGISTER_DAILY_IP_LIMIT = 2;
+// Raised from 2 -> 12 (protected by Turnstile + canonical email dedup) so developers behind
+// shared X/Twitter proxy nodes or office NATs do not immediately hit HTTP 429 on user #3.
+const REGISTER_DAILY_IP_LIMIT = 12;
 
 const USERNAME_RE = /^[a-z0-9][a-z0-9._@+-]{2,63}$/;
 const SESSION_TTL_SEC = 30 * 24 * 60 * 60;
@@ -432,6 +435,11 @@ authRoutes.post("/auth/register", async (c) => {
     siteCount?: number;
     turnstileToken?: string;
     "cf-turnstile-response"?: string;
+    partnerCode?: string;
+    partnerConfirmed?: boolean;
+    partnerSourcePath?: string;
+    partnerLandingToken?: string;
+    partnerEntryMode?: "link" | "manual_code";
   };
   try {
     body = await c.req.json();
@@ -552,6 +560,78 @@ authRoutes.post("/auth/register", async (c) => {
     }
 
     await recordIpRegistration(c.env, ipQuota.key, ipQuota.used);
+
+    // Optional explicit new-user partner attribution:
+    // Strictly gated to /api + explicit user confirmation + valid HMAC landing token
+    // + anti-farming check (never binds previously existing wallets, orders, or deleted/tombstoned emails).
+    let boundPartnerCode: string | null = null;
+    const normPartnerCode = normalizePartnerCode(body.partnerCode);
+    const rawPartnerSource = String(body.partnerSourcePath || "").trim();
+    const entryMode = body.partnerEntryMode === "manual_code" ? "manual_code" : "link";
+    if (
+      body.partnerConfirmed === true &&
+      normPartnerCode &&
+      (rawPartnerSource === "/api" || rawPartnerSource === "/api/") &&
+      c.env.DB
+    ) {
+      const ipPrefix = getClientIpPrefix(c);
+      const tokenValid = await verifyPartnerLandingToken(
+        c.env,
+        body.partnerLandingToken,
+        normPartnerCode,
+        ipPrefix,
+      );
+      if (tokenValid) {
+        try {
+          const [partnerRow, priorAttr, priorWallet, priorOrder] = await Promise.all([
+            c.env.DB.prepare(
+              `SELECT code, attribution_window_days
+               FROM gw_partners
+               WHERE code = ?
+                 AND status = 'active'
+                 AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))`,
+            )
+              .bind(normPartnerCode)
+              .first<{ code: string; attribution_window_days: number }>(),
+            c.env.DB.prepare(
+              `SELECT username FROM gw_partner_attributions
+               WHERE username = ? OR (canonical_email != '' AND canonical_email = ?)
+               LIMIT 1`,
+            )
+              .bind(username, canonicalEmail)
+              .first<{ username: string }>(),
+            c.env.DB.prepare(`SELECT username FROM api_wallets WHERE username = ? LIMIT 1`)
+              .bind(username)
+              .first<{ username: string }>()
+              .catch(() => null),
+            c.env.DB.prepare(`SELECT username FROM gw_orders WHERE username = ? LIMIT 1`)
+              .bind(username)
+              .first<{ username: string }>()
+              .catch(() => null),
+          ]);
+
+          if (partnerRow && !priorAttr && !priorWallet && !priorOrder) {
+            const days = Math.max(1, Math.min(365, Math.trunc(Number(partnerRow.attribution_window_days) || 180)));
+            const insAttr = await c.env.DB.prepare(
+              `INSERT OR IGNORE INTO gw_partner_attributions
+                 (username, canonical_email, partner_code, confirmed_explicitly, source_path, entry_mode, bound_at, expires_at)
+               VALUES (?, ?, ?, 1, '/api', ?, datetime('now'), datetime('now', '+' || ? || ' days'))`,
+            )
+              .bind(username, canonicalEmail, partnerRow.code, entryMode, String(days))
+              .run();
+            if (Number(insAttr.meta.changes || 0) > 0) {
+              boundPartnerCode = partnerRow.code;
+            }
+          }
+        } catch (attrErr) {
+          const msg = attrErr instanceof Error ? attrErr.message : String(attrErr);
+          if (!/no such table/i.test(msg)) {
+            console.error("auth_register_partner_bind_error:", msg);
+          }
+        }
+      }
+    }
+
     const hookPromise = dispatchCompareRegisterWebhook(c.env, username);
     let hasWaitUntil = false;
     try {
@@ -571,6 +651,7 @@ authRoutes.post("/auth/register", async (c) => {
       ok: true,
       token,
       user: serializeUser(user, c.env),
+      partnerBound: boundPartnerCode,
       vault: {
         cipher: vaultCipher,
         iv: vaultIv,
@@ -912,6 +993,23 @@ authRoutes.delete("/auth/account", async (c) => {
     }
     const results = await c.env.DB.batch(cleanup);
     if (results.some((result) => !result.success)) throw new Error("D1 account cleanup failed");
+
+    // Tombstone any active partner attribution so deleting & re-registering cannot silently inherit
+    // or farm referral commissions on a recycled email address.
+    try {
+      await c.env.DB.prepare(
+        `UPDATE gw_partner_attributions
+         SET revoked_at = datetime('now')
+         WHERE username = ? AND revoked_at IS NULL`,
+      )
+        .bind(username)
+        .run();
+    } catch (attrRevokeErr) {
+      const msg = attrRevokeErr instanceof Error ? attrRevokeErr.message : String(attrRevokeErr);
+      if (!/no such table/i.test(msg)) {
+        console.error("auth_account_del_partner_revoke_warn:", msg);
+      }
+    }
 
     // Cross-store KV cleanup: all D1 statements above are idempotent, so delete canonical alias first,
     // then user record (which immediately invalidates all sessions on read), and finally the current session token.

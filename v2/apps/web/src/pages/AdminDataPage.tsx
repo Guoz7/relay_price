@@ -67,6 +67,7 @@ import { downloadCsvFile } from "../lib/csv";
 import { clearAdminE2eeVault } from "../lib/e2eeCloudVault";
 import { appStore, useAppStore } from "../lib/store";
 
+import { AdminGatewayPartnersTab } from "../components/AdminGatewayPartnersTab";
 import { AdminInboxTab } from "../components/AdminInboxTab";
 import { AdminPriceShieldTab } from "../components/AdminPriceShieldTab";
 import { AdminProcurementTab } from "../components/AdminProcurementTab";
@@ -83,6 +84,7 @@ type AdminTab =
   | "anomalies"
   | "ads"
   | "partners"
+  | "gateway_partners"
   | "govlog"
   | "shield";
 
@@ -95,6 +97,7 @@ const VALID_ADMIN_TABS = new Set<AdminTab>([
   "anomalies",
   "ads",
   "partners",
+  "gateway_partners",
   "govlog",
   "shield",
 ]);
@@ -1938,6 +1941,19 @@ export function AdminDataPage() {
 
         <button
           type="button"
+          onClick={() => switchAdminTab("gateway_partners")}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
+            activeTab === "gateway_partners"
+              ? "bg-blue-600 text-white shadow-xs"
+              : "border border-blue-200 bg-blue-50/70 text-blue-800 hover:bg-blue-100/70 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-300"
+          }`}
+        >
+          <Tag className="h-4 w-4" />
+          自营合伙人
+        </button>
+
+        <button
+          type="button"
           onClick={() => switchAdminTab("govlog")}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
             activeTab === "govlog"
@@ -3176,6 +3192,9 @@ export function AdminDataPage() {
 
       {/* ================= TAB 9: ENTERPRISE AI API PROCUREMENT MAINTENANCE CENTER ================= */}
       {activeTab === "procurement" && <AdminProcurementTab secret={secret} />}
+
+      {/* ================= TAB 10: SELF-API PARTNER & INVITE CODE MANAGEMENT ================= */}
+      {activeTab === "gateway_partners" && <AdminGatewayPartnersTab secret={secret} notify={notify} />}
 
       {/* ================= TAB 4: COMMERCIAL AD SLOTS MANAGEMENT ================= */}
       {activeTab === "ads" && (

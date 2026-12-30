@@ -61,6 +61,17 @@ import {
   type GatewayModelFamily,
   type GatewayModelHeartbeatBucket,
 } from "../lib/gatewayClient";
+import { fetchGatewayPartnerInfo } from "../lib/api";
+import {
+  clearPendingPartnerAttribution,
+  extractPartnerCodeFromSearch,
+  markPendingPartnerUserInitiated,
+  PARTNER_UPDATED_EVENT,
+  readPendingPartnerAttribution,
+  savePendingPartnerAttribution,
+  stripPartnerParamsFromSearch,
+  type PendingPartnerAttribution,
+} from "../lib/partnerAttribution";
 import { appStore, useAppStore } from "../lib/store";
 import { usePageSeo } from "../lib/usePageSeo";
 
@@ -819,8 +830,79 @@ export function SelfApiPage() {
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copyFailedId, setCopyFailedId] = useState<string | null>(null);
+  const [activePartner, setActivePartner] = useState<PendingPartnerAttribution | null>(() =>
+    readPendingPartnerAttribution(),
+  );
   const copyTimerRef = useRef<number | undefined>(undefined);
   const handledPayOrderRef = useRef<string | null>(null);
+
+  // Strictly scoped to /api (?partner= / ?invite= / ?code= / ?aff= / ?ref= excluding reserved words):
+  // verifies partner code, issues HMAC landing token, displays honest disclosure, and clears on leave/login/error.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (signedIn) {
+      clearPendingPartnerAttribution();
+      setActivePartner(null);
+      return;
+    }
+    const rawSearch = routeSearch || window.location.search;
+    const code = extractPartnerCodeFromSearch(rawSearch);
+    if (!code) {
+      setActivePartner(readPendingPartnerAttribution());
+      return;
+    }
+    let cancelled = false;
+    void fetchGatewayPartnerInfo(code)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.valid && res.partner) {
+          const item: PendingPartnerAttribution = {
+            code: res.partner.code,
+            displayName: res.partner.displayName,
+            attributionWindowDays: res.partner.attributionWindowDays,
+            landingToken: res.partner.landingToken,
+            entryMode: "link",
+            sourcePath: "/api",
+            capturedAt: new Date().toISOString(),
+            expiresAtMs: Date.now() + 30 * 60_000,
+            userInitiated: false,
+          };
+          savePendingPartnerAttribution(item);
+          setActivePartner(item);
+        } else {
+          clearPendingPartnerAttribution();
+          setActivePartner(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          clearPendingPartnerAttribution();
+          setActivePartner(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [routeSearch, signedIn]);
+
+  // Keep banner synced if user enters/clears invite code inside AuthModal, and clear on leaving /api.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onUpdate = () => setActivePartner(readPendingPartnerAttribution());
+    window.addEventListener(PARTNER_UPDATED_EVENT, onUpdate);
+    return () => {
+      window.removeEventListener(PARTNER_UPDATED_EVENT, onUpdate);
+      clearPendingPartnerAttribution();
+    };
+  }, []);
+
+  const dismissPartnerAttribution = () => {
+    clearPendingPartnerAttribution();
+    setActivePartner(null);
+    if (typeof window === "undefined") return;
+    const qs = stripPartnerParamsFromSearch(window.location.search);
+    setLocation(`/api${qs ? `?${qs}` : ""}`, { replace: true });
+  };
 
   useEffect(() => {
     if (!authToken) {
@@ -1921,6 +2003,38 @@ export function SelfApiPage() {
           }
         />
 
+        {!signedIn && activePartner && (
+          <div
+            role="status"
+            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/70 px-3.5 py-2.5 text-xs text-slate-700 dark:border-blue-800/70 dark:bg-blue-950/35 dark:text-slate-200"
+          >
+            <span className="leading-relaxed">
+              <strong className="text-blue-700 dark:text-blue-300">自营推广提示</strong>：当前通过「
+              <strong>{activePartner.displayName}</strong>
+              」专属链接访问。新客注册确认后，推广方将从您后续有效付费消耗中获得分成，不影响您的单价与公榜排序。
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                variant="primary"
+                size="xs"
+                onClick={() => {
+                  markPendingPartnerUserInitiated();
+                  appStore.openAuthGate(
+                    `通过「${activePartner.displayName}」自营推广链接注册，可在下方自由勾选或取消关联`,
+                    "register",
+                  );
+                }}
+              >
+                新客注册体验
+              </Button>
+              <Button type="button" variant="ghost" size="xs" onClick={dismissPartnerAttribution}>
+                无推荐继续
+              </Button>
+            </span>
+          </div>
+        )}
+
         {activeRoom === "models" && allModels.length > 0 && (
           <V3KpiStrip
             items={[
@@ -2027,10 +2141,10 @@ export function SelfApiPage() {
                   典型入驻 · AI SaaS / Agent 生产业务
                 </div>
                 <div className="mt-0.5 text-[13px] font-bold text-foreground">
-                  9 路同规格热备切换与报错 100% 零扣费
+                  多线路容灾切换与失败请求零扣费
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  主力模型具备最高 9 路同规格通道热备切换，原生透传 Prompt 缓存大幅压降长上下文成本，上游报错或断流 100% 零扣费。
+                  主力模型配置多路同规格通道容灾切换（以实时可用通道为准），原生透传 Prompt 缓存压降长上下文成本，上游未返回或报错请求按网关规则零扣费。
                 </p>
               </div>
 
@@ -2039,10 +2153,10 @@ export function SelfApiPage() {
                   大客户对公 · 一手源头渠道招商
                 </div>
                 <div className="mt-0.5 text-[13px] font-bold text-foreground">
-                  三流一致增值税发票 & 虚位型号源头直采
+                  企业对公开票协商 &amp; 源头渠道直采
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  月耗 ¥1w+ 支持专属协议分组与公对公开票；同时长期直采 Grok / Gemini Carbon / 豆包百炼等一手企业高并发源头（拒收二道混池）。
+                  月耗 ¥1w+ 可提交企业入驻并按书面协议确认对公开票与专属通道；同时长期直采 Grok / Gemini Carbon / 豆包百炼等一手企业高并发源头（拒收二道混池）。
                 </p>
               </div>
             </div>

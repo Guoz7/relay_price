@@ -15,7 +15,8 @@ UPDATE gw_channel_health_events
 SET outcome = 'client_error',
     error_code = 'bad_request_403'
 WHERE outcome = 'attributable_fail'
-  AND error_code = 'upstream_403';
+  AND error_code = 'upstream_403'
+  AND created_at < 1798318000000;
 
 -- Clean pre-default-group test failures on gpt-6.1-sol prior to Token 3591 group='default' fix
 DELETE FROM gw_channel_health_events

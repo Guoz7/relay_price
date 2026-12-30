@@ -32,6 +32,8 @@
       "/sla/*",
       "/business",
       "/business/*",
+      "/partner",
+      "/partner/*",
       "/membership",
       "/membership/*",
       "/community",

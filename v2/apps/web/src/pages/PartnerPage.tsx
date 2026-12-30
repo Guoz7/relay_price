@@ -76,6 +76,7 @@ const PARTNER_FAQS = [
 ] as const;
 
 const CHANNEL_TYPES = [
+  "X (Twitter) / 独立开发者博主",
   "技术博客 / 公众号 / 知乎 / 掘金",
   "B站 / YouTube / 小红书视频号",
   "开源项目 / GitHub / 插件文档",

@@ -126,13 +126,13 @@ const CREATE_ROUTING_OPTIONS: ReadonlyArray<{
   hint: string;
 }> = [
   { value: "balanced", label: "均衡稳健", hint: "兼顾速度、质量与成本" },
-  { value: "verified", label: "品质保真", hint: "优先高一致与稳定回复" },
+  { value: "verified", label: "高一致优选", hint: "优先高一致与稳定回复" },
   { value: "economy", label: "性价比优先", hint: "优先更低按量单价" },
 ];
 
 const ROUTING_SHORT_LABEL: Record<GatewayRoutingProfile, string> = {
   balanced: "均衡",
-  verified: "保真",
+  verified: "优选",
   economy: "省钱",
   stable: "稳态",
   fast: "极速",
@@ -140,7 +140,7 @@ const ROUTING_SHORT_LABEL: Record<GatewayRoutingProfile, string> = {
 
 const ROUTING_FULL_LABEL: Record<GatewayRoutingProfile, string> = {
   balanced: "均衡稳健",
-  verified: "品质保真",
+  verified: "高一致优选",
   economy: "性价比优先",
   stable: "稳态优先",
   fast: "极速响应",

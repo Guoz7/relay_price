@@ -5,6 +5,7 @@ import {
   encodeSiteToken,
   isScraperUserAgent,
   isSearchEngineBot,
+  isSocialPreviewBot,
   maskDomain,
   resolveDomainParam,
 } from "./lib/shield.js";
@@ -1101,6 +1102,14 @@ async function resolveSeoMeta(url: URL, env: Env): Promise<SeoMeta> {
       canonical: `${origin}/business`,
     };
   }
+  if (path === "/partner") {
+    return {
+      title: `自营 API 合伙人计划 · 创作者与社群推广 · ${siteName}`,
+      description:
+        "面向 X (Twitter) 博主、技术创作者、开源作者与开发者社群的审核制推广计划：与比价公榜严格物理隔离，公榜永久 0 佣金，仅按归因新客在自营付费 API 的已结净实付消耗分品类结算。",
+      canonical: `${origin}/partner`,
+    };
+  }
   if (path === "/community") {
     return {
       title: `实测广场 · 全网调价异动、模型实测与结构化实充证据 · ${siteName}`,
@@ -1294,6 +1303,7 @@ export function handleLlmsTxt(req: Request, env: Env): Response {
     `- 商家入驻认领与活动中心: ${origin}/merchant`,
     `- 实测广场（全网调价异动、模型实测与结构化实充证据）: ${origin}/community`,
     `- 企业采购（按量洽谈 / 规范开票）与认证入驻: ${origin}/business`,
+    `- 自营 API 合伙人计划（创作者 / 社群推广，与公榜物理隔离）: ${origin}/partner`,
     `- 评分方法、三档认证与利益披露: ${origin}/about`,
     "",
   ].join("\n");
@@ -1341,6 +1351,7 @@ export async function handleSitemapXml(req: Request, env: Env): Promise<Response
     { loc: "/governance", changefreq: "weekly", priority: "0.8" },
     { loc: "/community", changefreq: "hourly", priority: "0.8" },
     { loc: "/business", changefreq: "weekly", priority: "0.7" },
+    { loc: "/partner", changefreq: "weekly", priority: "0.6" },
     { loc: "/about", changefreq: "monthly", priority: "0.6" },
   ];
 
@@ -1514,7 +1525,7 @@ export async function serveSpaWithSeo(req: Request, env: Env): Promise<Response>
   }
 
   headers.set("Vary", "User-Agent");
-  if (isSearchEngineBot(ua)) {
+  if (isSearchEngineBot(ua) || isSocialPreviewBot(ua)) {
     headers.set("Cache-Control", "public, max-age=60, s-maxage=300, stale-while-revalidate=1800");
   } else {
     headers.set("Cache-Control", "private, no-store");
