@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   CalendarCheck,
@@ -96,7 +96,7 @@ const MAX_SHARE_ENCODED_LEN = 16_000;
 
 /** Hide raw internal batch-crawler/registration machine tags from user-facing notes. */
 const INTERNAL_MACHINE_NOTE_RE =
-  /^(?:auto_closed_[a-z0-9_]+|batch_reg:[a-z0-9_:-]+|probe_[a-z0-9_]+|auto_reg_[a-z0-9_]+)$/i;
+  /^(?:auto_closed[:_][a-z0-9_:-]+|batch_reg[:_][a-z0-9_:-]+|probe_[a-z0-9_:-]+|auto_reg[:_][a-z0-9_:-]+)$/i;
 
 function cleanDisplayNote(raw: string | undefined): string {
   const s = (raw || "").trim();
@@ -449,7 +449,7 @@ export function MyCharityHub({
   onOpenInvokePool,
   onOpenDirectory,
 }: MyCharityHubProps) {
-  const { vault, authToken, authUnlocked, companionExtVersion } = useAppStore();
+  const { vault, authToken, authUnlocked, companionExtVersion, compare } = useAppStore();
   const today = getLocalDateStr();
   const hasCompanion = Boolean(companionExtVersion);
 
@@ -473,6 +473,15 @@ export function MyCharityHub({
 
   // Companion live account sync state per domain
   const [syncingDom, setSyncingDom] = useState<Record<string, boolean>>({});
+  const [dockShareCopied, setDockShareCopied] = useState(false);
+  const batchSyncRef = useRef<{
+    batchId: string;
+    total: number;
+    done: number;
+    keys: number;
+    syncedSites: number;
+    unauthDomains: string[];
+  } | null>(null);
 
   // Share & Export controls
   const [shareTitle, setShareTitle] = useState("我自用的免费公益站清单");
@@ -516,11 +525,22 @@ export function MyCharityHub({
       if (msg.type === "RELAYPRICE_SYNC_ACCOUNT_RESULT") {
         const reqId = typeof msg.requestId === "string" ? msg.requestId : "";
         if (!reqId.startsWith("charity-hub-sync-")) return;
+        const isBatch = reqId.startsWith("charity-hub-sync-batch-");
         const dom = typeof msg.domain === "string" ? msg.domain.trim().toLowerCase() : "";
         if (!dom) return;
         setSyncingDom((prev) => ({ ...prev, [dom]: false }));
 
         if (!msg.ok || !msg.loggedIn) {
+          if (isBatch && batchSyncRef.current && reqId.includes(batchSyncRef.current.batchId)) {
+            const st = batchSyncRef.current;
+            st.done += 1;
+            if (!st.unauthDomains.includes(dom)) st.unauthDomains.push(dom);
+            showToast(
+              `批量抓取进度 ${st.done}/${st.total}：已同步 ${st.syncedSites} 站（${st.keys} 把 Key），${st.unauthDomains.length} 站未登录可点「同屏开窗」`,
+              st.syncedSites > 0,
+            );
+            return;
+          }
           const entry = appStore.getSnapshot().vault.find((v) => v.domain === dom);
           showToast("当前站点未登录，已为你打开站内小窗，登录后伴侣会自动抓取 Key 与余额", false);
           appStore.openMiniBrowser(dom, entry?.name || dom);
@@ -572,6 +592,18 @@ export function MyCharityHub({
               ...(parsedGroups.length > 0 ? { usableGroups: parsedGroups } : {}),
             });
           }
+        }
+
+        if (isBatch && batchSyncRef.current && reqId.includes(batchSyncRef.current.batchId)) {
+          const st = batchSyncRef.current;
+          st.done += 1;
+          st.syncedSites += 1;
+          st.keys += importedKeys;
+          showToast(
+            `批量抓取进度 ${st.done}/${st.total}：已同步 ${st.syncedSites} 站（收录 ${st.keys} 把 Key）${st.unauthDomains.length > 0 ? `，${st.unauthDomains.length} 站未登录` : ""}`,
+            true,
+          );
+          return;
         }
 
         showToast(
@@ -629,14 +661,31 @@ export function MyCharityHub({
     });
   }, [vault, filter, search, today]);
 
-  const targetEntries = useMemo(() => {
-    if (selectedDomains.length > 0) {
-      const set = new Set(selectedDomains);
-      const picked = vault.filter((v) => set.has(v.domain));
-      if (picked.length > 0) return picked;
+  const selectedEntries = useMemo(() => {
+    if (selectedDomains.length === 0) return [] as VaultEntry[];
+    const byDom = new Map(vault.map((v) => [v.domain, v] as const));
+    const list: VaultEntry[] = [];
+    for (const dom of selectedDomains) {
+      const hit = byDom.get(dom);
+      if (hit) list.push(hit);
     }
+    return list;
+  }, [selectedDomains, vault]);
+
+  const selectedWithKeyCount = useMemo(
+    () => selectedEntries.filter((e) => getAllEntryKeys(e).length > 0).length,
+    [selectedEntries],
+  );
+
+  const selectedSyncingCount = useMemo(
+    () => selectedEntries.filter((e) => Boolean(syncingDom[e.domain])).length,
+    [selectedEntries, syncingDom],
+  );
+
+  const targetEntries = useMemo(() => {
+    if (selectedEntries.length > 0) return selectedEntries;
     return filteredVault.length > 0 ? filteredVault : vault;
-  }, [selectedDomains, vault, filteredVault]);
+  }, [selectedEntries, vault, filteredVault]);
 
   const parsedPreview = useMemo(
     () => parseSmartSnippet(smartPasteInput),
@@ -770,19 +819,108 @@ export function MyCharityHub({
     }
   };
 
-  /** Open up to 4 unchecked charity sites in ONE in-site 4-pane grid! */
-  const handleBatchInSiteCheckin = () => {
-    const queue = pendingCheckinSites.length > 0 ? pendingCheckinSites : filteredVault.slice(0, 4);
-    if (queue.length === 0) return;
-    if (queue.length === 1) {
-      const s = queue[0]!;
+  /** Open up to 4 selected sites (or unchecked charity sites) in ONE in-site multi-window grid! */
+  const openSitesInWorkspace = (sites: VaultEntry[]) => {
+    if (sites.length === 0) return;
+    if (sites.length === 1) {
+      const s = sites[0]!;
       appStore.openMiniBrowser(s.domain, s.name || s.domain);
       return;
     }
+    const batch = sites.slice(0, 4);
     appStore.openMultiWorkspace(
-      queue.slice(0, 4).map((v) => ({ domain: v.domain, name: v.name || v.domain })),
-      "grid4",
+      batch.map((v) => ({ domain: v.domain, name: v.name || v.domain })),
+      batch.length >= 3 ? "grid4" : "split2",
     );
+    if (sites.length > 4) {
+      showToast(`已同屏打开前 4 家选中站点（单次最多 4 窗并排）`, true);
+    }
+  };
+
+  const handleBatchInSiteCheckin = () => {
+    const queue =
+      selectedEntries.length > 0
+        ? selectedEntries
+        : pendingCheckinSites.length > 0
+          ? pendingCheckinSites
+          : filteredVault.slice(0, 4);
+    openSitesInWorkspace(queue);
+  };
+
+  /** Batch companion sync for all checked stations (keys + balance + groups). */
+  const handleBatchAutoSyncSelected = () => {
+    if (selectedEntries.length === 0) return;
+    if (!hasCompanion) {
+      openSitesInWorkspace(selectedEntries);
+      showToast("未检测到浏览器伴侣，已为你同屏打开选中站点；装伴侣后可一键后台自动抓 Key 与余额", false);
+      return;
+    }
+    const batchId = String(Date.now());
+    batchSyncRef.current = {
+      batchId,
+      total: selectedEntries.length,
+      done: 0,
+      keys: 0,
+      syncedSites: 0,
+      unauthDomains: [],
+    };
+    const nextSyncing: Record<string, boolean> = {};
+    for (const entry of selectedEntries) {
+      nextSyncing[entry.domain] = true;
+    }
+    setSyncingDom((prev) => ({ ...prev, ...nextSyncing }));
+
+    selectedEntries.forEach((entry, idx) => {
+      window.setTimeout(() => {
+        window.postMessage(
+          {
+            type: "RELAYPRICE_SYNC_ACCOUNT_REQUEST",
+            requestId: `charity-hub-sync-batch-${batchId}-${entry.domain}`,
+            targetOrigin: (entry.baseUrl || `https://${entry.domain}`).replace(/\/+$/, ""),
+            domain: entry.domain,
+            revealMasked: true,
+          },
+          window.location.origin,
+        );
+      }, idx * 180);
+    });
+
+    const domainsToClear = selectedEntries.map((e) => e.domain);
+    window.setTimeout(() => {
+      setSyncingDom((prev) => {
+        let changed = false;
+        const copy = { ...prev };
+        for (const d of domainsToClear) {
+          if (copy[d]) {
+            copy[d] = false;
+            changed = true;
+          }
+        }
+        return changed ? copy : prev;
+      });
+    }, 10000);
+  };
+
+  /** Mark all selected stations checked-in today in one click. */
+  const handleBatchMarkCheckedIn = () => {
+    if (selectedEntries.length === 0) return;
+    for (const entry of selectedEntries) {
+      appStore.markSiteCheckedIn(entry.domain, today);
+    }
+    showToast(`已为 ${selectedEntries.length} 家选中公益站完成今日签到打卡`, true);
+  };
+
+  /** Copy zero-key share link specifically for the checked stations right from the floating dock. */
+  const handleDockQuickShare = async () => {
+    if (!shareUrl) return;
+    const ok = await copyText(shareUrl);
+    if (ok) {
+      setDockShareCopied(true);
+      showToast(`已复制 ${selectedEntries.length} 家选中公益站的无密分享链接（自动隐藏全部 Key）`, true);
+      window.setTimeout(() => setDockShareCopied(false), 2000);
+    } else {
+      setActiveTool("share");
+    }
   };
 
   /** Trigger companion extension live auto-sync for a station (reads Keys + Balance + Groups). */
@@ -932,7 +1070,7 @@ export function MyCharityHub({
   };
 
   return (
-    <div className="min-w-0">
+    <div className={`min-w-0 ${selectedEntries.length > 0 ? "pb-20" : ""}`}>
       {/* Incoming Shared Pack Preview Banner */}
       {incomingPack && (
         <section className="border-b border-emerald-200/80 bg-emerald-50/55 px-4 py-3.5 dark:border-emerald-900/70 dark:bg-emerald-950/25">
@@ -1781,6 +1919,139 @@ export function MyCharityHub({
               })}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Floating Multi-Select Dock (same visual language & interaction as 选站 Floating Compare Basket) */}
+      {selectedEntries.length > 0 && (
+        <div
+          className={`fixed inset-x-2.5 z-40 pb-safe sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:pb-0 ${
+            compare.length > 0 ? "bottom-[72px] sm:bottom-[76px]" : "bottom-2.5 sm:bottom-4"
+          }`}
+        >
+          {smartNotice && (
+            <div className="mb-2 flex justify-center">
+              <div
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] font-medium shadow-md backdrop-blur-md ${
+                  smartNotice.ok
+                    ? "border-emerald-200 bg-emerald-50/95 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/95 dark:text-emerald-200"
+                    : "border-amber-200 bg-amber-50/95 text-amber-900 dark:border-amber-800 dark:bg-amber-950/95 dark:text-amber-200"
+                }`}
+              >
+                {smartNotice.ok ? <Check className="h-3.5 w-3.5 shrink-0" /> : <Sparkles className="h-3.5 w-3.5 shrink-0" />}
+                <span>{smartNotice.text}</span>
+              </div>
+            </div>
+          )}
+          <div className="rp-no-scrollbar flex w-full max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 px-2.5 py-2 shadow-xl backdrop-blur-md sm:w-auto sm:max-w-[95vw] sm:gap-2 sm:px-3.5 sm:py-2.5 dark:border-slate-700 dark:bg-slate-900/95">
+            <Grid2x2 className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+            <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-slate-900 tnum dark:text-white">
+              已选 {selectedEntries.length} 站
+            </span>
+
+            <div className="hidden shrink-0 items-center gap-1 lg:flex">
+              {selectedEntries.slice(0, 4).map((entry) => (
+                <span
+                  key={entry.domain}
+                  title={entry.domain}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <span className="max-w-[110px] truncate">{entry.name || entry.domain}</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleSelect(entry.domain)}
+                    className="shrink-0 text-slate-400 hover:text-rose-500"
+                    aria-label={`取消选择 ${entry.name || entry.domain}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+              {selectedEntries.length > 4 && (
+                <span className="shrink-0 whitespace-nowrap rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-500 tnum dark:bg-slate-800 dark:text-slate-400">
+                  +{selectedEntries.length - 4}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => openSitesInWorkspace(selectedEntries)}
+              title="直接在站内同屏打开选中站点（最多 4 窗并排签到、领 Key）"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 sm:min-h-0 sm:px-3 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+            >
+              <Monitor className="h-3.5 w-3.5 shrink-0" />
+              <span>同屏开窗{selectedEntries.length > 1 ? ` (${Math.min(4, selectedEntries.length)})` : ""}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleBatchAutoSyncSelected}
+              disabled={selectedSyncingCount > 0}
+              title={
+                hasCompanion
+                  ? "通过浏览器伴侣批量抓取选中站点的 API Key、余额与分组"
+                  : "同屏打开选中站点，登录并安装伴侣后自动抓取 Key 与余额"
+              }
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-60 sm:min-h-0 sm:px-3"
+            >
+              {selectedSyncingCount > 0 ? (
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span>{selectedSyncingCount > 0 ? "抓取中..." : "批量抓 Key"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleBatchMarkCheckedIn}
+              title="把选中站点全部标记为今日已签到"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 sm:min-h-0 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
+            >
+              <CalendarCheck className="h-3.5 w-3.5 shrink-0" />
+              <span>一键打卡</span>
+            </button>
+
+            {selectedWithKeyCount > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleBatchProbe()}
+                disabled={Boolean(batchProgress)}
+                title="批量测活选中站点的 API Key"
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:text-blue-600 disabled:opacity-50 sm:min-h-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                {batchProgress ? (
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-600" />
+                ) : (
+                  <Activity className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>{batchProgress ? `${batchProgress.done}/${batchProgress.total}` : "批量测活"}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void handleDockQuickShare()}
+              title="一键生成并复制这批选中公益站的无密分享链接"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-emerald-300 hover:text-emerald-700 sm:min-h-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              {dockShareCopied ? (
+                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              ) : (
+                <Share2 className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span>{dockShareCopied ? "已复制链接" : "打包分享"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedDomains([])}
+              className="min-h-[36px] shrink-0 whitespace-nowrap px-1.5 text-xs text-slate-400 hover:text-slate-700 sm:min-h-0 sm:px-1 dark:hover:text-slate-200"
+            >
+              清空
+            </button>
+          </div>
         </div>
       )}
     </div>
