@@ -68190,3 +68190,27 @@ openllmhub.cn
 relay.trumi.me
 sub.chatgptnet.com
 xsupersec.com
+# --- discover-100x 2026-12-30T20:20Z ---
+adit.dpdns.org
+api.infinitecanvas.lol
+api.yoct.cn
+buuling.com
+client.lilin.ink
+dodoai.site
+gateway.heyart.app
+health-ingest.k.suyiiyii.top
+hk.globalaiclient.com
+new.gatewaynest.online
+newapi-40314f.veridian-cloud.com
+newapi-4a40a6.veridian-cloud.com
+newapi-57944b.veridian-cloud.com
+newapi-67cb0f.veridian-cloud.com
+newapi-76e515.veridian-cloud.com
+newapi-8c13c9.veridian-cloud.com
+newapi-a7b4b3.veridian-cloud.com
+newapi-d88d20.veridian-cloud.com
+oneapi-cf889d.veridian-cloud.com
+oneapi-eef6ba.veridian-cloud.com
+oneapi-f863bf.veridian-cloud.com
+safe.zeroapi.vip
+sub2.23882.de
