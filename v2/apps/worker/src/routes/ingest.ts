@@ -148,6 +148,7 @@ ingestRoutes.post("/internal/ingest", async (c) => {
     );
     for (const r of body.rows as unknown[][]) stmts.push(q.bind(...r));
   } else if (body.kind === "stations_delta") {
+    const clearHashQ = db.prepare("UPDATE stations SET price_hash = '' WHERE domain = ?");
     const stQ = db.prepare(
       `INSERT OR REPLACE INTO stations (
         domain, name, score, grade, stage, status, is_flagged, flag_reason,
@@ -160,15 +161,12 @@ ingestRoutes.post("/internal/ingest", async (c) => {
         dims_compact, price_hash, fetched_at, updated_at
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     );
-    for (const r of (body.stations as unknown[][]) || []) stmts.push(stQ.bind(...r));
     const detQ = db.prepare(
       `INSERT OR REPLACE INTO station_details (
         domain, topup_note, endpoints_json, tags_json, groups_json, dims_json, contacts_json, server_address, docs_url
       ) VALUES (?,?,?,?,?,?,?,?,?)`,
     );
-    for (const r of (body.stationDetails as unknown[][]) || []) stmts.push(detQ.bind(...r));
     const delQ = db.prepare("DELETE FROM quotes WHERE station_domain = ?");
-    for (const dom of (body.changedDomains as string[]) || []) stmts.push(delQ.bind(dom));
     const insQ = db.prepare(
       `INSERT OR REPLACE INTO quotes (
         station_domain, model_slug, lane, group_name, group_ratio, kind,
@@ -176,7 +174,74 @@ ingestRoutes.post("/internal/ingest", async (c) => {
         is_free, is_anomaly
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     );
-    for (const r of (body.quotes as unknown[][]) || []) stmts.push(insQ.bind(...r));
+
+    // Group per domain so quotes DELETE + INSERT + stations(price_hash) commit atomically per domain,
+    // never splitting a normal domain across separate db.batch() calls; mega-domains clear price_hash
+    // first and commit the new price_hash in the final statement so interrupted runs self-heal on retry.
+    const stByDom = new Map<string, unknown[]>();
+    for (const r of (body.stations as unknown[][]) || []) {
+      const dom = String(r?.[0] || "");
+      if (dom) stByDom.set(dom, r);
+    }
+    const detByDom = new Map<string, unknown[]>();
+    for (const r of (body.stationDetails as unknown[][]) || []) {
+      const dom = String(r?.[0] || "");
+      if (dom) detByDom.set(dom, r);
+    }
+    const changedSet = new Set<string>(
+      ((body.changedDomains as string[]) || []).filter((x): x is string => typeof x === "string" && x.length > 0),
+    );
+    const quotesByDom = new Map<string, unknown[][]>();
+    for (const r of (body.quotes as unknown[][]) || []) {
+      const dom = String(r?.[0] || "");
+      if (!dom) continue;
+      let list = quotesByDom.get(dom);
+      if (!list) {
+        list = [];
+        quotesByDom.set(dom, list);
+      }
+      list.push(r);
+    }
+
+    const allDoms = new Set<string>([...stByDom.keys(), ...detByDom.keys(), ...changedSet, ...quotesByDom.keys()]);
+    let executed = 0;
+    let pending: D1PreparedStatement[] = [];
+    const flushPending = async () => {
+      if (pending.length === 0) return;
+      await db.batch(pending);
+      executed += pending.length;
+      pending = [];
+    };
+
+    for (const dom of allDoms) {
+      const domStmts: D1PreparedStatement[] = [];
+      const hasQuoteSwap = changedSet.has(dom) || quotesByDom.has(dom);
+      if (hasQuoteSwap) {
+        domStmts.push(clearHashQ.bind(dom));
+        domStmts.push(delQ.bind(dom));
+        for (const qr of quotesByDom.get(dom) || []) domStmts.push(insQ.bind(...qr));
+      }
+      const stRow = stByDom.get(dom);
+      if (stRow) domStmts.push(stQ.bind(...stRow));
+      const detRow = detByDom.get(dom);
+      if (detRow) domStmts.push(detQ.bind(...detRow));
+
+      if (domStmts.length > 200) {
+        await flushPending();
+        for (let i = 0; i < domStmts.length; i += 200) {
+          const chunk = domStmts.slice(i, i + 200);
+          await db.batch(chunk);
+          executed += chunk.length;
+        }
+      } else {
+        if (pending.length > 0 && pending.length + domStmts.length > 200) {
+          await flushPending();
+        }
+        pending.push(...domStmts);
+      }
+    }
+    await flushPending();
+    return c.json({ ok: true, kind: body.kind, executed });
   } else if (body.kind === "health" && Array.isArray(body.rows)) {
     const q = db.prepare(
       `INSERT OR REPLACE INTO station_daily_health (
@@ -194,15 +259,24 @@ ingestRoutes.post("/internal/ingest", async (c) => {
   } else if (body.kind === "signals") {
     const nowIso = String(body.generatedAt || new Date().toISOString());
     const ver = nowIso.replace(/[-:]/g, "").slice(0, 15) + "Z";
-    stmts.push(db.prepare("DELETE FROM price_changes"));
+    const changes = (body.changes as unknown[][]) || [];
+    const verifs = (body.verifications as unknown[][]) || [];
+
+    // Zero-empty-window swap: capture current max IDs, insert all new rows first,
+    // and only delete prior rows + advance meta in one final atomic batch after all inserts succeed.
+    const [maxChRow, maxVrRow] = await Promise.all([
+      db.prepare("SELECT COALESCE(MAX(id), 0) AS max_id FROM price_changes").first<{ max_id: number }>(),
+      db.prepare("SELECT COALESCE(MAX(id), 0) AS max_id FROM verifications").first<{ max_id: number }>(),
+    ]);
+    const prevMaxCh = Number(maxChRow?.max_id ?? 0);
+    const prevMaxVr = Number(maxVrRow?.max_id ?? 0);
+
     const chQ = db.prepare(
       `INSERT INTO price_changes (
         station_domain, station_name, model_slug, model_name, change_type,
         old_in_cny, new_in_cny, pct_delta, occurred_at
       ) VALUES (?,?,?,?,?,?,?,?,?)`,
     );
-    for (const r of (body.changes as unknown[][]) || []) stmts.push(chQ.bind(...r));
-    stmts.push(db.prepare("DELETE FROM verifications"));
     const vrQ = db.prepare(
       `INSERT INTO verifications (
         station_domain, model_slug, tier, verdict, uptime_24h, ttft_ms, tps,
@@ -210,11 +284,32 @@ ingestRoutes.post("/internal/ingest", async (c) => {
         source_name, summary, proof_url, verified_at
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     );
-    for (const r of (body.verifications as unknown[][]) || []) stmts.push(vrQ.bind(...r));
-    stmts.push(
+
+    const insertStmts: D1PreparedStatement[] = [];
+    for (const r of changes) insertStmts.push(chQ.bind(...r));
+    for (const r of verifs) insertStmts.push(vrQ.bind(...r));
+
+    const finalizeStmts: D1PreparedStatement[] = [
+      db.prepare("DELETE FROM price_changes WHERE id <= ?").bind(prevMaxCh),
+      db.prepare("DELETE FROM verifications WHERE id <= ?").bind(prevMaxVr),
       db.prepare("INSERT OR REPLACE INTO meta(key, value, updated_at) VALUES ('data_version', ?, ?)").bind(ver, nowIso),
       db.prepare("INSERT OR REPLACE INTO meta(key, value, updated_at) VALUES ('last_ingest_at', ?, ?)").bind(nowIso, nowIso),
-    );
+    ];
+
+    let executed = 0;
+    if (insertStmts.length + finalizeStmts.length <= 200) {
+      await db.batch([...insertStmts, ...finalizeStmts]);
+      executed = insertStmts.length + finalizeStmts.length;
+    } else {
+      for (let i = 0; i < insertStmts.length; i += 200) {
+        const chunk = insertStmts.slice(i, i + 200);
+        await db.batch(chunk);
+        executed += chunk.length;
+      }
+      await db.batch(finalizeStmts);
+      executed += finalizeStmts.length;
+    }
+    return c.json({ ok: true, kind: body.kind, executed });
   } else if (body.kind === "reconcile") {
     const pruneDomains = Array.isArray(body.pruneDomains)
       ? (body.pruneDomains as unknown[]).filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, 80)

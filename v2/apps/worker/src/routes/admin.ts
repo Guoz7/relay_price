@@ -1061,7 +1061,7 @@ adminRoutes.get("/admin/anomalies", async (c) => {
          FROM quotes q
          LEFT JOIN stations s ON s.domain = q.station_domain
          WHERE ${wSql}
-         ORDER BY q.station_domain ASC, q.model_slug ASC
+         ORDER BY q.station_domain ASC, q.model_slug ASC, q.lane ASC, q.group_name ASC
          LIMIT ? OFFSET ?`,
       )
       .bind(...params, pageSize, offset)

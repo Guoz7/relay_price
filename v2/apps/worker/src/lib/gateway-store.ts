@@ -2427,6 +2427,10 @@ export async function reapExpiredHeldOrdersForUser(
     expiredRows = res.results ?? [];
   } catch (err) {
     if (isMissingTableError(err)) return 0;
+    console.error("[gateway-store] reapExpiredHeldOrdersForUser select failed", {
+      username: uname,
+      error: err instanceof Error ? err.message : String(err),
+    });
     return 0;
   }
 
@@ -2546,6 +2550,11 @@ export async function reapExpiredHeldOrdersForUser(
     return reaped;
   } catch (err) {
     if (isMissingTableError(err)) return 0;
+    console.error("[gateway-store] reapExpiredHeldOrdersForUser batch failed", {
+      username: uname,
+      candidateCount: expiredRows.length,
+      error: err instanceof Error ? err.message : String(err),
+    });
     return 0;
   }
 }

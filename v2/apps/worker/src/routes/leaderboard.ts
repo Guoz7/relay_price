@@ -424,7 +424,9 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
     const fetchLimit = needFullScan
       ? tier === "gateway" && !q && !hasAnyChannelFilter(channelFilters) && !onlyFree
         ? Math.max(offset + pageSize + 200, 1000)
-        : 5000
+        : tier === "gateway"
+          ? 12000
+          : 25000
       : pageSize;
 
     const rowsQuery = needFullScan
@@ -643,6 +645,10 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
 
     let lbSlice: typeof enrichedD1Lb;
     let total: number;
+    const totalTruncated =
+      needFullScan &&
+      (rowsRes.results?.length ?? 0) >= fetchLimit &&
+      (cntRow?.cnt ?? 0) > fetchLimit;
     if (needFullScan) {
       total =
         tier === "gateway" && !q && !hasAnyChannelFilter(channelFilters) && !onlyFree
@@ -798,7 +804,13 @@ leaderboardRoutes.get("/leaderboard", async (c) => {
         cacheReadyCount: summaryRow?.cache_ready_cnt ?? 0,
         stableCount: summaryRow?.stable_cnt ?? 0,
       },
-      pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+        ...(totalTruncated ? { totalTruncated: true } : {}),
+      },
       rows: maskedRows,
       channelTagCounts,
       ...(onlyFree && freeCategoryCounts ? { freeCategoryCounts } : {}),

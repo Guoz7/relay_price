@@ -27,6 +27,7 @@ import {
   listUserLedger,
   listUserUsageLogs,
   mintUserApiKey,
+  reapExpiredHeldOrdersForUser,
   redeemCodeAtomically,
   revokeUserApiKey,
   updateUserApiKey,
@@ -293,6 +294,8 @@ gatewayAccountRoutes.get("/free-quota", async (c) => {
 gatewayAccountRoutes.get("/account", async (c) => {
   const auth = await requireGatewayUsername(c);
   if (!auth.ok) return auth.response;
+
+  await reapExpiredHeldOrdersForUser(c.env.DB, auth.username, 10);
 
   const [wallet, keys, recentLedger] = await Promise.all([
     ensureWallet(c.env.DB, auth.username),
