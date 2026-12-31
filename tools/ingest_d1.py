@@ -1174,9 +1174,16 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
     tables = dataset.get("observations", {})
     _public_json(tables)
     db_path.parent.mkdir(parents=True, exist_ok=True)
+    is_fresh = (not db_path.exists()) or db_path.stat().st_size == 0
     con = sqlite3.connect(str(db_path))
-    con.execute("PRAGMA journal_mode = WAL;")
-    con.execute("PRAGMA synchronous = NORMAL;")
+    if is_fresh:
+        # One-shot scratch DB creation: avoid 2x WAL double-writes & fsync stalls on NTFS.
+        con.execute("PRAGMA journal_mode = OFF;")
+        con.execute("PRAGMA synchronous = OFF;")
+        con.execute("PRAGMA locking_mode = EXCLUSIVE;")
+    else:
+        con.execute("PRAGMA journal_mode = WAL;")
+        con.execute("PRAGMA synchronous = NORMAL;")
     con.execute("PRAGMA temp_store = MEMORY;")
     con.execute("PRAGMA cache_size = -512000;")
     for mig in sorted(SCHEMA_SQL_PATH.parent.glob("*.sql")):
@@ -1185,14 +1192,30 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
     with con:
         changes = _write_observations(con, tables)
     if "stations" not in dataset:
+        if is_fresh:
+            con.execute("PRAGMA locking_mode = NORMAL;")
+            con.execute("PRAGMA journal_mode = DELETE;")
         con.close()
         return {"db_path": str(db_path), "db_bytes": db_path.stat().st_size, "observations_written": changes}
 
     # Read existing price_hash map for true delta diffing!
-    existing_hashes = dict(con.execute("SELECT domain, price_hash FROM stations").fetchall())
+    existing_hashes = {} if is_fresh else dict(con.execute("SELECT domain, price_hash FROM stations").fetchall())
     changed_doms = 0
     unchanged_doms = 0
     quotes_written = 0
+
+    # On a fresh DB, defer secondary indexes on `quotes` until after bulk insert (sorted B-tree build is 4-6x faster).
+    deferred_quote_indexes: list[tuple[str, str]] = []
+    if is_fresh and not existing_hashes:
+        deferred_quote_indexes = [
+            (str(name), str(sql))
+            for name, sql in con.execute(
+                "SELECT name, sql FROM sqlite_master "
+                "WHERE type = 'index' AND tbl_name = 'quotes' AND sql IS NOT NULL"
+            ).fetchall()
+        ]
+        for idx_name, _ in deferred_quote_indexes:
+            con.execute(f'DROP INDEX IF EXISTS "{idx_name}"')
 
     with con:
         con.executemany(
@@ -1226,38 +1249,61 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
         )
 
         # Delta-only quote replacement per station based on price_hash
-        for st_row in dataset["stations"]:
-            dom = st_row[0]
-            new_hash = st_row[39]
-            if not new_hash:
-                # Station dropped off priced quotes (e.g. turned gateway-only): purge any stale quotes!
-                if existing_hashes.get(dom) or (
-                    dom in existing_hashes
-                    and con.execute("SELECT 1 FROM quotes WHERE station_domain = ? LIMIT 1", (dom,)).fetchone()
-                ):
-                    changed_doms += 1
-                    con.execute("DELETE FROM quotes WHERE station_domain = ?", (dom,))
-                continue
-            if existing_hashes.get(dom) == new_hash:
-                unchanged_doms += 1
-                continue
-            changed_doms += 1
-            con.execute("DELETE FROM quotes WHERE station_domain = ?", (dom,))
-            q_rows = dataset["quotes_by_dom"].get(dom) or []
-            if q_rows:
-                con.executemany(
-                    """INSERT OR REPLACE INTO quotes (
-                        station_domain, model_slug, lane, group_name, group_ratio, kind,
-                        input_cny, output_cny, cache_cny, call_cny, monthly_cny, savings_pct,
-                        is_free, is_anomaly
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    q_rows,
-                )
-                quotes_written += len(q_rows)
+        if is_fresh and not existing_hashes:
+            q_batch: list[tuple[Any, ...]] = []
+            q_sql = """INSERT OR REPLACE INTO quotes (
+                station_domain, model_slug, lane, group_name, group_ratio, kind,
+                input_cny, output_cny, cache_cny, call_cny, monthly_cny, savings_pct,
+                is_free, is_anomaly
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+            for st_row in dataset["stations"]:
+                dom = st_row[0]
+                if not st_row[39]:
+                    continue
+                changed_doms += 1
+                q_rows = dataset["quotes_by_dom"].get(dom)
+                if q_rows:
+                    q_batch.extend(q_rows)
+                    quotes_written += len(q_rows)
+                    if len(q_batch) >= 50000:
+                        con.executemany(q_sql, q_batch)
+                        q_batch.clear()
+            if q_batch:
+                con.executemany(q_sql, q_batch)
+                q_batch.clear()
+        else:
+            for st_row in dataset["stations"]:
+                dom = st_row[0]
+                new_hash = st_row[39]
+                if not new_hash:
+                    # Station dropped off priced quotes (e.g. turned gateway-only): purge any stale quotes!
+                    if existing_hashes.get(dom) or (
+                        dom in existing_hashes
+                        and con.execute("SELECT 1 FROM quotes WHERE station_domain = ? LIMIT 1", (dom,)).fetchone()
+                    ):
+                        changed_doms += 1
+                        con.execute("DELETE FROM quotes WHERE station_domain = ?", (dom,))
+                    continue
+                if existing_hashes.get(dom) == new_hash:
+                    unchanged_doms += 1
+                    continue
+                changed_doms += 1
+                con.execute("DELETE FROM quotes WHERE station_domain = ?", (dom,))
+                q_rows = dataset["quotes_by_dom"].get(dom) or []
+                if q_rows:
+                    con.executemany(
+                        """INSERT OR REPLACE INTO quotes (
+                            station_domain, model_slug, lane, group_name, group_ratio, kind,
+                            input_cny, output_cny, cache_cny, call_cny, monthly_cny, savings_pct,
+                            is_free, is_anomaly
+                        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        q_rows,
+                    )
+                    quotes_written += len(q_rows)
 
         pruned_stations = 0
         zeroed_models = 0
-        if dataset.get("is_full"):
+        if dataset.get("is_full") and not (is_fresh and not existing_hashes):
             con.execute("CREATE TEMP TABLE IF NOT EXISTS _live_domains (domain TEXT PRIMARY KEY)")
             con.execute("DELETE FROM _live_domains")
             con.executemany("INSERT OR IGNORE INTO _live_domains(domain) VALUES (?)", [(r[0],) for r in dataset["stations"]])
@@ -1334,6 +1380,11 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
             ],
         )
 
+    if deferred_quote_indexes:
+        with con:
+            for _, idx_sql in deferred_quote_indexes:
+                con.execute(idx_sql)
+
     con.execute("PRAGMA analysis_limit = 400;")
     con.execute("ANALYZE;")
     # Verify covering index usage on hot market query
@@ -1343,6 +1394,9 @@ def sync_to_sqlite(db_path: Path, dataset: dict[str, Any]) -> dict[str, Any]:
         "WHERE q.model_slug = 'claude-sonnet-5-5' AND q.lane = 'standard' AND q.is_anomaly = 0 AND q.kind = 'token' "
         "AND s.status = 'active' AND s.is_flagged = 0 GROUP BY q.station_domain ORDER BY s.score DESC LIMIT 20"
     ).fetchall()]
+    if is_fresh:
+        con.execute("PRAGMA locking_mode = NORMAL;")
+        con.execute("PRAGMA journal_mode = DELETE;")
     size_mb = round(db_path.stat().st_size / (1024 * 1024), 2)
     con.close()
     return {
