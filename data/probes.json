@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-31T17:57:26.900630+00:00",
+  "generated_at": "2026-12-31T23:40:12.155338+00:00",
   "window_days": 7,
   "stations": {
     "808relay.com": {
@@ -37,7 +37,7 @@
       "low_balance_count": 40,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:57:08.738115+00:00",
+      "last_probed_at": "2026-12-31T23:39:59.708871+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -72,7 +72,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -112,7 +112,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:08.362606+00:00",
+            "last_probed_at": "2026-12-31T23:39:59.368352+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -147,7 +147,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -186,7 +186,7 @@
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:08.738115+00:00",
+            "last_probed_at": "2026-12-31T23:39:59.708871+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -221,7 +221,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -263,7 +263,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:08.362606+00:00",
+          "last_probed_at": "2026-12-31T23:39:59.368352+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -298,7 +298,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -337,7 +337,7 @@
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:08.738115+00:00",
+          "last_probed_at": "2026-12-31T23:39:59.708871+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -372,7 +372,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -413,7 +413,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:57.519712+00:00",
+      "last_probed_at": "2026-12-31T23:39:47.357639+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -448,7 +448,7 @@
         [
           "2026-12-31",
           0,
-          3
+          4
         ]
       ],
       "group_routes": {
@@ -488,7 +488,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:57.519712+00:00",
+            "last_probed_at": "2026-12-31T23:39:47.357639+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -523,7 +523,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -565,7 +565,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:57.519712+00:00",
+          "last_probed_at": "2026-12-31T23:39:47.357639+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -600,7 +600,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -641,7 +641,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:40.402396+00:00",
+      "last_probed_at": "2026-12-31T23:39:36.078247+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -676,7 +676,7 @@
         [
           "2026-12-31",
           0,
-          3
+          4
         ]
       ],
       "group_routes": {
@@ -716,7 +716,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:40.402396+00:00",
+            "last_probed_at": "2026-12-31T23:39:36.078247+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -751,7 +751,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -793,7 +793,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:40.402396+00:00",
+          "last_probed_at": "2026-12-31T23:39:36.078247+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -828,7 +828,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -866,10 +866,10 @@
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
-      "low_balance_count": 76,
+      "low_balance_count": 74,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:58.163699+00:00",
+      "last_probed_at": "2026-12-31T23:39:48.220692+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -904,7 +904,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -941,10 +941,10 @@
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
-            "low_balance_count": 38,
+            "low_balance_count": 37,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:57.900944+00:00",
+            "last_probed_at": "2026-12-31T23:39:47.794347+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -979,7 +979,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -1015,10 +1015,10 @@
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
-            "low_balance_count": 38,
+            "low_balance_count": 37,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:58.163699+00:00",
+            "last_probed_at": "2026-12-31T23:39:48.220692+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -1053,7 +1053,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -1092,10 +1092,10 @@
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
-          "low_balance_count": 38,
+          "low_balance_count": 37,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:57.900944+00:00",
+          "last_probed_at": "2026-12-31T23:39:47.794347+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -1130,7 +1130,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -1166,10 +1166,10 @@
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
-          "low_balance_count": 38,
+          "low_balance_count": 37,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:58.163699+00:00",
+          "last_probed_at": "2026-12-31T23:39:48.220692+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -1204,7 +1204,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -1213,11 +1213,11 @@
     "aiapi.live": {
       "window_days": 7,
       "total_samples": 40,
-      "ok_samples": 13,
-      "success_rate": 0.325,
-      "avg_ttft_ms": 2462.7,
+      "ok_samples": 12,
+      "success_rate": 0.3,
+      "avg_ttft_ms": 2486.2,
       "p95_ttft_ms": 3843.4,
-      "avg_tpot_ms": 11.7,
+      "avg_tpot_ms": 11.6,
       "tool_call_pass_rate": 1.0,
       "cache_hit_rate": null,
       "billing_drift_pct": null,
@@ -1245,7 +1245,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:56.335511+00:00",
+      "last_probed_at": "2026-12-31T23:39:46.153967+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -1280,7 +1280,7 @@
         [
           "2026-12-31",
           0,
-          3
+          4
         ]
       ],
       "group_routes": {
@@ -1288,11 +1288,11 @@
           "claude-opus-4-6": {
             "window_days": 7,
             "total_samples": 40,
-            "ok_samples": 13,
-            "success_rate": 0.325,
-            "avg_ttft_ms": 2462.7,
+            "ok_samples": 12,
+            "success_rate": 0.3,
+            "avg_ttft_ms": 2486.2,
             "p95_ttft_ms": 3843.4,
-            "avg_tpot_ms": 11.7,
+            "avg_tpot_ms": 11.6,
             "tool_call_pass_rate": 1.0,
             "cache_hit_rate": null,
             "billing_drift_pct": null,
@@ -1320,7 +1320,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:56.335511+00:00",
+            "last_probed_at": "2026-12-31T23:39:46.153967+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -1355,7 +1355,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -1365,11 +1365,11 @@
         "claude-opus-4-6": {
           "window_days": 7,
           "total_samples": 40,
-          "ok_samples": 13,
-          "success_rate": 0.325,
-          "avg_ttft_ms": 2462.7,
+          "ok_samples": 12,
+          "success_rate": 0.3,
+          "avg_ttft_ms": 2486.2,
           "p95_ttft_ms": 3843.4,
-          "avg_tpot_ms": 11.7,
+          "avg_tpot_ms": 11.6,
           "tool_call_pass_rate": 1.0,
           "cache_hit_rate": null,
           "billing_drift_pct": null,
@@ -1397,7 +1397,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:56.335511+00:00",
+          "last_probed_at": "2026-12-31T23:39:46.153967+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -1432,7 +1432,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -1473,7 +1473,7 @@
       "low_balance_count": 40,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:57:02.596210+00:00",
+      "last_probed_at": "2026-12-31T23:39:52.931721+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -1508,7 +1508,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -1548,7 +1548,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:02.113662+00:00",
+            "last_probed_at": "2026-12-31T23:39:52.351550+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -1583,7 +1583,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -1622,7 +1622,7 @@
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:02.596210+00:00",
+            "last_probed_at": "2026-12-31T23:39:52.931721+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -1657,7 +1657,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -1699,7 +1699,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:02.113662+00:00",
+          "last_probed_at": "2026-12-31T23:39:52.351550+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -1734,7 +1734,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -1773,7 +1773,7 @@
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:02.596210+00:00",
+          "last_probed_at": "2026-12-31T23:39:52.931721+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -1808,7 +1808,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -1849,7 +1849,7 @@
       "low_balance_count": 40,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:41.741253+00:00",
+      "last_probed_at": "2026-12-31T23:39:36.683367+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -1884,7 +1884,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -1924,7 +1924,7 @@
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:41.741253+00:00",
+            "last_probed_at": "2026-12-31T23:39:36.683367+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -1959,7 +1959,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -1998,7 +1998,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:40.813781+00:00",
+            "last_probed_at": "2026-12-31T23:39:36.471275+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -2033,7 +2033,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -2075,7 +2075,7 @@
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:41.741253+00:00",
+          "last_probed_at": "2026-12-31T23:39:36.683367+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -2110,7 +2110,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -2149,7 +2149,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:40.813781+00:00",
+          "last_probed_at": "2026-12-31T23:39:36.471275+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -2184,7 +2184,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -2225,7 +2225,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:42.353606+00:00",
+      "last_probed_at": "2026-12-31T23:39:37.257878+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -2260,7 +2260,7 @@
         [
           "2026-12-31",
           0,
-          3
+          4
         ]
       ],
       "group_routes": {
@@ -2300,7 +2300,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:42.353606+00:00",
+            "last_probed_at": "2026-12-31T23:39:37.257878+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -2335,7 +2335,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -2377,7 +2377,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:42.353606+00:00",
+          "last_probed_at": "2026-12-31T23:39:37.257878+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -2412,7 +2412,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -2423,7 +2423,7 @@
       "total_samples": 80,
       "ok_samples": 80,
       "success_rate": 1.0,
-      "avg_ttft_ms": 1656.3,
+      "avg_ttft_ms": 1658.3,
       "p95_ttft_ms": 2710.6,
       "avg_tpot_ms": 20.0,
       "tool_call_pass_rate": 0.5833,
@@ -2453,7 +2453,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:39.477741+00:00",
+      "last_probed_at": "2026-12-31T23:39:35.296232+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -2487,8 +2487,8 @@
         ],
         [
           "2026-12-31",
-          6,
-          6
+          8,
+          8
         ]
       ],
       "group_routes": {
@@ -2528,7 +2528,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:39.477741+00:00",
+            "last_probed_at": "2026-12-31T23:39:35.296232+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -2562,8 +2562,8 @@
               ],
               [
                 "2026-12-31",
-                3,
-                3
+                4,
+                4
               ]
             ]
           },
@@ -2572,9 +2572,9 @@
             "total_samples": 40,
             "ok_samples": 40,
             "success_rate": 1.0,
-            "avg_ttft_ms": 1864.1,
+            "avg_ttft_ms": 1831.2,
             "p95_ttft_ms": 2782.6,
-            "avg_tpot_ms": 24.7,
+            "avg_tpot_ms": 24.6,
             "tool_call_pass_rate": 1.0,
             "cache_hit_rate": 1.0,
             "billing_drift_pct": null,
@@ -2602,7 +2602,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:37.746603+00:00",
+            "last_probed_at": "2026-12-31T23:39:33.304731+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -2636,8 +2636,8 @@
               ],
               [
                 "2026-12-31",
-                3,
-                3
+                4,
+                4
               ]
             ]
           }
@@ -2679,7 +2679,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:39.477741+00:00",
+          "last_probed_at": "2026-12-31T23:39:35.296232+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -2713,8 +2713,8 @@
             ],
             [
               "2026-12-31",
-              3,
-              3
+              4,
+              4
             ]
           ]
         },
@@ -2723,9 +2723,9 @@
           "total_samples": 40,
           "ok_samples": 40,
           "success_rate": 1.0,
-          "avg_ttft_ms": 1864.1,
+          "avg_ttft_ms": 1831.2,
           "p95_ttft_ms": 2782.6,
-          "avg_tpot_ms": 24.7,
+          "avg_tpot_ms": 24.6,
           "tool_call_pass_rate": 1.0,
           "cache_hit_rate": 1.0,
           "billing_drift_pct": null,
@@ -2753,7 +2753,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:37.746603+00:00",
+          "last_probed_at": "2026-12-31T23:39:33.304731+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -2787,8 +2787,8 @@
             ],
             [
               "2026-12-31",
-              3,
-              3
+              4,
+              4
             ]
           ]
         }
@@ -2829,7 +2829,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:57:11.820349+00:00",
+      "last_probed_at": "2026-12-31T23:40:01.602098+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -2864,7 +2864,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -2904,7 +2904,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:09.741077+00:00",
+            "last_probed_at": "2026-12-31T23:40:00.667729+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -2939,7 +2939,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -2978,7 +2978,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:11.820349+00:00",
+            "last_probed_at": "2026-12-31T23:40:01.602098+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -3013,7 +3013,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -3055,7 +3055,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:09.741077+00:00",
+          "last_probed_at": "2026-12-31T23:40:00.667729+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -3090,7 +3090,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -3129,7 +3129,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:11.820349+00:00",
+          "last_probed_at": "2026-12-31T23:40:01.602098+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -3164,7 +3164,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -3175,9 +3175,9 @@
       "total_samples": 55,
       "ok_samples": 46,
       "success_rate": 0.8364,
-      "avg_ttft_ms": 2050.4,
+      "avg_ttft_ms": 2116.5,
       "p95_ttft_ms": 4911.8,
-      "avg_tpot_ms": 8.7,
+      "avg_tpot_ms": 8.2,
       "tool_call_pass_rate": 1.0,
       "cache_hit_rate": 0.5,
       "billing_drift_pct": null,
@@ -3198,14 +3198,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 6
+        "samples": 8
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:57:26.777621+00:00",
+      "last_probed_at": "2026-12-31T23:40:12.019381+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -3239,8 +3239,8 @@
         ],
         [
           "2026-12-31",
-          6,
-          6
+          8,
+          8
         ]
       ],
       "group_routes": {
@@ -3250,9 +3250,9 @@
             "total_samples": 29,
             "ok_samples": 20,
             "success_rate": 0.6897,
-            "avg_ttft_ms": 1913.3,
+            "avg_ttft_ms": 1907.3,
             "p95_ttft_ms": 2300.3,
-            "avg_tpot_ms": 9.8,
+            "avg_tpot_ms": 9.2,
             "tool_call_pass_rate": null,
             "cache_hit_rate": 1.0,
             "billing_drift_pct": null,
@@ -3273,14 +3273,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 3
+              "samples": 4
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:22.476076+00:00",
+            "last_probed_at": "2026-12-31T23:40:07.527181+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -3314,8 +3314,8 @@
               ],
               [
                 "2026-12-31",
-                3,
-                3
+                4,
+                4
               ]
             ]
           }
@@ -3326,7 +3326,7 @@
             "total_samples": 26,
             "ok_samples": 26,
             "success_rate": 1.0,
-            "avg_ttft_ms": 3805.2,
+            "avg_ttft_ms": 4019.2,
             "p95_ttft_ms": 6271.6,
             "avg_tpot_ms": 4.7,
             "tool_call_pass_rate": 1.0,
@@ -3349,14 +3349,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 3
+              "samples": 4
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:26.777621+00:00",
+            "last_probed_at": "2026-12-31T23:40:12.019381+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -3390,8 +3390,8 @@
               ],
               [
                 "2026-12-31",
-                3,
-                3
+                4,
+                4
               ]
             ]
           }
@@ -3403,9 +3403,9 @@
           "total_samples": 29,
           "ok_samples": 20,
           "success_rate": 0.6897,
-          "avg_ttft_ms": 1913.3,
+          "avg_ttft_ms": 1907.3,
           "p95_ttft_ms": 2300.3,
-          "avg_tpot_ms": 9.8,
+          "avg_tpot_ms": 9.2,
           "tool_call_pass_rate": null,
           "cache_hit_rate": 1.0,
           "billing_drift_pct": null,
@@ -3426,14 +3426,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 3
+            "samples": 4
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:22.476076+00:00",
+          "last_probed_at": "2026-12-31T23:40:07.527181+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -3467,8 +3467,8 @@
             ],
             [
               "2026-12-31",
-              3,
-              3
+              4,
+              4
             ]
           ]
         },
@@ -3477,7 +3477,7 @@
           "total_samples": 26,
           "ok_samples": 26,
           "success_rate": 1.0,
-          "avg_ttft_ms": 3805.2,
+          "avg_ttft_ms": 4019.2,
           "p95_ttft_ms": 6271.6,
           "avg_tpot_ms": 4.7,
           "tool_call_pass_rate": 1.0,
@@ -3500,14 +3500,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 3
+            "samples": 4
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:26.777621+00:00",
+          "last_probed_at": "2026-12-31T23:40:12.019381+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -3541,8 +3541,8 @@
             ],
             [
               "2026-12-31",
-              3,
-              3
+              4,
+              4
             ]
           ]
         }
@@ -3580,10 +3580,10 @@
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
-      "low_balance_count": 23,
+      "low_balance_count": 22,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:41.853347+00:00",
+      "last_probed_at": "2026-12-31T23:39:36.787581+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -3618,7 +3618,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -3655,10 +3655,10 @@
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
-            "low_balance_count": 23,
+            "low_balance_count": 22,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:41.853347+00:00",
+            "last_probed_at": "2026-12-31T23:39:36.787581+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -3693,7 +3693,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -3732,7 +3732,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:41.800858+00:00",
+            "last_probed_at": "2026-12-31T23:39:36.743934+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -3767,7 +3767,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -3806,10 +3806,10 @@
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
-          "low_balance_count": 23,
+          "low_balance_count": 22,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:41.853347+00:00",
+          "last_probed_at": "2026-12-31T23:39:36.787581+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -3844,7 +3844,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -3883,7 +3883,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:41.800858+00:00",
+          "last_probed_at": "2026-12-31T23:39:36.743934+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -3918,7 +3918,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -3959,7 +3959,7 @@
       "low_balance_count": 80,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:57:07.621844+00:00",
+      "last_probed_at": "2026-12-31T23:39:58.726178+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -3994,7 +3994,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -4034,7 +4034,7 @@
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:07.621844+00:00",
+            "last_probed_at": "2026-12-31T23:39:58.726178+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -4069,7 +4069,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -4108,7 +4108,7 @@
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:07.364603+00:00",
+            "last_probed_at": "2026-12-31T23:39:58.423844+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -4143,7 +4143,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -4185,7 +4185,7 @@
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:07.621844+00:00",
+          "last_probed_at": "2026-12-31T23:39:58.726178+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -4220,7 +4220,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -4259,7 +4259,7 @@
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:07.364603+00:00",
+          "last_probed_at": "2026-12-31T23:39:58.423844+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -4294,7 +4294,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -4335,7 +4335,7 @@
       "low_balance_count": 40,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:55.488317+00:00",
+      "last_probed_at": "2026-12-31T23:39:45.375648+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -4370,7 +4370,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -4410,7 +4410,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:55.488317+00:00",
+            "last_probed_at": "2026-12-31T23:39:45.375648+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -4445,7 +4445,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -4484,7 +4484,7 @@
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:53.715886+00:00",
+            "last_probed_at": "2026-12-31T23:39:44.546599+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -4519,7 +4519,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -4561,7 +4561,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:55.488317+00:00",
+          "last_probed_at": "2026-12-31T23:39:45.375648+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -4596,7 +4596,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -4635,7 +4635,7 @@
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:53.715886+00:00",
+          "last_probed_at": "2026-12-31T23:39:44.546599+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -4670,7 +4670,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -4711,7 +4711,7 @@
       "low_balance_count": 8,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:58.883963+00:00",
+      "last_probed_at": "2026-12-31T23:39:48.850990+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -4746,7 +4746,7 @@
         [
           "2026-12-31",
           0,
-          3
+          4
         ]
       ],
       "group_routes": {
@@ -4786,7 +4786,7 @@
             "low_balance_count": 8,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:58.883963+00:00",
+            "last_probed_at": "2026-12-31T23:39:48.850990+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -4821,7 +4821,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -4863,7 +4863,7 @@
           "low_balance_count": 8,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:58.883963+00:00",
+          "last_probed_at": "2026-12-31T23:39:48.850990+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -4898,7 +4898,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -4939,7 +4939,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:35.700922+00:00",
+      "last_probed_at": "2026-12-31T23:39:31.175946+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -4974,7 +4974,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -5014,7 +5014,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:05.262867+00:00",
+            "last_probed_at": "2026-12-31T23:39:00.951954+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -5049,7 +5049,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -5088,7 +5088,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:35.700922+00:00",
+            "last_probed_at": "2026-12-31T23:39:31.175946+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -5123,7 +5123,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -5165,7 +5165,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:05.262867+00:00",
+          "last_probed_at": "2026-12-31T23:39:00.951954+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -5200,7 +5200,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -5239,7 +5239,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:35.700922+00:00",
+          "last_probed_at": "2026-12-31T23:39:31.175946+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -5274,7 +5274,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -5315,7 +5315,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:57:05.284399+00:00",
+      "last_probed_at": "2026-12-31T23:39:56.512894+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -5350,7 +5350,7 @@
         [
           "2026-12-31",
           0,
-          3
+          4
         ]
       ],
       "group_routes": {
@@ -5390,7 +5390,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:05.284399+00:00",
+            "last_probed_at": "2026-12-31T23:39:56.512894+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -5425,7 +5425,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -5467,7 +5467,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:05.284399+00:00",
+          "last_probed_at": "2026-12-31T23:39:56.512894+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -5502,7 +5502,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -5543,7 +5543,7 @@
       "low_balance_count": 7,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:57.197512+00:00",
+      "last_probed_at": "2026-12-31T23:39:47.000731+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -5578,7 +5578,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -5618,7 +5618,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:56.764655+00:00",
+            "last_probed_at": "2026-12-31T23:39:46.578376+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -5653,7 +5653,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -5692,7 +5692,7 @@
             "low_balance_count": 7,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:57.197512+00:00",
+            "last_probed_at": "2026-12-31T23:39:47.000731+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -5727,7 +5727,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -5769,7 +5769,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:56.764655+00:00",
+          "last_probed_at": "2026-12-31T23:39:46.578376+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -5804,7 +5804,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -5843,7 +5843,7 @@
           "low_balance_count": 7,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:57.197512+00:00",
+          "last_probed_at": "2026-12-31T23:39:47.000731+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -5878,7 +5878,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -5919,7 +5919,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:52.154820+00:00",
+      "last_probed_at": "2026-12-31T23:39:43.386643+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -5954,7 +5954,7 @@
         [
           "2026-12-31",
           0,
-          3
+          4
         ]
       ],
       "group_routes": {
@@ -5994,7 +5994,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:52.154820+00:00",
+            "last_probed_at": "2026-12-31T23:39:43.386643+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -6029,7 +6029,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -6071,7 +6071,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:52.154820+00:00",
+          "last_probed_at": "2026-12-31T23:39:43.386643+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -6106,7 +6106,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -6147,7 +6147,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:59.793910+00:00",
+      "last_probed_at": "2026-12-31T23:39:49.899166+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -6182,7 +6182,7 @@
         [
           "2026-12-31",
           0,
-          3
+          4
         ]
       ],
       "group_routes": {
@@ -6222,7 +6222,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:59.793910+00:00",
+            "last_probed_at": "2026-12-31T23:39:49.899166+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -6257,7 +6257,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -6299,7 +6299,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:59.793910+00:00",
+          "last_probed_at": "2026-12-31T23:39:49.899166+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -6334,7 +6334,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -6345,7 +6345,7 @@
       "total_samples": 80,
       "ok_samples": 75,
       "success_rate": 0.9375,
-      "avg_ttft_ms": 3405.2,
+      "avg_ttft_ms": 3332.4,
       "p95_ttft_ms": 30217.5,
       "avg_tpot_ms": 0.5,
       "tool_call_pass_rate": 0.75,
@@ -6375,7 +6375,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:51.655900+00:00",
+      "last_probed_at": "2026-12-31T23:39:42.819822+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -6409,8 +6409,8 @@
         ],
         [
           "2026-12-31",
-          4,
-          6
+          6,
+          8
         ]
       ],
       "group_routes": {
@@ -6450,7 +6450,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:49.564292+00:00",
+            "last_probed_at": "2026-12-31T23:39:39.478307+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -6484,8 +6484,8 @@
               ],
               [
                 "2026-12-31",
-                1,
-                3
+                2,
+                4
               ]
             ]
           },
@@ -6496,7 +6496,7 @@
             "success_rate": 0.925,
             "avg_ttft_ms": 3086.0,
             "p95_ttft_ms": 9190.4,
-            "avg_tpot_ms": 0.5,
+            "avg_tpot_ms": 0.6,
             "tool_call_pass_rate": 1.0,
             "cache_hit_rate": 0.0,
             "billing_drift_pct": null,
@@ -6524,7 +6524,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:51.655900+00:00",
+            "last_probed_at": "2026-12-31T23:39:42.819822+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -6558,8 +6558,8 @@
               ],
               [
                 "2026-12-31",
-                3,
-                3
+                4,
+                4
               ]
             ]
           }
@@ -6601,7 +6601,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:49.564292+00:00",
+          "last_probed_at": "2026-12-31T23:39:39.478307+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -6635,8 +6635,8 @@
             ],
             [
               "2026-12-31",
-              1,
-              3
+              2,
+              4
             ]
           ]
         },
@@ -6647,7 +6647,7 @@
           "success_rate": 0.925,
           "avg_ttft_ms": 3086.0,
           "p95_ttft_ms": 9190.4,
-          "avg_tpot_ms": 0.5,
+          "avg_tpot_ms": 0.6,
           "tool_call_pass_rate": 1.0,
           "cache_hit_rate": 0.0,
           "billing_drift_pct": null,
@@ -6675,7 +6675,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:51.655900+00:00",
+          "last_probed_at": "2026-12-31T23:39:42.819822+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -6709,8 +6709,8 @@
             ],
             [
               "2026-12-31",
-              3,
-              3
+              4,
+              4
             ]
           ]
         }
@@ -6751,7 +6751,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:57:07.820113+00:00",
+      "last_probed_at": "2026-12-31T23:39:58.889103+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -6786,7 +6786,7 @@
         [
           "2026-12-31",
           0,
-          3
+          4
         ]
       ],
       "group_routes": {
@@ -6826,7 +6826,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:07.820113+00:00",
+            "last_probed_at": "2026-12-31T23:39:58.889103+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -6861,7 +6861,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -6903,7 +6903,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:07.820113+00:00",
+          "last_probed_at": "2026-12-31T23:39:58.889103+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -6938,7 +6938,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -6979,7 +6979,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:56:52.560964+00:00",
+      "last_probed_at": "2026-12-31T23:39:43.551295+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -7014,7 +7014,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -7054,7 +7054,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:52.450065+00:00",
+            "last_probed_at": "2026-12-31T23:39:43.486259+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -7089,7 +7089,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -7128,7 +7128,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:52.560964+00:00",
+            "last_probed_at": "2026-12-31T23:39:43.551295+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -7163,7 +7163,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -7205,7 +7205,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:52.450065+00:00",
+          "last_probed_at": "2026-12-31T23:39:43.486259+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -7240,7 +7240,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -7279,7 +7279,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:52.560964+00:00",
+          "last_probed_at": "2026-12-31T23:39:43.551295+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -7314,7 +7314,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -7355,7 +7355,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:57:00.077792+00:00",
+      "last_probed_at": "2026-12-31T23:39:50.045726+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -7390,7 +7390,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -7430,7 +7430,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:56:59.936564+00:00",
+            "last_probed_at": "2026-12-31T23:39:49.974711+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -7465,7 +7465,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -7504,7 +7504,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:00.077792+00:00",
+            "last_probed_at": "2026-12-31T23:39:50.045726+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -7539,7 +7539,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -7581,7 +7581,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:56:59.936564+00:00",
+          "last_probed_at": "2026-12-31T23:39:49.974711+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -7616,7 +7616,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -7655,7 +7655,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:00.077792+00:00",
+          "last_probed_at": "2026-12-31T23:39:50.045726+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -7690,7 +7690,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -7728,10 +7728,10 @@
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
-      "low_balance_count": 42,
+      "low_balance_count": 44,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:57:04.001270+00:00",
+      "last_probed_at": "2026-12-31T23:39:55.208093+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -7766,7 +7766,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -7803,10 +7803,10 @@
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
-            "low_balance_count": 21,
+            "low_balance_count": 22,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:04.001270+00:00",
+            "last_probed_at": "2026-12-31T23:39:55.208093+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -7841,7 +7841,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -7877,10 +7877,10 @@
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
-            "low_balance_count": 21,
+            "low_balance_count": 22,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:03.368256+00:00",
+            "last_probed_at": "2026-12-31T23:39:54.218052+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -7915,7 +7915,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -7954,10 +7954,10 @@
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
-          "low_balance_count": 21,
+          "low_balance_count": 22,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:04.001270+00:00",
+          "last_probed_at": "2026-12-31T23:39:55.208093+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -7992,7 +7992,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -8028,10 +8028,10 @@
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
-          "low_balance_count": 21,
+          "low_balance_count": 22,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:03.368256+00:00",
+          "last_probed_at": "2026-12-31T23:39:54.218052+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -8066,7 +8066,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -8077,7 +8077,7 @@
       "total_samples": 51,
       "ok_samples": 46,
       "success_rate": 0.902,
-      "avg_ttft_ms": 2210.2,
+      "avg_ttft_ms": 2184.9,
       "p95_ttft_ms": 4409.8,
       "avg_tpot_ms": 1.7,
       "tool_call_pass_rate": 1.0,
@@ -8100,14 +8100,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 6
+        "samples": 8
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:57:20.522564+00:00",
+      "last_probed_at": "2026-12-31T23:40:05.709411+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -8141,8 +8141,8 @@
         ],
         [
           "2026-12-31",
-          6,
-          6
+          8,
+          8
         ]
       ],
       "group_routes": {
@@ -8152,7 +8152,7 @@
             "total_samples": 28,
             "ok_samples": 24,
             "success_rate": 0.8571,
-            "avg_ttft_ms": 2321.9,
+            "avg_ttft_ms": 2373.9,
             "p95_ttft_ms": 4409.8,
             "avg_tpot_ms": 0.4,
             "tool_call_pass_rate": null,
@@ -8175,14 +8175,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 3
+              "samples": 4
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:14.009717+00:00",
+            "last_probed_at": "2026-12-31T23:40:04.154033+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -8216,8 +8216,8 @@
               ],
               [
                 "2026-12-31",
-                3,
-                3
+                4,
+                4
               ]
             ]
           }
@@ -8228,9 +8228,9 @@
             "total_samples": 23,
             "ok_samples": 22,
             "success_rate": 0.9565,
-            "avg_ttft_ms": 2082.6,
+            "avg_ttft_ms": 2005.8,
             "p95_ttft_ms": 6318.2,
-            "avg_tpot_ms": 7.7,
+            "avg_tpot_ms": 5.6,
             "tool_call_pass_rate": 1.0,
             "cache_hit_rate": 0.0,
             "billing_drift_pct": null,
@@ -8251,14 +8251,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 3
+              "samples": 4
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:20.522564+00:00",
+            "last_probed_at": "2026-12-31T23:40:05.709411+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -8292,8 +8292,8 @@
               ],
               [
                 "2026-12-31",
-                3,
-                3
+                4,
+                4
               ]
             ]
           }
@@ -8305,7 +8305,7 @@
           "total_samples": 28,
           "ok_samples": 24,
           "success_rate": 0.8571,
-          "avg_ttft_ms": 2321.9,
+          "avg_ttft_ms": 2373.9,
           "p95_ttft_ms": 4409.8,
           "avg_tpot_ms": 0.4,
           "tool_call_pass_rate": null,
@@ -8328,14 +8328,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 3
+            "samples": 4
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:14.009717+00:00",
+          "last_probed_at": "2026-12-31T23:40:04.154033+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -8369,8 +8369,8 @@
             ],
             [
               "2026-12-31",
-              3,
-              3
+              4,
+              4
             ]
           ]
         },
@@ -8379,9 +8379,9 @@
           "total_samples": 23,
           "ok_samples": 22,
           "success_rate": 0.9565,
-          "avg_ttft_ms": 2082.6,
+          "avg_ttft_ms": 2005.8,
           "p95_ttft_ms": 6318.2,
-          "avg_tpot_ms": 7.7,
+          "avg_tpot_ms": 5.6,
           "tool_call_pass_rate": 1.0,
           "cache_hit_rate": 0.0,
           "billing_drift_pct": null,
@@ -8402,14 +8402,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 3
+            "samples": 4
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:20.522564+00:00",
+          "last_probed_at": "2026-12-31T23:40:05.709411+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -8443,8 +8443,8 @@
             ],
             [
               "2026-12-31",
-              3,
-              3
+              4,
+              4
             ]
           ]
         }
@@ -8485,7 +8485,7 @@
       "low_balance_count": 40,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:57:01.403852+00:00",
+      "last_probed_at": "2026-12-31T23:39:51.761832+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -8520,7 +8520,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -8560,7 +8560,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:01.403852+00:00",
+            "last_probed_at": "2026-12-31T23:39:51.761832+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -8595,7 +8595,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -8634,7 +8634,7 @@
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:00.719940+00:00",
+            "last_probed_at": "2026-12-31T23:39:50.811582+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -8669,7 +8669,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -8711,7 +8711,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:01.403852+00:00",
+          "last_probed_at": "2026-12-31T23:39:51.761832+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -8746,7 +8746,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -8785,7 +8785,7 @@
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:00.719940+00:00",
+          "last_probed_at": "2026-12-31T23:39:50.811582+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -8820,7 +8820,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
@@ -8861,7 +8861,7 @@
       "low_balance_count": 80,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2026-12-31T17:57:06.568863+00:00",
+      "last_probed_at": "2026-12-31T23:39:57.810190+00:00",
       "daily": [
         [
           "2026-12-25",
@@ -8896,7 +8896,7 @@
         [
           "2026-12-31",
           0,
-          6
+          8
         ]
       ],
       "group_routes": {
@@ -8936,7 +8936,7 @@
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:05.958355+00:00",
+            "last_probed_at": "2026-12-31T23:39:57.181051+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -8971,7 +8971,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           },
@@ -9010,7 +9010,7 @@
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2026-12-31T17:57:06.568863+00:00",
+            "last_probed_at": "2026-12-31T23:39:57.810190+00:00",
             "daily": [
               [
                 "2026-12-25",
@@ -9045,7 +9045,7 @@
               [
                 "2026-12-31",
                 0,
-                3
+                4
               ]
             ]
           }
@@ -9087,7 +9087,7 @@
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:05.958355+00:00",
+          "last_probed_at": "2026-12-31T23:39:57.181051+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -9122,7 +9122,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         },
@@ -9161,7 +9161,7 @@
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2026-12-31T17:57:06.568863+00:00",
+          "last_probed_at": "2026-12-31T23:39:57.810190+00:00",
           "daily": [
             [
               "2026-12-25",
@@ -9196,7 +9196,7 @@
             [
               "2026-12-31",
               0,
-              3
+              4
             ]
           ]
         }
