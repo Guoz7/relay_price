@@ -40,38 +40,38 @@ CREATE TABLE IF NOT EXISTS gw_model_commission_tiers (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- Seed margin-safe per-model commission tiers (bps: 1500 = 15%, 800 = 8%, 200 = 2%, 0 = excluded)
+-- Seed margin-safe per-model commission tiers (bps: 1200 = 12%, 1000 = 10%, 500 = 5%, 200 = 2%, 0 = excluded)
 INSERT OR IGNORE INTO gw_model_commission_tiers (model_id, tier, commission_bps, note) VALUES
-  -- High-margin core lines (DeepSeek / CN flagships / Gemini)
-  ('deepseek-v4.1-flash', 'high', 1500, '主力高毛利线'),
-  ('deepseek-v4-pro', 'high', 1500, '主力高毛利线'),
-  ('deepseek-v4.1-flash-1214', 'high', 1500, '主力高毛利线'),
-  ('deepseek-v3.2', 'high', 1500, '主力高毛利线'),
-  ('qwen4-max', 'high', 1400, '国产旗舰高毛利线'),
-  ('qwen3.8-max', 'high', 1400, '国产旗舰高毛利线'),
-  ('qwen3.8-flash', 'high', 1400, '国产旗舰高毛利线'),
-  ('glm-5.4', 'high', 1400, '国产旗舰高毛利线'),
-  ('glm-5.3', 'high', 1400, '国产旗舰高毛利线'),
-  ('glm-5.3-flash', 'high', 1400, '国产旗舰高毛利线'),
-  ('kimi-k3.1-pro', 'high', 1400, '国产旗舰高毛利线'),
-  ('kimi-k2.7-code', 'high', 1400, '国产旗舰高毛利线'),
-  ('kimi-k3.2-flash', 'high', 1400, '国产旗舰高毛利线'),
-  ('minimax-m4', 'high', 1400, '国产旗舰高毛利线'),
-  ('minimax-m3.1-flash', 'high', 1400, '国产旗舰高毛利线'),
-  ('mimo-v2.6-pro', 'high', 1400, '国产旗舰高毛利线'),
-  ('hy4', 'high', 1400, '国产旗舰高毛利线'),
+  -- High-margin core lines (DeepSeek 10% / CN flagships & Gemini 12%, leaves >=10% net buffer after 3% payment fee)
+  ('deepseek-v4.1-flash', 'high', 1000, 'DeepSeek 主力线（25%毛利扣通道费安全上限 10%）'),
+  ('deepseek-v4-pro', 'high', 1000, 'DeepSeek 主力线'),
+  ('deepseek-v4.1-flash-1214', 'high', 1000, 'DeepSeek 主力线'),
+  ('deepseek-v3.2', 'high', 1000, 'DeepSeek 主力线'),
+  ('qwen4-max', 'high', 1200, '国产旗舰高毛利线'),
+  ('qwen3.8-max', 'high', 1200, '国产旗舰高毛利线'),
+  ('qwen3.8-flash', 'high', 1200, '国产旗舰高毛利线'),
+  ('glm-5.4', 'high', 1200, '国产旗舰高毛利线'),
+  ('glm-5.3', 'high', 1200, '国产旗舰高毛利线'),
+  ('glm-5.3-flash', 'high', 1200, '国产旗舰高毛利线'),
+  ('kimi-k3.1-pro', 'high', 1200, '国产旗舰高毛利线'),
+  ('kimi-k2.7-code', 'high', 1200, '国产旗舰高毛利线'),
+  ('kimi-k3.2-flash', 'high', 1200, '国产旗舰高毛利线'),
+  ('minimax-m4', 'high', 1200, '国产旗舰高毛利线'),
+  ('minimax-m3.1-flash', 'high', 1200, '国产旗舰高毛利线'),
+  ('mimo-v2.6-pro', 'high', 1200, '国产旗舰高毛利线'),
+  ('hy4', 'high', 1200, '国产旗舰高毛利线'),
   ('gemini-4-neon', 'high', 1200, 'Gemini 主力线'),
   ('gemini-4-hydrogen', 'high', 1200, 'Gemini 主力线'),
 
-  -- Mid-margin lines (GPT Pro / Sol / Astra)
-  ('gpt-6.3-astra', 'mid', 800, 'GPT 中毛利线'),
-  ('gpt-6.2-astra', 'mid', 800, 'GPT 中毛利线'),
-  ('gpt-6.2-sol', 'mid', 800, 'GPT 中毛利线'),
-  ('gpt-6.1-sol', 'mid', 800, 'GPT 中毛利线'),
-  ('gpt-6-astra', 'mid', 800, 'GPT 中毛利线'),
-  ('gpt-6-sol', 'mid', 800, 'GPT 中毛利线'),
-  ('gpt-5.6-sol', 'mid', 800, 'GPT 中毛利线'),
-  ('gpt-5.6-terra', 'mid', 800, 'GPT 中毛利线'),
+  -- Mid-margin lines (GPT Pro / Sol / Astra — capped at 5% until per-model upstream cost verified)
+  ('gpt-6.3-astra', 'mid', 500, 'GPT 中毛利线（防低价倒挂保守上限 5%）'),
+  ('gpt-6.2-astra', 'mid', 500, 'GPT 中毛利线'),
+  ('gpt-6.2-sol', 'mid', 500, 'GPT 中毛利线'),
+  ('gpt-6.1-sol', 'mid', 500, 'GPT 中毛利线'),
+  ('gpt-6-astra', 'mid', 500, 'GPT 中毛利线'),
+  ('gpt-6-sol', 'mid', 500, 'GPT 中毛利线'),
+  ('gpt-5.6-sol', 'mid', 500, 'GPT 中毛利线'),
+  ('gpt-5.6-terra', 'mid', 500, 'GPT 中毛利线'),
 
   -- Thin-margin lines (Claude regular official channels)
   ('claude-sonnet-5-6', 'thin', 200, 'Claude 薄利官线，防倒挂上限 2%'),

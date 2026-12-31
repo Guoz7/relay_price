@@ -353,12 +353,53 @@ describe("X 20K KOL launch readiness & technical review hardening", () => {
     expect(stmtJson.partner.totalBoundUsers).toBe(1);
     expect(stmtJson.partner.newBoundUsersInMonth).toBe(1);
     expect(stmtJson.summary.paidRevenueCny).toBe(300);
-    // Only cost-verified DeepSeek (100 * 15% = ¥15) is payable; unpriced GPT (100 * 8% = ¥8) is held in pendingCostAudit!
-    expect(stmtJson.summary.payableCommissionCny).toBe(15);
-    expect(stmtJson.summary.pendingCostAuditCommissionCny).toBe(8);
+    // Only cost-verified DeepSeek (100 * 10% = ¥10) is payable; unpriced GPT (100 * 5% = ¥5) is held in pendingCostAudit;
+    // tierEstimatedCommissionCny shows the full static-tier estimate (¥15) for manual cost-audit reconciliation.
+    expect(stmtJson.summary.payableCommissionCny).toBe(10);
+    expect(stmtJson.summary.pendingCostAuditCommissionCny).toBe(5);
+    expect(stmtJson.summary.tierEstimatedCommissionCny).toBe(15);
     expect(stmtJson.deductionAudit.adminCreditCny).toBe(20);
 
-    // 8. Deleting account tombstones attribution & blocks canonical alias re-farming
+    // 7b. Admin can inspect and update per-model commission tiers directly (preventing margin inversion on low-price models)
+    const tiersRes = await app.request(
+      "https://agentied.work/api/v1/admin/gateway/partner-tiers",
+      { headers: { Authorization: "Bearer test-admin-secret-2026" } },
+      env,
+    );
+    expect(tiersRes.status).toBe(200);
+    const tiersJson = (await tiersRes.json()) as any;
+    expect(tiersJson.tiers.some((t: any) => t.modelId === "deepseek-v4.1-flash" && t.commissionBps === 1000)).toBe(true);
+
+    const badTierRes = await app.request(
+      "https://agentied.work/api/v1/admin/gateway/partner-tiers/gpt-6.3-astra",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer test-admin-secret-2026" },
+        body: JSON.stringify({ tier: "mid", commissionBps: 5000 }),
+      },
+      env,
+    );
+    expect(badTierRes.status).toBe(400);
+
+    const putTierRes = await app.request(
+      "https://agentied.work/api/v1/admin/gateway/partner-tiers/gpt-6.3-astra",
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer test-admin-secret-2026" },
+        body: JSON.stringify({ tier: "thin", commissionBps: 200, note: "low price safeguard" }),
+      },
+      env,
+    );
+    expect(putTierRes.status).toBe(200);
+
+    // 8. Deleting account tombstones attribution (preserving pre-revocation legitimate orders, blocking post-revocation & re-farming)
+    // Backdate the existing orders slightly so they clearly occurred BEFORE revocation timestamp
+    raw.exec(`
+      UPDATE gw_orders SET created_at = datetime('now', '-5 minutes'), settled_at = datetime('now', '-5 minutes')
+      WHERE username = 'xbuyer@gmail.com';
+      UPDATE gw_partner_attributions SET bound_at = datetime('now', '-10 minutes')
+      WHERE username = 'xbuyer@gmail.com';
+    `);
     const delRes = await app.request(
       "https://agentied.work/api/v1/auth/account",
       {
@@ -372,6 +413,31 @@ describe("X 20K KOL launch readiness & technical review hardening", () => {
       env,
     );
     expect(delRes.status).toBe(200);
+
+    // Insert a post-revocation order (e.g. +5 minutes) — must NOT count, while pre-revocation orders MUST remain preserved!
+    raw.exec(`
+      INSERT INTO gw_orders (
+        request_id, username, key_id, model_id, endpoint, is_free_trial,
+        hold_micro, state, channel_id, charge_micro, purchase_micro, gross_margin_micro,
+        expires_at, created_at, settled_at
+      ) VALUES (
+        'ord-after-revoke', 'xbuyer@gmail.com', 1, 'deepseek-v4.1-flash', '/v1/chat/completions', 0,
+        100000000, 'settled', 1, 100000000, 45000000, 55000000, datetime('now', '+2 hours'),
+        datetime('now', '+5 minutes'), datetime('now', '+5 minutes')
+      );
+    `);
+    const postDelStmt = await app.request(
+      "https://agentied.work/api/v1/admin/gateway/partners/x20k/statement",
+      { headers: { Authorization: "Bearer test-admin-secret-2026" } },
+      env,
+    );
+    expect(postDelStmt.status).toBe(200);
+    const postDelJson = (await postDelStmt.json()) as any;
+    expect(postDelJson.partner.totalBoundUsers).toBe(0);
+    // Pre-revocation DeepSeek (¥100 * 10% = ¥10) + updated GPT tier (¥100 * 2% = ¥2) are preserved; post-revocation order excluded!
+    expect(postDelJson.summary.paidRevenueCny).toBe(300);
+    expect(postDelJson.summary.payableCommissionCny).toBe(10);
+    expect(postDelJson.summary.pendingCostAuditCommissionCny).toBe(2);
 
     // Re-registering with Gmail dot-alias cannot re-farm partner binding
     const reFarmRes = await app.request(

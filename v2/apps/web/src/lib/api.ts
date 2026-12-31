@@ -2441,6 +2441,8 @@ export interface GatewayPartnerStatementBreakdownRow {
   payableCommissionCny: number;
   pendingCostAuditCommissionMicro: number;
   pendingCostAuditCommissionCny: number;
+  tierEstimatedCommissionMicro?: number;
+  tierEstimatedCommissionCny?: number;
   unpricedRevenueMicro: number;
   unpricedRevenueCny: number;
 }
@@ -2469,6 +2471,8 @@ export interface GatewayPartnerStatementResponse {
     payableCommissionCny: number;
     pendingCostAuditCommissionMicro: number;
     pendingCostAuditCommissionCny: number;
+    tierEstimatedCommissionMicro?: number;
+    tierEstimatedCommissionCny?: number;
   };
   deductionAudit: {
     adminCreditMicro: number;
@@ -2481,6 +2485,14 @@ export interface GatewayPartnerStatementResponse {
   };
   unmappedModels: string[];
   breakdown: GatewayPartnerStatementBreakdownRow[];
+}
+
+export interface GatewayPartnerTierItem {
+  modelId: string;
+  tier: "high" | "mid" | "thin" | "excluded";
+  commissionBps: number;
+  note: string | null;
+  updatedAt?: string;
 }
 
 export function adminListGatewayPartners(adminSecret: string) {
@@ -2503,6 +2515,27 @@ export function adminGetGatewayPartnerStatement(adminSecret: string, code: strin
     `${API_BASE}/admin/gateway/partners/${encodeURIComponent(code.trim().toLowerCase())}/statement${qs}`,
     {
       headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+    },
+  );
+}
+
+export function adminListGatewayPartnerTiers(adminSecret: string) {
+  return fetchJson<{ ok: true; tiers: GatewayPartnerTierItem[] }>(`${API_BASE}/admin/gateway/partner-tiers`, {
+    headers: { Authorization: `Bearer ${adminSecret.trim()}` },
+  });
+}
+
+export function adminUpsertGatewayPartnerTier(
+  adminSecret: string,
+  modelId: string,
+  payload: { tier: "high" | "mid" | "thin" | "excluded"; commissionBps: number; note?: string | null },
+) {
+  return fetchJson<{ ok: true; item: GatewayPartnerTierItem }>(
+    `${API_BASE}/admin/gateway/partner-tiers/${encodeURIComponent(modelId.trim())}`,
+    {
+      method: "PUT",
+      headers: adminHeaders(adminSecret),
+      body: JSON.stringify(payload),
     },
   );
 }

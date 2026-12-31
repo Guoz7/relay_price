@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Edit3,
   FileSpreadsheet,
@@ -10,13 +12,17 @@ import {
   PlayCircle,
   Plus,
   RefreshCw,
+  SlidersHorizontal,
   Users,
 } from "lucide-react";
 import {
   adminGetGatewayPartnerStatement,
   adminListGatewayPartners,
+  adminListGatewayPartnerTiers,
   adminUpsertGatewayPartner,
+  adminUpsertGatewayPartnerTier,
   type GatewayPartnerAdminItem,
+  type GatewayPartnerTierItem,
 } from "../lib/api";
 import { copyTextHonestly } from "../lib/gatewayClient";
 
@@ -60,10 +66,11 @@ const STATUS_META: Record<
 };
 
 const TIER_LABELS: Record<string, string> = {
-  zero_margin: "零毛利 (0%)",
-  standard: "标准档",
-  high_margin: "高毛利档",
-  unmapped: "未配置分档",
+  high: "高毛利档",
+  mid: "中毛利档",
+  thin: "薄利档",
+  excluded: "成本直供 (0%)",
+  unmapped: "未配置 (0%)",
 };
 
 function currentBeijingMonth(): string {
@@ -108,11 +115,49 @@ export function AdminGatewayPartnersTab({ secret, notify }: AdminGatewayPartners
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [statementMonth, setStatementMonth] = useState<string>(() => currentBeijingMonth());
 
+  // Collapsible model commission tiers editor
+  const [tiersOpen, setTiersOpen] = useState(false);
+  const [tierModelId, setTierModelId] = useState("");
+  const [tierLevel, setTierLevel] = useState<GatewayPartnerTierItem["tier"]>("mid");
+  const [tierPct, setTierPct] = useState("5");
+  const [tierNote, setTierNote] = useState("");
+
   const partnersQ = useQuery({
     queryKey: ["admin-gateway-partners", secret],
     queryFn: () => adminListGatewayPartners(secret),
     enabled: Boolean(secret),
     staleTime: 15_000,
+  });
+
+  const tiersQ = useQuery({
+    queryKey: ["admin-gateway-partner-tiers", secret],
+    queryFn: () => adminListGatewayPartnerTiers(secret),
+    enabled: Boolean(secret && tiersOpen),
+    staleTime: 30_000,
+  });
+
+  const saveTierMut = useMutation({
+    mutationFn: () => {
+      const pctNum = Number(tierPct);
+      const bps = tierLevel === "excluded" ? 0 : Math.max(0, Math.min(3000, Math.round(pctNum * 100)));
+      return adminUpsertGatewayPartnerTier(secret, tierModelId.trim(), {
+        tier: tierLevel,
+        commissionBps: bps,
+        note: tierNote.trim() || null,
+      });
+    },
+    onSuccess: (res) => {
+      notify("ok", `已更新 ${res.item.modelId} 分佣档位：${TIER_LABELS[res.item.tier] || res.item.tier} ${fmtPct(res.item.commissionBps)}`);
+      setTierModelId("");
+      setTierNote("");
+      void qc.invalidateQueries({ queryKey: ["admin-gateway-partner-tiers"] });
+      if (selectedCode) {
+        void qc.invalidateQueries({ queryKey: ["admin-gateway-partner-statement"] });
+      }
+    },
+    onError: (err: unknown) => {
+      notify("err", err instanceof Error ? err.message : "分档更新失败");
+    },
   });
 
   const partners = partnersQ.data?.partners ?? [];
@@ -230,23 +275,23 @@ export function AdminGatewayPartnersTab({ secret, notify }: AdminGatewayPartners
   const copyStatementSummary = async () => {
     const st = statementQ.data;
     if (!st) return;
+    const tierEst =
+      st.summary.tierEstimatedCommissionCny ??
+      st.summary.payableCommissionCny + st.summary.pendingCostAuditCommissionCny;
     const lines = [
       `自营 API 合伙人月度对账单（${st.month} · 北京时间）`,
       `合作方：${st.partner.displayName}（邀请码：${st.partner.code}）`,
       `归因新客：本月新增 ${st.partner.newBoundUsersInMonth} 人 / 累计有效 ${st.partner.totalBoundUsers} 人`,
-      `已结算付费净消耗：${fmtCny(st.summary.paidRevenueCny)}（已核成本 ${fmtCny(st.summary.pricedRevenueCny)} / 待核成本 ${fmtCny(st.summary.unpricedRevenueCny)}）`,
-      `可结算佣金：${fmtCny(st.summary.payableCommissionCny)}`,
-      st.summary.pendingCostAuditCommissionCny > 0
-        ? `待核成本挂账佣金：${fmtCny(st.summary.pendingCostAuditCommissionCny)}（补齐上游成本后转可结）`
-        : "",
+      `已结算付费净消耗：${fmtCny(st.summary.paidRevenueCny)}（已核逐笔成本 ${fmtCny(st.summary.pricedRevenueCny)} / 静态分档复核 ${fmtCny(st.summary.unpricedRevenueCny)}）`,
+      `按静态分档合计佣金（含税前参考）：${fmtCny(tierEst)}（其中逐笔成本已核 ${fmtCny(st.summary.payableCommissionCny)}，待人工核对进价 ${fmtCny(st.summary.pendingCostAuditCommissionCny)}）`,
       `复核扣减参考：人工赠额 ${fmtCny(st.deductionAudit.adminCreditCny)} / 退款 ${fmtCny(st.deductionAudit.usageRefundCny)}`,
       "",
       "分模型明细：",
       ...(st.breakdown.length > 0
-        ? st.breakdown.map(
-            (r) =>
-              `- ${r.modelId}｜${fmtPct(r.commissionBps)}｜${r.settledOrders}笔/${r.activePayingUsers}人｜净消耗 ${fmtCny(r.paidRevenueCny)}｜可结佣金 ${fmtCny(r.payableCommissionCny)}`,
-          )
+        ? st.breakdown.map((r) => {
+            const rowEst = r.tierEstimatedCommissionCny ?? r.payableCommissionCny + r.pendingCostAuditCommissionCny;
+            return `- ${r.modelId}｜${TIER_LABELS[r.tier] || r.tier} ${fmtPct(r.commissionBps)}｜${r.settledOrders}笔/${r.activePayingUsers}人｜净消耗 ${fmtCny(r.paidRevenueCny)}｜分档佣金 ${fmtCny(rowEst)}`;
+          })
         : ["- 本月暂无已结算付费消耗"]),
     ].filter(Boolean);
     await handleCopy("stmt-summary", lines.join("\n"), "对账单文本");
@@ -654,18 +699,25 @@ export function AdminGatewayPartnersTab({ secret, notify }: AdminGatewayPartners
                   </div>
                 </div>
                 <div className="p-3">
-                  <div className="text-[11px] text-slate-500">可结算佣金</div>
+                  <div className="text-[11px] text-slate-500">静态分档合计佣金</div>
                   <div className="mt-1 font-mono text-base font-bold text-emerald-700 tnum dark:text-emerald-400">
-                    {fmtCny(statementQ.data.summary.payableCommissionCny)}
+                    {fmtCny(
+                      statementQ.data.summary.tierEstimatedCommissionCny ??
+                        statementQ.data.summary.payableCommissionCny +
+                          statementQ.data.summary.pendingCostAuditCommissionCny,
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-[10.5px] text-slate-400 tnum">
+                    逐笔已核 {fmtCny(statementQ.data.summary.payableCommissionCny)}
                   </div>
                 </div>
                 <div className="p-3">
-                  <div className="text-[11px] text-slate-500">待核成本挂账佣金</div>
+                  <div className="text-[11px] text-slate-500">其中待核逐笔进价</div>
                   <div className="mt-1 font-mono text-base font-bold text-amber-700 tnum dark:text-amber-400">
                     {fmtCny(statementQ.data.summary.pendingCostAuditCommissionCny)}
                   </div>
                   <div className="mt-0.5 text-[10.5px] text-slate-400 tnum">
-                    未核成本单 {fmtCny(statementQ.data.summary.unpricedRevenueCny)}
+                    未核进价单 {fmtCny(statementQ.data.summary.unpricedRevenueCny)}
                   </div>
                 </div>
               </div>
@@ -748,6 +800,126 @@ export function AdminGatewayPartnersTab({ secret, notify }: AdminGatewayPartners
           ) : null}
         </div>
       )}
+
+      {/* Collapsible Per-Model Commission Tiers Management */}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <button
+          type="button"
+          onClick={() => setTiersOpen((o) => !o)}
+          className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50/70 dark:text-slate-200 dark:hover:bg-slate-800/40"
+        >
+          <span className="inline-flex items-center gap-2">
+            <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500" />
+            <span>模型分佣档位配置（防低价倒挂 · 可实时调整各模型比例）</span>
+          </span>
+          {tiersOpen ? <ChevronUp className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />}
+        </button>
+
+        {tiersOpen && (
+          <div className="space-y-3 border-t border-slate-100 p-4 text-xs dark:border-slate-800">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!tierModelId.trim()) {
+                  notify("err", "请填写模型 ID");
+                  return;
+                }
+                saveTierMut.mutate();
+              }}
+              className="grid grid-cols-1 gap-2 sm:grid-cols-12"
+            >
+              <input
+                type="text"
+                value={tierModelId}
+                onChange={(e) => setTierModelId(e.target.value)}
+                placeholder="模型 ID（如 gpt-6.3-astra）"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs sm:col-span-4 dark:border-slate-700 dark:bg-slate-950"
+              />
+              <select
+                value={tierLevel}
+                onChange={(e) => {
+                  const next = e.target.value as GatewayPartnerTierItem["tier"];
+                  setTierLevel(next);
+                  if (next === "excluded") setTierPct("0");
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs sm:col-span-2 dark:border-slate-700 dark:bg-slate-950"
+              >
+                <option value="high">高毛利档</option>
+                <option value="mid">中毛利档</option>
+                <option value="thin">薄利档</option>
+                <option value="excluded">成本直供(0%)</option>
+              </select>
+              <input
+                type="number"
+                step="0.5"
+                min={0}
+                max={30}
+                disabled={tierLevel === "excluded"}
+                value={tierPct}
+                onChange={(e) => setTierPct(e.target.value)}
+                placeholder="比例%"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs disabled:opacity-50 sm:col-span-2 dark:border-slate-700 dark:bg-slate-950"
+              />
+              <input
+                type="text"
+                value={tierNote}
+                onChange={(e) => setTierNote(e.target.value)}
+                placeholder="备注（可选）"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs sm:col-span-2 dark:border-slate-700 dark:bg-slate-950"
+              />
+              <button
+                type="submit"
+                disabled={saveTierMut.isPending}
+                className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 sm:col-span-2 dark:bg-blue-600"
+              >
+                {saveTierMut.isPending ? "保存…" : "保存分档"}
+              </button>
+            </form>
+
+            {tiersQ.isLoading ? (
+              <div className="py-4 text-center text-slate-500">正在读取分档配置…</div>
+            ) : (
+              <div className="max-h-[300px] overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-50 text-[11px] font-semibold text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+                    <tr>
+                      <th className="py-1.5 pr-2">模型 ID</th>
+                      <th className="px-2 py-1.5">分档</th>
+                      <th className="px-2 py-1.5 text-right">分成比例</th>
+                      <th className="px-2 py-1.5">备注</th>
+                      <th className="py-1.5 pl-2 text-right">快速编辑</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {(tiersQ.data?.tiers ?? []).map((t) => (
+                      <tr key={t.modelId} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                        <td className="py-1.5 pr-2 font-mono text-[11.5px] text-slate-900 dark:text-white">{t.modelId}</td>
+                        <td className="px-2 py-1.5 text-slate-600 dark:text-slate-300">{TIER_LABELS[t.tier] || t.tier}</td>
+                        <td className="px-2 py-1.5 text-right font-mono font-semibold tnum">{fmtPct(t.commissionBps)}</td>
+                        <td className="px-2 py-1.5 text-[11px] text-slate-400">{t.note || "—"}</td>
+                        <td className="py-1.5 pl-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTierModelId(t.modelId);
+                              setTierLevel(t.tier);
+                              setTierPct(String(t.commissionBps / 100));
+                              setTierNote(t.note || "");
+                            }}
+                            className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                          >
+                            载入修改
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

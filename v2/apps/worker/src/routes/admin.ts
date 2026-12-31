@@ -3220,7 +3220,7 @@ adminRoutes.get("/admin/gateway/partners/:code/statement", async (c) => {
     c.env.DB.prepare(
       `SELECT
          COUNT(CASE WHEN revoked_at IS NULL THEN 1 END) AS active_bound,
-         COUNT(CASE WHEN revoked_at IS NULL AND bound_at >= ? AND bound_at < ? THEN 1 END) AS new_in_month
+         COUNT(CASE WHEN bound_at >= ? AND bound_at < ? THEN 1 END) AS new_in_month
        FROM gw_partner_attributions
        WHERE partner_code = ?`,
     )
@@ -3241,14 +3241,16 @@ adminRoutes.get("/admin/gateway/partners/:code/statement", async (c) => {
        INNER JOIN gw_partner_attributions a ON a.username = o.username
        LEFT JOIN gw_model_commission_tiers t ON t.model_id = o.model_id
        WHERE a.partner_code = ?
-         AND a.revoked_at IS NULL
          AND o.state = 'settled'
          AND o.is_free_trial = 0
          AND COALESCE(o.charge_micro, 0) > 0
          AND COALESCE(o.settled_at, o.created_at) >= ?
          AND COALESCE(o.settled_at, o.created_at) < ?
          AND COALESCE(o.settled_at, o.created_at) >= a.bound_at
-         AND COALESCE(o.settled_at, o.created_at) <= a.expires_at
+         AND COALESCE(o.settled_at, o.created_at) <= CASE
+           WHEN a.revoked_at IS NOT NULL AND a.revoked_at < a.expires_at THEN a.revoked_at
+           ELSE a.expires_at
+         END
        GROUP BY o.model_id, t.tier, t.commission_bps
        ORDER BY paid_revenue_micro DESC`,
     )
@@ -3272,9 +3274,13 @@ adminRoutes.get("/admin/gateway/partners/:code/statement", async (c) => {
        FROM api_wallet_ledger l
        INNER JOIN gw_partner_attributions a ON a.username = l.username
        WHERE a.partner_code = ?
-         AND a.revoked_at IS NULL
          AND l.created_at >= ?
-         AND l.created_at < ?`,
+         AND l.created_at < ?
+         AND l.created_at >= a.bound_at
+         AND l.created_at <= CASE
+           WHEN a.revoked_at IS NOT NULL AND a.revoked_at < a.expires_at THEN a.revoked_at
+           ELSE a.expires_at
+         END`,
     )
       .bind(code, startUtc, endUtc)
       .first<{
@@ -3290,6 +3296,7 @@ adminRoutes.get("/admin/gateway/partners/:code/statement", async (c) => {
   let totalUnpricedMicro = 0n;
   let totalPayableCommMicro = 0n;
   let totalPendingAuditCommMicro = 0n;
+  let totalTierEstimatedCommMicro = 0n;
   const unmappedModels: string[] = [];
 
   const breakdown = (rowsRes.results ?? []).map((r) => {
@@ -3299,6 +3306,7 @@ adminRoutes.get("/admin/gateway/partners/:code/statement", async (c) => {
     const bps = BigInt(Math.max(0, Math.min(3000, Math.trunc(Number(r.commission_bps) || 0))));
     const payableCommMicro = (pricedMicro * bps) / 10_000n;
     const pendingCommMicro = (unpricedMicro * bps) / 10_000n;
+    const tierEstCommMicro = (paidMicro * bps) / 10_000n;
     if (r.tier === "unmapped") unmappedModels.push(r.model_id);
 
     totalPaidMicro += paidMicro;
@@ -3306,6 +3314,7 @@ adminRoutes.get("/admin/gateway/partners/:code/statement", async (c) => {
     totalUnpricedMicro += unpricedMicro;
     totalPayableCommMicro += payableCommMicro;
     totalPendingAuditCommMicro += pendingCommMicro;
+    totalTierEstimatedCommMicro += tierEstCommMicro;
 
     return {
       modelId: r.model_id,
@@ -3319,6 +3328,8 @@ adminRoutes.get("/admin/gateway/partners/:code/statement", async (c) => {
       payableCommissionCny: Number((Number(payableCommMicro) / 1_000_000).toFixed(4)),
       pendingCostAuditCommissionMicro: Number(pendingCommMicro),
       pendingCostAuditCommissionCny: Number((Number(pendingCommMicro) / 1_000_000).toFixed(4)),
+      tierEstimatedCommissionMicro: Number(tierEstCommMicro),
+      tierEstimatedCommissionCny: Number((Number(tierEstCommMicro) / 1_000_000).toFixed(4)),
       unpricedRevenueMicro: Number(unpricedMicro),
       unpricedRevenueCny: Number((Number(unpricedMicro) / 1_000_000).toFixed(4)),
     };
@@ -3352,6 +3363,8 @@ adminRoutes.get("/admin/gateway/partners/:code/statement", async (c) => {
       payableCommissionCny: Number((Number(totalPayableCommMicro) / 1_000_000).toFixed(4)),
       pendingCostAuditCommissionMicro: Number(totalPendingAuditCommMicro),
       pendingCostAuditCommissionCny: Number((Number(totalPendingAuditCommMicro) / 1_000_000).toFixed(4)),
+      tierEstimatedCommissionMicro: Number(totalTierEstimatedCommMicro),
+      tierEstimatedCommissionCny: Number((Number(totalTierEstimatedCommMicro) / 1_000_000).toFixed(4)),
     },
     deductionAudit: {
       adminCreditMicro,
@@ -3360,9 +3373,82 @@ adminRoutes.get("/admin/gateway/partners/:code/statement", async (c) => {
       adminDebitCny: Number((adminDebitMicro / 1_000_000).toFixed(4)),
       usageRefundMicro,
       usageRefundCny: Number((usageRefundMicro / 1_000_000).toFixed(4)),
-      note: "结算前须核对人工赠额(admin_credit)与退款(usage_refund)，赠额消耗与未核成本单不直接兑付现金佣金。",
+      note: "结算前须核对人工赠额(admin_credit)与外站退款；若逐笔进价(purchase_micro)暂未入账，请按静态分档核算并人工复核毛利后结清。",
     },
     unmappedModels,
     breakdown,
+  });
+});
+
+adminRoutes.get("/admin/gateway/partner-tiers", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const rowsRes = await c.env.DB.prepare(
+    `SELECT model_id, tier, commission_bps, note, updated_at
+     FROM gw_model_commission_tiers
+     ORDER BY commission_bps DESC, model_id ASC
+     LIMIT 300`,
+  ).all<{
+    model_id: string;
+    tier: string;
+    commission_bps: number;
+    note: string | null;
+    updated_at: string;
+  }>();
+
+  return c.json({
+    ok: true as const,
+    tiers: (rowsRes.results ?? []).map((r) => ({
+      modelId: r.model_id,
+      tier: r.tier as "high" | "mid" | "thin" | "excluded",
+      commissionBps: Math.trunc(Number(r.commission_bps) || 0),
+      note: r.note,
+      updatedAt: r.updated_at,
+    })),
+  });
+});
+
+adminRoutes.put("/admin/gateway/partner-tiers/:modelId", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const rawModelId = decodeURIComponent(c.req.param("modelId") || "").trim();
+  if (!rawModelId || rawModelId.length > 96 || !/^[a-zA-Z0-9._:/-]+$/.test(rawModelId)) {
+    return c.json({ ok: false, error: "invalid_model_id", message: "模型 ID 格式无效" }, 400);
+  }
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ ok: false, error: "invalid_json", message: "请求格式无效" }, 400);
+  }
+  const tier = typeof body.tier === "string" ? body.tier.trim().toLowerCase() : "";
+  if (tier !== "high" && tier !== "mid" && tier !== "thin" && tier !== "excluded") {
+    return c.json({ ok: false, error: "invalid_tier", message: "分档仅支持 high / mid / thin / excluded" }, 400);
+  }
+  const bpsRaw = Number(body.commissionBps);
+  if (!Number.isFinite(bpsRaw) || bpsRaw < 0 || bpsRaw > 3000) {
+    return c.json({ ok: false, error: "invalid_commission_bps", message: "分成比例须在 0%–30%（0–3000 bps）之间" }, 400);
+  }
+  const commissionBps = tier === "excluded" ? 0 : Math.trunc(bpsRaw);
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 200) : null;
+
+  await c.env.DB.prepare(
+    `INSERT INTO gw_model_commission_tiers (model_id, tier, commission_bps, note, updated_at)
+     VALUES (?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(model_id) DO UPDATE SET
+       tier = excluded.tier,
+       commission_bps = excluded.commission_bps,
+       note = excluded.note,
+       updated_at = datetime('now')`,
+  )
+    .bind(rawModelId, tier, commissionBps, note)
+    .run();
+
+  return c.json({
+    ok: true as const,
+    item: {
+      modelId: rawModelId,
+      tier,
+      commissionBps,
+      note,
+    },
   });
 });
