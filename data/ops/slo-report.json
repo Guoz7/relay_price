@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-30T00:02:18Z",
+  "generated_at": "2026-12-31T00:06:06Z",
   "tiers": {
     "t0_size": 150,
     "t1_only_size": 850,
@@ -111,10 +111,10 @@
       "ACTIVE_LIGHT": 34095,
       "ACTIVE_ENRICHED": 16214,
       "ACTIVE_VERIFIED": 380,
-      "DEGRADED": 29615,
+      "DEGRADED": 29614,
       "ISOLATED": 0,
       "ARCHIVED": 0,
-      "FLAGGED": 236
+      "FLAGGED": 237
     }
   },
   "circuit_breaker": {
