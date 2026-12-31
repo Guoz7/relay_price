@@ -12,16 +12,33 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+try:
+    import collect_postlogin_telemetry as _CPT  # noqa: E402
+    _SECRET_RE = _CPT.SECRET_RE
+except Exception:
+    _SECRET_RE = re.compile(r"(?i)(?<![a-z0-9])sk-[a-z0-9]|bearer\s+|eyJ[\w-]+\.[\w-]+\.[\w-]+|@|[a-f0-9]{32}")
+
 DEFAULT_OUT = ROOT / "v2" / "apps" / "web" / "public" / "_internal_snap" / "public-telemetry.json"
 DEFAULT_FACTS_OUT = ROOT / "data" / "ops" / "public-telemetry-facts.json"
 UNC_RE = re.compile(r"uncensor|nsfw|无限制|无审查|成人|破甲", re.I)
 # Guardrail against obviously multiplied/buggy custom-fork rankings (e.g. >50T tokens/week single site)
 MAX_PLAUSIBLE_WEEK_TOKENS = 50_000_000_000_000
+
+
+def sanitize_model_label(raw_model: Any, fallback_slug: str) -> str:
+    """Keep public model names free of secret-scanner false positives (e.g. '@' tags or 32-hex IDs)."""
+    s = str(raw_model or "").strip().replace("@", "/")
+    if not s or _SECRET_RE.search(s):
+        return str(fallback_slug or "unknown").replace("@", "/")
+    return s
 
 
 def _pick_best_perf(items: list[dict[str, Any]], *, unc: bool) -> dict[str, Any] | None:
@@ -156,18 +173,23 @@ def merge_probe_records(
                     entry["weekByModel"] = wbm
 
         if replace_fresh_models and perf_fresh_ok and isinstance(perf_by_model, dict) and perf_by_model:
-            pbm = {
-                str(slug).lower(): item
-                for slug, item in perf_by_model.items()
-                if isinstance(item, dict) and item.get("model")
-            }
+            pbm = {}
+            for slug, item in perf_by_model.items():
+                if isinstance(item, dict) and item.get("model"):
+                    sl = str(slug).lower()
+                    clean_item = dict(item)
+                    clean_item["model"] = sanitize_model_label(item.get("model"), sl)
+                    pbm[sl] = clean_item
             if pbm:
                 entry["perfByModel"] = pbm
         elif isinstance(perf_by_model, dict) and perf_by_model:
             pbm = dict(entry.get("perfByModel") or {})
             for slug, item in perf_by_model.items():
                 if isinstance(item, dict) and item.get("model"):
-                    pbm[str(slug).lower()] = item
+                    sl = str(slug).lower()
+                    clean_item = dict(item)
+                    clean_item["model"] = sanitize_model_label(item.get("model"), sl)
+                    pbm[sl] = clean_item
             if pbm:
                 entry["perfByModel"] = pbm
 
@@ -189,6 +211,13 @@ def merge_probe_records(
             updated += 1
         else:
             added += 1
+
+    # Final scrub pass across all domains so historical perfByModel labels never trip secret_leak_scan
+    for dom_k, entry_v in by_domain.items():
+        if isinstance(entry_v, dict) and isinstance(entry_v.get("perfByModel"), dict):
+            for sl, item in entry_v["perfByModel"].items():
+                if isinstance(item, dict) and item.get("model"):
+                    item["model"] = sanitize_model_label(item.get("model"), sl)
 
     sorted_map = {k: by_domain[k] for k in sorted(by_domain)}
     out_doc = {
