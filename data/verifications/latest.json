@@ -1,5 +1,5 @@
 {
- "reduced_at": "2027-01-01T16:46:14+00:00",
+ "reduced_at": "2027-01-01T23:45:26+00:00",
  "schema_version": 1,
  "source_station_counts": {
   "agentied": 268,
@@ -39542,7 +39542,7 @@
     "default": {
      "claude-opus-4-6": {
       "domain": "aiapi.live",
-      "event_id": "e796aabe6cb0f402",
+      "event_id": "f58046a770bf6c29",
       "group": "default",
       "metrics": {
        "auth_pass_rate": 1.0,
@@ -39591,34 +39591,34 @@
          null
         ]
        ],
-       "p95_ttft_ms": 2564,
+       "p95_ttft_ms": 2549,
        "passed_stage2": false,
        "samples": 40,
-       "success_rate": 0.2,
+       "success_rate": 0.175,
        "tamper_accepted_count": 0,
        "tool_call_pass_rate": 1.0,
        "tps": 84.7,
-       "ttft_ms": 2468,
+       "ttft_ms": 2427,
        "window_days": 7
       },
       "model": "claude-opus-4-6",
       "proof_url": "https://agentied.work/site/aiapi.live/",
       "source_name": "agentied",
       "source_type": "self_probe",
-      "summary": "本站探针实测（40 样本）：成功率 20% · 真伪 100%",
+      "summary": "本站探针实测（40 样本）：成功率 18% · 真伪 100%",
       "tier": "L1",
       "verdict": "suspect",
-      "verified_at": "2027-01-01T16:44:52+00:00"
+      "verified_at": "2027-01-01T23:43:37+00:00"
      }
     }
    },
    "has_active_flag": true,
    "has_self_probe": true,
-   "history_count": 18,
+   "history_count": 19,
    "latest_external": [],
    "latest_self": {
     "domain": "aiapi.live",
-    "event_id": "e796aabe6cb0f402",
+    "event_id": "f58046a770bf6c29",
     "group": "default",
     "metrics": {
      "auth_pass_rate": 1.0,
@@ -39667,24 +39667,24 @@
        null
       ]
      ],
-     "p95_ttft_ms": 2564,
+     "p95_ttft_ms": 2549,
      "passed_stage2": false,
      "samples": 40,
-     "success_rate": 0.2,
+     "success_rate": 0.175,
      "tamper_accepted_count": 0,
      "tool_call_pass_rate": 1.0,
      "tps": 84.7,
-     "ttft_ms": 2468,
+     "ttft_ms": 2427,
      "window_days": 7
     },
     "model": "claude-opus-4-6",
     "proof_url": "https://agentied.work/site/aiapi.live/",
     "source_name": "agentied",
     "source_type": "self_probe",
-    "summary": "本站探针实测（40 样本）：成功率 20% · 真伪 100%",
+    "summary": "本站探针实测（40 样本）：成功率 18% · 真伪 100%",
     "tier": "L1",
     "verdict": "suspect",
-    "verified_at": "2027-01-01T16:44:52+00:00"
+    "verified_at": "2027-01-01T23:43:37+00:00"
    },
    "models": {
     "claude-haiku-4-5-20251001": {
@@ -39714,13 +39714,6 @@
     "claude-opus-4-6": {
      "group": "default",
      "history": [
-      [
-       "verified_live",
-       "2026-12-24",
-       "agentied",
-       2319,
-       83.3
-      ],
       [
        "suspect",
        "2026-12-29",
@@ -39797,6 +39790,13 @@
        "agentied",
        2468,
        84.7
+      ],
+      [
+       "suspect",
+       "2027-01-01",
+       "agentied",
+       2427,
+       84.7
       ]
      ],
      "metrics": {
@@ -39846,26 +39846,40 @@
         null
        ]
       ],
-      "p95_ttft_ms": 2564,
+      "p95_ttft_ms": 2549,
       "passed_stage2": false,
       "samples": 40,
-      "success_rate": 0.2,
+      "success_rate": 0.175,
       "tamper_accepted_count": 0,
       "tool_call_pass_rate": 1.0,
       "tps": 84.7,
-      "ttft_ms": 2468,
+      "ttft_ms": 2427,
       "window_days": 7
      },
      "proof_url": "https://agentied.work/site/aiapi.live/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 20% · 真伪 100%",
+     "summary": "本站探针实测（40 样本）：成功率 18% · 真伪 100%",
      "verdict": "suspect",
-     "verified_at": "2027-01-01T16:44:52+00:00"
+     "verified_at": "2027-01-01T23:43:37+00:00"
     }
    },
    "proof_url": "https://agentied.work/site/aiapi.live/",
    "recent_events": [
+    {
+     "cache_hit_rate": null,
+     "group": "default",
+     "model": "claude-opus-4-6",
+     "proof_url": "https://agentied.work/site/aiapi.live/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（40 样本）：成功率 18% · 真伪 100%",
+     "tps": 84.7,
+     "ttft_ms": 2427,
+     "uptime_24h": null,
+     "verdict": "suspect",
+     "verified_at": "2027-01-01T23:43:37+00:00"
+    },
     {
      "cache_hit_rate": null,
      "group": "default",
@@ -39963,26 +39977,12 @@
      "uptime_24h": null,
      "verdict": "suspect",
      "verified_at": "2026-12-30T19:36:49+00:00"
-    },
-    {
-     "cache_hit_rate": null,
-     "group": "default",
-     "model": "claude-opus-4-6",
-     "proof_url": "https://agentied.work/site/aiapi.live/",
-     "source_name": "agentied",
-     "source_type": "self_probe",
-     "summary": "本站探针实测（39 样本）：成功率 41% · 真伪 100%",
-     "tps": 84.7,
-     "ttft_ms": 2428,
-     "uptime_24h": null,
-     "verdict": "suspect",
-     "verified_at": "2026-12-30T11:57:05+00:00"
     }
    ],
    "self_routes": [
     {
      "domain": "aiapi.live",
-     "event_id": "e796aabe6cb0f402",
+     "event_id": "f58046a770bf6c29",
      "group": "default",
      "metrics": {
       "auth_pass_rate": 1.0,
@@ -40031,24 +40031,24 @@
         null
        ]
       ],
-      "p95_ttft_ms": 2564,
+      "p95_ttft_ms": 2549,
       "passed_stage2": false,
       "samples": 40,
-      "success_rate": 0.2,
+      "success_rate": 0.175,
       "tamper_accepted_count": 0,
       "tool_call_pass_rate": 1.0,
       "tps": 84.7,
-      "ttft_ms": 2468,
+      "ttft_ms": 2427,
       "window_days": 7
      },
      "model": "claude-opus-4-6",
      "proof_url": "https://agentied.work/site/aiapi.live/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 20% · 真伪 100%",
+     "summary": "本站探针实测（40 样本）：成功率 18% · 真伪 100%",
      "tier": "L1",
      "verdict": "suspect",
-     "verified_at": "2027-01-01T16:44:52+00:00"
+     "verified_at": "2027-01-01T23:43:37+00:00"
     },
     {
      "domain": "aiapi.live",
@@ -40111,7 +40111,7 @@
    ],
    "source_name": "agentied",
    "source_type": "self_probe",
-   "summary": "本站探针实测（40 样本）：成功率 20% · 真伪 100%",
+   "summary": "本站探针实测（40 样本）：成功率 18% · 真伪 100%",
    "verdict": "suspect",
    "verdict_flipped": true,
    "verdict_timeline": [
@@ -40119,7 +40119,7 @@
     "verified_live",
     "suspect"
    ],
-   "verified_at": "2027-01-01T16:44:52+00:00"
+   "verified_at": "2027-01-01T23:43:37+00:00"
   },
   "aiapi.miaoha.xyz": {
    "domain": "aiapi.miaoha.xyz",
@@ -183319,7 +183319,7 @@
     "default": {
      "claude-opus-5-5": {
       "domain": "cloud.yiyongai.cn",
-      "event_id": "ae96d23bd08011e8",
+      "event_id": "8015677d11a06423",
       "group": "default",
       "metrics": {
        "auth_pass_rate": 0.0,
@@ -183370,7 +183370,7 @@
         ]
        ],
        "iq_pass_rate": 0.5,
-       "p95_ttft_ms": 1876,
+       "p95_ttft_ms": 2033,
        "passed_stage2": false,
        "samples": 40,
        "success_rate": 1.0,
@@ -183387,11 +183387,11 @@
       "summary": "本站探针实测（40 样本）：成功率 100% · 真伪 0% · 智商 50% · 接受篡改签名 5 次 · 近 24h 篡改签名被接受 1 次",
       "tier": "L0",
       "verdict": "fake",
-      "verified_at": "2027-01-01T16:44:42+00:00"
+      "verified_at": "2027-01-01T23:43:28+00:00"
      },
      "claude-sonnet-5-5": {
       "domain": "cloud.yiyongai.cn",
-      "event_id": "c66489d5218f45c2",
+      "event_id": "c22b905cfa02f78e",
       "group": "default",
       "metrics": {
        "auth_pass_rate": 0.0,
@@ -183448,8 +183448,8 @@
        "success_rate": 1.0,
        "tamper_accepted_count": 6,
        "tool_call_pass_rate": 1.0,
-       "tps": 40.2,
-       "ttft_ms": 1792,
+       "tps": 39.1,
+       "ttft_ms": 1771,
        "window_days": 7
       },
       "model": "claude-sonnet-5-5",
@@ -183459,13 +183459,13 @@
       "summary": "本站探针实测（40 样本）：成功率 100% · 真伪 0% · 智商 100% · 接受篡改签名 6 次 · 近 24h 篡改签名被接受 1 次",
       "tier": "L0",
       "verdict": "fake",
-      "verified_at": "2027-01-01T16:44:40+00:00"
+      "verified_at": "2027-01-01T23:43:25+00:00"
      }
     }
    },
    "has_active_flag": true,
    "has_self_probe": true,
-   "history_count": 33,
+   "history_count": 35,
    "latest_external": [
     {
      "domain": "cloud.yiyongai.cn",
@@ -183493,7 +183493,7 @@
    ],
    "latest_self": {
     "domain": "cloud.yiyongai.cn",
-    "event_id": "ae96d23bd08011e8",
+    "event_id": "8015677d11a06423",
     "group": "default",
     "metrics": {
      "auth_pass_rate": 0.0,
@@ -183544,7 +183544,7 @@
       ]
      ],
      "iq_pass_rate": 0.5,
-     "p95_ttft_ms": 1876,
+     "p95_ttft_ms": 2033,
      "passed_stage2": false,
      "samples": 40,
      "success_rate": 1.0,
@@ -183561,19 +183561,12 @@
     "summary": "本站探针实测（40 样本）：成功率 100% · 真伪 0% · 智商 50% · 接受篡改签名 5 次 · 近 24h 篡改签名被接受 1 次",
     "tier": "L0",
     "verdict": "fake",
-    "verified_at": "2027-01-01T16:44:42+00:00"
+    "verified_at": "2027-01-01T23:43:28+00:00"
    },
    "models": {
     "claude-opus-5-5": {
      "group": "default",
      "history": [
-      [
-       "verified_live",
-       "2026-12-24",
-       "agentied",
-       1770,
-       53.5
-      ],
       [
        "fake",
        "2026-12-29",
@@ -183650,6 +183643,13 @@
        "agentied",
        1423,
        55.2
+      ],
+      [
+       "fake",
+       "2027-01-01",
+       "agentied",
+       1423,
+       55.2
       ]
      ],
      "metrics": {
@@ -183701,7 +183701,7 @@
        ]
       ],
       "iq_pass_rate": 0.5,
-      "p95_ttft_ms": 1876,
+      "p95_ttft_ms": 2033,
       "passed_stage2": false,
       "samples": 40,
       "success_rate": 1.0,
@@ -183716,18 +183716,11 @@
      "source_type": "self_probe",
      "summary": "本站探针实测（40 样本）：成功率 100% · 真伪 0% · 智商 50% · 接受篡改签名 5 次 · 近 24h 篡改签名被接受 1 次",
      "verdict": "fake",
-     "verified_at": "2027-01-01T16:44:42+00:00"
+     "verified_at": "2027-01-01T23:43:28+00:00"
     },
     "claude-sonnet-5-5": {
      "group": "default",
      "history": [
-      [
-       "verified_live",
-       "2026-12-24",
-       "agentied",
-       2944,
-       66.2
-      ],
       [
        "fake",
        "2026-12-29",
@@ -183804,6 +183797,13 @@
        "agentied",
        1792,
        40.2
+      ],
+      [
+       "fake",
+       "2027-01-01",
+       "agentied",
+       1771,
+       39.1
       ]
      ],
      "metrics": {
@@ -183861,8 +183861,8 @@
       "success_rate": 1.0,
       "tamper_accepted_count": 6,
       "tool_call_pass_rate": 1.0,
-      "tps": 40.2,
-      "ttft_ms": 1792,
+      "tps": 39.1,
+      "ttft_ms": 1771,
       "window_days": 7
      },
      "proof_url": "https://agentied.work/site/cloud.yiyongai.cn/",
@@ -183870,11 +183870,39 @@
      "source_type": "self_probe",
      "summary": "本站探针实测（40 样本）：成功率 100% · 真伪 0% · 智商 100% · 接受篡改签名 6 次 · 近 24h 篡改签名被接受 1 次",
      "verdict": "fake",
-     "verified_at": "2027-01-01T16:44:40+00:00"
+     "verified_at": "2027-01-01T23:43:25+00:00"
     }
    },
    "proof_url": "https://agentied.work/site/cloud.yiyongai.cn/",
    "recent_events": [
+    {
+     "cache_hit_rate": 1.0,
+     "group": "default",
+     "model": "claude-opus-5-5",
+     "proof_url": "https://agentied.work/site/cloud.yiyongai.cn/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（40 样本）：成功率 100% · 真伪 0% · 智商 50% · 接受篡改签名 5 次 · 近 24h 篡改签名被接受 1 次",
+     "tps": 55.2,
+     "ttft_ms": 1423,
+     "uptime_24h": null,
+     "verdict": "fake",
+     "verified_at": "2027-01-01T23:43:28+00:00"
+    },
+    {
+     "cache_hit_rate": 1.0,
+     "group": "default",
+     "model": "claude-sonnet-5-5",
+     "proof_url": "https://agentied.work/site/cloud.yiyongai.cn/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（40 样本）：成功率 100% · 真伪 0% · 智商 100% · 接受篡改签名 6 次 · 近 24h 篡改签名被接受 1 次",
+     "tps": 39.1,
+     "ttft_ms": 1771,
+     "uptime_24h": null,
+     "verdict": "fake",
+     "verified_at": "2027-01-01T23:43:25+00:00"
+    },
     {
      "cache_hit_rate": 1.0,
      "group": "default",
@@ -183958,40 +183986,12 @@
      "uptime_24h": null,
      "verdict": "fake",
      "verified_at": "2026-12-31T23:39:33+00:00"
-    },
-    {
-     "cache_hit_rate": 1.0,
-     "group": "default",
-     "model": "claude-opus-5-5",
-     "proof_url": "https://agentied.work/site/cloud.yiyongai.cn/",
-     "source_name": "agentied",
-     "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 100% · 真伪 0% · 智商 50% · 接受篡改签名 5 次",
-     "tps": 54.9,
-     "ttft_ms": 1423,
-     "uptime_24h": null,
-     "verdict": "fake",
-     "verified_at": "2026-12-31T17:56:39+00:00"
-    },
-    {
-     "cache_hit_rate": 1.0,
-     "group": "default",
-     "model": "claude-sonnet-5-5",
-     "proof_url": "https://agentied.work/site/cloud.yiyongai.cn/",
-     "source_name": "agentied",
-     "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 100% · 真伪 0% · 智商 100% · 接受篡改签名 6 次",
-     "tps": 40.5,
-     "ttft_ms": 1864,
-     "uptime_24h": null,
-     "verdict": "fake",
-     "verified_at": "2026-12-31T17:56:37+00:00"
     }
    ],
    "self_routes": [
     {
      "domain": "cloud.yiyongai.cn",
-     "event_id": "ae96d23bd08011e8",
+     "event_id": "8015677d11a06423",
      "group": "default",
      "metrics": {
       "auth_pass_rate": 0.0,
@@ -184042,7 +184042,7 @@
        ]
       ],
       "iq_pass_rate": 0.5,
-      "p95_ttft_ms": 1876,
+      "p95_ttft_ms": 2033,
       "passed_stage2": false,
       "samples": 40,
       "success_rate": 1.0,
@@ -184059,11 +184059,11 @@
      "summary": "本站探针实测（40 样本）：成功率 100% · 真伪 0% · 智商 50% · 接受篡改签名 5 次 · 近 24h 篡改签名被接受 1 次",
      "tier": "L0",
      "verdict": "fake",
-     "verified_at": "2027-01-01T16:44:42+00:00"
+     "verified_at": "2027-01-01T23:43:28+00:00"
     },
     {
      "domain": "cloud.yiyongai.cn",
-     "event_id": "c66489d5218f45c2",
+     "event_id": "c22b905cfa02f78e",
      "group": "default",
      "metrics": {
       "auth_pass_rate": 0.0,
@@ -184120,8 +184120,8 @@
       "success_rate": 1.0,
       "tamper_accepted_count": 6,
       "tool_call_pass_rate": 1.0,
-      "tps": 40.2,
-      "ttft_ms": 1792,
+      "tps": 39.1,
+      "ttft_ms": 1771,
       "window_days": 7
      },
      "model": "claude-sonnet-5-5",
@@ -184131,7 +184131,7 @@
      "summary": "本站探针实测（40 样本）：成功率 100% · 真伪 0% · 智商 100% · 接受篡改签名 6 次 · 近 24h 篡改签名被接受 1 次",
      "tier": "L0",
      "verdict": "fake",
-     "verified_at": "2027-01-01T16:44:40+00:00"
+     "verified_at": "2027-01-01T23:43:25+00:00"
     },
     {
      "domain": "cloud.yiyongai.cn",
@@ -184204,7 +184204,7 @@
     "verified_live",
     "fake"
    ],
-   "verified_at": "2027-01-01T16:44:42+00:00"
+   "verified_at": "2027-01-01T23:43:28+00:00"
   },
   "cloudapi.proppt.link": {
    "domain": "cloudapi.proppt.link",
@@ -185707,7 +185707,7 @@
     "default": {
      "deepseek-v4.1-flash": {
       "domain": "cn.xapex.cc",
-      "event_id": "5382148196cd07b3",
+      "event_id": "75e5d86d107f6c15",
       "group": "default",
       "metrics": {
        "billing_samples": 0,
@@ -185758,26 +185758,26 @@
        "p95_ttft_ms": 2080,
        "passed_stage2": false,
        "samples": 40,
-       "success_rate": 0.025,
+       "success_rate": 0.05,
        "tamper_accepted_count": 0,
-       "tps": 208.3,
-       "ttft_ms": 2080,
+       "tps": 196.1,
+       "ttft_ms": 1903,
        "window_days": 7
       },
       "model": "deepseek-v4.1-flash",
       "proof_url": "https://agentied.work/site/cn.xapex.cc/",
       "source_name": "agentied",
       "source_type": "self_probe",
-      "summary": "本站探针实测（40 样本）：成功率 2%",
+      "summary": "本站探针实测（40 样本）：成功率 5%",
       "tier": "L0",
       "verdict": "suspect",
-      "verified_at": "2027-01-01T16:45:56+00:00"
+      "verified_at": "2027-01-01T23:45:16+00:00"
      }
     }
    },
    "has_active_flag": true,
    "has_self_probe": true,
-   "history_count": 2,
+   "history_count": 3,
    "latest_external": [
     {
      "domain": "cn.xapex.cc",
@@ -185805,7 +185805,7 @@
    ],
    "latest_self": {
     "domain": "cn.xapex.cc",
-    "event_id": "5382148196cd07b3",
+    "event_id": "75e5d86d107f6c15",
     "group": "default",
     "metrics": {
      "billing_samples": 0,
@@ -185856,20 +185856,20 @@
      "p95_ttft_ms": 2080,
      "passed_stage2": false,
      "samples": 40,
-     "success_rate": 0.025,
+     "success_rate": 0.05,
      "tamper_accepted_count": 0,
-     "tps": 208.3,
-     "ttft_ms": 2080,
+     "tps": 196.1,
+     "ttft_ms": 1903,
      "window_days": 7
     },
     "model": "deepseek-v4.1-flash",
     "proof_url": "https://agentied.work/site/cn.xapex.cc/",
     "source_name": "agentied",
     "source_type": "self_probe",
-    "summary": "本站探针实测（40 样本）：成功率 2%",
+    "summary": "本站探针实测（40 样本）：成功率 5%",
     "tier": "L0",
     "verdict": "suspect",
-    "verified_at": "2027-01-01T16:45:56+00:00"
+    "verified_at": "2027-01-01T23:45:16+00:00"
    },
    "models": {
     "deepseek-v4.1-flash": {
@@ -185881,6 +185881,13 @@
        "agentied",
        2080,
        208.3
+      ],
+      [
+       "suspect",
+       "2027-01-01",
+       "agentied",
+       1903,
+       196.1
       ]
      ],
      "metrics": {
@@ -185932,22 +185939,36 @@
       "p95_ttft_ms": 2080,
       "passed_stage2": false,
       "samples": 40,
-      "success_rate": 0.025,
+      "success_rate": 0.05,
       "tamper_accepted_count": 0,
-      "tps": 208.3,
-      "ttft_ms": 2080,
+      "tps": 196.1,
+      "ttft_ms": 1903,
       "window_days": 7
      },
      "proof_url": "https://agentied.work/site/cn.xapex.cc/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 2%",
+     "summary": "本站探针实测（40 样本）：成功率 5%",
      "verdict": "suspect",
-     "verified_at": "2027-01-01T16:45:56+00:00"
+     "verified_at": "2027-01-01T23:45:16+00:00"
     }
    },
    "proof_url": "https://agentied.work/site/cn.xapex.cc/",
    "recent_events": [
+    {
+     "cache_hit_rate": null,
+     "group": "default",
+     "model": "deepseek-v4.1-flash",
+     "proof_url": "https://agentied.work/site/cn.xapex.cc/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（40 样本）：成功率 5%",
+     "tps": 196.1,
+     "ttft_ms": 1903,
+     "uptime_24h": null,
+     "verdict": "suspect",
+     "verified_at": "2027-01-01T23:45:16+00:00"
+    },
     {
      "cache_hit_rate": null,
      "group": "default",
@@ -185980,7 +186001,7 @@
    "self_routes": [
     {
      "domain": "cn.xapex.cc",
-     "event_id": "5382148196cd07b3",
+     "event_id": "75e5d86d107f6c15",
      "group": "default",
      "metrics": {
       "billing_samples": 0,
@@ -186031,31 +186052,31 @@
       "p95_ttft_ms": 2080,
       "passed_stage2": false,
       "samples": 40,
-      "success_rate": 0.025,
+      "success_rate": 0.05,
       "tamper_accepted_count": 0,
-      "tps": 208.3,
-      "ttft_ms": 2080,
+      "tps": 196.1,
+      "ttft_ms": 1903,
       "window_days": 7
      },
      "model": "deepseek-v4.1-flash",
      "proof_url": "https://agentied.work/site/cn.xapex.cc/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 2%",
+     "summary": "本站探针实测（40 样本）：成功率 5%",
      "tier": "L0",
      "verdict": "suspect",
-     "verified_at": "2027-01-01T16:45:56+00:00"
+     "verified_at": "2027-01-01T23:45:16+00:00"
     }
    ],
    "source_name": "agentied",
    "source_type": "self_probe",
-   "summary": "本站探针实测（40 样本）：成功率 2%",
+   "summary": "本站探针实测（40 样本）：成功率 5%",
    "verdict": "suspect",
    "verdict_flipped": false,
    "verdict_timeline": [
     "suspect"
    ],
-   "verified_at": "2027-01-01T16:45:56+00:00"
+   "verified_at": "2027-01-01T23:45:16+00:00"
   },
   "cn.yuego.top": {
    "domain": "cn.yuego.top",
@@ -203368,7 +203389,7 @@
     "CCMAX2": {
      "claude-sonnet-5-5": {
       "domain": "ddtnew.com",
-      "event_id": "dcc85ac4f50e8b7e",
+      "event_id": "2d3b56f0accad52a",
       "group": "CCMAX2",
       "metrics": {
        "billing_samples": 0,
@@ -203433,13 +203454,13 @@
       "summary": "本站探针实测（29 样本）：成功率 69%",
       "tier": "L0",
       "verdict": "verified_live",
-      "verified_at": "2027-01-01T16:46:10+00:00"
+      "verified_at": "2027-01-01T23:45:21+00:00"
      }
     },
     "GPT(Ultrafast)": {
      "gpt-6.1-sol": {
       "domain": "ddtnew.com",
-      "event_id": "9c866779b3e81850",
+      "event_id": "fea3e90589db5ecc",
       "group": "GPT(Ultrafast)",
       "metrics": {
        "billing_samples": 0,
@@ -203496,7 +203517,7 @@
        "tamper_accepted_count": 0,
        "tool_call_pass_rate": 1.0,
        "tps": 212.8,
-       "ttft_ms": 4050,
+       "ttft_ms": 4146,
        "window_days": 7
       },
       "model": "gpt-6.1-sol",
@@ -203506,17 +203527,17 @@
       "summary": "本站探针实测（26 样本）：成功率 100% · 智商 100%",
       "tier": "L0",
       "verdict": "verified_live",
-      "verified_at": "2027-01-01T16:46:13+00:00"
+      "verified_at": "2027-01-01T23:45:26+00:00"
      }
     }
    },
    "has_active_flag": false,
    "has_self_probe": true,
-   "history_count": 20,
+   "history_count": 22,
    "latest_external": [],
    "latest_self": {
     "domain": "ddtnew.com",
-    "event_id": "9c866779b3e81850",
+    "event_id": "fea3e90589db5ecc",
     "group": "GPT(Ultrafast)",
     "metrics": {
      "billing_samples": 0,
@@ -203573,7 +203594,7 @@
      "tamper_accepted_count": 0,
      "tool_call_pass_rate": 1.0,
      "tps": 212.8,
-     "ttft_ms": 4050,
+     "ttft_ms": 4146,
      "window_days": 7
     },
     "model": "gpt-6.1-sol",
@@ -203583,7 +203604,7 @@
     "summary": "本站探针实测（26 样本）：成功率 100% · 智商 100%",
     "tier": "L0",
     "verdict": "verified_live",
-    "verified_at": "2027-01-01T16:46:13+00:00"
+    "verified_at": "2027-01-01T23:45:26+00:00"
    },
    "models": {
     "claude-sonnet-5-5": {
@@ -203658,6 +203679,13 @@
        "agentied",
        1913,
        108.7
+      ],
+      [
+       "verified_live",
+       "2027-01-01",
+       "agentied",
+       1913,
+       108.7
       ]
      ],
      "metrics": {
@@ -203721,7 +203749,7 @@
      "source_type": "self_probe",
      "summary": "本站探针实测（29 样本）：成功率 69%",
      "verdict": "verified_live",
-     "verified_at": "2027-01-01T16:46:10+00:00"
+     "verified_at": "2027-01-01T23:45:21+00:00"
     },
     "gpt-6.1-sol": {
      "group": "GPT(Ultrafast)",
@@ -203795,6 +203823,13 @@
        "agentied",
        4050,
        212.8
+      ],
+      [
+       "verified_live",
+       "2027-01-01",
+       "agentied",
+       4146,
+       212.8
       ]
      ],
      "metrics": {
@@ -203852,7 +203887,7 @@
       "tamper_accepted_count": 0,
       "tool_call_pass_rate": 1.0,
       "tps": 212.8,
-      "ttft_ms": 4050,
+      "ttft_ms": 4146,
       "window_days": 7
      },
      "proof_url": "https://agentied.work/site/ddtnew.com/",
@@ -203860,11 +203895,39 @@
      "source_type": "self_probe",
      "summary": "本站探针实测（26 样本）：成功率 100% · 智商 100%",
      "verdict": "verified_live",
-     "verified_at": "2027-01-01T16:46:13+00:00"
+     "verified_at": "2027-01-01T23:45:26+00:00"
     }
    },
    "proof_url": "https://agentied.work/site/ddtnew.com/",
    "recent_events": [
+    {
+     "cache_hit_rate": 0.0,
+     "group": "GPT(Ultrafast)",
+     "model": "gpt-6.1-sol",
+     "proof_url": "https://agentied.work/site/ddtnew.com/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（26 样本）：成功率 100% · 智商 100%",
+     "tps": 212.8,
+     "ttft_ms": 4146,
+     "uptime_24h": null,
+     "verdict": "verified_live",
+     "verified_at": "2027-01-01T23:45:26+00:00"
+    },
+    {
+     "cache_hit_rate": 1.0,
+     "group": "CCMAX2",
+     "model": "claude-sonnet-5-5",
+     "proof_url": "https://agentied.work/site/ddtnew.com/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（29 样本）：成功率 69%",
+     "tps": 108.7,
+     "ttft_ms": 1913,
+     "uptime_24h": null,
+     "verdict": "verified_live",
+     "verified_at": "2027-01-01T23:45:21+00:00"
+    },
     {
      "cache_hit_rate": 0.0,
      "group": "GPT(Ultrafast)",
@@ -203948,40 +204011,12 @@
      "uptime_24h": null,
      "verdict": "verified_live",
      "verified_at": "2026-12-31T23:40:07+00:00"
-    },
-    {
-     "cache_hit_rate": 0.0,
-     "group": "GPT(Ultrafast)",
-     "model": "gpt-6.1-sol",
-     "proof_url": "https://agentied.work/site/ddtnew.com/",
-     "source_name": "agentied",
-     "source_type": "self_probe",
-     "summary": "本站探针实测（26 样本）：成功率 100% · 智商 100%",
-     "tps": 212.8,
-     "ttft_ms": 3805,
-     "uptime_24h": null,
-     "verdict": "verified_live",
-     "verified_at": "2026-12-31T17:57:26+00:00"
-    },
-    {
-     "cache_hit_rate": 1.0,
-     "group": "CCMAX2",
-     "model": "claude-sonnet-5-5",
-     "proof_url": "https://agentied.work/site/ddtnew.com/",
-     "source_name": "agentied",
-     "source_type": "self_probe",
-     "summary": "本站探针实测（29 样本）：成功率 69%",
-     "tps": 102.0,
-     "ttft_ms": 1913,
-     "uptime_24h": null,
-     "verdict": "verified_live",
-     "verified_at": "2026-12-31T17:57:22+00:00"
     }
    ],
    "self_routes": [
     {
      "domain": "ddtnew.com",
-     "event_id": "9c866779b3e81850",
+     "event_id": "fea3e90589db5ecc",
      "group": "GPT(Ultrafast)",
      "metrics": {
       "billing_samples": 0,
@@ -204038,7 +204073,7 @@
       "tamper_accepted_count": 0,
       "tool_call_pass_rate": 1.0,
       "tps": 212.8,
-      "ttft_ms": 4050,
+      "ttft_ms": 4146,
       "window_days": 7
      },
      "model": "gpt-6.1-sol",
@@ -204048,11 +204083,11 @@
      "summary": "本站探针实测（26 样本）：成功率 100% · 智商 100%",
      "tier": "L0",
      "verdict": "verified_live",
-     "verified_at": "2027-01-01T16:46:13+00:00"
+     "verified_at": "2027-01-01T23:45:26+00:00"
     },
     {
      "domain": "ddtnew.com",
-     "event_id": "dcc85ac4f50e8b7e",
+     "event_id": "2d3b56f0accad52a",
      "group": "CCMAX2",
      "metrics": {
       "billing_samples": 0,
@@ -204117,7 +204152,7 @@
      "summary": "本站探针实测（29 样本）：成功率 69%",
      "tier": "L0",
      "verdict": "verified_live",
-     "verified_at": "2027-01-01T16:46:10+00:00"
+     "verified_at": "2027-01-01T23:45:21+00:00"
     }
    ],
    "source_name": "agentied",
@@ -204128,7 +204163,7 @@
    "verdict_timeline": [
     "verified_live"
    ],
-   "verified_at": "2027-01-01T16:46:13+00:00"
+   "verified_at": "2027-01-01T23:45:26+00:00"
   },
   "deepclub.net": {
    "domain": "deepclub.net",
@@ -335777,7 +335812,7 @@
     "Claude-Code-1": {
      "claude-sonnet-5-5": {
       "domain": "plusapi.cn",
-      "event_id": "a004c67317b920c1",
+      "event_id": "be281e936ce10935",
       "group": "Claude-Code-1",
       "metrics": {
        "auth_pass_rate": 0.0,
@@ -335830,21 +335865,21 @@
        "iq_pass_rate": 1.0,
        "p95_ttft_ms": 3331,
        "passed_stage2": false,
-       "samples": 28,
-       "success_rate": 0.8571,
+       "samples": 29,
+       "success_rate": 0.8621,
        "tamper_accepted_count": 0,
        "tps": 3333.3,
-       "ttft_ms": 2392,
+       "ttft_ms": 2433,
        "window_days": 7
       },
       "model": "claude-sonnet-5-5",
       "proof_url": "https://agentied.work/site/plusapi.cn/",
       "source_name": "agentied",
       "source_type": "self_probe",
-      "summary": "本站探针实测（28 样本）：成功率 86% · 真伪 0% · 智商 100%",
+      "summary": "本站探针实测（29 样本）：成功率 86% · 真伪 0% · 智商 100%",
       "tier": "L0",
       "verdict": "suspect",
-      "verified_at": "2027-01-01T16:46:02+00:00"
+      "verified_at": "2027-01-01T23:45:19+00:00"
      }
     },
     "Codex-Gpt-1": {
@@ -335923,15 +335958,16 @@
    },
    "has_active_flag": true,
    "has_self_probe": true,
-   "history_count": 20,
+   "history_count": 21,
    "latest_external": [],
    "latest_self": {
     "domain": "plusapi.cn",
-    "event_id": "8870c3b1789180a1",
-    "group": "Codex-Gpt-1",
+    "event_id": "be281e936ce10935",
+    "group": "Claude-Code-1",
     "metrics": {
+     "auth_pass_rate": 0.0,
      "billing_samples": 0,
-     "cache_hit_rate": 0.0,
+     "cache_hit_rate": 1.0,
      "canvas_12": [
       [
        "warn",
@@ -335940,13 +335976,13 @@
        null
       ],
       [
-       "ok",
+       "warn",
        "2026-12-27",
        null,
        null
       ],
       [
-       "ok",
+       "warn",
        "2026-12-28",
        null,
        null
@@ -335970,31 +336006,30 @@
        null
       ],
       [
-       "ok",
+       "warn",
        "2027-01-01",
        null,
        null
       ]
      ],
      "iq_pass_rate": 1.0,
-     "p95_ttft_ms": 6318,
+     "p95_ttft_ms": 3331,
      "passed_stage2": false,
-     "samples": 24,
-     "success_rate": 0.9583,
+     "samples": 29,
+     "success_rate": 0.8621,
      "tamper_accepted_count": 0,
-     "tool_call_pass_rate": 1.0,
-     "tps": 169.5,
-     "ttft_ms": 1941,
+     "tps": 3333.3,
+     "ttft_ms": 2433,
      "window_days": 7
     },
-    "model": "gpt-6.2-sol",
+    "model": "claude-sonnet-5-5",
     "proof_url": "https://agentied.work/site/plusapi.cn/",
     "source_name": "agentied",
     "source_type": "self_probe",
-    "summary": "本站探针实测（24 样本）：成功率 96% · 智商 100%",
+    "summary": "本站探针实测（29 样本）：成功率 86% · 真伪 0% · 智商 100%",
     "tier": "L0",
-    "verdict": "verified_live",
-    "verified_at": "2027-01-01T16:46:05+00:00"
+    "verdict": "suspect",
+    "verified_at": "2027-01-01T23:45:19+00:00"
    },
    "models": {
     "claude-sonnet-5-5": {
@@ -336069,6 +336104,13 @@
        "agentied",
        2392,
        3333.3
+      ],
+      [
+       "suspect",
+       "2027-01-01",
+       "agentied",
+       2433,
+       3333.3
       ]
      ],
      "metrics": {
@@ -336122,19 +336164,19 @@
       "iq_pass_rate": 1.0,
       "p95_ttft_ms": 3331,
       "passed_stage2": false,
-      "samples": 28,
-      "success_rate": 0.8571,
+      "samples": 29,
+      "success_rate": 0.8621,
       "tamper_accepted_count": 0,
       "tps": 3333.3,
-      "ttft_ms": 2392,
+      "ttft_ms": 2433,
       "window_days": 7
      },
      "proof_url": "https://agentied.work/site/plusapi.cn/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "本站探针实测（28 样本）：成功率 86% · 真伪 0% · 智商 100%",
+     "summary": "本站探针实测（29 样本）：成功率 86% · 真伪 0% · 智商 100%",
      "verdict": "suspect",
-     "verified_at": "2027-01-01T16:46:02+00:00"
+     "verified_at": "2027-01-01T23:45:19+00:00"
     },
     "gpt-6.2-sol": {
      "group": "Codex-Gpt-1",
@@ -336279,6 +336321,20 @@
    "proof_url": "https://agentied.work/site/plusapi.cn/",
    "recent_events": [
     {
+     "cache_hit_rate": 1.0,
+     "group": "Claude-Code-1",
+     "model": "claude-sonnet-5-5",
+     "proof_url": "https://agentied.work/site/plusapi.cn/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（29 样本）：成功率 86% · 真伪 0% · 智商 100%",
+     "tps": 3333.3,
+     "ttft_ms": 2433,
+     "uptime_24h": null,
+     "verdict": "suspect",
+     "verified_at": "2027-01-01T23:45:19+00:00"
+    },
+    {
      "cache_hit_rate": 0.0,
      "group": "Codex-Gpt-1",
      "model": "gpt-6.2-sol",
@@ -336375,23 +336431,80 @@
      "uptime_24h": null,
      "verdict": "verified_live",
      "verified_at": "2026-12-31T17:57:20+00:00"
-    },
+    }
+   ],
+   "self_routes": [
     {
-     "cache_hit_rate": 1.0,
+     "domain": "plusapi.cn",
+     "event_id": "be281e936ce10935",
      "group": "Claude-Code-1",
+     "metrics": {
+      "auth_pass_rate": 0.0,
+      "billing_samples": 0,
+      "cache_hit_rate": 1.0,
+      "canvas_12": [
+       [
+        "warn",
+        "2026-12-26",
+        null,
+        null
+       ],
+       [
+        "warn",
+        "2026-12-27",
+        null,
+        null
+       ],
+       [
+        "warn",
+        "2026-12-28",
+        null,
+        null
+       ],
+       [
+        "ok",
+        "2026-12-29",
+        null,
+        null
+       ],
+       [
+        "ok",
+        "2026-12-30",
+        null,
+        null
+       ],
+       [
+        "ok",
+        "2026-12-31",
+        null,
+        null
+       ],
+       [
+        "warn",
+        "2027-01-01",
+        null,
+        null
+       ]
+      ],
+      "iq_pass_rate": 1.0,
+      "p95_ttft_ms": 3331,
+      "passed_stage2": false,
+      "samples": 29,
+      "success_rate": 0.8621,
+      "tamper_accepted_count": 0,
+      "tps": 3333.3,
+      "ttft_ms": 2433,
+      "window_days": 7
+     },
      "model": "claude-sonnet-5-5",
      "proof_url": "https://agentied.work/site/plusapi.cn/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "本站探针实测（28 样本）：成功率 86% · 真伪 0% · 智商 100%",
-     "tps": 2500.0,
-     "ttft_ms": 2322,
-     "uptime_24h": null,
+     "summary": "本站探针实测（29 样本）：成功率 86% · 真伪 0% · 智商 100%",
+     "tier": "L0",
      "verdict": "suspect",
-     "verified_at": "2026-12-31T17:57:14+00:00"
-    }
-   ],
-   "self_routes": [
+     "verified_at": "2027-01-01T23:45:19+00:00"
+    },
     {
      "domain": "plusapi.cn",
      "event_id": "8870c3b1789180a1",
@@ -336462,93 +336575,22 @@
      "tier": "L0",
      "verdict": "verified_live",
      "verified_at": "2027-01-01T16:46:05+00:00"
-    },
-    {
-     "domain": "plusapi.cn",
-     "event_id": "a004c67317b920c1",
-     "group": "Claude-Code-1",
-     "metrics": {
-      "auth_pass_rate": 0.0,
-      "billing_samples": 0,
-      "cache_hit_rate": 1.0,
-      "canvas_12": [
-       [
-        "warn",
-        "2026-12-26",
-        null,
-        null
-       ],
-       [
-        "warn",
-        "2026-12-27",
-        null,
-        null
-       ],
-       [
-        "warn",
-        "2026-12-28",
-        null,
-        null
-       ],
-       [
-        "ok",
-        "2026-12-29",
-        null,
-        null
-       ],
-       [
-        "ok",
-        "2026-12-30",
-        null,
-        null
-       ],
-       [
-        "ok",
-        "2026-12-31",
-        null,
-        null
-       ],
-       [
-        "warn",
-        "2027-01-01",
-        null,
-        null
-       ]
-      ],
-      "iq_pass_rate": 1.0,
-      "p95_ttft_ms": 3331,
-      "passed_stage2": false,
-      "samples": 28,
-      "success_rate": 0.8571,
-      "tamper_accepted_count": 0,
-      "tps": 3333.3,
-      "ttft_ms": 2392,
-      "window_days": 7
-     },
-     "model": "claude-sonnet-5-5",
-     "proof_url": "https://agentied.work/site/plusapi.cn/",
-     "source_name": "agentied",
-     "source_type": "self_probe",
-     "summary": "本站探针实测（28 样本）：成功率 86% · 真伪 0% · 智商 100%",
-     "tier": "L0",
-     "verdict": "suspect",
-     "verified_at": "2027-01-01T16:46:02+00:00"
     }
    ],
    "source_name": "agentied",
    "source_type": "self_probe",
-   "summary": "本站探针实测（28 样本）：成功率 86% · 真伪 0% · 智商 100%",
+   "summary": "本站探针实测（29 样本）：成功率 86% · 真伪 0% · 智商 100%",
    "verdict": "suspect",
    "verdict_flipped": true,
    "verdict_timeline": [
-    "suspect",
     "verified_live",
     "suspect",
     "verified_live",
     "suspect",
-    "verified_live"
+    "verified_live",
+    "suspect"
    ],
-   "verified_at": "2027-01-01T16:46:02+00:00"
+   "verified_at": "2027-01-01T23:45:19+00:00"
   },
   "poixe.com": {
    "domain": "poixe.com",
@@ -389617,7 +389659,7 @@
     "default": {
      "deepseek-v4.1-flash": {
       "domain": "token.nbaky.cn",
-      "event_id": "5b52f8166a009e59",
+      "event_id": "842a19d708cc37bb",
       "group": "default",
       "metrics": {
        "auth_pass_rate": 0.8,
@@ -389668,28 +389710,28 @@
         ]
        ],
        "iq_pass_rate": 0.5,
-       "p95_ttft_ms": 32243,
+       "p95_ttft_ms": 32799,
        "passed_stage2": false,
        "samples": 40,
-       "success_rate": 0.875,
+       "success_rate": 0.85,
        "tamper_accepted_count": 0,
        "tool_call_pass_rate": 0.6,
-       "tps": 2000.0,
-       "ttft_ms": 10225,
+       "tps": 1111.1,
+       "ttft_ms": 6543,
        "window_days": 7
       },
       "model": "deepseek-v4.1-flash",
       "proof_url": "https://agentied.work/site/token.nbaky.cn/",
       "source_name": "agentied",
       "source_type": "self_probe",
-      "summary": "本站探针实测（40 样本）：成功率 88% · 真伪 80% · 智商 50%",
+      "summary": "本站探针实测（40 样本）：成功率 85% · 真伪 80% · 智商 50%",
       "tier": "L0",
       "verdict": "downgraded",
-      "verified_at": "2027-01-01T16:44:46+00:00"
+      "verified_at": "2027-01-01T23:43:30+00:00"
      },
      "gpt-6.1-sol": {
       "domain": "token.nbaky.cn",
-      "event_id": "63ee14d4dfec2fb5",
+      "event_id": "c6d9ad46560822cf",
       "group": "default",
       "metrics": {
        "auth_pass_rate": 1.0,
@@ -389740,14 +389782,14 @@
         ]
        ],
        "iq_pass_rate": 1.0,
-       "p95_ttft_ms": 9190,
+       "p95_ttft_ms": 7809,
        "passed_stage2": false,
        "samples": 40,
        "success_rate": 0.925,
        "tamper_accepted_count": 0,
        "tool_call_pass_rate": 1.0,
-       "tps": 1666.7,
-       "ttft_ms": 2822,
+       "tps": 2000.0,
+       "ttft_ms": 2711,
        "window_days": 7
       },
       "model": "gpt-6.1-sol",
@@ -389757,17 +389799,17 @@
       "summary": "本站探针实测（40 样本）：成功率 92% · 真伪 100% · 智商 100%",
       "tier": "L2",
       "verdict": "authentic",
-      "verified_at": "2027-01-01T16:44:48+00:00"
+      "verified_at": "2027-01-01T23:43:33+00:00"
      }
     }
    },
    "has_active_flag": true,
    "has_self_probe": true,
-   "history_count": 29,
+   "history_count": 31,
    "latest_external": [],
    "latest_self": {
     "domain": "token.nbaky.cn",
-    "event_id": "63ee14d4dfec2fb5",
+    "event_id": "c6d9ad46560822cf",
     "group": "default",
     "metrics": {
      "auth_pass_rate": 1.0,
@@ -389818,14 +389860,14 @@
       ]
      ],
      "iq_pass_rate": 1.0,
-     "p95_ttft_ms": 9190,
+     "p95_ttft_ms": 7809,
      "passed_stage2": false,
      "samples": 40,
      "success_rate": 0.925,
      "tamper_accepted_count": 0,
      "tool_call_pass_rate": 1.0,
-     "tps": 1666.7,
-     "ttft_ms": 2822,
+     "tps": 2000.0,
+     "ttft_ms": 2711,
      "window_days": 7
     },
     "model": "gpt-6.1-sol",
@@ -389835,19 +389877,12 @@
     "summary": "本站探针实测（40 样本）：成功率 92% · 真伪 100% · 智商 100%",
     "tier": "L2",
     "verdict": "authentic",
-    "verified_at": "2027-01-01T16:44:48+00:00"
+    "verified_at": "2027-01-01T23:43:33+00:00"
    },
    "models": {
     "deepseek-v4.1-flash": {
      "group": "default",
      "history": [
-      [
-       "verified_live",
-       "2026-12-24",
-       "agentied",
-       7532,
-       54.1
-      ],
       [
        "suspect",
        "2026-12-29",
@@ -389924,6 +389959,13 @@
        "agentied",
        10225,
        2000.0
+      ],
+      [
+       "downgraded",
+       "2027-01-01",
+       "agentied",
+       6543,
+       1111.1
       ]
      ],
      "metrics": {
@@ -389975,33 +390017,26 @@
        ]
       ],
       "iq_pass_rate": 0.5,
-      "p95_ttft_ms": 32243,
+      "p95_ttft_ms": 32799,
       "passed_stage2": false,
       "samples": 40,
-      "success_rate": 0.875,
+      "success_rate": 0.85,
       "tamper_accepted_count": 0,
       "tool_call_pass_rate": 0.6,
-      "tps": 2000.0,
-      "ttft_ms": 10225,
+      "tps": 1111.1,
+      "ttft_ms": 6543,
       "window_days": 7
      },
      "proof_url": "https://agentied.work/site/token.nbaky.cn/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 88% · 真伪 80% · 智商 50%",
+     "summary": "本站探针实测（40 样本）：成功率 85% · 真伪 80% · 智商 50%",
      "verdict": "downgraded",
-     "verified_at": "2027-01-01T16:44:46+00:00"
+     "verified_at": "2027-01-01T23:43:30+00:00"
     },
     "gpt-6.1-sol": {
      "group": "default",
      "history": [
-      [
-       "verified_live",
-       "2026-12-24",
-       "agentied",
-       2959,
-       3333.3
-      ],
       [
        "authentic",
        "2026-12-29",
@@ -390078,6 +390113,13 @@
        "agentied",
        2822,
        1666.7
+      ],
+      [
+       "authentic",
+       "2027-01-01",
+       "agentied",
+       2711,
+       2000.0
       ]
      ],
      "metrics": {
@@ -390129,14 +390171,14 @@
        ]
       ],
       "iq_pass_rate": 1.0,
-      "p95_ttft_ms": 9190,
+      "p95_ttft_ms": 7809,
       "passed_stage2": false,
       "samples": 40,
       "success_rate": 0.925,
       "tamper_accepted_count": 0,
       "tool_call_pass_rate": 1.0,
-      "tps": 1666.7,
-      "ttft_ms": 2822,
+      "tps": 2000.0,
+      "ttft_ms": 2711,
       "window_days": 7
      },
      "proof_url": "https://agentied.work/site/token.nbaky.cn/",
@@ -390144,11 +390186,39 @@
      "source_type": "self_probe",
      "summary": "本站探针实测（40 样本）：成功率 92% · 真伪 100% · 智商 100%",
      "verdict": "authentic",
-     "verified_at": "2027-01-01T16:44:48+00:00"
+     "verified_at": "2027-01-01T23:43:33+00:00"
     }
    },
    "proof_url": "https://agentied.work/site/token.nbaky.cn/",
    "recent_events": [
+    {
+     "cache_hit_rate": 0.0,
+     "group": "default",
+     "model": "gpt-6.1-sol",
+     "proof_url": "https://agentied.work/site/token.nbaky.cn/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（40 样本）：成功率 92% · 真伪 100% · 智商 100%",
+     "tps": 2000.0,
+     "ttft_ms": 2711,
+     "uptime_24h": null,
+     "verdict": "authentic",
+     "verified_at": "2027-01-01T23:43:33+00:00"
+    },
+    {
+     "cache_hit_rate": 1.0,
+     "group": "default",
+     "model": "deepseek-v4.1-flash",
+     "proof_url": "https://agentied.work/site/token.nbaky.cn/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（40 样本）：成功率 85% · 真伪 80% · 智商 50%",
+     "tps": 1111.1,
+     "ttft_ms": 6543,
+     "uptime_24h": null,
+     "verdict": "downgraded",
+     "verified_at": "2027-01-01T23:43:30+00:00"
+    },
     {
      "cache_hit_rate": 0.0,
      "group": "default",
@@ -390232,40 +390302,12 @@
      "uptime_24h": null,
      "verdict": "downgraded",
      "verified_at": "2026-12-31T23:39:39+00:00"
-    },
-    {
-     "cache_hit_rate": 0.0,
-     "group": "default",
-     "model": "gpt-6.1-sol",
-     "proof_url": "https://agentied.work/site/token.nbaky.cn/",
-     "source_name": "agentied",
-     "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 92% · 真伪 100% · 智商 100%",
-     "tps": 2000.0,
-     "ttft_ms": 3086,
-     "uptime_24h": null,
-     "verdict": "authentic",
-     "verified_at": "2026-12-31T17:56:51+00:00"
-    },
-    {
-     "cache_hit_rate": 1.0,
-     "group": "default",
-     "model": "deepseek-v4.1-flash",
-     "proof_url": "https://agentied.work/site/token.nbaky.cn/",
-     "source_name": "agentied",
-     "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 95% · 真伪 67% · 智商 50%",
-     "tps": 2500.0,
-     "ttft_ms": 11593,
-     "uptime_24h": null,
-     "verdict": "downgraded",
-     "verified_at": "2026-12-31T17:56:49+00:00"
     }
    ],
    "self_routes": [
     {
      "domain": "token.nbaky.cn",
-     "event_id": "63ee14d4dfec2fb5",
+     "event_id": "c6d9ad46560822cf",
      "group": "default",
      "metrics": {
       "auth_pass_rate": 1.0,
@@ -390316,14 +390358,14 @@
        ]
       ],
       "iq_pass_rate": 1.0,
-      "p95_ttft_ms": 9190,
+      "p95_ttft_ms": 7809,
       "passed_stage2": false,
       "samples": 40,
       "success_rate": 0.925,
       "tamper_accepted_count": 0,
       "tool_call_pass_rate": 1.0,
-      "tps": 1666.7,
-      "ttft_ms": 2822,
+      "tps": 2000.0,
+      "ttft_ms": 2711,
       "window_days": 7
      },
      "model": "gpt-6.1-sol",
@@ -390333,11 +390375,11 @@
      "summary": "本站探针实测（40 样本）：成功率 92% · 真伪 100% · 智商 100%",
      "tier": "L2",
      "verdict": "authentic",
-     "verified_at": "2027-01-01T16:44:48+00:00"
+     "verified_at": "2027-01-01T23:43:33+00:00"
     },
     {
      "domain": "token.nbaky.cn",
-     "event_id": "5b52f8166a009e59",
+     "event_id": "842a19d708cc37bb",
      "group": "default",
      "metrics": {
       "auth_pass_rate": 0.8,
@@ -390388,24 +390430,24 @@
        ]
       ],
       "iq_pass_rate": 0.5,
-      "p95_ttft_ms": 32243,
+      "p95_ttft_ms": 32799,
       "passed_stage2": false,
       "samples": 40,
-      "success_rate": 0.875,
+      "success_rate": 0.85,
       "tamper_accepted_count": 0,
       "tool_call_pass_rate": 0.6,
-      "tps": 2000.0,
-      "ttft_ms": 10225,
+      "tps": 1111.1,
+      "ttft_ms": 6543,
       "window_days": 7
      },
      "model": "deepseek-v4.1-flash",
      "proof_url": "https://agentied.work/site/token.nbaky.cn/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 88% · 真伪 80% · 智商 50%",
+     "summary": "本站探针实测（40 样本）：成功率 85% · 真伪 80% · 智商 50%",
      "tier": "L0",
      "verdict": "downgraded",
-     "verified_at": "2027-01-01T16:44:46+00:00"
+     "verified_at": "2027-01-01T23:43:30+00:00"
     },
     {
      "domain": "token.nbaky.cn",
@@ -390447,7 +390489,7 @@
    ],
    "source_name": "agentied",
    "source_type": "self_probe",
-   "summary": "本站探针实测（40 样本）：成功率 88% · 真伪 80% · 智商 50%",
+   "summary": "本站探针实测（40 样本）：成功率 85% · 真伪 80% · 智商 50%",
    "verdict": "downgraded",
    "verdict_flipped": true,
    "verdict_timeline": [
@@ -390458,7 +390500,7 @@
     "downgraded",
     "authentic"
    ],
-   "verified_at": "2027-01-01T16:44:46+00:00"
+   "verified_at": "2027-01-01T23:43:30+00:00"
   },
   "token.ogai.win": {
    "domain": "token.ogai.win",
@@ -408431,7 +408473,7 @@
     "GPT 混池": {
      "gpt-6-astra": {
       "domain": "vigocode.cn",
-      "event_id": "d7544f176685379c",
+      "event_id": "ea5741e32c857955",
       "group": "GPT 混池",
       "metrics": {
        "auth_pass_rate": 1.0,
@@ -408483,25 +408525,25 @@
        "p95_ttft_ms": 18849,
        "passed_stage2": false,
        "samples": 40,
-       "success_rate": 0.325,
+       "success_rate": 0.3,
        "tamper_accepted_count": 0,
        "tool_call_pass_rate": 1.0,
        "tps": 3333.3,
-       "ttft_ms": 6124,
+       "ttft_ms": 6371,
        "window_days": 7
       },
       "model": "gpt-6-astra",
       "proof_url": "https://agentied.work/site/vigocode.cn/",
       "source_name": "agentied",
       "source_type": "self_probe",
-      "summary": "本站探针实测（40 样本）：成功率 32% · 真伪 100%",
+      "summary": "本站探针实测（40 样本）：成功率 30% · 真伪 100%",
       "tier": "L1",
       "verdict": "suspect",
-      "verified_at": "2027-01-01T16:45:49+00:00"
+      "verified_at": "2027-01-01T23:45:08+00:00"
      },
      "gpt-6.1-sol": {
       "domain": "vigocode.cn",
-      "event_id": "cd0f9d2b2a6e1e47",
+      "event_id": "ba3d83e6f1bdbd47",
       "group": "GPT 混池",
       "metrics": {
        "auth_pass_rate": 1.0,
@@ -408553,31 +408595,31 @@
        "p95_ttft_ms": 35511,
        "passed_stage2": false,
        "samples": 40,
-       "success_rate": 0.325,
+       "success_rate": 0.3,
        "tamper_accepted_count": 0,
        "tool_call_pass_rate": 1.0,
-       "tps": 2500.0,
-       "ttft_ms": 10368,
+       "tps": 10000.0,
+       "ttft_ms": 11866,
        "window_days": 7
       },
       "model": "gpt-6.1-sol",
       "proof_url": "https://agentied.work/site/vigocode.cn/",
       "source_name": "agentied",
       "source_type": "self_probe",
-      "summary": "本站探针实测（40 样本）：成功率 32% · 真伪 100%",
+      "summary": "本站探针实测（40 样本）：成功率 30% · 真伪 100%",
       "tier": "L1",
       "verdict": "suspect",
-      "verified_at": "2027-01-01T16:45:48+00:00"
+      "verified_at": "2027-01-01T23:45:07+00:00"
      }
     }
    },
    "has_active_flag": true,
    "has_self_probe": true,
-   "history_count": 30,
+   "history_count": 32,
    "latest_external": [],
    "latest_self": {
     "domain": "vigocode.cn",
-    "event_id": "d7544f176685379c",
+    "event_id": "ea5741e32c857955",
     "group": "GPT 混池",
     "metrics": {
      "auth_pass_rate": 1.0,
@@ -408629,33 +408671,26 @@
      "p95_ttft_ms": 18849,
      "passed_stage2": false,
      "samples": 40,
-     "success_rate": 0.325,
+     "success_rate": 0.3,
      "tamper_accepted_count": 0,
      "tool_call_pass_rate": 1.0,
      "tps": 3333.3,
-     "ttft_ms": 6124,
+     "ttft_ms": 6371,
      "window_days": 7
     },
     "model": "gpt-6-astra",
     "proof_url": "https://agentied.work/site/vigocode.cn/",
     "source_name": "agentied",
     "source_type": "self_probe",
-    "summary": "本站探针实测（40 样本）：成功率 32% · 真伪 100%",
+    "summary": "本站探针实测（40 样本）：成功率 30% · 真伪 100%",
     "tier": "L1",
     "verdict": "suspect",
-    "verified_at": "2027-01-01T16:45:49+00:00"
+    "verified_at": "2027-01-01T23:45:08+00:00"
    },
    "models": {
     "gpt-6-astra": {
      "group": "GPT 混池",
      "history": [
-      [
-       "verified_live",
-       "2026-12-24",
-       "agentied",
-       8358,
-       172.4
-      ],
       [
        "suspect",
        "2026-12-29",
@@ -408732,6 +408767,13 @@
        "agentied",
        6124,
        3333.3
+      ],
+      [
+       "suspect",
+       "2027-01-01",
+       "agentied",
+       6371,
+       3333.3
       ]
      ],
      "metrics": {
@@ -408784,30 +408826,23 @@
       "p95_ttft_ms": 18849,
       "passed_stage2": false,
       "samples": 40,
-      "success_rate": 0.325,
+      "success_rate": 0.3,
       "tamper_accepted_count": 0,
       "tool_call_pass_rate": 1.0,
       "tps": 3333.3,
-      "ttft_ms": 6124,
+      "ttft_ms": 6371,
       "window_days": 7
      },
      "proof_url": "https://agentied.work/site/vigocode.cn/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 32% · 真伪 100%",
+     "summary": "本站探针实测（40 样本）：成功率 30% · 真伪 100%",
      "verdict": "suspect",
-     "verified_at": "2027-01-01T16:45:49+00:00"
+     "verified_at": "2027-01-01T23:45:08+00:00"
     },
     "gpt-6.1-sol": {
      "group": "GPT 混池",
      "history": [
-      [
-       "verified_live",
-       "2026-12-24",
-       "agentied",
-       4883,
-       105.3
-      ],
       [
        "suspect",
        "2026-12-29",
@@ -408884,6 +408919,13 @@
        "agentied",
        10368,
        2500.0
+      ],
+      [
+       "suspect",
+       "2027-01-01",
+       "agentied",
+       11866,
+       10000.0
       ]
      ],
      "metrics": {
@@ -408936,23 +408978,51 @@
       "p95_ttft_ms": 35511,
       "passed_stage2": false,
       "samples": 40,
-      "success_rate": 0.325,
+      "success_rate": 0.3,
       "tamper_accepted_count": 0,
       "tool_call_pass_rate": 1.0,
-      "tps": 2500.0,
-      "ttft_ms": 10368,
+      "tps": 10000.0,
+      "ttft_ms": 11866,
       "window_days": 7
      },
      "proof_url": "https://agentied.work/site/vigocode.cn/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 32% · 真伪 100%",
+     "summary": "本站探针实测（40 样本）：成功率 30% · 真伪 100%",
      "verdict": "suspect",
-     "verified_at": "2027-01-01T16:45:48+00:00"
+     "verified_at": "2027-01-01T23:45:07+00:00"
     }
    },
    "proof_url": "https://agentied.work/site/vigocode.cn/",
    "recent_events": [
+    {
+     "cache_hit_rate": null,
+     "group": "GPT 混池",
+     "model": "gpt-6-astra",
+     "proof_url": "https://agentied.work/site/vigocode.cn/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（40 样本）：成功率 30% · 真伪 100%",
+     "tps": 3333.3,
+     "ttft_ms": 6371,
+     "uptime_24h": null,
+     "verdict": "suspect",
+     "verified_at": "2027-01-01T23:45:08+00:00"
+    },
+    {
+     "cache_hit_rate": null,
+     "group": "GPT 混池",
+     "model": "gpt-6.1-sol",
+     "proof_url": "https://agentied.work/site/vigocode.cn/",
+     "source_name": "agentied",
+     "source_type": "self_probe",
+     "summary": "本站探针实测（40 样本）：成功率 30% · 真伪 100%",
+     "tps": 10000.0,
+     "ttft_ms": 11866,
+     "uptime_24h": null,
+     "verdict": "suspect",
+     "verified_at": "2027-01-01T23:45:07+00:00"
+    },
     {
      "cache_hit_rate": null,
      "group": "GPT 混池",
@@ -409036,40 +409106,12 @@
      "uptime_24h": null,
      "verdict": "suspect",
      "verified_at": "2026-12-31T23:39:54+00:00"
-    },
-    {
-     "cache_hit_rate": null,
-     "group": "GPT 混池",
-     "model": "gpt-6-astra",
-     "proof_url": "https://agentied.work/site/vigocode.cn/",
-     "source_name": "agentied",
-     "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 42% · 真伪 67%",
-     "tps": 1250.0,
-     "ttft_ms": 6124,
-     "uptime_24h": null,
-     "verdict": "suspect",
-     "verified_at": "2026-12-31T17:57:04+00:00"
-    },
-    {
-     "cache_hit_rate": null,
-     "group": "GPT 混池",
-     "model": "gpt-6.1-sol",
-     "proof_url": "https://agentied.work/site/vigocode.cn/",
-     "source_name": "agentied",
-     "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 42% · 真伪 67%",
-     "tps": 5000.0,
-     "ttft_ms": 8840,
-     "uptime_24h": null,
-     "verdict": "suspect",
-     "verified_at": "2026-12-31T17:57:03+00:00"
     }
    ],
    "self_routes": [
     {
      "domain": "vigocode.cn",
-     "event_id": "d7544f176685379c",
+     "event_id": "ea5741e32c857955",
      "group": "GPT 混池",
      "metrics": {
       "auth_pass_rate": 1.0,
@@ -409121,25 +409163,25 @@
       "p95_ttft_ms": 18849,
       "passed_stage2": false,
       "samples": 40,
-      "success_rate": 0.325,
+      "success_rate": 0.3,
       "tamper_accepted_count": 0,
       "tool_call_pass_rate": 1.0,
       "tps": 3333.3,
-      "ttft_ms": 6124,
+      "ttft_ms": 6371,
       "window_days": 7
      },
      "model": "gpt-6-astra",
      "proof_url": "https://agentied.work/site/vigocode.cn/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 32% · 真伪 100%",
+     "summary": "本站探针实测（40 样本）：成功率 30% · 真伪 100%",
      "tier": "L1",
      "verdict": "suspect",
-     "verified_at": "2027-01-01T16:45:49+00:00"
+     "verified_at": "2027-01-01T23:45:08+00:00"
     },
     {
      "domain": "vigocode.cn",
-     "event_id": "cd0f9d2b2a6e1e47",
+     "event_id": "ba3d83e6f1bdbd47",
      "group": "GPT 混池",
      "metrics": {
       "auth_pass_rate": 1.0,
@@ -409191,21 +409233,21 @@
       "p95_ttft_ms": 35511,
       "passed_stage2": false,
       "samples": 40,
-      "success_rate": 0.325,
+      "success_rate": 0.3,
       "tamper_accepted_count": 0,
       "tool_call_pass_rate": 1.0,
-      "tps": 2500.0,
-      "ttft_ms": 10368,
+      "tps": 10000.0,
+      "ttft_ms": 11866,
       "window_days": 7
      },
      "model": "gpt-6.1-sol",
      "proof_url": "https://agentied.work/site/vigocode.cn/",
      "source_name": "agentied",
      "source_type": "self_probe",
-     "summary": "本站探针实测（40 样本）：成功率 32% · 真伪 100%",
+     "summary": "本站探针实测（40 样本）：成功率 30% · 真伪 100%",
      "tier": "L1",
      "verdict": "suspect",
-     "verified_at": "2027-01-01T16:45:48+00:00"
+     "verified_at": "2027-01-01T23:45:07+00:00"
     },
     {
      "domain": "vigocode.cn",
@@ -409242,7 +409284,7 @@
    ],
    "source_name": "agentied",
    "source_type": "self_probe",
-   "summary": "本站探针实测（40 样本）：成功率 32% · 真伪 100%",
+   "summary": "本站探针实测（40 样本）：成功率 30% · 真伪 100%",
    "verdict": "suspect",
    "verdict_flipped": true,
    "verdict_timeline": [
@@ -409250,7 +409292,7 @@
     "verified_live",
     "suspect"
    ],
-   "verified_at": "2027-01-01T16:45:49+00:00"
+   "verified_at": "2027-01-01T23:45:08+00:00"
   },
   "vip.aerorelay.one": {
    "domain": "vip.aerorelay.one",
@@ -455719,7 +455761,7 @@
    "verified_at": "2026-12-24T00:00:00+00:00"
   }
  },
- "total_events": 13726,
+ "total_events": 13737,
  "verdict_counts": {
   "authentic": 181,
   "downgraded": 277,

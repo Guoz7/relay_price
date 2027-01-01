@@ -1,5 +1,5 @@
 {
-  "generated_at": "2027-01-01T16:46:14.041649+00:00",
+  "generated_at": "2027-01-01T23:45:26.236748+00:00",
   "window_days": 7,
   "stations": {
     "808relay.com": {
@@ -30,14 +30,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 40,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:45:54.466347+00:00",
+      "last_probed_at": "2027-01-01T23:45:14.214538+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -72,7 +72,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -105,14 +105,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:53.963788+00:00",
+            "last_probed_at": "2027-01-01T23:45:13.820927+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -147,7 +147,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
@@ -179,14 +179,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:54.466347+00:00",
+            "last_probed_at": "2027-01-01T23:45:14.214538+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -221,7 +221,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -256,14 +256,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:53.963788+00:00",
+          "last_probed_at": "2027-01-01T23:45:13.820927+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -298,7 +298,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
@@ -330,14 +330,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:54.466347+00:00",
+          "last_probed_at": "2027-01-01T23:45:14.214538+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -372,7 +372,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -406,14 +406,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 6
+        "samples": 5
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:44:53.827170+00:00",
+      "last_probed_at": "2027-01-01T23:43:38.985266+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -448,7 +448,7 @@
         [
           "2027-01-01",
           0,
-          4
+          5
         ]
       ],
       "group_routes": {
@@ -481,14 +481,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:53.827170+00:00",
+            "last_probed_at": "2027-01-01T23:43:38.985266+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -523,7 +523,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -558,14 +558,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:53.827170+00:00",
+          "last_probed_at": "2027-01-01T23:43:38.985266+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -600,7 +600,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -634,14 +634,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 6
+        "samples": 5
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:44:43.375550+00:00",
+      "last_probed_at": "2027-01-01T23:43:28.995213+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -676,7 +676,7 @@
         [
           "2027-01-01",
           0,
-          4
+          5
         ]
       ],
       "group_routes": {
@@ -709,14 +709,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:43.375550+00:00",
+            "last_probed_at": "2027-01-01T23:43:28.995213+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -751,7 +751,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -786,14 +786,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:43.375550+00:00",
+          "last_probed_at": "2027-01-01T23:43:28.995213+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -828,7 +828,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -862,14 +862,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
-      "low_balance_count": 66,
+      "low_balance_count": 64,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:45:42.263226+00:00",
+      "last_probed_at": "2027-01-01T23:45:01.153900+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -904,7 +904,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -937,14 +937,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
-            "low_balance_count": 33,
+            "low_balance_count": 32,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:06.075320+00:00",
+            "last_probed_at": "2027-01-01T23:44:23.686504+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -979,7 +979,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
@@ -1011,14 +1011,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
-            "low_balance_count": 33,
+            "low_balance_count": 32,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:42.263226+00:00",
+            "last_probed_at": "2027-01-01T23:45:01.153900+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -1053,7 +1053,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -1088,14 +1088,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
-          "low_balance_count": 33,
+          "low_balance_count": 32,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:06.075320+00:00",
+          "last_probed_at": "2027-01-01T23:44:23.686504+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -1130,7 +1130,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
@@ -1162,14 +1162,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
-          "low_balance_count": 33,
+          "low_balance_count": 32,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:42.263226+00:00",
+          "last_probed_at": "2027-01-01T23:45:01.153900+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -1204,7 +1204,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -1213,10 +1213,10 @@
     "aiapi.live": {
       "window_days": 7,
       "total_samples": 40,
-      "ok_samples": 8,
-      "success_rate": 0.2,
-      "avg_ttft_ms": 2468.2,
-      "p95_ttft_ms": 2564.3,
+      "ok_samples": 7,
+      "success_rate": 0.175,
+      "avg_ttft_ms": 2426.6,
+      "p95_ttft_ms": 2548.6,
       "avg_tpot_ms": 11.8,
       "tool_call_pass_rate": 1.0,
       "cache_hit_rate": null,
@@ -1238,14 +1238,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 6
+        "samples": 5
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:44:52.306106+00:00",
+      "last_probed_at": "2027-01-01T23:43:37.388390+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -1280,7 +1280,7 @@
         [
           "2027-01-01",
           0,
-          4
+          5
         ]
       ],
       "group_routes": {
@@ -1288,10 +1288,10 @@
           "claude-opus-4-6": {
             "window_days": 7,
             "total_samples": 40,
-            "ok_samples": 8,
-            "success_rate": 0.2,
-            "avg_ttft_ms": 2468.2,
-            "p95_ttft_ms": 2564.3,
+            "ok_samples": 7,
+            "success_rate": 0.175,
+            "avg_ttft_ms": 2426.6,
+            "p95_ttft_ms": 2548.6,
             "avg_tpot_ms": 11.8,
             "tool_call_pass_rate": 1.0,
             "cache_hit_rate": null,
@@ -1313,14 +1313,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:52.306106+00:00",
+            "last_probed_at": "2027-01-01T23:43:37.388390+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -1355,7 +1355,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -1365,10 +1365,10 @@
         "claude-opus-4-6": {
           "window_days": 7,
           "total_samples": 40,
-          "ok_samples": 8,
-          "success_rate": 0.2,
-          "avg_ttft_ms": 2468.2,
-          "p95_ttft_ms": 2564.3,
+          "ok_samples": 7,
+          "success_rate": 0.175,
+          "avg_ttft_ms": 2426.6,
+          "p95_ttft_ms": 2548.6,
           "avg_tpot_ms": 11.8,
           "tool_call_pass_rate": 1.0,
           "cache_hit_rate": null,
@@ -1390,14 +1390,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:52.306106+00:00",
+          "last_probed_at": "2027-01-01T23:43:37.388390+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -1432,7 +1432,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -1466,14 +1466,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 40,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:45:47.519586+00:00",
+      "last_probed_at": "2027-01-01T23:45:06.606942+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -1508,7 +1508,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -1541,14 +1541,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:46.892822+00:00",
+            "last_probed_at": "2027-01-01T23:45:05.875892+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -1583,7 +1583,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
@@ -1615,14 +1615,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:47.519586+00:00",
+            "last_probed_at": "2027-01-01T23:45:06.606942+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -1657,7 +1657,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -1692,14 +1692,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:46.892822+00:00",
+          "last_probed_at": "2027-01-01T23:45:05.875892+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -1734,7 +1734,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
@@ -1766,14 +1766,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:47.519586+00:00",
+          "last_probed_at": "2027-01-01T23:45:06.606942+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -1808,7 +1808,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -1842,14 +1842,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 40,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:44:44.222289+00:00",
+      "last_probed_at": "2027-01-01T23:43:29.739578+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -1884,7 +1884,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -1917,14 +1917,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:44.222289+00:00",
+            "last_probed_at": "2027-01-01T23:43:29.739578+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -1959,7 +1959,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
@@ -1991,14 +1991,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:43.858242+00:00",
+            "last_probed_at": "2027-01-01T23:43:29.415577+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -2033,7 +2033,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -2068,14 +2068,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:44.222289+00:00",
+          "last_probed_at": "2027-01-01T23:43:29.739578+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -2110,7 +2110,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
@@ -2142,14 +2142,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:43.858242+00:00",
+          "last_probed_at": "2027-01-01T23:43:29.415577+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -2184,7 +2184,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -2218,14 +2218,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 6
+        "samples": 5
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:44:44.635713+00:00",
+      "last_probed_at": "2027-01-01T23:43:30.281464+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -2260,7 +2260,7 @@
         [
           "2027-01-01",
           0,
-          4
+          5
         ]
       ],
       "group_routes": {
@@ -2293,14 +2293,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:44.635713+00:00",
+            "last_probed_at": "2027-01-01T23:43:30.281464+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -2335,7 +2335,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -2370,14 +2370,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:44.635713+00:00",
+          "last_probed_at": "2027-01-01T23:43:30.281464+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -2412,7 +2412,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -2446,7 +2446,7 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 2,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": true,
       "downgrade_reasons": [
@@ -2456,7 +2456,7 @@
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:44:42.197666+00:00",
+      "last_probed_at": "2027-01-01T23:43:28.152405+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -2490,8 +2490,8 @@
         ],
         [
           "2027-01-01",
-          8,
-          8
+          10,
+          10
         ]
       ],
       "group_routes": {
@@ -2502,7 +2502,7 @@
             "ok_samples": 40,
             "success_rate": 1.0,
             "avg_ttft_ms": 1423.1,
-            "p95_ttft_ms": 1875.7,
+            "p95_ttft_ms": 2033.1,
             "avg_tpot_ms": 18.1,
             "tool_call_pass_rate": 0.0,
             "cache_hit_rate": 1.0,
@@ -2524,7 +2524,7 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 1,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": true,
             "downgrade_reasons": [
@@ -2533,7 +2533,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:42.197666+00:00",
+            "last_probed_at": "2027-01-01T23:43:28.152405+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -2567,8 +2567,8 @@
               ],
               [
                 "2027-01-01",
-                4,
-                4
+                5,
+                5
               ]
             ]
           },
@@ -2577,9 +2577,9 @@
             "total_samples": 40,
             "ok_samples": 40,
             "success_rate": 1.0,
-            "avg_ttft_ms": 1791.8,
+            "avg_ttft_ms": 1770.9,
             "p95_ttft_ms": 2782.6,
-            "avg_tpot_ms": 24.9,
+            "avg_tpot_ms": 25.6,
             "tool_call_pass_rate": 1.0,
             "cache_hit_rate": 1.0,
             "billing_drift_pct": null,
@@ -2600,7 +2600,7 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 1,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": true,
             "downgrade_reasons": [
@@ -2609,7 +2609,7 @@
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:40.689658+00:00",
+            "last_probed_at": "2027-01-01T23:43:25.843068+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -2643,8 +2643,8 @@
               ],
               [
                 "2027-01-01",
-                4,
-                4
+                5,
+                5
               ]
             ]
           }
@@ -2657,7 +2657,7 @@
           "ok_samples": 40,
           "success_rate": 1.0,
           "avg_ttft_ms": 1423.1,
-          "p95_ttft_ms": 1875.7,
+          "p95_ttft_ms": 2033.1,
           "avg_tpot_ms": 18.1,
           "tool_call_pass_rate": 0.0,
           "cache_hit_rate": 1.0,
@@ -2679,7 +2679,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 1,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": true,
           "downgrade_reasons": [
@@ -2688,7 +2688,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:42.197666+00:00",
+          "last_probed_at": "2027-01-01T23:43:28.152405+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -2722,8 +2722,8 @@
             ],
             [
               "2027-01-01",
-              4,
-              4
+              5,
+              5
             ]
           ]
         },
@@ -2732,9 +2732,9 @@
           "total_samples": 40,
           "ok_samples": 40,
           "success_rate": 1.0,
-          "avg_ttft_ms": 1791.8,
+          "avg_ttft_ms": 1770.9,
           "p95_ttft_ms": 2782.6,
-          "avg_tpot_ms": 24.9,
+          "avg_tpot_ms": 25.6,
           "tool_call_pass_rate": 1.0,
           "cache_hit_rate": 1.0,
           "billing_drift_pct": null,
@@ -2755,7 +2755,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 1,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": true,
           "downgrade_reasons": [
@@ -2764,7 +2764,7 @@
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:40.689658+00:00",
+          "last_probed_at": "2027-01-01T23:43:25.843068+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -2798,8 +2798,8 @@
             ],
             [
               "2027-01-01",
-              4,
-              4
+              5,
+              5
             ]
           ]
         }
@@ -2808,11 +2808,11 @@
     "cn.xapex.cc": {
       "window_days": 7,
       "total_samples": 80,
-      "ok_samples": 1,
-      "success_rate": 0.0125,
-      "avg_ttft_ms": 2080.4,
+      "ok_samples": 2,
+      "success_rate": 0.025,
+      "avg_ttft_ms": 1902.8,
       "p95_ttft_ms": 2080.4,
-      "avg_tpot_ms": 4.8,
+      "avg_tpot_ms": 5.1,
       "tool_call_pass_rate": null,
       "cache_hit_rate": null,
       "billing_drift_pct": null,
@@ -2833,14 +2833,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
-      "low_balance_count": 1,
+      "low_balance_count": 2,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:45:59.651325+00:00",
+      "last_probed_at": "2027-01-01T23:45:17.083109+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -2874,8 +2874,8 @@
         ],
         [
           "2027-01-01",
-          1,
-          8
+          2,
+          10
         ]
       ],
       "group_routes": {
@@ -2883,11 +2883,11 @@
           "deepseek-v4.1-flash": {
             "window_days": 7,
             "total_samples": 40,
-            "ok_samples": 1,
-            "success_rate": 0.025,
-            "avg_ttft_ms": 2080.4,
+            "ok_samples": 2,
+            "success_rate": 0.05,
+            "avg_ttft_ms": 1902.8,
             "p95_ttft_ms": 2080.4,
-            "avg_tpot_ms": 4.8,
+            "avg_tpot_ms": 5.1,
             "tool_call_pass_rate": null,
             "cache_hit_rate": null,
             "billing_drift_pct": null,
@@ -2908,14 +2908,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:56.618431+00:00",
+            "last_probed_at": "2027-01-01T23:45:16.021089+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -2949,8 +2949,8 @@
               ],
               [
                 "2027-01-01",
-                1,
-                4
+                2,
+                5
               ]
             ]
           },
@@ -2982,14 +2982,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
-            "low_balance_count": 1,
+            "low_balance_count": 2,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:59.651325+00:00",
+            "last_probed_at": "2027-01-01T23:45:17.083109+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -3024,7 +3024,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -3034,11 +3034,11 @@
         "deepseek-v4.1-flash": {
           "window_days": 7,
           "total_samples": 40,
-          "ok_samples": 1,
-          "success_rate": 0.025,
-          "avg_ttft_ms": 2080.4,
+          "ok_samples": 2,
+          "success_rate": 0.05,
+          "avg_ttft_ms": 1902.8,
           "p95_ttft_ms": 2080.4,
-          "avg_tpot_ms": 4.8,
+          "avg_tpot_ms": 5.1,
           "tool_call_pass_rate": null,
           "cache_hit_rate": null,
           "billing_drift_pct": null,
@@ -3059,14 +3059,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:56.618431+00:00",
+          "last_probed_at": "2027-01-01T23:45:16.021089+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -3100,8 +3100,8 @@
             ],
             [
               "2027-01-01",
-              1,
-              4
+              2,
+              5
             ]
           ]
         },
@@ -3133,14 +3133,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
-          "low_balance_count": 1,
+          "low_balance_count": 2,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:59.651325+00:00",
+          "last_probed_at": "2027-01-01T23:45:17.083109+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -3175,7 +3175,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -3186,9 +3186,9 @@
       "total_samples": 55,
       "ok_samples": 46,
       "success_rate": 0.8364,
-      "avg_ttft_ms": 2427.1,
+      "avg_ttft_ms": 2620.9,
       "p95_ttft_ms": 4911.8,
-      "avg_tpot_ms": 8.6,
+      "avg_tpot_ms": 8.1,
       "tool_call_pass_rate": 1.0,
       "cache_hit_rate": 0.5,
       "billing_drift_pct": null,
@@ -3209,14 +3209,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 11
+        "samples": 9
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:46:13.892780+00:00",
+      "last_probed_at": "2027-01-01T23:45:26.120952+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -3250,8 +3250,8 @@
         ],
         [
           "2027-01-01",
-          5,
-          7
+          7,
+          9
         ]
       ],
       "group_routes": {
@@ -3284,14 +3284,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:46:10.127492+00:00",
+            "last_probed_at": "2027-01-01T23:45:21.792184+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -3325,8 +3325,8 @@
               ],
               [
                 "2027-01-01",
-                2,
-                4
+                3,
+                5
               ]
             ]
           }
@@ -3337,7 +3337,7 @@
             "total_samples": 26,
             "ok_samples": 26,
             "success_rate": 1.0,
-            "avg_ttft_ms": 4050.2,
+            "avg_ttft_ms": 4146.1,
             "p95_ttft_ms": 6271.6,
             "avg_tpot_ms": 4.7,
             "tool_call_pass_rate": 1.0,
@@ -3360,14 +3360,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 5
+              "samples": 4
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:46:13.892780+00:00",
+            "last_probed_at": "2027-01-01T23:45:26.120952+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -3401,8 +3401,8 @@
               ],
               [
                 "2027-01-01",
-                3,
-                3
+                4,
+                4
               ]
             ]
           }
@@ -3437,14 +3437,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:46:10.127492+00:00",
+          "last_probed_at": "2027-01-01T23:45:21.792184+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -3478,8 +3478,8 @@
             ],
             [
               "2027-01-01",
-              2,
-              4
+              3,
+              5
             ]
           ]
         },
@@ -3488,7 +3488,7 @@
           "total_samples": 26,
           "ok_samples": 26,
           "success_rate": 1.0,
-          "avg_ttft_ms": 4050.2,
+          "avg_ttft_ms": 4146.1,
           "p95_ttft_ms": 6271.6,
           "avg_tpot_ms": 4.7,
           "tool_call_pass_rate": 1.0,
@@ -3511,14 +3511,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 5
+            "samples": 4
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:46:13.892780+00:00",
+          "last_probed_at": "2027-01-01T23:45:26.120952+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -3552,8 +3552,8 @@
             ],
             [
               "2027-01-01",
-              3,
-              3
+              4,
+              4
             ]
           ]
         }
@@ -3587,14 +3587,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
-      "low_balance_count": 19,
+      "low_balance_count": 18,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:44:44.275913+00:00",
+      "last_probed_at": "2027-01-01T23:43:29.895452+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -3629,7 +3629,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -3662,14 +3662,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
-            "low_balance_count": 19,
+            "low_balance_count": 18,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:44.275913+00:00",
+            "last_probed_at": "2027-01-01T23:43:29.895452+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -3704,7 +3704,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
@@ -3736,14 +3736,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:44.251732+00:00",
+            "last_probed_at": "2027-01-01T23:43:29.829889+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -3778,7 +3778,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -3813,14 +3813,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
-          "low_balance_count": 19,
+          "low_balance_count": 18,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:44.275913+00:00",
+          "last_probed_at": "2027-01-01T23:43:29.895452+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -3855,7 +3855,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
@@ -3887,14 +3887,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:44.251732+00:00",
+          "last_probed_at": "2027-01-01T23:43:29.829889+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -3929,7 +3929,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -3963,14 +3963,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 80,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:45:53.066982+00:00",
+      "last_probed_at": "2027-01-01T23:45:13.033211+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -4005,7 +4005,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -4038,14 +4038,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:53.066982+00:00",
+            "last_probed_at": "2027-01-01T23:45:13.033211+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -4080,7 +4080,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
@@ -4112,14 +4112,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:52.611430+00:00",
+            "last_probed_at": "2027-01-01T23:45:12.623666+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -4154,7 +4154,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -4189,14 +4189,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:53.066982+00:00",
+          "last_probed_at": "2027-01-01T23:45:13.033211+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -4231,7 +4231,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
@@ -4263,14 +4263,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:52.611430+00:00",
+          "last_probed_at": "2027-01-01T23:45:12.623666+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -4305,7 +4305,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -4339,14 +4339,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 40,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:44:51.199357+00:00",
+      "last_probed_at": "2027-01-01T23:43:36.297551+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -4381,7 +4381,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -4414,14 +4414,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:51.199357+00:00",
+            "last_probed_at": "2027-01-01T23:43:36.297551+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -4456,7 +4456,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
@@ -4488,14 +4488,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:50.303334+00:00",
+            "last_probed_at": "2027-01-01T23:43:35.290451+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -4530,7 +4530,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -4565,14 +4565,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:51.199357+00:00",
+          "last_probed_at": "2027-01-01T23:43:36.297551+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -4607,7 +4607,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
@@ -4639,14 +4639,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:50.303334+00:00",
+          "last_probed_at": "2027-01-01T23:43:35.290451+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -4681,7 +4681,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -4715,14 +4715,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 6
+        "samples": 5
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 8,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:45:43.061288+00:00",
+      "last_probed_at": "2027-01-01T23:45:01.990513+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -4757,7 +4757,7 @@
         [
           "2027-01-01",
           0,
-          4
+          5
         ]
       ],
       "group_routes": {
@@ -4790,14 +4790,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 8,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:43.061288+00:00",
+            "last_probed_at": "2027-01-01T23:45:01.990513+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -4832,7 +4832,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -4867,14 +4867,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 8,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:43.061288+00:00",
+          "last_probed_at": "2027-01-01T23:45:01.990513+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -4909,7 +4909,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -4943,14 +4943,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:44:38.539528+00:00",
+      "last_probed_at": "2027-01-01T23:43:23.864164+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -4985,7 +4985,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -5018,14 +5018,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:08.420760+00:00",
+            "last_probed_at": "2027-01-01T23:42:53.636208+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -5060,7 +5060,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
@@ -5092,14 +5092,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:38.539528+00:00",
+            "last_probed_at": "2027-01-01T23:43:23.864164+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -5134,7 +5134,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -5169,14 +5169,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:08.420760+00:00",
+          "last_probed_at": "2027-01-01T23:42:53.636208+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -5211,7 +5211,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
@@ -5243,14 +5243,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:38.539528+00:00",
+          "last_probed_at": "2027-01-01T23:43:23.864164+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -5285,7 +5285,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -5319,14 +5319,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 6
+        "samples": 5
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:45:50.708469+00:00",
+      "last_probed_at": "2027-01-01T23:45:10.067488+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -5361,7 +5361,7 @@
         [
           "2027-01-01",
           0,
-          4
+          5
         ]
       ],
       "group_routes": {
@@ -5394,14 +5394,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:50.708469+00:00",
+            "last_probed_at": "2027-01-01T23:45:10.067488+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -5436,7 +5436,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -5471,14 +5471,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:50.708469+00:00",
+          "last_probed_at": "2027-01-01T23:45:10.067488+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -5513,7 +5513,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -5547,14 +5547,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 7,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:44:53.402546+00:00",
+      "last_probed_at": "2027-01-01T23:43:38.574798+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -5589,7 +5589,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -5622,14 +5622,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:52.849529+00:00",
+            "last_probed_at": "2027-01-01T23:43:38.018134+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -5664,7 +5664,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
@@ -5696,14 +5696,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 7,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:53.402546+00:00",
+            "last_probed_at": "2027-01-01T23:43:38.574798+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -5738,7 +5738,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -5773,14 +5773,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:52.849529+00:00",
+          "last_probed_at": "2027-01-01T23:43:38.018134+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -5815,7 +5815,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
@@ -5847,14 +5847,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 7,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:53.402546+00:00",
+          "last_probed_at": "2027-01-01T23:43:38.574798+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -5889,7 +5889,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -5923,14 +5923,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 6
+        "samples": 5
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:44:48.968795+00:00",
+      "last_probed_at": "2027-01-01T23:43:33.673335+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -5965,7 +5965,7 @@
         [
           "2027-01-01",
           0,
-          4
+          5
         ]
       ],
       "group_routes": {
@@ -5998,14 +5998,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:48.968795+00:00",
+            "last_probed_at": "2027-01-01T23:43:33.673335+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -6040,7 +6040,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -6075,14 +6075,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:48.968795+00:00",
+          "last_probed_at": "2027-01-01T23:43:33.673335+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -6117,7 +6117,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -6151,14 +6151,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 6
+        "samples": 5
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:45:44.026133+00:00",
+      "last_probed_at": "2027-01-01T23:45:03.081960+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -6193,7 +6193,7 @@
         [
           "2027-01-01",
           0,
-          4
+          5
         ]
       ],
       "group_routes": {
@@ -6226,14 +6226,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:44.026133+00:00",
+            "last_probed_at": "2027-01-01T23:45:03.081960+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -6268,7 +6268,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -6303,14 +6303,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:44.026133+00:00",
+          "last_probed_at": "2027-01-01T23:45:03.081960+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -6345,7 +6345,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -6354,11 +6354,11 @@
     "token.nbaky.cn": {
       "window_days": 7,
       "total_samples": 80,
-      "ok_samples": 72,
-      "success_rate": 0.9,
-      "avg_ttft_ms": 2861.4,
+      "ok_samples": 71,
+      "success_rate": 0.8875,
+      "avg_ttft_ms": 2821.9,
       "p95_ttft_ms": 30217.5,
-      "avg_tpot_ms": 0.6,
+      "avg_tpot_ms": 0.5,
       "tool_call_pass_rate": 0.8182,
       "cache_hit_rate": 0.5,
       "billing_drift_pct": null,
@@ -6379,14 +6379,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:44:48.515679+00:00",
+      "last_probed_at": "2027-01-01T23:43:33.044977+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -6420,8 +6420,8 @@
         ],
         [
           "2027-01-01",
-          5,
-          8
+          6,
+          10
         ]
       ],
       "group_routes": {
@@ -6429,11 +6429,11 @@
           "deepseek-v4.1-flash": {
             "window_days": 7,
             "total_samples": 40,
-            "ok_samples": 35,
-            "success_rate": 0.875,
-            "avg_ttft_ms": 10225.0,
-            "p95_ttft_ms": 32242.7,
-            "avg_tpot_ms": 0.5,
+            "ok_samples": 34,
+            "success_rate": 0.85,
+            "avg_ttft_ms": 6542.6,
+            "p95_ttft_ms": 32798.9,
+            "avg_tpot_ms": 0.9,
             "tool_call_pass_rate": 0.6,
             "cache_hit_rate": 1.0,
             "billing_drift_pct": null,
@@ -6454,14 +6454,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:46.561154+00:00",
+            "last_probed_at": "2027-01-01T23:43:30.979910+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -6496,7 +6496,7 @@
               [
                 "2027-01-01",
                 1,
-                4
+                5
               ]
             ]
           },
@@ -6505,9 +6505,9 @@
             "total_samples": 40,
             "ok_samples": 37,
             "success_rate": 0.925,
-            "avg_ttft_ms": 2821.9,
-            "p95_ttft_ms": 9190.4,
-            "avg_tpot_ms": 0.6,
+            "avg_ttft_ms": 2710.6,
+            "p95_ttft_ms": 7809.1,
+            "avg_tpot_ms": 0.5,
             "tool_call_pass_rate": 1.0,
             "cache_hit_rate": 0.0,
             "billing_drift_pct": null,
@@ -6528,14 +6528,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:48.515679+00:00",
+            "last_probed_at": "2027-01-01T23:43:33.044977+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -6569,8 +6569,8 @@
               ],
               [
                 "2027-01-01",
-                4,
-                4
+                5,
+                5
               ]
             ]
           }
@@ -6580,11 +6580,11 @@
         "deepseek-v4.1-flash": {
           "window_days": 7,
           "total_samples": 40,
-          "ok_samples": 35,
-          "success_rate": 0.875,
-          "avg_ttft_ms": 10225.0,
-          "p95_ttft_ms": 32242.7,
-          "avg_tpot_ms": 0.5,
+          "ok_samples": 34,
+          "success_rate": 0.85,
+          "avg_ttft_ms": 6542.6,
+          "p95_ttft_ms": 32798.9,
+          "avg_tpot_ms": 0.9,
           "tool_call_pass_rate": 0.6,
           "cache_hit_rate": 1.0,
           "billing_drift_pct": null,
@@ -6605,14 +6605,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:46.561154+00:00",
+          "last_probed_at": "2027-01-01T23:43:30.979910+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -6647,7 +6647,7 @@
             [
               "2027-01-01",
               1,
-              4
+              5
             ]
           ]
         },
@@ -6656,9 +6656,9 @@
           "total_samples": 40,
           "ok_samples": 37,
           "success_rate": 0.925,
-          "avg_ttft_ms": 2821.9,
-          "p95_ttft_ms": 9190.4,
-          "avg_tpot_ms": 0.6,
+          "avg_ttft_ms": 2710.6,
+          "p95_ttft_ms": 7809.1,
+          "avg_tpot_ms": 0.5,
           "tool_call_pass_rate": 1.0,
           "cache_hit_rate": 0.0,
           "billing_drift_pct": null,
@@ -6679,14 +6679,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:48.515679+00:00",
+          "last_probed_at": "2027-01-01T23:43:33.044977+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -6720,8 +6720,8 @@
             ],
             [
               "2027-01-01",
-              4,
-              4
+              5,
+              5
             ]
           ]
         }
@@ -6755,14 +6755,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 6
+        "samples": 5
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:45:53.365573+00:00",
+      "last_probed_at": "2027-01-01T23:45:13.258788+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -6797,7 +6797,7 @@
         [
           "2027-01-01",
           0,
-          4
+          5
         ]
       ],
       "group_routes": {
@@ -6830,14 +6830,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:53.365573+00:00",
+            "last_probed_at": "2027-01-01T23:45:13.258788+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -6872,7 +6872,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -6907,14 +6907,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:53.365573+00:00",
+          "last_probed_at": "2027-01-01T23:45:13.258788+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -6949,7 +6949,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -6983,14 +6983,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:44:49.393262+00:00",
+      "last_probed_at": "2027-01-01T23:43:34.275181+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -7025,7 +7025,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -7058,14 +7058,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:49.233597+00:00",
+            "last_probed_at": "2027-01-01T23:43:34.018724+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -7100,7 +7100,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
@@ -7132,14 +7132,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:44:49.393262+00:00",
+            "last_probed_at": "2027-01-01T23:43:34.275181+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -7174,7 +7174,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -7209,14 +7209,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:49.233597+00:00",
+          "last_probed_at": "2027-01-01T23:43:34.018724+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -7251,7 +7251,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
@@ -7283,14 +7283,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:44:49.393262+00:00",
+          "last_probed_at": "2027-01-01T23:43:34.275181+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -7325,7 +7325,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -7359,14 +7359,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:45:44.403053+00:00",
+      "last_probed_at": "2027-01-01T23:45:03.406201+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -7401,7 +7401,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -7434,14 +7434,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:44.215218+00:00",
+            "last_probed_at": "2027-01-01T23:45:03.262629+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -7476,7 +7476,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
@@ -7508,14 +7508,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:44.403053+00:00",
+            "last_probed_at": "2027-01-01T23:45:03.406201+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -7550,7 +7550,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -7585,14 +7585,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:44.215218+00:00",
+          "last_probed_at": "2027-01-01T23:45:03.262629+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -7627,7 +7627,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
@@ -7659,14 +7659,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:44.403053+00:00",
+          "last_probed_at": "2027-01-01T23:45:03.406201+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -7701,7 +7701,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -7710,11 +7710,11 @@
     "vigocode.cn": {
       "window_days": 7,
       "total_samples": 80,
-      "ok_samples": 26,
-      "success_rate": 0.325,
-      "avg_ttft_ms": 8839.9,
+      "ok_samples": 24,
+      "success_rate": 0.3,
+      "avg_ttft_ms": 10367.8,
       "p95_ttft_ms": 35511.1,
-      "avg_tpot_ms": 0.3,
+      "avg_tpot_ms": 0.2,
       "tool_call_pass_rate": 1.0,
       "cache_hit_rate": null,
       "billing_drift_pct": null,
@@ -7735,14 +7735,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
-      "low_balance_count": 52,
+      "low_balance_count": 54,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:45:49.767950+00:00",
+      "last_probed_at": "2027-01-01T23:45:08.891748+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -7777,7 +7777,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -7785,9 +7785,9 @@
           "gpt-6-astra": {
             "window_days": 7,
             "total_samples": 40,
-            "ok_samples": 13,
-            "success_rate": 0.325,
-            "avg_ttft_ms": 6123.9,
+            "ok_samples": 12,
+            "success_rate": 0.3,
+            "avg_ttft_ms": 6370.7,
             "p95_ttft_ms": 18849.3,
             "avg_tpot_ms": 0.3,
             "tool_call_pass_rate": 1.0,
@@ -7810,14 +7810,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
-            "low_balance_count": 26,
+            "low_balance_count": 27,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:49.767950+00:00",
+            "last_probed_at": "2027-01-01T23:45:08.891748+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -7852,18 +7852,18 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
           "gpt-6.1-sol": {
             "window_days": 7,
             "total_samples": 40,
-            "ok_samples": 13,
-            "success_rate": 0.325,
-            "avg_ttft_ms": 10367.8,
+            "ok_samples": 12,
+            "success_rate": 0.3,
+            "avg_ttft_ms": 11865.9,
             "p95_ttft_ms": 35511.1,
-            "avg_tpot_ms": 0.4,
+            "avg_tpot_ms": 0.1,
             "tool_call_pass_rate": 1.0,
             "cache_hit_rate": null,
             "billing_drift_pct": null,
@@ -7884,14 +7884,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
-            "low_balance_count": 26,
+            "low_balance_count": 27,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:48.683389+00:00",
+            "last_probed_at": "2027-01-01T23:45:07.861425+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -7926,7 +7926,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -7936,9 +7936,9 @@
         "gpt-6-astra": {
           "window_days": 7,
           "total_samples": 40,
-          "ok_samples": 13,
-          "success_rate": 0.325,
-          "avg_ttft_ms": 6123.9,
+          "ok_samples": 12,
+          "success_rate": 0.3,
+          "avg_ttft_ms": 6370.7,
           "p95_ttft_ms": 18849.3,
           "avg_tpot_ms": 0.3,
           "tool_call_pass_rate": 1.0,
@@ -7961,14 +7961,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
-          "low_balance_count": 26,
+          "low_balance_count": 27,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:49.767950+00:00",
+          "last_probed_at": "2027-01-01T23:45:08.891748+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -8003,18 +8003,18 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
         "gpt-6.1-sol": {
           "window_days": 7,
           "total_samples": 40,
-          "ok_samples": 13,
-          "success_rate": 0.325,
-          "avg_ttft_ms": 10367.8,
+          "ok_samples": 12,
+          "success_rate": 0.3,
+          "avg_ttft_ms": 11865.9,
           "p95_ttft_ms": 35511.1,
-          "avg_tpot_ms": 0.4,
+          "avg_tpot_ms": 0.1,
           "tool_call_pass_rate": 1.0,
           "cache_hit_rate": null,
           "billing_drift_pct": null,
@@ -8035,14 +8035,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
-          "low_balance_count": 26,
+          "low_balance_count": 27,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:48.683389+00:00",
+          "last_probed_at": "2027-01-01T23:45:07.861425+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -8077,7 +8077,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -8085,12 +8085,12 @@
     },
     "www.plusapi.cn": {
       "window_days": 7,
-      "total_samples": 52,
-      "ok_samples": 47,
-      "success_rate": 0.9038,
-      "avg_ttft_ms": 2197.6,
+      "total_samples": 53,
+      "ok_samples": 48,
+      "success_rate": 0.9057,
+      "avg_ttft_ms": 2210.2,
       "p95_ttft_ms": 3544.1,
-      "avg_tpot_ms": 1.5,
+      "avg_tpot_ms": 1.3,
       "tool_call_pass_rate": 1.0,
       "cache_hit_rate": 0.5,
       "billing_drift_pct": null,
@@ -8111,14 +8111,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 11
+        "samples": 8
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 0,
       "low_balance_alert": false,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:46:05.648498+00:00",
+      "last_probed_at": "2027-01-01T23:45:19.571106+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -8152,18 +8152,18 @@
         ],
         [
           "2027-01-01",
-          6,
-          7
+          7,
+          8
         ]
       ],
       "group_routes": {
         "Claude-Code-1": {
           "claude-sonnet-5-5": {
             "window_days": 7,
-            "total_samples": 28,
-            "ok_samples": 24,
-            "success_rate": 0.8571,
-            "avg_ttft_ms": 2392.3,
+            "total_samples": 29,
+            "ok_samples": 25,
+            "success_rate": 0.8621,
+            "avg_ttft_ms": 2432.7,
             "p95_ttft_ms": 3331.0,
             "avg_tpot_ms": 0.3,
             "tool_call_pass_rate": null,
@@ -8186,14 +8186,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:46:02.986064+00:00",
+            "last_probed_at": "2027-01-01T23:45:19.571106+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -8227,8 +8227,8 @@
               ],
               [
                 "2027-01-01",
-                3,
-                4
+                4,
+                5
               ]
             ]
           }
@@ -8262,7 +8262,7 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 5
+              "samples": 3
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
@@ -8313,10 +8313,10 @@
       "routes": {
         "claude-sonnet-5-5": {
           "window_days": 7,
-          "total_samples": 28,
-          "ok_samples": 24,
-          "success_rate": 0.8571,
-          "avg_ttft_ms": 2392.3,
+          "total_samples": 29,
+          "ok_samples": 25,
+          "success_rate": 0.8621,
+          "avg_ttft_ms": 2432.7,
           "p95_ttft_ms": 3331.0,
           "avg_tpot_ms": 0.3,
           "tool_call_pass_rate": null,
@@ -8339,14 +8339,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:46:02.986064+00:00",
+          "last_probed_at": "2027-01-01T23:45:19.571106+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -8380,8 +8380,8 @@
             ],
             [
               "2027-01-01",
-              3,
-              4
+              4,
+              5
             ]
           ]
         },
@@ -8413,7 +8413,7 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 5
+            "samples": 3
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
@@ -8489,14 +8489,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 40,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:45:46.226249+00:00",
+      "last_probed_at": "2027-01-01T23:45:05.237548+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -8531,7 +8531,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -8564,14 +8564,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 0,
             "low_balance_alert": false,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:46.226249+00:00",
+            "last_probed_at": "2027-01-01T23:45:05.237548+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -8606,7 +8606,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
@@ -8638,14 +8638,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:45.322978+00:00",
+            "last_probed_at": "2027-01-01T23:45:04.398362+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -8680,7 +8680,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -8715,14 +8715,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 0,
           "low_balance_alert": false,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:46.226249+00:00",
+          "last_probed_at": "2027-01-01T23:45:05.237548+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -8757,7 +8757,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
@@ -8789,14 +8789,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:45.322978+00:00",
+          "last_probed_at": "2027-01-01T23:45:04.398362+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -8831,7 +8831,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
@@ -8865,14 +8865,14 @@
         "context_samples": 0,
         "context_pass_rate": null,
         "tamper_accepted_count": 0,
-        "samples": 12
+        "samples": 10
       },
       "downgrade_alert": false,
       "downgrade_reasons": [],
       "low_balance_count": 80,
       "low_balance_alert": true,
       "passed_stage2": false,
-      "last_probed_at": "2027-01-01T16:45:52.093161+00:00",
+      "last_probed_at": "2027-01-01T23:45:11.402902+00:00",
       "daily": [
         [
           "2026-12-26",
@@ -8907,7 +8907,7 @@
         [
           "2027-01-01",
           0,
-          8
+          10
         ]
       ],
       "group_routes": {
@@ -8940,14 +8940,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:51.483140+00:00",
+            "last_probed_at": "2027-01-01T23:45:10.751835+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -8982,7 +8982,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           },
@@ -9014,14 +9014,14 @@
               "context_samples": 0,
               "context_pass_rate": null,
               "tamper_accepted_count": 0,
-              "samples": 6
+              "samples": 5
             },
             "downgrade_alert": false,
             "downgrade_reasons": [],
             "low_balance_count": 40,
             "low_balance_alert": true,
             "passed_stage2": false,
-            "last_probed_at": "2027-01-01T16:45:52.093161+00:00",
+            "last_probed_at": "2027-01-01T23:45:11.402902+00:00",
             "daily": [
               [
                 "2026-12-26",
@@ -9056,7 +9056,7 @@
               [
                 "2027-01-01",
                 0,
-                4
+                5
               ]
             ]
           }
@@ -9091,14 +9091,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:51.483140+00:00",
+          "last_probed_at": "2027-01-01T23:45:10.751835+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -9133,7 +9133,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         },
@@ -9165,14 +9165,14 @@
             "context_samples": 0,
             "context_pass_rate": null,
             "tamper_accepted_count": 0,
-            "samples": 6
+            "samples": 5
           },
           "downgrade_alert": false,
           "downgrade_reasons": [],
           "low_balance_count": 40,
           "low_balance_alert": true,
           "passed_stage2": false,
-          "last_probed_at": "2027-01-01T16:45:52.093161+00:00",
+          "last_probed_at": "2027-01-01T23:45:11.402902+00:00",
           "daily": [
             [
               "2026-12-26",
@@ -9207,7 +9207,7 @@
             [
               "2027-01-01",
               0,
-              4
+              5
             ]
           ]
         }
