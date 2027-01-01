@@ -15,6 +15,8 @@ import type {
   StationDossier,
 } from "@relay/shared";
 
+import { trafficHeaders } from "./traffic";
+
 const API_BASE = "/api/v1";
 
 export class ApiError extends Error {
@@ -1520,7 +1522,7 @@ export function authRegister(body: {
 }) {
   return fetchJson<AuthSessionResponse>(`${API_BASE}/auth/register`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...trafficHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 }

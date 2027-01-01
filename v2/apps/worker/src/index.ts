@@ -1,3 +1,4 @@
+import { saveTraffic } from "./lib/traffic.js";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { Env } from "./env.js";
@@ -316,6 +317,22 @@ app.get("/api/console/*", (c) => {
 });
 
 // Mount v1 REST APIs
+app.post("/api/v1/traffic/view", async c => {
+  const req = c.req.raw;
+  if (isScraperUserAgent(req.headers.get("user-agent") || "", { blockSearchBots: true })) return c.body(null, 403);
+  const ip = await hashClientIp(c, c.env);
+  if (!checkApiRateLimit("views:" + ip, "data_anon").allowed) return c.body(null, 429);
+  return c.body(null, await saveTraffic(c.env, req, "view") ? 204 : 400);
+});
+
+app.use("/api/v1/auth/register", async (c, next) => {
+  await next();
+  if (c.req.method !== "POST" || !c.res.ok) return;
+  try {
+    c.executionCtx.waitUntil(saveTraffic(c.env, c.req.raw, "signup").catch(() => console.warn("signup_metrics_failed")));
+  } catch { /* Never block registration on analytics. */ }
+});
+
 app.route("/api/v1", sessionAndRevealRoutes);
 app.route("/api/v1", publicAdRoutes);
 app.route("/api/v1", shotsRoutes);

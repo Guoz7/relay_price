@@ -144,8 +144,11 @@ const ROUTE_SEO_DEFAULTS: Record<string, { title: string; description: string; n
   },
 };
 
+import { recordView } from "./lib/traffic";
+
 function RouteHeadFallback() {
   const [location] = useLocation();
+  useEffect(() => { recordView(location); }, [location]);
   useEffect(() => {
     const path = normalizeCanonicalPath(location);
     const meta = ROUTE_SEO_DEFAULTS[path];
