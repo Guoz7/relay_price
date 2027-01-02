@@ -84,3 +84,11 @@ assert.ok((await listDemandEnrichQueue(env))[0].fieldsNeeded.includes("iframe"))
 await ack(now,[opts.domain]);
 assert.deepEqual((await listDemandEnrichQueue(env))[0].fieldsNeeded,["rate"]);
 console.log("OK: authenticated scheduled ack checks published timestamps and requested scope");
+const seed=(await listDemandEnrichQueue(env))[0];
+store.set(DEMAND_INDEX_KEY,Array.from({length:400},(_,i)=>({...seed,domain:"old"+i+".example",
+ lastRequestedAt:new Date(Date.now()-(i<115?49:47)*3600000).toISOString()})));
+assert.equal((await listDemandEnrichQueue(env,400,true)).length,285);
+await enqueueDemandEnrich(env,{...opts,domain:"new.example"});
+assert.equal(store.get(DEMAND_INDEX_KEY).length,286);
+assert.equal(store.get(DEMAND_INDEX_KEY).filter(t=>t.domain.startsWith("old")).length,285);
+console.log("OK: full index releases 115 expired slots, retains 285 active requests and accepts one new submission");

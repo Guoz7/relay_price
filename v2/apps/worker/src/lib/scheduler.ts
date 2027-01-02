@@ -167,6 +167,12 @@ function isValidDemandTier(v: unknown): v is DemandTier {
   return v === "urgent" || v === "demand_explicit" || v === "demand";
 }
 
+// The index key is shared and its KV TTL restarts on every write.
+function expired(ticket: DemandTicket, now = Date.now()): boolean {
+  const requested = Date.parse(ticket.lastRequestedAt);
+  return Number.isFinite(requested) && now - requested >= DEMAND_TICKET_TTL_SEC * 1000;
+}
+
 function normalizeTicketFromIndex(raw: unknown): DemandTicket | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
@@ -318,7 +324,8 @@ export async function enqueueDemandEnrich(
 
   // Deduplicate same requesterHash within 2h, unless upgrading a passive "demand" ticket via explicit click.
   const isPassiveToExplicitUpgrade = opts.explicit && existingTier === "demand";
-  if (withinDedup && !isPassiveToExplicitUpgrade && incomingFields.every(f => existing?.fieldsNeeded?.includes(f))) {
+  const duplicate = withinDedup && !isPassiveToExplicitUpgrade;
+  if (duplicate && incomingFields.every(f => existing?.fieldsNeeded?.includes(f))) {
     // A prior ticket write may have succeeded while its index update failed.
     if (opts.strictRead && existing) await indexTicket(kv, toPublicTicket(existing), true);
     const existingCount = Math.max(existingRequesters.length, events24h.length);
@@ -389,10 +396,11 @@ export async function enqueueDemandEnrich(
 
   await indexTicket(kv, publicTicket, opts.strictRead);
 
+  // Adding a missing field updates the existing ticket without counting a second request.
   return {
     ok: true,
-    queued: true,
-    alreadyQueued: false,
+    queued: !duplicate,
+    alreadyQueued: duplicate,
     tier,
     requestCount24h,
     fieldsNeeded: mergedFields,
@@ -414,7 +422,7 @@ export async function listDemandEnrichQueue(env: Env, limit = 200, strictRead = 
   const seen = new Set<string>();
   for (const item of rawIndex) {
     const norm = normalizeTicketFromIndex(item);
-    if (norm && !seen.has(norm.domain)) {
+    if (norm && !expired(norm) && !seen.has(norm.domain)) {
       seen.add(norm.domain);
       items.push(norm);
     }
@@ -440,6 +448,7 @@ export async function ackDemandEnrichQueue(
   for (const item of index) {
     const ticket = normalizeTicketFromIndex(item);
     if (!ticket) throw new Error("invalid_ticket");
+    if (expired(ticket)) continue;
     const {domain} = ticket;
     const stamp = iframeObserved?.[domain];
     if (!targets.has(domain) || writes>=40 || (iframeObserved && (
@@ -482,7 +491,7 @@ async function indexTicket(kv: NonNullable<Env["AUTH_KV"]>, publicTicket: Demand
   if (Array.isArray(rawIndex)) {
     for (const item of rawIndex) {
       const norm = normalizeTicketFromIndex(item);
-      if (norm && norm.domain !== domain) {
+      if (norm && norm.domain !== domain && !expired(norm)) {
         nextIndex.push(norm);
       }
     }

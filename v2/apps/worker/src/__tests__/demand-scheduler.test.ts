@@ -374,7 +374,7 @@ describe("computeCompletenessScore & KV demand scheduler unit behavior", () => {
   it("enforces 2h dedup, passive->explicit upgrade, 3-requester urgent promotion, 20-requester cap, and 1-read listing", async () => {
     const { kv, store, stats } = createMemoryKv();
     const env = { AUTH_KV: kv } as unknown as Env;
-    const t0 = Date.parse("2026-12-10T10:00:00Z");
+    const t0 = Date.now() - 4 * 3_600_000;
 
     // 1. Passive enqueue -> demand
     const p1 = await enqueueDemandEnrich(env, {
@@ -742,7 +742,7 @@ describe("Worker demand-enrich, internal queue, passive site trigger & quality S
     expect(rAck401.status).toBe(401);
 
     // Seed all 3 tiers: demand, demand_explicit, urgent
-    const t0 = Date.parse("2026-12-10T11:00:00Z");
+    const t0 = Date.now() - 60_000;
     await enqueueDemandEnrich(env, {
       domain: "tier-demand.example",
       explicit: false,
