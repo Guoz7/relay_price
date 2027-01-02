@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2027-01-02T00:11:35Z",
+  "generated_at": "2027-01-02T15:26:09Z",
   "tiers": {
     "t0_size": 150,
     "t1_only_size": 850,
@@ -45,8 +45,20 @@
       "status": "breach",
       "numerator": 1000,
       "denominator": 1000,
+      "window_hours": 72.0,
+      "t0_window_hours": 24.0,
       "t0_stale_24h_pct": 100.0,
-      "window_hours": 72.0
+      "t0_stale_24h_count": 150,
+      "t0_denominator": 150,
+      "source": "stations.json:rows[35]",
+      "evidence_counts": {
+        "within_window": 0,
+        "older_than_window": 0,
+        "no_published_quotes": 0,
+        "missing_timestamp": 1000,
+        "invalid_timestamp": 0,
+        "future_timestamp": 0
+      }
     },
     "rate_conflict_pct": {
       "value": 0.9,
@@ -109,12 +121,12 @@
     "full_corpus": {
       "DISCOVERED": 4082,
       "ACTIVE_LIGHT": 34095,
-      "ACTIVE_ENRICHED": 16214,
+      "ACTIVE_ENRICHED": 16213,
       "ACTIVE_VERIFIED": 380,
       "DEGRADED": 29614,
       "ISOLATED": 0,
       "ARCHIVED": 0,
-      "FLAGGED": 237
+      "FLAGGED": 238
     }
   },
   "circuit_breaker": {
