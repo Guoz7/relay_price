@@ -72,7 +72,7 @@ import verify_page  # noqa: E402
 
 ROOT = TOOLS.parent
 DATA = ROOT / "data"
-RAW = DATA / "raw"
+RAW = Path(os.environ.get("RELAYPRICE_BUILD_RAW") or DATA / "raw")
 HIST = DATA / "history"
 RUNS = DATA / "fetch-runs"
 DIST = ROOT / "dist"

@@ -19,6 +19,7 @@ import concurrent.futures
 import datetime as dt
 import gzip
 import json
+import os
 import pathlib
 import re
 import secrets
@@ -1297,7 +1298,7 @@ def main() -> None:
 
     # Canonical raw-pricing reconciliation cache: ensures EVERY catalog row matches tools/pricing.py
     # (billing_expr priority, quota_per_unit scaling, placeholder 37.5 drop, and FX ambiguity flagging).
-    _raw_dir = ROOT / "data" / "raw"
+    _raw_dir = Path(os.environ.get("RELAYPRICE_BUILD_RAW") or ROOT / "data" / "raw")
     _norm_cache: dict[str, tuple[list[Any], dict[str, Any]] | None] = {}
     _raw_status_cache: dict[str, dict[str, Any]] = {}
 

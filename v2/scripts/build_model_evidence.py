@@ -88,7 +88,7 @@ PUBLIC_TELEMETRY_FACTS_FILE = DATA_DIR / "ops" / "public-telemetry-facts.json"
 MODEL_TRAFFIC_FACTS_FILE = DATA_DIR / "ops" / "model-traffic-facts.json"
 PIPELINE_MANIFEST_FILE = DATA_DIR / "ops" / "pipeline-manifest.json"
 EXTERNAL_MONITORS_FACTS_FILE = DATA_DIR / "ops" / "external-monitors-facts.json"
-RAW_DIR = DATA_DIR / "raw"
+RAW_DIR = Path(os.environ.get("RELAYPRICE_BUILD_RAW") or DATA_DIR / "raw")
 SNAP_DIR = ROOT / "v2" / "apps" / "web" / "public" / "_internal_snap"
 
 MIN_TOPUP_RE = re.compile(

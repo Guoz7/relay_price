@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 import gzip
 import hashlib
 import json
+import os
 import math
 import re
 import shutil
@@ -620,7 +621,7 @@ def build_charity_proof(out_dir: Path) -> tuple[Path, int, dict[str, list[list[s
     if not isinstance(models_rows, list):
         models_rows = []
 
-    raw_dir = REPO_ROOT / "data" / "raw"
+    raw_dir = Path(os.environ.get("RELAYPRICE_BUILD_RAW") or REPO_ROOT / "data" / "raw")
     free_groups_by_dom: dict[str, list[str]] = {}
     free_models_by_dom: dict[str, list[str]] = {}
     verified_raw_doms: set[str] = set()

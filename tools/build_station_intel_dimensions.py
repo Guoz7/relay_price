@@ -46,7 +46,7 @@ import collect_postlogin_telemetry as CPT  # noqa: E402
 SCHEMA_VERSION = "station_intel_dimensions_v1"
 
 DATA_DIR = ROOT / "data"
-RAW_DIR = DATA_DIR / "raw"
+RAW_DIR = Path(os.environ.get("RELAYPRICE_BUILD_RAW") or DATA_DIR / "raw")
 CONTACTS_CSV = DATA_DIR / "ops" / "station-contacts.csv"
 CONTACTS_JSON = DATA_DIR / "station-contacts.json"
 CLUSTERS_CSV = DATA_DIR / "ops" / "owner-clusters.csv"
