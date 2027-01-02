@@ -21,7 +21,7 @@ assert.equal(list[0].requestCount24h,1);
 assert.equal(list[0].tier,"demand_explicit");
 store.set(DEMAND_INDEX_KEY,{});
 await assert.rejects(()=>listDemandEnrichQueue(env,400,true),/invalid_index/);
-const d=inspectCollection({attempt:{status:"failed",error:"private",steps:{probe:{ok:1,targets:10}}}});
+const d=inspectCollection({heartbeat:{status:"failed",error:"private",probe:{ok:1,targets:10}}});
 assert.equal(d.guards.filter(g=>g.passed===true).length,0);
 assert.equal(d.datasets.filter(x=>x.status==="missing").length,8);
 assert.equal(d.tiers,null);

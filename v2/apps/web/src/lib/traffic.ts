@@ -8,7 +8,7 @@ export function trafficHeaders(): Record<string,string> {
     const key = "rp:daily-visitor";
     let value = memory;
     try { value = localStorage.getItem(key) || memory; } catch { /* memory only */ }
-    const [stamp, id] = value.split(":");
+    const [stamp, id = ""] = value.split(":");
     if (stamp === String(day) && /^[a-f0-9]{32}$/.test(id || "")) return {"X-RP-Visitor": id};
     const fresh = crypto.randomUUID().replaceAll("-", "");
     memory = day + ":" + fresh;

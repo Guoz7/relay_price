@@ -1,4 +1,4 @@
-// Shared by the admin endpoint and the offline Agent inspection command.
+// Admin projection of existing snapshots.
 const sources = [
   ["priced_stations","公开报价",72,"核对热站报价时间与失败样本"],
   ["public_telemetry","公开用量",18,"检查公开遥测合并记录"],
@@ -39,10 +39,9 @@ export function inspectCollection(input:Row, now=Date.now()){
  });
  if(guards.some(g=>g.passed!==true)||m.overallStatus!=="healthy")
    add(1,"发布检查","检查失败和缺失项，保留旧版","五项通过且流水线健康");
- const attempt=obj(input.attempt), steps=obj(attempt.steps), latest=obj(steps.probe);
- const sample=input.attempt?latest:obj(h.probe);
+ const sample=obj(h.probe);
  const currentOk=num(sample.ok),currentTargets=num(sample.targets);
- const runs=input.attempt?steps:h;
+ const runs=h;
  const stages=["incrementalContacts","telemetry","postlogin"].map((key,i)=>{
    const stage=obj(runs[key]);
    const status=stage.skipped===true?"skipped":stage.rc===0?"ok":typeof stage.rc==="number"?"failed":"unknown";
@@ -53,9 +52,8 @@ export function inspectCollection(input:Row, now=Date.now()){
  if(currentTargets && currentOk!==null && currentOk/currentTargets<0.5)
    add(1,"探活成功率","检查采集器、网络和失败分布，暂缓站点下线判断","成功率恢复到 50% 以上后继续核对历史基线");
 
- if(attempt.status==="failed")add(1,"本机发布","检查最近失败日志及当轮清单","后续发布成功并回读线上版本");
  const prev=obj(h.previousRun),probe=obj(h.probe),post=obj(runs.postlogin);
- if(prev.status==="failed" && attempt.status!=="ok")add(1,"历史发布","核对前次失败","确认后续发布回执");
+ if(prev.status==="failed")add(1,"历史发布","核对前次失败","确认后续发布回执");
  if((age(h.generatedAt)??Infinity)>6)add(1,"发布心跳","核对最近两轮发布和线上版本","心跳不超过 6 小时");
  if(post.reason==="priority_top_unsupported")add(2,"登录采集跳过","核对 --priority-top 参数与采集器版本","下轮有实际执行回执");
  const slos:Record<string,{value:number,unit:string,target:string,status:string,numerator?:number,denominator?:number}>={};
@@ -73,7 +71,7 @@ export function inspectCollection(input:Row, now=Date.now()){
  const attempts=num(receipt.attempted),observed=num(receipt.observed),l1=num(receipt.l1_observed),l2=num(receipt.l2_observed);
  const stale=slos.freshness_stale_pct;
  const checks=[
-   {label:"公开报价采集",at:input.attempt?date(attempt.startedAt):date(h.generatedAt),actual:currentTargets&&currentOk!==null?currentOk+" / "+currentTargets:"无记录",target:"成功率 ≥ 50%（异常告警线）",passed:!!currentTargets&&currentOk!==null&&currentOk<=currentTargets&&currentOk/currentTargets>=0.5},
+   {label:"公开报价采集",at:date(h.generatedAt),actual:currentTargets&&currentOk!==null?currentOk+" / "+currentTargets:"无记录",target:"成功率 ≥ 50%（异常告警线）",passed:!!currentTargets&&currentOk!==null&&currentOk<=currentTargets&&currentOk/currentTargets>=0.5},
    {label:"重点站报价过期",at:date(s.generated_at),actual:stale?stale.numerator+" / "+stale.denominator:"无记录",target:"72 小时过期率 ≤ 10%",passed:stale?.denominator===1000&&Number(stale.numerator)<=100&&(age(s.generated_at)??Infinity)<=24},
    {label:"登录后采集",at:loginAt,actual:attempts&&observed!==null?observed+" / "+attempts+" 站 · 后台 "+(l1??"未知")+" · 目录 "+(l2??"未知"):"无回执",target:"24 小时内两层均有新增观测",passed:!!attempts&&!!observed&&observed<=attempts&&!!l1&&!!l2&&(age(loginAt)??Infinity)<=24},
  ];
@@ -86,6 +84,6 @@ export function inspectCollection(input:Row, now=Date.now()){
  return {schema:"collection_v1",checkedAt:new Date(now).toISOString(),generatedAt:date(m.generatedAt),status:state(m.overallStatus),
  datasets,guards,checks,slos,qualityAt:date(s.generated_at),tiers:valid?tiers:null,total,enterpriseAt:date(e.generatedAt),
  heartbeatAt:date(h.generatedAt),previous:state(prev.status),probe:{ok:num(probe.ok),targets:num(probe.targets)},
- stages,attempt:input.attempt?{ok:currentOk,targets:currentTargets,status:state(attempt.status),at:date(attempt.completedAt)}:null,
+ stages,
  jobs:jobs.sort((a,b)=>a.priority-b.priority)};
 }

@@ -139,6 +139,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Skip incremental procurement-catalog.json refresh after building snapshots.",
     )
+    parser.add_argument("--skip-charity", action="store_true", help="Defer to the later charity-only step in a multi-stage build")
+    parser.add_argument("--skip-analytics", action="store_true", help="Defer analytics until all input facts have been built")
     parser.add_argument(
         "--charity-only",
         action="store_true",
@@ -634,17 +636,22 @@ def build_charity_proof(out_dir: Path) -> tuple[Path, int, dict[str, list[list[s
                     active_doms.add(d)
 
     if raw_dir.is_dir() and active_doms:
-        for dom_l in sorted(active_doms):
-            raw_p = raw_dir / f"{dom_l}.json.gz"
-            if not raw_p.is_file():
-                continue
-            fmodels, fgrps, ok = _extract_raw_charity_proof(raw_p)
-            if ok:
-                verified_raw_doms.add(dom_l)
-                if fmodels:
-                    free_models_by_dom[dom_l] = fmodels
-                if fgrps:
-                    free_groups_by_dom[dom_l] = fgrps
+        from concurrent.futures import ThreadPoolExecutor
+
+        def read_proof(dom_l):
+            return _extract_raw_charity_proof(raw_dir / f"{dom_l}.json.gz")
+
+        ordered = sorted(active_doms)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for start in range(0, len(ordered), 128):
+                batch = ordered[start:start+128]
+                for dom_l, (fmodels, fgrps, ok) in zip(batch, pool.map(read_proof, batch)):
+                    if ok:
+                        verified_raw_doms.add(dom_l)
+                        if fmodels:
+                            free_models_by_dom[dom_l] = fmodels
+                        if fgrps:
+                            free_groups_by_dom[dom_l] = fgrps
 
     ev_path = out_dir / "evidence-stations.json"
     if ev_path.is_file():
@@ -1386,9 +1393,10 @@ def build_snapshots(args: argparse.Namespace) -> None:
                 f"  [site-quotes] wrote {SITE_QUOTES_SHARD_COUNT} shards: "
                 f"{total_sq_rows:,} quotes across {total_sq_stations:,} station(s)"
             )
-            charity_path, charity_bytes, _ = build_charity_proof(out_dir)
-            total_bytes += charity_bytes
-            written_files.append(charity_path)
+            if not getattr(args, "skip_charity", False):
+                charity_path, charity_bytes, _ = build_charity_proof(out_dir)
+                total_bytes += charity_bytes
+                written_files.append(charity_path)
         finally:
             con.close()
 
@@ -1418,7 +1426,7 @@ def build_snapshots(args: argparse.Namespace) -> None:
                 print(f"  [warn] incremental procurement refresh failed (non-fatal): {_pe}")
 
     analytics_builder = REPO_ROOT / "v2" / "scripts" / "build_analytics_snapshot.py"
-    if analytics_builder.exists():
+    if analytics_builder.exists() and not getattr(args, "skip_analytics", False):
         print("\n7. Refreshing control-panel analytics-atlas.json...")
         try:
             subprocess.run(

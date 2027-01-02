@@ -505,17 +505,23 @@ def _collect_policy_texts_and_topup_links(
 
     # 1. data/raw/*.json.gz
     if raw_dir.is_dir():
-        decoder = json.JSONDecoder()
-        for fpath_str in sorted(glob.glob(str(raw_dir / "*.json.gz"))):
-            dom, st = _extract_status_from_raw_gz(Path(fpath_str), decoder)
-            if not dom or not st:
-                continue
-            parts = _extract_texts_from_status(st)
-            if parts:
-                texts_by_dom.setdefault(dom, []).extend(parts)
-            tu = st.get("top_up_link")
-            if isinstance(tu, str) and tu.strip():
-                topup_links_by_dom.setdefault(dom, []).append(tu.strip())
+        from concurrent.futures import ThreadPoolExecutor
+
+        def read_status(name: str):
+            return _extract_status_from_raw_gz(Path(name), json.JSONDecoder())
+
+        files = sorted(glob.glob(str(raw_dir / "*.json.gz")))
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for start in range(0, len(files), 128):
+                for dom, st in pool.map(read_status, files[start:start+128]):
+                    if not dom or not st:
+                        continue
+                    parts = _extract_texts_from_status(st)
+                    if parts:
+                        texts_by_dom.setdefault(dom, []).extend(parts)
+                    tu = st.get("top_up_link")
+                    if isinstance(tu, str) and tu.strip():
+                        topup_links_by_dom.setdefault(dom, []).append(tu.strip())
 
     # 2. data/ops/station-contacts.csv (utf-8-sig + NUL-cleaned)
     if contacts_csv.is_file():

@@ -2267,15 +2267,26 @@ def main() -> None:
     scanned = 0
     matched_models = 0
 
-    for fpath in raw_files:
+    def read_receipt(fpath):
         dom_guess = Path(fpath).name[:-8].lower()
         if station_meta and dom_guess not in station_meta:
-            continue
+            return None
         try:
             with gzip.open(fpath, "rt", encoding="utf-8") as fh:
-                doc = json.load(fh)
+                return dom_guess, json.load(fh)
         except Exception:
+            return None
+
+    def ordered_receipts():
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for start in range(0, len(raw_files), 32):
+                yield from pool.map(read_receipt, raw_files[start:start+32])
+
+    for result in ordered_receipts():
+        if result is None:
             continue
+        dom_guess, doc = result
         scanned += 1
         dom = str(doc.get("domain") or dom_guess).strip().lower()
         status = doc.get("status") if isinstance(doc.get("status"), dict) else {}

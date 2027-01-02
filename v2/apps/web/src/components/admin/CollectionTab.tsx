@@ -11,19 +11,18 @@ const labels:Record<string,string>={ok:"正常",failed:"失败",unknown:"未知"
 const panel="rounded-2xl border border-slate-200 bg-white p-5 dark:bg-slate-900 dark:border-slate-700";
 const button="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 motion-safe:transition motion-safe:active:scale-95 disabled:opacity-50";
 const guardNames=["规模","模型流量","快照大小","敏感信息","域名规范"];
-export default function CollectionTab({secret,preview}:{secret:string,preview?:Report}){
- const [data,setData]=useState(preview),[busy,setBusy]=useState(false),[note,setNote]=useState(""),[domain,setDomain]=useState("");
+export default function CollectionTab({secret}:{secret:string}){
+ const [data,setData]=useState<Report>(),[busy,setBusy]=useState(false),[note,setNote]=useState(""),[domain,setDomain]=useState("");
  const [expanded,setExpanded]=useState(false);
  const [rev,setRev]=useState(0),[only,setOnly]=useState(false);
  useEffect(()=>{
-   if(preview)return;
    let active=true;
    setBusy(true);setData(undefined);setNote("");
    adminCollection<Report>(secret).then(d=>{if(active)setData(d)}).catch(()=>{if(active)setNote("读取失败，请检查管理员登录状态后重试。")}).finally(()=>{if(active)setBusy(false)});
    return ()=>{active=false};
- },[secret,rev,preview]);
+ },[secret,rev]);
  async function enqueue(){
-   if(!domain.trim()||busy||preview)return;
+   if(!domain.trim()||busy)return;
    setBusy(true);setNote("");
    try{
      const queue=await adminCollection<Queue>(secret,domain.trim());
@@ -45,16 +44,15 @@ export default function CollectionTab({secret,preview}:{secret:string,preview?:R
  <section className={panel}>
  <div className="flex flex-wrap items-center justify-between gap-4">
  <div><h2 className="text-xl font-bold">数据采集中心</h2>
- <p className="mt-1 text-slate-500">{preview?"本机只读快照":"已发布快照 · 不含发布后失败的任务"} · 北京时间 {time(data?.generatedAt??null)}</p></div>
+ <p className="mt-1 text-slate-500">已发布快照 · 不含发布后失败的任务 · 北京时间 {time(data?.generatedAt??null)}</p></div>
  <div className="flex flex-wrap gap-2">
- {!preview&&<button className={button} disabled={busy} onClick={()=>setRev(x=>x+1)}><RefreshCw size={16}/>{busy?"处理中…":"刷新状态"}</button>}
+ {<button className={button} disabled={busy} onClick={()=>setRev(x=>x+1)}><RefreshCw size={16}/>{busy?"处理中…":"刷新状态"}</button>}
  <button className={button} disabled={!data} onClick={download}><Download size={16}/>导出 Agent 任务与指标</button></div></div>
  <p role="status" className="mt-2 font-medium">{note}</p>
  {data&&<div className="mt-4 grid grid-cols-2 gap-5 border-t border-slate-200 pt-4 md:grid-cols-4">
  {[[ "时效及状态正常",ok+" / "+data.datasets.length],["质量达标",Object.values(data.slos).filter(x=>x.status==="pass").length+" / 7"],["发布检查",data.guards.filter(x=>x.passed).length+" / 5"],["快照采价成功 / 目标",probe?.ok!=null&&probe.targets?probe.ok+" / "+probe.targets:"未知"]].map(([k,v])=><div key={k}><div className="text-slate-500">{k}</div><strong className="text-2xl tabular-nums">{v}</strong></div>)}</div>}
  </section>
  {data&&<>
- {data.attempt&&<div className={panel}>最近本机发布 · {labels[data.attempt.status]} · {time(data.attempt.at)}。本轮采价 {data.attempt.ok??"未知"} / {data.attempt.targets??"未知"}。上方检查来自保留的快照。</div>}
  <section className={panel}>
    <h3 className="text-base font-bold">自动验收 · {data.checks.filter(x=>x.passed).length} / 3</h3>
    <p className="my-2 text-slate-500">采价成功率只统计取得有效报价的站点。登录后台与模型目录可重叠，未观测到的站点保留原时间。</p>
@@ -79,10 +77,10 @@ export default function CollectionTab({secret,preview}:{secret:string,preview?:R
  <section className={panel}><h3 className="font-bold text-base">采购验证深度</h3>
  <p className="my-2">按最高验证阶段互斥统计，失败也计入已验证阶段。{time(data.enterpriseAt)}</p>
  {data.tiers?<div className="grid grid-cols-2 gap-3 md:grid-cols-5">{data.tiers.map((n,i)=><div key={i} className="border-l-2 border-blue-500 pl-3">T{i} · {["基础收录","登录核实","主动验证","付费验证","合同核实"][i]}<div className="text-xl font-bold">{n?.toLocaleString()}</div></div>)}</div>:<p>分层缺失或合计不一致</p>}
- {!preview&&<div className="mt-4 flex flex-wrap gap-5 text-blue-600 underline"><a href="/admin?tab=procurement">采购工作台</a><a href="/admin?tab=rate_queue">倍率复核</a><a href="/admin?tab=stations">站点治理</a><a href="/admin?tab=analytics">全景态势</a></div>}</section>
- <section className={panel}><h3 className="font-bold text-base">{data.attempt?"本机最近一轮":"快照心跳"} · 采集执行</h3><div className="mt-3 grid gap-3 sm:grid-cols-3">{data.stages.map(r=><div key={r.label}><b>{r.label} · {r.status==="skipped"?"跳过":labels[r.status]}</b><div>{r.elapsed!=null?r.elapsed+" 秒":r.ageHours!=null?"运行时数据年龄 "+r.ageHours+" 小时":"耗时未知"}</div></div>)}</div><p className="mt-3 text-slate-500">执行成功仅表示命令正常退出。数据更新以快照为准。</p></section>
+ {<div className="mt-4 flex flex-wrap gap-5 text-blue-600 underline"><a href="/admin?tab=procurement">采购工作台</a><a href="/admin?tab=rate_queue">倍率复核</a><a href="/admin?tab=stations">站点治理</a><a href="/admin?tab=analytics">全景态势</a></div>}</section>
+ <section className={panel}><h3 className="font-bold text-base">快照心跳 · 采集执行</h3><div className="mt-3 grid gap-3 sm:grid-cols-3">{data.stages.map(r=><div key={r.label}><b>{r.label} · {r.status==="skipped"?"跳过":labels[r.status]}</b><div>{r.elapsed!=null?r.elapsed+" 秒":r.ageHours!=null?"运行时数据年龄 "+r.ageHours+" 小时":"耗时未知"}</div></div>)}</div><p className="mt-3 text-slate-500">执行成功仅表示命令正常退出。数据更新以快照为准。</p></section>
  <section className={panel}><h3 className="font-bold text-base">发布检查 · {labels[data.status]}</h3><p className="my-2">心跳 {time(data.heartbeatAt)}　心跳记录的前次发布 {labels[data.previous]}</p><div className="flex flex-wrap gap-4">{data.guards.map((g,i)=><span key={g.name}>{guardNames[i]} · {g.passed==null?"未知":g.passed?"通过":"失败"}</span>)}</div></section>
- {!preview&&<section className={panel}><h3 className="font-bold text-base">站点补采队列 · {data.queue?.total??"不可用"}</h3>
+ {<section className={panel}><h3 className="font-bold text-base">站点补采队列 · {data.queue?.total??"不可用"}</h3>
  <p className="my-2">现有日调度按需求提高嵌入策略检查优先级。入队不保证执行，不刷新报价或调用模型。最多展示前 50 条。多人同时提交可能覆盖记录，请逐条提交并刷新核对。</p>
  <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void enqueue()}}><input className="min-w-0 rounded-lg border p-2" aria-label="已收录域名" placeholder="已收录域名" value={domain} disabled={busy} onChange={e=>setDomain(e.target.value)}/><button className={button} disabled={!data.queue||busy||!domain.trim()}>加入补采队列</button></form>
  <p role="status" className="my-2">{note}</p>
