@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-31T23:59:51Z",
+  "generated_at": "2027-01-02T00:11:35Z",
   "tiers": {
     "t0_size": 150,
     "t1_only_size": 850,
@@ -29,11 +29,11 @@
       "t0_hit": 24
     },
     "gate6_topup_known_coverage_t01": {
-      "value": 3.2,
+      "value": 3.3,
       "unit": "%",
       "target": ">= 40%",
       "status": "breach",
-      "numerator": 32,
+      "numerator": 33,
       "denominator": 1000,
       "t0_pct": 2.67,
       "t0_hit": 4
