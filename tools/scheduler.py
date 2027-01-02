@@ -187,6 +187,7 @@ def parse_demand_payload(doc: Any) -> dict[str, dict[str, Any]]:
                     "groups": "deep",
                     "support": "contacts",
                     "status": "status",
+                    "shot": "shot",
                 }
                 cset = {
                     field_to_col[str(f).strip().lower()]
@@ -308,6 +309,8 @@ def plan_collector_queue(
     col = str(collector).strip().lower()
     if col not in COLLECTORS:
         raise ValueError(f"Unknown collector: {collector!r} (expected one of {COLLECTORS})")
+    if budget <= 0:
+        return []
 
     now_dt = SS.now_utc(now)
     demand = demand_queue or {}
@@ -341,7 +344,8 @@ def plan_collector_queue(
         for dom, st in states.items():
             if st.get("state") in ("ACTIVE_VERIFIED", "ACTIVE_ENRICHED"):
                 pool.add(dom)
-        pool |= set(demand.keys())
+        pool |= {d for d, ticket in demand.items()
+                 if ticket.get("collectors") is None or col in ticket["collectors"]}
 
     unit_cost = COLLECTOR_UNIT_COST[col]
     base_ttl = COLLECTOR_TTL_HOURS[col]
@@ -531,9 +535,7 @@ def plan_collector_queue(
         )
 
     scored.sort(key=lambda x: (-x["priority"], x["rank"] if x["rank"] is not None else 999_999, x["domain"]))
-    if budget > 0:
-        return scored[:budget]
-    return scored
+    return scored[:budget]
 
 
 def main(argv: list[str] | None = None) -> int:

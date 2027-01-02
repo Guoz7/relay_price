@@ -81,7 +81,17 @@ export function inspectCollection(input:Row, now=Date.now()){
  const total=num(obj(e.stats).totalStations);
  const valid=total!==null&&tiers.every(n=>n!==null)&&tiers.reduce<number>((a,b)=>a+(b??0),0)===total;
  if(!valid)add(2,"采购分层","检查企业交付汇总","五档合计与分析范围一致");
- return {schema:"collection_v1",checkedAt:new Date(now).toISOString(),generatedAt:date(m.generatedAt),status:state(m.overallStatus),
+ const r=obj(probe.repair);
+ const counts=[r.candidates,r.selected,r.verified,r.retried,r.recovered,r.pending];
+ const repair=counts.every(x=>num(x)!==null&&Number.isInteger(x))&&
+   Number(r.selected)<=Number(r.candidates)&&Number(r.verified)<=Number(r.selected)&&
+   Number(r.recovered)<=Number(r.retried)&&Number(r.pending)<=Number(r.selected)+Number(r.retried)&&
+   ["codex","fallback","idle"].includes(String(r.planner))
+   ? {planner:String(r.planner),candidates:Number(r.candidates),selected:Number(r.selected),verified:Number(r.verified),
+      retried:Number(r.retried),recovered:Number(r.recovered),pending:Number(r.pending)}:null;
+ if(repair?.planner==="fallback")add(2,"补采调度","检查 Codex 可用性，本轮按原优先级执行","下一轮 Agent 返回有效选站结果");
+ if(repair?.pending)add(2,"报价补采",repair.pending+" 站仍未取得有效报价，检查连续失败与访问限制","回读到更新的有效报价");
+ return {schema:"collection_v1",repair,checkedAt:new Date(now).toISOString(),generatedAt:date(m.generatedAt),status:state(m.overallStatus),
  datasets,guards,checks,slos,qualityAt:date(s.generated_at),tiers:valid?tiers:null,total,enterpriseAt:date(e.generatedAt),
  heartbeatAt:date(h.generatedAt),previous:state(prev.status),probe:{ok:num(probe.ok),targets:num(probe.targets)},
  stages,

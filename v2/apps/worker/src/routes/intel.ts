@@ -16,6 +16,7 @@ import {
 import {
   getSnapshotStationByDomain,
   isD1QuotaError,
+  fetchInternalJson,
   loadCoreSnapshot,
   loadStationsSnapshot,
 } from "../lib/snapshot.js";
@@ -652,12 +653,18 @@ intelRoutes.post("/internal/enrich-queue/ack", async (c) => {
   const authErr = await requireCronSecret(c);
   if (authErr) return authErr;
 
-  const body = (await c.req.json().catch(() => null)) as { domains?: unknown } | null;
+  const body = (await c.req.json().catch(() => null)) as { domains?: unknown; collector?: unknown } | null;
   if (!body || !Array.isArray(body.domains)) {
     return c.json({ ok: false, error: "invalid_payload" }, 400);
   }
   const domains = body.domains.filter((d): d is string => typeof d === "string" && d.trim().length > 0);
-  const { cleared } = await ackDemandEnrichQueue(c.env, domains);
+  if (body.collector!==undefined && body.collector!=="iframe") return c.json({ok:false,error:"unsupported_collector"},400);
+  // The daily job sends planned domains before Git publication. Reconcile with the
+  // already deployed receipt and never acknowledge unrelated requests.
+  const evidence = body.collector==="iframe"
+    ? (await fetchInternalJson<{iframeObserved?:Record<string,number>}>(c.env,"collection-tiers.json"))?.iframeObserved ?? {}
+    : undefined;
+  const { cleared } = await ackDemandEnrichQueue(c.env, domains, evidence);
   return c.json({ ok: true as const, cleared });
 });
 

@@ -24,9 +24,9 @@ export async function collectionQueue(env: Env, domain?: string) {
   if (!env.AUTH_KV) throw new Error("kv_unconfigured");
 
   let tickets = await listDemandEnrichQueue(env, QUEUE_CAPACITY, true);
-  if (host && !tickets.some((ticket) => ticket.domain === host)) {
+  if (host && !tickets.some((ticket) => ticket.domain === host && ticket.fieldsNeeded.includes("iframe"))) {
     // A full index drops its lowest-ranked ticket on insertion. Keep existing tickets intact.
-    if (tickets.length >= QUEUE_CAPACITY) throw new Error("queue_full");
+    if (tickets.length >= QUEUE_CAPACITY && !tickets.some(t=>t.domain===host)) throw new Error("queue_full");
     await enqueueDemandEnrich(env, {
       domain: host,
       explicit: true,
@@ -35,12 +35,13 @@ export async function collectionQueue(env: Env, domain?: string) {
       requesterHash: "collection-admin",
     });
     tickets = await listDemandEnrichQueue(env, QUEUE_CAPACITY, true);
-    if (!tickets.some((ticket) => ticket.domain === host)) throw new Error("queue_write_unconfirmed");
+    if (!tickets.some((ticket) => ticket.domain === host && ticket.fieldsNeeded.includes("iframe"))) throw new Error("queue_write_unconfirmed");
   }
 
+  const iframe = tickets.filter(t=>t.fieldsNeeded.includes("iframe"));
   return {
-    total: tickets.length,
-    items: tickets.slice(0, DISPLAY_LIMIT).map((ticket) => ({
+    total: iframe.length,
+    items: iframe.slice(0, DISPLAY_LIMIT).map((ticket) => ({
       domain: ticket.domain,
       priority: ticket.tier,
       requestedAt: ticket.lastRequestedAt,

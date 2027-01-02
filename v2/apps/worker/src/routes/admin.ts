@@ -2050,10 +2050,15 @@ adminRoutes.get("/admin/collection", async (c) => {
     fetchInternalJson(c.env, "pipeline-manifest.json"),
     fetchInternalJson(c.env, "slo-report.json"),
     fetchInternalJson(c.env, "ops-heartbeat.json"),
-    fetchInternalJson(c.env, "collection-tiers.json"),
+    fetchInternalJson<{iframeObserved?:Record<string,number>}>(c.env, "collection-tiers.json"),
     collectionQueue(c.env).catch(() => null),
   ]);
-  return c.json({ ...inspectCollection({manifest, quality, heartbeat, enterprise}), queue });
+  const items = queue?.items.map(item=>{
+    const stamp = enterprise?.iframeObserved?.[item.domain];
+    return {...item, confirmedAt: typeof stamp==="number" && stamp>Date.parse(item.requestedAt) && stamp<=Date.now()
+      ? new Date(stamp).toISOString() : null};
+  });
+  return c.json({ ...inspectCollection({manifest, quality, heartbeat, enterprise}), queue:queue?{...queue,items}:null });
 });
 
 adminRoutes.post("/admin/collection/queue", async (c) => {

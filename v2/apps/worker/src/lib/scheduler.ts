@@ -318,7 +318,7 @@ export async function enqueueDemandEnrich(
 
   // Deduplicate same requesterHash within 2h, unless upgrading a passive "demand" ticket via explicit click.
   const isPassiveToExplicitUpgrade = opts.explicit && existingTier === "demand";
-  if (withinDedup && !isPassiveToExplicitUpgrade) {
+  if (withinDedup && !isPassiveToExplicitUpgrade && incomingFields.every(f => existing?.fieldsNeeded?.includes(f))) {
     // A prior ticket write may have succeeded while its index update failed.
     if (opts.strictRead && existing) await indexTicket(kv, toPublicTicket(existing), true);
     const existingCount = Math.max(existingRequesters.length, events24h.length);
@@ -426,47 +426,51 @@ export async function listDemandEnrichQueue(env: Env, limit = 200, strictRead = 
 /**
  * Acknowledges and clears completed domains from both `eq:index:v1` and per-domain keys.
  */
-export async function ackDemandEnrichQueue(env: Env, domains: string[]): Promise<{ cleared: number }> {
-  if (!env.AUTH_KV || !Array.isArray(domains) || domains.length === 0) {
-    return { cleared: 0 };
-  }
-  const targetSet = new Set<string>();
-  for (const d of domains) {
-    if (typeof d !== "string") continue;
-    const clean = d.trim().toLowerCase();
-    if (clean) targetSet.add(clean);
-  }
-  if (targetSet.size === 0) return { cleared: 0 };
-
+export async function ackDemandEnrichQueue(
+  env: Env, domains: string[], iframeObserved?: Record<string,number>,
+): Promise<{ cleared: number }> {
+  if (!env.AUTH_KV || !domains.length) return { cleared: 0 };
+  const targets = new Set(domains.map(d=>d.trim().toLowerCase()));
   const kv = env.AUTH_KV;
-  const rawIndex = await kv.get<unknown>(DEMAND_INDEX_KEY, "json").catch(() => null);
+  const index = await kv.get<unknown>(DEMAND_INDEX_KEY, "json");
+  if (index === null) return { cleared: 0 };
+  if (!Array.isArray(index)) throw new Error("invalid_index");
   const remaining: DemandTicket[] = [];
-  let cleared = 0;
-
-  if (Array.isArray(rawIndex)) {
-    for (const item of rawIndex) {
-      const norm = normalizeTicketFromIndex(item);
-      if (!norm) continue;
-      if (targetSet.has(norm.domain)) {
-        cleared++;
-      } else {
-        remaining.push(norm);
-      }
+  let cleared = 0, writes = 0;
+  for (const item of index) {
+    const ticket = normalizeTicketFromIndex(item);
+    if (!ticket) throw new Error("invalid_ticket");
+    const {domain} = ticket;
+    const stamp = iframeObserved?.[domain];
+    if (!targets.has(domain) || writes>=40 || (iframeObserved && (
+        !ticket.fieldsNeeded.includes("iframe") || typeof stamp!=="number" ||
+        !(stamp>Date.parse(ticket.lastRequestedAt) && stamp<=Date.now())))) {
+      remaining.push(ticket);
+      continue;
     }
+    const key = DEMAND_TICKET_PREFIX+domain;
+    const current = await kv.get<StoredDemandTicket>(key,"json");
+    if (current && current.lastRequestedAt!==ticket.lastRequestedAt) {
+      remaining.push(toPublicTicket(current));
+      continue;
+    }
+    const fields = iframeObserved ? (current??ticket).fieldsNeeded.filter(f=>f!=="iframe") : [];
+    if (fields.length) {
+      const next = {...(current??ticket),fieldsNeeded:fields};
+      await kv.put(key,JSON.stringify(next),{expirationTtl:DEMAND_TICKET_TTL_SEC});
+      remaining.push(toPublicTicket(next));
+    } else {
+      await kv.delete(key);
+      cleared++;
+    }
+    writes++;
   }
-
-  remaining.sort(compareDemandTickets);
-  if (remaining.length === 0) {
-    await kv.delete(DEMAND_INDEX_KEY).catch(() => undefined);
-  } else {
-    await kv.put(DEMAND_INDEX_KEY, JSON.stringify(remaining), { expirationTtl: DEMAND_TICKET_TTL_SEC });
+  if (writes) {
+    remaining.sort(compareDemandTickets);
+    if (!remaining.length) await kv.delete(DEMAND_INDEX_KEY);
+    else await kv.put(DEMAND_INDEX_KEY, JSON.stringify(remaining), {expirationTtl:DEMAND_TICKET_TTL_SEC});
   }
-
-  // Delete per-domain ticket keys in parallel (bounded to avoid excessive KV subrequests)
-  const domainsToDelete = Array.from(targetSet).slice(0, 100);
-  await Promise.allSettled(domainsToDelete.map((dom) => kv.delete(`${DEMAND_TICKET_PREFIX}${dom}`)));
-
-  return { cleared };
+  return {cleared};
 }
 
 async function indexTicket(kv: NonNullable<Env["AUTH_KV"]>, publicTicket: DemandTicket, strictRead = false) {

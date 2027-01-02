@@ -3,7 +3,7 @@ import {build} from "esbuild";
 import assert from "node:assert/strict";
 import {inspectCollection} from "../apps/worker/src/lib/collection.ts";
 const result=await build({entryPoints:["apps/worker/src/lib/scheduler.ts"],write:false,bundle:true,format:"esm",platform:"node"});
-const {enqueueDemandEnrich,listDemandEnrichQueue,DEMAND_INDEX_KEY}=await import("data:text/javascript;base64,"+Buffer.from(result.outputFiles[0].contents).toString("base64"));
+const {enqueueDemandEnrich,listDemandEnrichQueue,ackDemandEnrichQueue,DEMAND_INDEX_KEY}=await import("data:text/javascript;base64,"+Buffer.from(result.outputFiles[0].contents).toString("base64"));
 const store=new Map();
 let fail=true;
 const env={AUTH_KV:{async get(key){return store.get(key)??null},async put(key,value){
@@ -48,3 +48,39 @@ for(const method of ["GET","POST"]){
  }
 }
 console.log("OK: admin GET/POST authorization, no-store, invalid submission, missing snapshots");
+store.clear();
+env.AUTH_KV.delete=async key=>{store.delete(key)};
+const now=Date.now();
+await enqueueDemandEnrich(env,{...opts,fieldsNeeded:["rate","iframe"],nowMs:now-5000});
+assert.deepEqual(await ackDemandEnrichQueue(env,[opts.domain],{}),{cleared:0});
+await ackDemandEnrichQueue(env,[opts.domain],{[opts.domain]:now-6000});
+assert.equal((await listDemandEnrichQueue(env))[0].fieldsNeeded.length,2);
+await ackDemandEnrichQueue(env,[opts.domain],{[opts.domain]:now-3000});
+assert.deepEqual((await listDemandEnrichQueue(env))[0].fieldsNeeded,["rate"]);
+await enqueueDemandEnrich(env,{...opts,nowMs:now-1000});
+assert.ok((await listDemandEnrichQueue(env))[0].fieldsNeeded.includes("iframe"));
+await enqueueDemandEnrich(env,{...opts,domain:"example.net",nowMs:now-5000});
+assert.equal((await ackDemandEnrichQueue(env,["example.net"],{"example.net":now})).cleared,1);
+assert.equal((await listDemandEnrichQueue(env)).length,1);
+const repair={planner:"codex",candidates:48,selected:16,verified:5,retried:25,recovered:10,pending:23};
+assert.deepEqual(inspectCollection({heartbeat:{probe:{repair}}}).repair,repair);
+assert.equal(inspectCollection({heartbeat:{probe:{repair:{...repair,verified:17}}}}).repair,null);
+console.log("OK: stale/missing receipts held, independent fields retained, requeue, verified ack and repair counts");
+
+const intel=await build({entryPoints:["apps/worker/src/routes/intel.ts"],write:false,bundle:true,format:"esm",platform:"node"});
+const {intelRoutes}=await import("data:text/javascript;base64,"+Buffer.from(intel.outputFiles[0].contents).toString("base64"));
+const cron=crypto.randomUUID();
+const ack=async (stamp,domains)=> {
+ const response=await intelRoutes.request("/internal/enrich-queue/ack",{
+  method:"POST",headers:{authorization:"Bearer "+cron,"content-type":"application/json"},
+  body:JSON.stringify({collector:"iframe",domains}),
+ },{...env,CRON_SECRET:cron,ASSETS:{fetch:async()=>Response.json({iframeObserved:{[opts.domain]:stamp}})}});
+ assert.equal(response.status,200);
+ return response.json();
+};
+await ack(now-3000,[opts.domain]);
+await ack(now,["example.net"]);
+assert.ok((await listDemandEnrichQueue(env))[0].fieldsNeeded.includes("iframe"));
+await ack(now,[opts.domain]);
+assert.deepEqual((await listDemandEnrichQueue(env))[0].fieldsNeeded,["rate"]);
+console.log("OK: authenticated scheduled ack checks published timestamps and requested scope");
