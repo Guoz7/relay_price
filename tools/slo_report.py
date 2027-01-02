@@ -25,8 +25,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -36,14 +37,15 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 import station_state as SS  # noqa: E402
+import price_freshness as PF  # noqa: E402
 
 DATA_DIR = ROOT / "data"
 OPS_DIR = DATA_DIR / "ops"
 SNAP_DIR = ROOT / "v2" / "apps" / "web" / "public" / "_internal_snap"
 OUT_PATH = OPS_DIR / "slo-report.json"
 
-STALE_T01_HOURS = 72.0
-STALE_T0_HOURS = 24.0
+STALE_T01_HOURS = PF.T01_HOURS
+STALE_T0_HOURS = PF.T0_HOURS
 
 
 def _load_json(path: Path, default: Any) -> Any:
@@ -61,9 +63,23 @@ def _pct(num: int, den: int) -> float:
     return round(100.0 * num / den, 2)
 
 
+def _write_report(path: Path, content: str) -> None:
+    """Keep readers on a complete report while parallel jobs read this directory."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    output = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         prefix=path.name + ".", suffix=".tmp", delete=False)
+    tmp_path = Path(output.name)
+    try:
+        with output:
+            output.write(content)
+        tmp_path.replace(path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
 def _metric_entry(
     *,
-    value: float | int,
+    value: float | int | None,
     unit: str,
     target: str,
     status: str,
@@ -140,33 +156,26 @@ def compute_slo_report(
     st_doc = _load_json(snap_dir / "stations.json", {})
     st_rows = st_doc.get("rows") if isinstance(st_doc, dict) and isinstance(st_doc.get("rows"), list) else []
 
-    active_ranked: list[tuple[str, float, list[Any]]] = []
-    stations_by_dom: dict[str, list[Any]] = {}
+    active_ranked = PF.ranked_active_rows(st_rows)
+    stations_by_dom = dict(active_ranked)
     snap_verified_count = 0
     for row in st_rows:
         if not isinstance(row, list) or len(row) < 6 or not row[0]:
             continue
-        dom = str(row[0]).strip().lower()
-        stations_by_dom[dom] = row
         is_flagged = bool(int(row[6] or 0) & 1) if len(row) > 6 else False
         if len(row) > 18 and str(row[18] or "") in ("L2+", "L4+") and not is_flagged:
             snap_verified_count += 1
-        if str(row[5] or "") == "active":
-            active_ranked.append((dom, float(row[3] or 0.0), row))
 
-    active_ranked.sort(key=lambda x: (-x[1], x[0]))
     if active_ranked:
-        t0_doms = [d for d, _, _ in active_ranked[:150]]
-        t01_doms = [d for d, _, _ in active_ranked[:1000]]
-        t1_only_doms = [d for d, _, _ in active_ranked[150:1000]]
+        t01_doms = [d for d, _ in active_ranked[:PF.T01_SIZE]]
     else:
         # Cold-start fallback when _internal_snap/stations.json is absent
         fallback_doms = sorted(
             d for d, ent in states_map.items() if ent.get("state") in ("ACTIVE_VERIFIED", "ACTIVE_ENRICHED")
         )
-        t0_doms = fallback_doms[:150]
-        t01_doms = fallback_doms[:1000]
-        t1_only_doms = fallback_doms[150:1000]
+        t01_doms = fallback_doms[:PF.T01_SIZE]
+    t0_doms = t01_doms[:PF.T0_SIZE]
+    t1_only_doms = t01_doms[PF.T0_SIZE:]
 
     # 8-state breakdown helper
     def _state_breakdown(doms: list[str] | set[str]) -> dict[str, int]:
@@ -193,6 +202,7 @@ def compute_slo_report(
     topup_t0_hit = 0
     stale_t01 = 0
     stale_t0_24h = 0
+    price_evidence: Counter[str] = Counter()
     conflict_t01 = 0
     shots_t01 = 0
     shots_t0 = 0
@@ -234,18 +244,19 @@ def compute_slo_report(
                 topup_t0_hit += 1
 
         # 4. Freshness staleness
-        fetched_raw = (ev[1] if ev and len(ev) > 1 and ev[1] else None) or (
-            row[35] if row and len(row) > 35 and row[35] else None
-        )
-        dt_f = SS.parse_iso_dt(fetched_raw)
+        dt_f, evidence_state = PF.published_price_time(row, now_dt)
         if dt_f is None:
+            price_evidence[evidence_state] += 1
             stale_t01 += 1
             if in_t0:
                 stale_t0_24h += 1
         else:
-            age_h = max(0.0, (now_dt - dt_f).total_seconds() / 3600.0)
+            age_h = (now_dt - dt_f).total_seconds() / 3600.0
             if age_h > STALE_T01_HOURS:
                 stale_t01 += 1
+                price_evidence["older_than_window"] += 1
+            else:
+                price_evidence["within_window"] += 1
             if in_t0 and age_h > STALE_T0_HOURS:
                 stale_t0_24h += 1
 
@@ -313,13 +324,28 @@ def compute_slo_report(
             extra={"t0_pct": _pct(topup_t0_hit, n_t0), "t0_hit": topup_t0_hit},
         ),
         "freshness_stale_pct": _metric_entry(
-            value=stale_pct,
+            value=stale_pct if n_t01 else None,
             unit="%",
             target="<= 10%",
-            status="pass" if stale_pct <= 10.0 else ("warn" if stale_pct <= 50.0 else "breach"),
+            status="missing" if not n_t01 else (
+                "pass" if stale_pct <= 10.0 else "warn" if stale_pct <= 50.0 else "breach"
+            ),
             numerator=stale_t01,
             denominator=n_t01,
-            extra={"t0_stale_24h_pct": _pct(stale_t0_24h, n_t0), "window_hours": STALE_T01_HOURS},
+            extra={
+                "window_hours": STALE_T01_HOURS,
+                "t0_window_hours": STALE_T0_HOURS,
+                "t0_stale_24h_pct": _pct(stale_t0_24h, n_t0) if n_t0 else None,
+                "t0_stale_24h_count": stale_t0_24h,
+                "t0_denominator": n_t0,
+                "source": "stations.json:rows[35]",
+                "evidence_counts": {
+                    reason: price_evidence[reason] for reason in (
+                        "within_window", "older_than_window", "no_published_quotes",
+                        "missing_timestamp", "invalid_timestamp", "future_timestamp",
+                    )
+                },
+            },
         ),
         "rate_conflict_pct": _metric_entry(
             value=conflict_pct,
@@ -389,7 +415,7 @@ def render_markdown(report: dict[str, Any]) -> str:
 
     status_icon = {"pass": "PASS", "warn": "WARN", "breach": "BREACH"}
     for key, m in (report.get("slos") or {}).items():
-        val = f"{m['value']}{m['unit']}" if m.get("unit") == "%" else f"{m['value']}"
+        val = "—" if m.get("value") is None else f"{m['value']}{'%' if m.get('unit') == '%' else ''}"
         nd = f"{m['numerator']}/{m['denominator']}" if "numerator" in m and "denominator" in m else "-"
         st = status_icon.get(str(m.get("status")), str(m.get("status")))
         lines.append(f"| `{key}` | **{val}** | {nd} | {m.get('target', '')} | `{st}` |")
@@ -411,7 +437,9 @@ def render_markdown(report: dict[str, Any]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="RelayPrice Data Quality SLO Reporter")
-    ap.add_argument("--out", type=Path, default=OUT_PATH, help="Output slo-report.json path")
+    ap.add_argument("--data-dir", type=Path, default=DATA_DIR, help="Collector data directory")
+    ap.add_argument("--snap-dir", type=Path, default=SNAP_DIR, help="Snapshot directory with published stations.json")
+    ap.add_argument("--out", type=Path, help="Output path (default: <data-dir>/ops/slo-report.json)")
     ap.add_argument("--markdown-out", type=Path, default=None, help="Optional Markdown output path (e.g. $GITHUB_STEP_SUMMARY)")
     ap.add_argument(
         "--fail-on-circuit-breaker",
@@ -420,14 +448,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
 
-    report = compute_slo_report()
-    args.out.parent.mkdir(parents=True, exist_ok=True)
+    ops_dir = args.data_dir / "ops"
+    report = compute_slo_report(data_dir=args.data_dir, ops_dir=ops_dir, snap_dir=args.snap_dir)
+    out_path = args.out or ops_dir / "slo-report.json"
     compact = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
-    args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _write_report(out_path, json.dumps(report, ensure_ascii=False, indent=2) + "\n")
 
     # Copy compact slo-report.json into _internal_snap/ if snapshot directory exists
-    if SNAP_DIR.is_dir():
-        (SNAP_DIR / "slo-report.json").write_text(compact, encoding="utf-8")
+    snap_out = args.snap_dir / "slo-report.json"
+    if args.snap_dir.is_dir() and out_path.resolve() != snap_out.resolve():
+        _write_report(snap_out, compact)
 
     if args.markdown_out is not None:
         md = render_markdown(report)

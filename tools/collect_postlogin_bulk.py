@@ -14,7 +14,6 @@ import concurrent.futures
 import json
 import math
 import re
-import sqlite3
 import sys
 import time
 import urllib.error
@@ -33,6 +32,8 @@ import collect_postlogin_telemetry as CPT  # noqa: E402
 VAULT_DB = ROOT.parent / "procurement-runs" / "relay-vault" / "relay-vault-live.db"
 OUT_FACTS = ROOT / "data" / "ops" / "postlogin-l1-l2-facts.json"
 OUT_L1 = ROOT / "data" / "postlogin-l1.json"
+
+L1_FIELDS = ("selectable_groups", "topup_info", "channel_monitors", "user_default_group", "concurrency", "usd_to_cny_rate")
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
 
@@ -192,15 +193,30 @@ def _extract_l2_models(payload: Any) -> dict[str, Any]:
     }
 
 
+def has_l1_facts(rec: dict[str, Any]) -> bool:
+    return any(rec.get(k) for k in ("selectable_groups", "topup_info", "channel_monitors", "user_default_group")) or any(
+        rec.get(k) is not None for k in ("concurrency", "usd_to_cny_rate")
+    )
+
+
+def has_l2_facts(rec: dict[str, Any]) -> bool:
+    models = rec.get("l2_models")
+    return isinstance(models, dict) and type(models.get("count")) is int and models["count"] > 0
+
+
+def failed_envelope(reply: Any) -> bool:
+    return isinstance(reply, dict) and (
+        reply.get("success") is False or bool(reply.get("error")) or reply.get("code") not in (None, 0, "0", 200, "200")
+    )
+
+
 def _collect_one(row: dict[str, Any], proxy: str | None, timeout: float) -> dict[str, Any]:
     dom = str(row.get("domain") or "").strip().lower()
     sys_type = str(row.get("system_type") or "unknown").strip().lower()
     origin = f"https://{dom}"
-    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     rec: dict[str, Any] = {
         "domain": dom,
         "system_type": sys_type,
-        "observed_at": now_iso,
         "l1_state": "skipped",
         "l2_state": "no_key",
     }
@@ -224,8 +240,9 @@ def _collect_one(row: dict[str, Any], proxy: str | None, timeout: float) -> dict
                 raw_secrets.append(val)
 
     l1_monitors: list[dict[str, Any]] = []
+    authenticated_response = False
     if has_auth and sys_type == "new-api":
-        rec["l1_state"] = "ok"
+        rec["l1_state"] = "unavailable"
         for path in ("/api/user/self/groups", "/api/user/topup/info", "/api/uptime/status", "/api/user/self"):
             try:
                 code, body, _ = _fetch_ro(origin + path, hdrs, proxy, timeout)
@@ -246,16 +263,18 @@ def _collect_one(row: dict[str, Any], proxy: str | None, timeout: float) -> dict
                 j = json.loads(body)
             except Exception:
                 continue
-            if isinstance(j, dict) and j.get("success") is False:
+            if failed_envelope(j):
                 continue
             if path == "/api/user/self/groups":
                 grps = _extract_newapi_groups(j)
                 if grps:
                     rec["selectable_groups"] = grps
+                    authenticated_response = True
             elif path == "/api/user/topup/info":
                 ti = _extract_newapi_topup(j)
                 if ti:
                     rec["topup_info"] = ti
+                    authenticated_response = True
             elif path == "/api/uptime/status":
                 tmp: dict[str, Any] = {"channel_monitors": []}
                 try:
@@ -267,11 +286,13 @@ def _collect_one(row: dict[str, Any], proxy: str | None, timeout: float) -> dict
             elif path == "/api/user/self":
                 d = j.get("data") if isinstance(j, dict) else None
                 if isinstance(d, dict):
+                    if any(d.get(k) is not None for k in ("id", "group", "role")):
+                        authenticated_response = True
                     ug = _safe_label(d.get("group"), 32)
                     if ug:
                         rec["user_default_group"] = ug
     elif has_auth and sys_type == "sub2api":
-        rec["l1_state"] = "ok"
+        rec["l1_state"] = "unavailable"
         sub_tmp: dict[str, Any] = {"channel_monitors": []}
         for path in CPT.SUB[:5]:
             try:
@@ -293,14 +314,19 @@ def _collect_one(row: dict[str, Any], proxy: str | None, timeout: float) -> dict
                 j = json.loads(body)
             except Exception:
                 continue
-            if isinstance(j, dict) and (str(j.get("code")) == "401" or j.get("success") is False):
+            if isinstance(j, dict):
                 if str(j.get("code")) == "401":
                     rec["l1_state"] = "auth_expired"
                     break
-                continue
+                if failed_envelope(j):
+                    continue
             payload = j.get("data", j) if isinstance(j, dict) else j
             try:
                 CPT.extract(path, payload, sub_tmp)
+                if path == CPT.SUB[0] and isinstance(payload, dict):
+                    authenticated_response = any(
+                        payload.get(k) is not None for k in ("id", "role", "balance", "concurrency", "allowed_groups")
+                    )
             except Exception:
                 pass
         if sub_tmp.get("usd_to_cny_rate") is not None:
@@ -332,6 +358,8 @@ def _collect_one(row: dict[str, Any], proxy: str | None, timeout: float) -> dict
 
     if l1_monitors:
         rec["channel_monitors"] = l1_monitors
+    if rec["l1_state"] == "unavailable" and authenticated_response and has_l1_facts(rec):
+        rec["l1_state"] = "ok"
 
     # --- L2: Read-only GET /v1/models with existing API Key (0 token cost!) ---
     if api_key and not CPT.SECRET_RE.search(dom):
@@ -347,7 +375,7 @@ def _collect_one(row: dict[str, Any], proxy: str | None, timeout: float) -> dict
             if c2 == 200 and b2:
                 try:
                     j2 = json.loads(b2)
-                    l2 = _extract_l2_models(j2)
+                    l2 = {} if failed_envelope(j2) else _extract_l2_models(j2)
                     if l2 and l2.get("count", 0) > 0:
                         rec["l2_state"] = "ok"
                         rec["l2_models"] = l2
@@ -365,6 +393,7 @@ def _collect_one(row: dict[str, Any], proxy: str | None, timeout: float) -> dict
             rec["l2_state"] = "unreachable"
 
     # Final hard secret check before returning
+    rec["observed_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         CPT.checked_json(rec, raw_secrets)
     except ValueError:
@@ -372,7 +401,7 @@ def _collect_one(row: dict[str, Any], proxy: str | None, timeout: float) -> dict
         rec = {
             "domain": dom,
             "system_type": sys_type,
-            "observed_at": now_iso,
+            "observed_at": rec["observed_at"],
             "l1_state": "redacted",
             "l2_state": rec.get("l2_state", "redacted"),
             "l2_count": (rec.get("l2_models") or {}).get("count"),
@@ -381,13 +410,11 @@ def _collect_one(row: dict[str, Any], proxy: str | None, timeout: float) -> dict
     return rec
 
 
-def load_vault_rows(vault_db: Path, shard_idx: int, shard_total: int) -> list[dict[str, Any]]:
-    con = sqlite3.connect(f"file:{vault_db.resolve()}?mode=ro", uri=True)
-    con.execute("PRAGMA query_only = ON")
-    con.row_factory = sqlite3.Row
-    rows = [
-        dict(r)
-        for r in con.execute(
+def load_vault_rows(
+    vault_db: Path, shard_idx: int, shard_total: int, *, priority_top: int | None = None
+) -> list[dict[str, Any]]:
+    with CPT.open_vault(vault_db) as con:
+        cursor = con.execute(
             """
             SELECT domain, origin, system_type, user_id, access_token, cookies_json, api_key, status
             FROM stations
@@ -396,17 +423,29 @@ def load_vault_rows(vault_db: Path, shard_idx: int, shard_total: int) -> list[di
             ORDER BY models_count DESC, domain ASC
             """
         )
-    ]
-    con.close()
-    valid = [r for r in rows if CPT.valid_host(str(r.get("domain") or "").strip().lower())]
-    return [r for i, r in enumerate(valid) if i % shard_total == shard_idx]
+        valid = (dict(r) for r in cursor if CPT.valid_host(str(r["domain"]).strip().lower()))
+        if priority_top is None:
+            return [r for i, r in enumerate(valid) if i % shard_total == shard_idx]
+
+        selected: dict[str, dict[str, Any]] = {}
+        for row in valid:
+            dom = row["domain"].strip().lower()
+            row["domain"] = dom
+            if dom in selected or (row.get("origin") and not CPT.exact_origin(row)):
+                continue
+            if not str(row.get("api_key") or "").strip() and not CPT.eligible(row):
+                continue
+            selected[dom] = row
+            if len(selected) >= priority_top:
+                break
+        return list(selected.values())
 
 
-def run_shard(args: argparse.Namespace) -> None:
-    idx, total = (int(x) for x in args.shard.split("/"))
-    rows = load_vault_rows(args.vault_db, idx, total)
+def collect_rows(
+    rows: list[dict[str, Any]], args: argparse.Namespace, label: str
+) -> tuple[dict[str, dict[str, Any]], dict[str, int]]:
     t0 = time.perf_counter()
-    print(f"[shard {idx}/{total}] loaded {len(rows)} target stations (workers={args.workers})", flush=True)
+    print(f"[{label}] loaded {len(rows)} target stations (workers={args.workers})", flush=True)
     results: dict[str, dict[str, Any]] = {}
     l1_ok = l2_ok = topup_ok = grp_ok = fx_ok = mon_ok = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
@@ -433,28 +472,49 @@ def run_shard(args: argparse.Namespace) -> None:
                 mon_ok += 1
             if done % 200 == 0 or done == len(rows):
                 print(
-                    f"[shard {idx}/{total}] {done}/{len(rows)} ({time.perf_counter()-t0:.1f}s) "
+                    f"[{label}] {done}/{len(rows)} ({time.perf_counter()-t0:.1f}s) "
                     f"l1_ok={l1_ok} l2_ok={l2_ok} topup={topup_ok} groups={grp_ok} fx={fx_ok} mon={mon_ok}",
                     flush=True,
                 )
+    return results, {
+        "total": len(results),
+        "l1_ok": l1_ok,
+        "l2_ok": l2_ok,
+        "topup_info": topup_ok,
+        "selectable_groups": grp_ok,
+        "usd_to_cny_rate": fx_ok,
+        "channel_monitors": mon_ok,
+    }
+
+
+def run_shard(args: argparse.Namespace) -> None:
+    idx, total = (int(x) for x in args.shard.split("/"))
+    rows = load_vault_rows(args.vault_db, idx, total)
+    results, stats = collect_rows(rows, args, f"shard {idx}/{total}")
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "shard": args.shard,
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "stats": {
-            "total": len(results),
-            "l1_ok": l1_ok,
-            "l2_ok": l2_ok,
-            "topup_info": topup_ok,
-            "selectable_groups": grp_ok,
-            "usd_to_cny_rate": fx_ok,
-            "channel_monitors": mon_ok,
-        },
+        "stats": stats,
         "stations": results,
     }
     out_path.write_text(CPT.checked_json(payload), encoding="utf-8")
     print(f"[shard {idx}/{total} DONE] wrote {out_path} ({out_path.stat().st_size:,} bytes)", flush=True)
+
+
+def fact_stats(merged: dict[str, dict[str, Any]]) -> dict[str, int]:
+    return {
+        "total": len(merged),
+        "l1_ok": sum(1 for r in merged.values() if r.get("l1_state") == "ok"),
+        "l2_ok": sum(1 for r in merged.values() if r.get("l2_state") == "ok"),
+        "topup_info": sum(1 for r in merged.values() if r.get("topup_info")),
+        "min_topup_known": sum(1 for r in merged.values() if (r.get("topup_info") or {}).get("min_topup") is not None),
+        "pay_methods_known": sum(1 for r in merged.values() if (r.get("topup_info") or {}).get("pay_methods")),
+        "selectable_groups": sum(1 for r in merged.values() if r.get("selectable_groups")),
+        "usd_to_cny_rate": sum(1 for r in merged.values() if r.get("usd_to_cny_rate") is not None),
+        "channel_monitors": sum(1 for r in merged.values() if r.get("channel_monitors")),
+    }
 
 
 def merge_shards(args: argparse.Namespace) -> None:
@@ -466,17 +526,7 @@ def merge_shards(args: argparse.Namespace) -> None:
             if CPT.valid_host(dom) and isinstance(rec, dict):
                 merged[dom] = rec
 
-    stats = {
-        "total": len(merged),
-        "l1_ok": sum(1 for r in merged.values() if r.get("l1_state") == "ok"),
-        "l2_ok": sum(1 for r in merged.values() if r.get("l2_state") == "ok"),
-        "topup_info": sum(1 for r in merged.values() if r.get("topup_info")),
-        "min_topup_known": sum(1 for r in merged.values() if (r.get("topup_info") or {}).get("min_topup") is not None),
-        "pay_methods_known": sum(1 for r in merged.values() if (r.get("topup_info") or {}).get("pay_methods")),
-        "selectable_groups": sum(1 for r in merged.values() if r.get("selectable_groups")),
-        "usd_to_cny_rate": sum(1 for r in merged.values() if r.get("usd_to_cny_rate") is not None),
-        "channel_monitors": sum(1 for r in merged.values() if r.get("channel_monitors")),
-    }
+    stats = fact_stats(merged)
     OUT_FACTS.parent.mkdir(parents=True, exist_ok=True)
     facts_doc = {
         "schema": 1,
@@ -509,22 +559,128 @@ def merge_shards(args: argparse.Namespace) -> None:
     print(f"[MERGE DONE] facts={OUT_FACTS} ({OUT_FACTS.stat().st_size:,} bytes) stats={stats} | postlogin-l1.json={len(existing_l1)} (+{added_l1} refreshed)", flush=True)
 
 
+def load_station_document(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {"stations": {}}
+    doc = json.loads(path.read_bytes())
+    if not isinstance(doc, dict):
+        raise ValueError(f"Invalid station document in {path.name}")
+    stations = doc.get("stations", doc.get("byDomain"))
+    if not isinstance(stations, dict) or not all(isinstance(r, dict) for r in stations.values()):
+        raise ValueError(f"Invalid station map in {path.name}")
+    if "byDomain" in doc:
+        if doc["byDomain"] != stations:
+            raise ValueError(f"Conflicting station maps in {path.name}")
+        doc["byDomain"] = stations
+    doc["stations"] = stations
+    return doc
+
+
+def run_priority(args: argparse.Namespace) -> bool:
+    rows = load_vault_rows(args.vault_db, 0, 1, priority_top=args.priority_top)
+    results, _ = collect_rows(rows, args, f"priority top {args.priority_top}")
+    l1 = {d for d, r in results.items() if r.get("l1_state") == "ok" and has_l1_facts(r)}
+    l2 = {d for d, r in results.items() if r.get("l2_state") == "ok" and has_l2_facts(r)}
+    observed = l1 | l2
+    stamp = max((results[d]["observed_at"] for d in observed), default=None)
+    summary = {
+        "priority_top": args.priority_top,
+        "attempted": len(rows),
+        "observed": len(observed),
+        "l1_observed": len(l1),
+        "l2_observed": len(l2),
+        "observed_at": stamp,
+    }
+    if not observed:
+        print(CPT.checked_json(summary), flush=True)
+        return False
+
+    # Read the current corpus after the network work. Only independently observed layers may replace facts.
+    facts = load_station_document(OUT_FACTS)
+    views = load_station_document(OUT_L1)
+    refreshed_views = 0
+    for dom in sorted(observed):
+        rec = results[dom]
+        current = facts["stations"].setdefault(dom, {"domain": dom})
+        prior_stamp = current.get("observed_at")
+        if prior_stamp:
+            if current.get("l1_state") == "ok" and has_l1_facts(current):
+                current.setdefault("l1_observed_at", prior_stamp)
+            if current.get("l2_state") == "ok" and has_l2_facts(current):
+                current.setdefault("l2_observed_at", prior_stamp)
+        if "system_type" not in current or rec["system_type"] != "unknown":
+            current["system_type"] = rec["system_type"]
+        current["observed_at"] = rec["observed_at"]
+        current.setdefault("l1_state", rec["l1_state"])
+        current.setdefault("l2_state", rec["l2_state"])
+        if dom in l1:
+            current.update(l1_state="ok", l1_observed_at=rec["observed_at"])
+            for key in L1_FIELDS:
+                if key in rec:
+                    if key == "topup_info":
+                        current[key] = {**(current.get(key) or {}), **rec[key]}
+                    else:
+                        current[key] = rec[key]
+            if "channel_monitors" in rec and "channel_monitors_count" in current:
+                current["channel_monitors_count"] = len(rec["channel_monitors"])
+            if "usd_to_cny_rate" in rec and "usd_to_cny_rate" in (current.get("topup_info") or {}):
+                current["topup_info"]["usd_to_cny_rate"] = rec["usd_to_cny_rate"]
+            if "channel_monitors" in rec or "concurrency" in rec:
+                view = views["stations"].setdefault(dom, {
+                    "source_type": "site_self_monitor", "tier": "L1", "label": "站方自报",
+                    "channel_monitors": [], "concurrency": None,
+                })
+                for key in ("channel_monitors", "concurrency"):
+                    if key in rec:
+                        view[key] = rec[key]
+                        view[f"{key}_observed_at"] = rec["observed_at"]
+                    elif view.get("observed_at") and (view.get(key) or (key == "concurrency" and view.get(key) == 0)):
+                        view.setdefault(f"{key}_observed_at", view["observed_at"])
+                # Legacy consumers display one date for both values. Retain the older field's date when mixed.
+                view["observed_at"] = min(view[k] for k in ("channel_monitors_observed_at", "concurrency_observed_at") if view.get(k))
+                refreshed_views += 1
+        if dom in l2:
+            current.update(l2_state="ok", l2_observed_at=rec["observed_at"])
+            current["l2_models"] = {**(current.get("l2_models") or {}), **rec["l2_models"]}
+            for key in ("l2_http", "l2_ms"):
+                if key in rec:
+                    current[key] = rec[key]
+
+    facts.setdefault("schema", 1)
+    facts.setdefault("stats", {}).update(fact_stats(facts["stations"]))
+    facts.update(updated_at=stamp, generated_at=stamp, priority_refresh=summary)
+    # Validate both payloads before writing. Commit the facts marker last so a retry can repair an interrupted run.
+    files = {OUT_L1: CPT.checked_json(views)} if refreshed_views else {}
+    files[OUT_FACTS] = CPT.checked_json(facts)
+    CPT.write_files(files, replace=files)
+    print(CPT.checked_json(summary), flush=True)
+    return True
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--vault-db", type=Path, default=VAULT_DB)
     ap.add_argument("--shard", type=str, default="", help="Shard spec e.g. 0/10")
     ap.add_argument("--out", type=str, default="")
     ap.add_argument("--merge-dir", type=str, default="")
+    ap.add_argument("--priority-top", type=int, help="Incrementally refresh the first N eligible stations by model count")
     ap.add_argument("--proxy", type=str, default="http://127.0.0.1:7890")
     ap.add_argument("--workers", type=int, default=40)
     ap.add_argument("--timeout", type=float, default=5.0)
     args = ap.parse_args()
-    if args.merge_dir:
+    if args.priority_top is not None:
+        if args.priority_top <= 0 or args.workers <= 0 or not math.isfinite(args.timeout) or args.timeout <= 0:
+            ap.error("--priority-top, --workers and --timeout must be positive")
+        if args.shard or args.out or args.merge_dir:
+            ap.error("--priority-top is a separate mode from shard output and merge")
+        if not run_priority(args):
+            ap.exit(2, "Priority refresh produced no successful observations.\n")
+    elif args.merge_dir:
         merge_shards(args)
     elif args.shard and args.out:
         run_shard(args)
     else:
-        ap.error("Provide either --shard i/n --out <file> OR --merge-dir <dir>")
+        ap.error("Provide --priority-top N, --shard i/n --out <file>, or --merge-dir <dir>")
 
 
 if __name__ == "__main__":

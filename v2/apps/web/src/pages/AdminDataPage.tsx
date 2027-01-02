@@ -76,6 +76,7 @@ import { AdminRateQueueTab } from "../components/AdminRateQueueTab";
 import type { AdminDrillAction } from "../components/admin/AdminAnalyticsTab";
 import { lazyWithRecovery } from "../lib/chunkRecovery";
 
+const CollectionTab = lazyWithRecovery(() => import("../components/admin/CollectionTab"));
 const AdminAnalyticsTab = lazyWithRecovery(() =>
   import("../components/admin/AdminAnalyticsTab").then((m) => ({ default: m.AdminAnalyticsTab })),
 );
@@ -83,6 +84,7 @@ const AdminAnalyticsTab = lazyWithRecovery(() =>
 const SESSION_SECRET_KEY = "rp_admin_secret";
 
 type AdminTab =
+  | "collection"
   | "analytics"
   | "inbox"
   | "stations"
@@ -97,6 +99,7 @@ type AdminTab =
   | "shield";
 
 const VALID_ADMIN_TABS = new Set<AdminTab>([
+  "collection",
   "analytics",
   "inbox",
   "stations",
@@ -1861,6 +1864,18 @@ export function AdminDataPage() {
           <BarChart3 className="h-4 w-4" />
           全景态势
         </button>
+        <button
+          type="button"
+          onClick={() => switchAdminTab("collection")}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold transition-colors ${
+            activeTab === "collection"
+              ? "bg-teal-600 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+          }`}
+        >
+          <Database className="h-4 w-4" />
+          数据采集中心
+        </button>
 
         <button
           type="button"
@@ -3238,6 +3253,7 @@ export function AdminDataPage() {
       {activeTab === "rate_queue" && <AdminRateQueueTab secret={secret} />}
 
       {/* ================= TAB 9: ENTERPRISE AI API PROCUREMENT MAINTENANCE CENTER ================= */}
+      {activeTab === "collection" && <Suspense fallback={<p>Loading...</p>}><CollectionTab key={isAccountAdmin ? "account" : "manual"} secret={secret} /></Suspense>}
       {activeTab === "procurement" && <AdminProcurementTab secret={secret} />}
 
       {/* ================= TAB 10: SELF-API PARTNER & INVITE CODE MANAGEMENT ================= */}

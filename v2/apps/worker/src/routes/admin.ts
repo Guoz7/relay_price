@@ -1,3 +1,5 @@
+import { inspectCollection } from "../lib/collection.js";
+import { collectionQueue } from "./collectionQueue.js";
 import { Hono, type Context } from "hono";
 import {
   AnalyticsAtlasSnapshotSchema,
@@ -2042,6 +2044,32 @@ function safeDecodeRouteParam(raw: string | undefined): string | null {
     return null;
   }
 }
+
+adminRoutes.get("/admin/collection", async (c) => {
+  const [manifest, quality, heartbeat, enterprise, queue] = await Promise.all([
+    fetchInternalJson(c.env, "pipeline-manifest.json"),
+    fetchInternalJson(c.env, "slo-report.json"),
+    fetchInternalJson(c.env, "ops-heartbeat.json"),
+    fetchInternalJson(c.env, "collection-tiers.json"),
+    collectionQueue(c.env).catch(() => null),
+  ]);
+  return c.json({ ...inspectCollection({manifest, quality, heartbeat, enterprise}), queue });
+});
+
+adminRoutes.post("/admin/collection/queue", async (c) => {
+  if (!c.req.header("Content-Type")?.startsWith("application/json") ||
+      c.req.header("X-RP-Client") !== "web-v2") return c.json({error:"invalid_request"},400);
+  const body = await c.req.json().catch(() => null);
+  if (typeof body?.domain !== "string" || !body.domain.trim()) return c.json({error:"invalid_domain"},400);
+  try {
+    return c.json(await collectionQueue(c.env, body.domain));
+  } catch (err) {
+    const code = err instanceof Error ? err.message : "";
+    if (code === "invalid_domain") return c.json({error:code},400);
+    if (code === "queue_full") return c.json({error:code},409);
+    return c.json({error:"queue_unconfirmed"},503);
+  }
+});
 
 adminRoutes.get("/admin/procurement", async (c) => {
   const rawProject = c.req.query("project");

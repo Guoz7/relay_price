@@ -3093,6 +3093,9 @@ def main(argv: list[str] | None = None) -> int:
     raw = serialize_checked_document(doc, max_bytes=args.max_bytes)
     ops_bytes = atomic_write_text(args.out_ops, raw)
     snap_bytes = atomic_write_text(args.out_snap, raw)
+    # Keep the admin overview independent of the multi-MB domain index.
+    summary = {k: doc[k] for k in ("generatedAt", "stats", "tierFunnel")}
+    atomic_write_text(args.out_snap.with_name("collection-tiers.json"), CPT.checked_json(summary))
     elapsed = time.perf_counter() - t0
 
     print(f"[enterprise-delivery] built in {elapsed:.2f}s")

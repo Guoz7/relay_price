@@ -1,0 +1,25 @@
+// One-shot inspection and local preview. Never registers a timer or runs collectors.
+import {spawnSync} from "node:child_process";
+import {resolve,dirname} from "node:path";
+import {fileURLToPath} from "node:url";
+import {writeFileSync,mkdirSync,renameSync,existsSync} from "node:fs";
+const cwd=resolve(dirname(fileURLToPath(import.meta.url)),"..");
+const [snap,log,out]=process.argv.slice(2).map(p=>resolve(p));
+if(!snap||!log||!out)throw Error("Expected SNAPSHOT_DIRECTORY PUBLISH_LOG OUTPUT_DIRECTORY");
+mkdirSync(out,{recursive:true});
+const latest=resolve(out,"inspection.json");
+const run=(script,args)=>spawnSync(process.execPath,["scripts/"+script+".mjs",...args],{cwd,encoding:"utf8",windowsHide:true});
+const r=run("collection-inspect",[snap,log,...(existsSync(latest)?[latest]:[])]);
+if(![0,2].includes(r.status))throw Error(r.stderr);
+const report=JSON.parse(r.stdout);
+const id=report.checkedAt.replace(/[:.]/g,"-");
+const archive=resolve(out,id+".json");
+writeFileSync(archive,r.stdout,{flag:"wx"});
+const tmp=resolve(out,id+".html");
+const page=run("collection-preview",[archive,tmp]);
+if(page.status!==0)throw Error(page.stderr);
+renameSync(tmp,resolve(out,"collection.html"));
+writeFileSync(latest+".tmp",r.stdout);
+renameSync(latest+".tmp",latest);
+console.log(JSON.stringify({id,jobs:report.jobs.length,critical:report.jobs.filter(j=>j.priority===1).length,passed:Object.values(report.slos).filter(s=>s.status==="pass").length,compared:report.delta.length}));
+process.exitCode=r.status;

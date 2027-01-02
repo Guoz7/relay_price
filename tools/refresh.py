@@ -169,6 +169,9 @@ def _get(url: str, ua: str, timeout: float, extra_headers: dict[str, str] | None
             body = b""
         return e.code, body, f"HTTP {e.code}"
     except Exception as e:  # noqa: BLE001
+        reason = getattr(e, "reason", None)
+        if isinstance(reason, BaseException):
+            return None, b"", "URLError:" + type(reason).__name__
         return None, b"", type(e).__name__
 
 
@@ -558,6 +561,7 @@ def fetch_one(
     pricing_url: str | None = None,
     auth: dict[str, Any] | None = None,
     prev_gateway_url: str | None = None,
+    *, known_priced: bool = False,
 ) -> dict[str, Any]:
     auth = auth or {}
     default_url = f"https://{domain}/api/pricing"
@@ -588,7 +592,12 @@ def fetch_one(
     pricing_fetched = False
     if st_waf_blocked and not auth and not prev_gateway_url:
         pr_code, pr_body, pr_err = st_code, b"", "waf_blocked"
-    elif st_code is None and not auth and not prev_gateway_url and st_err in ("URLError", "TimeoutError", "SSLError", "SSLCertVerificationError", "ConnectionRefusedError", "OSError"):
+    elif st_code is None and known_priced and not auth:
+        # Public status and pricing are independent. A transport failure on the
+        # former does not prove the pricing endpoint is unavailable.
+        pricing_fetched = True
+        pr_code, pr_body, pr_err = _get(pricing_url, ua, timeout)
+    elif st_code is None and not auth and not prev_gateway_url and ((st_err or "").startswith("URLError:") or st_err in ("URLError", "TimeoutError", "SSLError", "SSLCertVerificationError", "ConnectionRefusedError", "OSError")):
         pr_code, pr_body, pr_err = None, b"", st_err
     elif is_sub2_auth:
         pricing_fetched = True

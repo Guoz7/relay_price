@@ -3655,3 +3655,11 @@ export async function runPoolChat(req: {
   }
   return data;
 }
+
+export function adminCollection<T>(secret: string, domain?: string) {
+  return fetchJson<T>(API_BASE + "/admin/collection" + (domain ? "/queue" : ""), {
+    method: domain ? "POST" : "GET",
+    headers: { Authorization: "Bearer " + secret.trim(), "Content-Type": "application/json" },
+    body: domain ? JSON.stringify({domain}) : undefined,
+  });
+}

@@ -52,6 +52,7 @@ interface StoredDemandTicket extends DemandTicket {
 }
 
 export interface EnqueueDemandEnrichOptions {
+  strictRead?: boolean;
   domain: string;
   explicit: boolean;
   fieldsNeeded?: string[];
@@ -262,7 +263,7 @@ export async function enqueueDemandEnrich(
   const requesterHash = (opts.requesterHash || "").trim().slice(0, 32) || "anon";
   const ticketKey = `${DEMAND_TICKET_PREFIX}${domain}`;
 
-  const existing = await kv.get<StoredDemandTicket>(ticketKey, "json").catch(() => null);
+  const existing = await kv.get<StoredDemandTicket>(ticketKey, "json").catch(err => { if (opts.strictRead) throw err; return null; });
 
   // Reconstruct rolling 24h distinct requesters map
   const seenAt: Record<string, number> = {};
@@ -318,6 +319,8 @@ export async function enqueueDemandEnrich(
   // Deduplicate same requesterHash within 2h, unless upgrading a passive "demand" ticket via explicit click.
   const isPassiveToExplicitUpgrade = opts.explicit && existingTier === "demand";
   if (withinDedup && !isPassiveToExplicitUpgrade) {
+    // A prior ticket write may have succeeded while its index update failed.
+    if (opts.strictRead && existing) await indexTicket(kv, toPublicTicket(existing), true);
     const existingCount = Math.max(existingRequesters.length, events24h.length);
     const existingFields = sanitizeEnrichFields(existing?.fieldsNeeded);
     return {
@@ -384,21 +387,7 @@ export async function enqueueDemandEnrich(
   // Persist per-domain ticket (48h TTL)
   await kv.put(ticketKey, JSON.stringify(storedTicket), { expirationTtl: DEMAND_TICKET_TTL_SEC });
 
-  // Update compact sorted index at `eq:index:v1` (capped at 400 domains)
-  const rawIndex = await kv.get<unknown>(DEMAND_INDEX_KEY, "json").catch(() => null);
-  const nextIndex: DemandTicket[] = [];
-  if (Array.isArray(rawIndex)) {
-    for (const item of rawIndex) {
-      const norm = normalizeTicketFromIndex(item);
-      if (norm && norm.domain !== domain) {
-        nextIndex.push(norm);
-      }
-    }
-  }
-  nextIndex.push(publicTicket);
-  nextIndex.sort(compareDemandTickets);
-  const cappedIndex = nextIndex.slice(0, MAX_INDEX_DOMAINS);
-  await kv.put(DEMAND_INDEX_KEY, JSON.stringify(cappedIndex), { expirationTtl: DEMAND_TICKET_TTL_SEC });
+  await indexTicket(kv, publicTicket, opts.strictRead);
 
   return {
     ok: true,
@@ -414,10 +403,11 @@ export async function enqueueDemandEnrich(
 /**
  * Lists prioritized demand enrichment tickets in a single KV read (`eq:index:v1`).
  */
-export async function listDemandEnrichQueue(env: Env, limit = 200): Promise<DemandTicket[]> {
+export async function listDemandEnrichQueue(env: Env, limit = 200, strictRead = false): Promise<DemandTicket[]> {
   if (!env.AUTH_KV) return [];
   const safeLimit = Math.max(1, Math.min(MAX_INDEX_DOMAINS, Math.floor(Number(limit) || 200)));
-  const rawIndex = await env.AUTH_KV.get<unknown>(DEMAND_INDEX_KEY, "json").catch(() => null);
+  const rawIndex = await env.AUTH_KV.get<unknown>(DEMAND_INDEX_KEY, "json").catch(err => { if (strictRead) throw err; return null; });
+  if (strictRead && rawIndex !== null && !Array.isArray(rawIndex)) throw new Error("invalid_index");
   if (!Array.isArray(rawIndex)) return [];
 
   const items: DemandTicket[] = [];
@@ -477,4 +467,25 @@ export async function ackDemandEnrichQueue(env: Env, domains: string[]): Promise
   await Promise.allSettled(domainsToDelete.map((dom) => kv.delete(`${DEMAND_TICKET_PREFIX}${dom}`)));
 
   return { cleared };
+}
+
+async function indexTicket(kv: NonNullable<Env["AUTH_KV"]>, publicTicket: DemandTicket, strictRead = false) {
+  const {domain} = publicTicket;
+  // Update compact sorted index at `eq:index:v1` (capped at 400 domains)
+  const rawIndex = await kv.get<unknown>(DEMAND_INDEX_KEY, "json").catch(err => { if (strictRead) throw err; return null; });
+  if (strictRead && rawIndex !== null && !Array.isArray(rawIndex)) throw new Error("invalid_index");
+  const nextIndex: DemandTicket[] = [];
+  if (Array.isArray(rawIndex)) {
+    for (const item of rawIndex) {
+      const norm = normalizeTicketFromIndex(item);
+      if (norm && norm.domain !== domain) {
+        nextIndex.push(norm);
+      }
+    }
+  }
+  if (strictRead && nextIndex.length >= MAX_INDEX_DOMAINS) throw new Error("queue_full");
+  nextIndex.push(publicTicket);
+  nextIndex.sort(compareDemandTickets);
+  const cappedIndex = nextIndex.slice(0, MAX_INDEX_DOMAINS);
+  await kv.put(DEMAND_INDEX_KEY, JSON.stringify(cappedIndex), { expirationTtl: DEMAND_TICKET_TTL_SEC });
 }
