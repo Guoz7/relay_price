@@ -3095,6 +3095,27 @@ def main(argv: list[str] | None = None) -> int:
     snap_bytes = atomic_write_text(args.out_snap, raw)
     # Keep the admin overview independent of the multi-MB domain index.
     summary = {k: doc[k] for k in ("generatedAt", "stats", "tierFunnel")}
+    # Only a published, per-domain observation can acknowledge a demand ticket.
+    import datetime as dt
+    policies = ROOT / "data/iframe-policies.json"
+    observed = {}
+    now = time.time()
+    if policies.exists():
+        for domain, record in json.loads(policies.read_bytes()).get("stations", {}).items():
+            if not isinstance(record, dict):
+                continue
+            try:
+                timestamp = dt.datetime.fromisoformat(record["probed_at"].replace("Z", "+00:00")).timestamp()
+                status = int(record.get("status") or 0)
+            except (TypeError, ValueError, KeyError, AttributeError, OverflowError, OSError):
+                continue
+            policy = record.get("policy")
+            if (0 <= now-timestamp < 72*3600 and
+                    ((policy in ("BLOCKED","OPEN","COMPANION") and 200 <= status < 300)
+                     or (policy=="REDIRECT" and status in (301,302,303,307,308))
+                     or (policy=="CF_SHIELD" and status in (403,503)))):
+                observed[domain] = int(timestamp*1000)
+    summary["iframeObserved"] = observed
     atomic_write_text(args.out_snap.with_name("collection-tiers.json"), CPT.checked_json(summary))
     elapsed = time.perf_counter() - t0
 

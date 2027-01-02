@@ -158,3 +158,77 @@ def prioritize_price_refresh(
         candidates.append((due_soon, not in_t0, priority_time, expires_at, rank, domain))
     candidates.sort()
     return [item[-1] for item in candidates[:limit]]
+
+
+def transient_kind(error: Any, code: Any = None) -> str | None:
+    """Only retry identifiable transport failures and temporary upstream errors."""
+    reason = str(error or "").lower()
+    if code in (401, 403, 429) or any(x in reason for x in ("waf", "cert", "challenge", "captcha", "auth")):
+        return None
+    if code in (408, 500, 502, 503, 504, 521, 522, 523, 524) or re.fullmatch(r"http (408|50[0234]|52[1-4])", reason):
+        return "upstream"
+    if reason.split(":")[-1] in ("timeouterror", "timeout", "ssleoferror", "connectionreseterror", "remotedisconnected"):
+        return "transport"
+    return None
+
+
+def plan_repairs(active, state, eligible, budget, work_dir):
+    """Bound the agent to anonymous choices within the existing price rotation."""
+    from scheduler import compute_priority_score
+    now = SS.now_utc()
+    choices = []
+    for rank, (domain, row) in enumerate(active):
+        st = state.get(domain, {})
+        fails = int(st.get("consecutive_failures") or 0)
+        kind = transient_kind(st.get("last_error"))
+        if not kind or not fails or not eligible(domain, st):
+            continue
+        stamp, _ = published_price_time(row, now)
+        age = max(0, int((now-stamp).total_seconds()/3600)) if stamp else 9999
+        ttl = 24 if rank < 150 else 72 if rank < 1000 else 216
+        score = compute_priority_score(heat=1-rank/1000, model_coreness=0,
+            gap_urgency=float(age>=ttl), ttl_urgency=age/ttl, unit_cost=0.1, backoff=fails/5)
+        choices.append((-score, domain, [rank+1, age, ttl, fails, kind]))
+    choices.sort()
+    choices = choices[:48]
+    count = min(budget, 16, len(choices))
+    if count <= 0:
+        return [], "idle", 0
+    import subprocess, tempfile
+    from run_ds41_postlogin_swarm import resolve_codex_exe
+    prompt = ("No tools. Pick exactly "+str(count)+" IDs for a price repair batch. "
+              "Prioritize stale high-ranked entries, balance severe expiry with likelihood of recovery. "
+              "Return only a JSON array of distinct integer IDs. Rows: id,rank,ageHours,ttlHours,failures,cause. "
+              + json.dumps([[i,*item[2]] for i,item in enumerate(choices)]))
+    try:
+        with tempfile.TemporaryDirectory(dir=work_dir) as cwd:
+            result = subprocess.run([resolve_codex_exe(), "exec", "--ephemeral", "--skip-git-repo-check",
+                "-s", "read-only", "-c", 'model_reasoning_effort="max"', "-c", "features.shell_tool=false",
+                "-c", "features.multi_agent=false", "-m", "gpt-6.2-astra", "-"], cwd=cwd, input=prompt,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=True)
+            ids = json.loads(result.stdout)
+            if (isinstance(ids,list) and len(ids)==count and all(type(i) is int and 0<=i<len(choices) for i in ids)
+                    and len(set(ids))==count):
+                return [choices[i][1] for i in ids], "codex", len(choices)
+    except (OSError, ValueError, subprocess.SubprocessError, RecursionError):
+        pass
+    return [item[1] for item in choices[:count]], "fallback", len(choices)
+
+
+def fetch_with_retry(fetch, deadline, sleep, clock):
+    """One short backoff, then defer to the normal inter-run cooldown."""
+    for attempt in range(2):
+        if clock() >= deadline:
+            raise TimeoutError("deadline")
+        try:
+            res = fetch()
+        except (TimeoutError, ConnectionResetError) as exc:
+            if attempt or clock()+8 >= deadline:
+                raise
+            res = {"pricing_error":type(exc).__name__}
+        if (attempt or res.get("pricing") is not None or res.get("status_http") in (401,403,429)
+                or not transient_kind(res.get("pricing_error") or res.get("status_error"),res.get("pricing_http"))
+                or clock()+8 >= deadline):
+            return res
+        sleep(1.5)
